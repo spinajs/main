@@ -4,12 +4,11 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware, RealIp, ServerMiddleware, ThrottleMiddleware, isTrustedPeer, requestProxyTrust } from '@spinajs/http';
+import { HTTP_CONFIGURATION_SCHEMA, RateLimitMiddleware, RealIp, ServerMiddleware, ThrottleMiddleware, isTrustedPeer, requestProxyTrust } from '@spinajs/http';
 import type { IMiddlewareContext, IRoute, ProxyTrust } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
-import { DataValidator } from '@spinajs/validation';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AuthnRealIp, ClientIp, realIpOverrideFinding, registerAuthnHttpV3 } from '../../src/index.js';
 
@@ -157,9 +156,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
     it('http.throttle counts each client behind the proxy, not the proxy', async () => {
       const container = await appWith(config);
       const run = await addressChain(container);
-      const throttle = bindConfigurationContainer(new ThrottleMiddleware(), container);
-      Object.defineProperty(throttle, 'Store', { value: new MemoryThrottleStore() });
-      Object.defineProperty(throttle, 'Log', { value: { warn: () => undefined } });
+      const throttle = await container.resolve(ThrottleMiddleware);
       const hit = async (client: string) => {
         const req = reqFrom(PROXY, client);
         run(req);
@@ -171,9 +168,7 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
     it('@RateLimit counts each client behind the proxy, not the proxy', async () => {
       const container = await appWith(config);
       const run = await addressChain(container);
-      const limit = bindConfigurationContainer(new RateLimitMiddleware(1, 60), container);
-      Object.defineProperty(limit, 'Store', { value: new MemoryThrottleStore() });
-      Object.defineProperty(limit, 'Validator', { value: await container.resolve(DataValidator) });
+      const limit = await container.resolve(RateLimitMiddleware, [1, 60]);
       limit.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login');
       const hit = async (client: string) => {
         const req = reqFrom(PROXY, client);

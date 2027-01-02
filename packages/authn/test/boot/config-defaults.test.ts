@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { DI } from '@spinajs/di';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 
-import { AUTHN_CONFIGURATION_SCHEMA, DEFAULT_MEMORY_THROTTLE, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS } from '../../src/index.js';
+import { AUTHN_CONFIGURATION_SCHEMA, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS } from '../../src/index.js';
 import { configuredChild, configurationOf, violationPaths } from '../behaviour/harness.js';
 
 const expect = chai.expect;
@@ -50,7 +50,6 @@ describe('authn configuration defaults', () => {
         resetAfterSeconds: 86400,
         global: null,
         maxRows: 1000000,
-        memory: { sweepBatch: 8, fullRetrySeconds: 60, holdOffMs: 1000 },
       },
       freshAuth: { maxAgeSeconds: 300, requireMfa: false },
       linking: { jit: false, byVerifiedEmail: false },
@@ -64,10 +63,9 @@ describe('authn configuration defaults', () => {
   });
 
   it('are the values the throttle uses without a configuration', () => {
-    const { maxRows, memory, ...limits } = check({}).config.throttle;
+    const { maxRows, ...limits } = check({}).config.throttle;
     expect(limits).to.deep.eq(clone(DEFAULT_THROTTLE_PARAMS));
     expect(maxRows).to.eq(DEFAULT_THROTTLE_MAX_ROWS);
-    expect(memory).to.deep.eq(clone(DEFAULT_MEMORY_THROTTLE));
   });
 
   // Unset, the core picks the throttle besides MemoryAuthnThrottle, and http.throttle.ipv6Prefix applies.
@@ -86,17 +84,6 @@ describe('authn schema (task 8 edits)', () => {
     expect(check({ throttle: { maxRows: 5000 } }).ok).to.eq(true);
     expect(check({}).config.throttle.maxRows).to.eq(1_000_000);
     for (const bad of [3, 16_000_001, 1.5]) expect(check({ throttle: { maxRows: bad } }).paths, String(bad)).to.include('/throttle/maxRows');
-  });
-
-  it('takes authn.throttle.memory within its floors and ceilings, 8 / 60 s / 1000 ms by default', () => {
-    expect(check({}).config.throttle.memory).to.deep.eq({ sweepBatch: 8, fullRetrySeconds: 60, holdOffMs: 1000 });
-    expect(check({ throttle: { memory: { sweepBatch: 2 } } }).config.throttle.memory).to.deep.eq({ sweepBatch: 2, fullRetrySeconds: 60, holdOffMs: 1000 });
-    expect(check({ throttle: { memory: { sweepBatch: 1, fullRetrySeconds: 1, holdOffMs: 0 } } }).ok).to.eq(true);
-    expect(check({ throttle: { memory: { sweepBatch: 1000, fullRetrySeconds: 3600, holdOffMs: 60000 } } }).ok).to.eq(true);
-    for (const bad of [0, 1001, 1.5]) expect(check({ throttle: { memory: { sweepBatch: bad } } }).paths, `sweepBatch ${bad}`).to.include('/throttle/memory/sweepBatch');
-    for (const bad of [0, 3601, 1.5]) expect(check({ throttle: { memory: { fullRetrySeconds: bad } } }).paths, `fullRetrySeconds ${bad}`).to.include('/throttle/memory/fullRetrySeconds');
-    for (const bad of [-1, 60001, 1.5]) expect(check({ throttle: { memory: { holdOffMs: bad } } }).paths, `holdOffMs ${bad}`).to.include('/throttle/memory/holdOffMs');
-    expect(check({ throttle: { memory: { sweep: 1 } } }).ok, 'an unknown memory key').to.eq(false);
   });
 
   it('documents that the global key counts per flow', () => {

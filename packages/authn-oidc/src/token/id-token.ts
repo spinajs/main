@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { compactVerify, decodeProtectedHeader } from 'jose';
-import { isFiniteNumber } from '@spinajs/util';
+import { isFiniteNumber, isPlainObject } from '@spinajs/util';
 import { timingSafeEqualStr } from '@spinajs/util/crypto';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 
 import type { OidcSigningAlgorithm } from '../contracts.js';
 import type { OidcJwks } from '../jwks.js';
-import { isPlainObject } from '../support.js';
+import { isClaimText } from '../support.js';
 
 export interface IdTokenRules {
   readonly issuer: string;
@@ -25,7 +25,6 @@ export interface IdTokenRules {
 export type IdTokenClaims = Readonly<Record<string, unknown>>;
 
 const COMPACT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-const MAX_SUBJECT = 255;
 
 /** OIDC Core §3.1.3.6: the hash of the alg's JWS hash function (Ed25519 signs with SHA-512). */
 function atHashAlgorithm(alg: OidcSigningAlgorithm): string {
@@ -87,7 +86,7 @@ export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenR
   if (c.nbf !== undefined && (!isFiniteNumber(c.nbf) || c.nbf > now + skew)) refuse('nbf');
 
   if (typeof c.nonce !== 'string' || !timingSafeEqualStr(c.nonce, r.nonce)) refuse('nonce');
-  if (typeof c.sub !== 'string' || c.sub.length === 0 || c.sub.length > MAX_SUBJECT) refuse('sub');
+  if (!isClaimText(c.sub)) refuse('sub');
   if (c.at_hash !== undefined && (typeof c.at_hash !== 'string' || !timingSafeEqualStr(c.at_hash, atHashOf(r.accessToken, alg as OidcSigningAlgorithm)))) refuse('at_hash');
   if (r.authenticatedSince !== undefined && (!isFiniteNumber(c.auth_time) || c.auth_time + skew < r.authenticatedSince || c.auth_time > now + skew)) refuse('auth_time');
 

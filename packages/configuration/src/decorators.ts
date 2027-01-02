@@ -193,14 +193,30 @@ export interface IAutoinjectServiceOptions {
 
 const q = (v: unknown): string => JSON.stringify(v) ?? String(v);
 
+const choiceOf = (registered: readonly string[]): string => (registered.length === 0 ? '(registered: none)' : `(registered: ${registered.map(q).join(', ')}); set its service to one of these`);
+
+async function resolveEntry<T>(container: IContainer, type: Class<T>, service: string, entry: object, path: string): Promise<T> {
+  const listed = [...container.Registry.getTypesChain(type)].reverse().find((e) => e.type.name === service)?.type;
+  if (listed && !isFactory(listed)) {
+    const built = container.getImplementation(listed) ?? listed;
+    const check = optionsCheckOf(built);
+    if (check) return (await container.resolve(listed, [check(built, entry, path)])) as T;
+  }
+  return container.resolveNamed(type, service);
+}
+
 /**
  * Resolves the services named by the list at `path` in `container`: the entries,
  * each `{ [keyBy], service }`, in list order. An unset path gives an empty Map.
+ *
+ * A class with an `@OptionsSchema` is built with its entry, checked, coerced and defaulted, as constructor argument, so
+ * a `@NewInstance()` class can serve several entries. Any other class and a factory get nothing of the entry.
  *
  * Not for classes the Configuration itself resolves (sources, protocols): it awaits that Configuration.
  *
  * @throws ServiceNotFound when no registration of `type` is named as an entry's service
  * @throws InvalidOption when the value is not a list, a key is listed twice, or an instance's key differs from its entry's
+ * @throws InvalidConfiguration when an options schema refuses an entry
  */
 export async function resolveNamedServices<T>(container: IContainer, path: string, type: Class<T>, options: IAutoinjectServiceOptions): Promise<Map<string, T>> {
   const cfg = await resolveOwnConfiguration(container);
@@ -216,7 +232,7 @@ export async function resolveNamedServices<T>(container: IContainer, path: strin
 
   const registered = container.getRegisteredNames(type);
   const services = new Map<string, T>();
-  for (const entry of entries as Record<string, unknown>[]) {
+  for (const [index, entry] of (entries as Record<string, unknown>[]).entries()) {
     const key = entry?.[keyBy];
     const service = entry?.service;
     if (typeof key !== 'string' || typeof service !== 'string') {
@@ -227,10 +243,10 @@ export async function resolveNamedServices<T>(container: IContainer, path: strin
     }
 
     if (!registered.includes(service)) {
-      throw new ServiceNotFound(`${path} entry ${q(key)}: no ${type.name} is registered as service ${q(service)} (registered: ${registered.map(q).join(', ') || 'none'})`);
+      throw new ServiceNotFound(`${path} entry ${q(key)}: no ${type.name} is registered as service ${q(service)} ${choiceOf(registered)}`);
     }
 
-    const instance = await container.resolveNamed(type, service);
+    const instance = await resolveEntry(container, type, service, entry, `${path}.${index}`);
     const own = (instance as Record<string, unknown> | null)?.[keyBy];
     if (own !== key) {
       const has = typeof own === 'string' ? `${keyBy} ${q(own)}` : `no ${keyBy}`;
@@ -272,13 +288,20 @@ export function AutoinjectNamedServices<T>(path: string, type: Class<T>, options
 export interface INamedServiceOptions<T> {
   /**
    * Used when the value at `path` is unset or ''. A class must be a subclass of `type`; any other function is treated
-   * as a picker, which gets the registered names and returns one, or undefined when none fits.
+   * as a picker, which gets the registered names and returns one, or undefined when none fits. It is not asked while a
+   * registration has no name: that one would lose without a word.
    */
   default?: string | Class<T> | ((registered: readonly string[]) => string | undefined);
   /** Duck check of the resolved instance (instanceof fails across cjs/mjs copies). */
   is?: (instance: unknown) => boolean;
   /** Undefined instead of InvalidOption when no name applies: the value is unset and there is no default, or the picker returns none. */
   optional?: boolean;
+}
+
+/** Whether the lineage holds an unnamed factory or a value for `type`, which `getRegisteredNames` leaves out. */
+function hasUnnamed(container: IContainer, type: Class<unknown>): boolean {
+  const { Registry, Parent } = container;
+  return Registry.hasValue(type.name) || (Registry.getTypes(type, false) ?? []).some((t) => !t.name) || (Parent !== undefined && hasUnnamed(Parent, type));
 }
 
 /**
@@ -309,7 +332,14 @@ export async function resolveNamedService<T>(container: IContainer, path: string
       if (options.optional) return undefined;
       throw new InvalidOption(`${path} is not set (registered: ${listed})`);
     }
-    name = typeof fallback === 'string' ? fallback : fallback.prototype instanceof type ? fallback.name : (fallback as (registered: readonly string[]) => string | undefined)(registered);
+    if (typeof fallback === 'string') {
+      name = fallback;
+    } else if (fallback.prototype instanceof type) {
+      name = fallback.name;
+    } else {
+      if (hasUnnamed(container, type)) throw new InvalidOption(`${path} is not set, and a ${type.name} is registered as a value or a factory without a name: register a class or a named function, or set ${path} (registered by name: ${listed})`);
+      name = (fallback as (registered: readonly string[]) => string | undefined)(registered);
+    }
     if (name === undefined && options.optional) return undefined;
     if (name === undefined) throw new InvalidOption(`${path} is not set and no ${type.name} is the default among those registered (${listed}); name one`);
   }

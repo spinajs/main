@@ -1,8 +1,12 @@
-import { _custom, _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
+import { oidcSubjectField } from '@spinajs/authn/schemas';
+import { _custom, _is_string, _non_empty, _try_check_arg, isNonEmptyString } from '@spinajs/util';
 
 import type { OidcSecretRef } from './contracts.js';
 
-export { deepFreeze, isNonEmptyString, isPlainObject } from '@spinajs/util';
+/** The longest text taken from a claim: the width of the `authn_identity` columns. */
+export const MAX_CLAIM_LENGTH = oidcSubjectField.maxLength;
+
+export const isClaimText = (v: unknown): v is string => isNonEmptyString(v) && v.length <= MAX_CLAIM_LENGTH;
 
 export interface UrlRules {
   /** http allowed too (development and test). */

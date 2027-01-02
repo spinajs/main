@@ -2,7 +2,7 @@ import { backoffDelayMs } from '@spinajs/authn/contracts';
 import type { BackoffParams, PeekVerdict } from '@spinajs/authn/contracts';
 import { UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
-import type { KeyedBackoffVerdict, ThrottleGate, ThrottleLower, ThrottleStore } from '@spinajs/util';
+import type { KeyedBackoffVerdict, ThrottleGate, ThrottleLower, ThrottleStore } from '@spinajs/throttle';
 import type { DateTime } from 'luxon';
 
 import { AuthnThrottle } from '../models/AuthnThrottle.js';
@@ -56,7 +56,7 @@ export interface DbThrottleStoreOptions {
  *
  * It queries `AuthnThrottle` directly: whoever creates one resolves the Orm first, as `DbAuthnThrottle` does by injecting it.
  */
-export class DbThrottleStore implements ThrottleStore {
+export class DbThrottleStore implements Pick<ThrottleStore, 'attempt' | 'peek' | 'succeed'> {
   private readonly resetAfterMs: number;
   private readonly purgeDue = everyNthCall(PURGE_EVERY);
 

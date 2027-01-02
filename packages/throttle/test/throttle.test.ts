@@ -1,26 +1,28 @@
 import { expect } from 'chai';
 import { Throttle } from '../src/index.js';
-import type { BackoffParams, KeyedBackoffVerdict, ThrottleFlowRules, ThrottleGate, ThrottleKey, ThrottleLower, ThrottleStore } from '../src/index.js';
+import type { BackoffParams } from '@spinajs/util';
+import type { KeyedBackoffVerdict, ThrottleFlowRules, ThrottleGate, ThrottleKey, ThrottleLower, ThrottleOptions, ThrottlePeekVerdict } from '../src/index.js';
 
 const ACCOUNT: BackoffParams = { free: 5, baseDelayMs: 1000, maxDelayMs: 60_000 };
 const IP: BackoffParams = { free: 50, baseDelayMs: 1000, maxDelayMs: 300_000 };
+
+type RowStore = ThrottleOptions['store'];
 
 type Call =
   | { op: 'attempt'; flow: string; gates: readonly ThrottleGate[]; counted: readonly string[]; nowMs: number }
   | { op: 'peek'; flow: string; gates: readonly ThrottleGate[]; nowMs: number }
   | { op: 'succeed'; flow: string; lower: readonly ThrottleLower[]; clear: readonly string[]; nowMs: number };
 
-class RecordingStore implements ThrottleStore {
+class RecordingStore implements RowStore {
   readonly calls: Call[] = [];
-  verdict: KeyedBackoffVerdict = { allowed: true };
 
   async attempt(flow: string, gates: readonly ThrottleGate[], counted: readonly string[], nowMs: number): Promise<KeyedBackoffVerdict> {
     this.calls.push({ op: 'attempt', flow, gates, counted, nowMs });
-    return this.verdict;
+    return { allowed: true };
   }
-  async peek(flow: string, gates: readonly ThrottleGate[], nowMs: number): Promise<KeyedBackoffVerdict> {
+  async peek(flow: string, gates: readonly ThrottleGate[], nowMs: number): Promise<ThrottlePeekVerdict> {
     this.calls.push({ op: 'peek', flow, gates, nowMs });
-    return this.verdict;
+    return { allowed: true, clean: true };
   }
   async succeed(flow: string, lower: readonly ThrottleLower[], clear: readonly string[], nowMs: number): Promise<void> {
     this.calls.push({ op: 'succeed', flow, lower, clear, nowMs });

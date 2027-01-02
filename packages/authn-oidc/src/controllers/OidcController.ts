@@ -13,9 +13,9 @@ import { OidcBackchannelLogout, logoutInvalid } from '../backchannel-logout.js';
 import type { OidcRequest } from '../login.js';
 import { BackchannelForm, OIDC_ROUTE_PREFIX, OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery, oidcProviderParam } from '../dto.js';
 import { FlowRequest, QueryObject } from '../args.js';
-// Registers the RP-initiated logout extension and the oidc:<name> strategies: the controller scan imports this file, and an app may never import the package entry.
+// Registers the RP-initiated logout extension and OidcStrategy: the controller scan imports this file, and an app may never import the package entry.
 import '../logout-extension.js';
-import '../bootstrap.js';
+import '../strategy.js';
 
 const PROVIDER = oidcProviderParam;
 

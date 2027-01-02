@@ -3,11 +3,12 @@ import type { JsonWebKey as NodeJwk } from 'node:crypto';
 import { importJWK } from 'jose';
 import type { JWK } from 'jose';
 import { AuthenticationFailed, InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 
 import { OIDC_SIGNING_ALGORITHMS } from './contracts.js';
 import type { OidcSigningAlgorithm } from './contracts.js';
 import type { OidcHttpClient } from './http/client.js';
-import { checkedUrl, isPlainObject } from './support.js';
+import { checkedUrl } from './support.js';
 
 export const JWKS_MAX_AGE_MS = 3_600_000;
 /** Design §22.9 / A16: an unknown kid refreshes the set at most once a minute; a failed fetch waits as long. */

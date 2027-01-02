@@ -1,10 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, MemoryThrottleStore, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
+import { bindConfigurationContainer } from '@spinajs/configuration';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IMiddlewareDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import { appEnvOf } from '@spinajs/authn-session';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
+import { MemoryThrottleStore } from '@spinajs/throttle';
 import { DataValidator } from '@spinajs/validation';
 
 import { OidcController } from '../src/controllers/OidcController.js';
@@ -30,7 +32,7 @@ let validator: DataValidator;
 function mounted(options: IRateLimitOptions, configured: unknown) {
   const mw = new RateLimitMiddleware(options);
   // Own properties shadow the @Autoinject and @Config getters of the prototype.
-  Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
+  Object.defineProperty(mw, 'Store', { value: bindConfigurationContainer(new MemoryThrottleStore(), fakeContainer({ 'throttle.maxRows': 1000 })) });
   Object.defineProperty(mw, 'Ipv6Prefix', { value: 64 });
   Object.defineProperty(mw, 'Configuration', { value: { get: (key: string) => (key === options.config ? configured : undefined), isBranched: () => false } });
   Object.defineProperty(mw, 'Validator', { value: validator });

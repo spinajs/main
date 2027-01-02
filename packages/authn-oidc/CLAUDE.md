@@ -24,7 +24,7 @@ From `packages/authn-oidc`, one file or one test:
   every member".
 - **The labels and member order in `flow/cookie.ts` are a format**: a change fails sign-ins under way during a deploy.
 - **Each flow mode is refused by the branches of the others.** `verify()` takes `login`, or `reauth` with that purpose;
-  only `verifyLink()` takes `link`. Tests: "never runs a link flow as a login", "never logs in with a reauth flow".
+  only the link branch of `OidcLogin` takes `link`. Tests: "never runs a link flow as a login", "never logs in with a reauth flow".
 - **`sessionHop()` runs before anything is verified or claimed**: the same callback URL comes back with the cookie.
 - **A browser success is a 200 page that moves on, never a 303**: a redirect chain that began at the provider does not
   carry the `SameSite=Strict` session cookie. For the same reason the flow cookie stays `Lax`.
@@ -41,7 +41,7 @@ From `packages/authn-oidc`, one file or one test:
 - **Back-channel logout has no rate limit and its hook cannot refuse**: a refused logout token leaves a session alive
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
-  the logout extension and the strategies are not registered. Test: `test/controller-scan.test.ts`.
+  the logout extension and `OidcStrategy` are not registered. Test: `test/controller-scan.test.ts`.
 - **An app whose `AuthnService` cannot be built does not start**: no sign-in works without it. Test: "the
   controller does not boot where the AuthnService cannot be built".
 
@@ -49,7 +49,7 @@ From `packages/authn-oidc`, one file or one test:
 
 - `@FlowRequest()` in `src/args.ts` builds the whole `OidcRequest`; an action reads nothing of the request itself.
 - `oidc:<name>` and the mapped subject are stored in `authn_identity`: another form signs nobody in until the links are
-  migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
+  migrated. `MAX_CLAIM_LENGTH` in `support.ts` is its column width.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
 - A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `optionsOf()` in `providers.ts`,
   which copies each member by name, `test/config.test.ts`, docs page 02. A preset: also `presets.ts`, the schema
@@ -59,5 +59,4 @@ From `packages/authn-oidc`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them: functions that take
-`jwks`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in `rate-limits.ts`,
-the re-exports in `support.ts`.
+`jwks`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in `rate-limits.ts`.

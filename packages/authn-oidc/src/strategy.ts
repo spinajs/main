@@ -1,12 +1,15 @@
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, ExternalLinkingSwitches, ExternalSubject, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import { OptionsSchema } from '@spinajs/configuration';
+import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 
-import type { OidcExternalSubject, OidcStrategyName } from './contracts.js';
+import type { OidcStrategyName } from './contracts.js';
 import { decodeFlow, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow } from './flow/cookie.js';
 import type { OidcCallbackQuery, OidcCallbackResult, OidcProvider } from './provider.js';
-import { isPlainObject } from './support.js';
+import { OidcProviders } from './providers.js';
 
 /** The ID token of a login, for its logout: the core answers a session and no data of the strategy. */
 export interface OidcTokenCapture {
@@ -40,18 +43,35 @@ function queryOf(v: unknown): OidcCallbackQuery | null {
 const FAILED: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
 
+const NAME_PREFIX = 'oidc:';
+
 /**
- * `oidc:<name>` (design §22.15, A27): verifies an OIDC callback (state, code, ID token, userinfo) and answers the mapped
- * external subject. AuthnService links, provisions and issues the session, and runs the `authn.login.identified` hooks.
+ * `oidc:<name>`: verifies an OIDC callback (state, code, ID token, userinfo) of the provider `authn.oidc.providers.<name>`
+ * and answers the mapped external subject. AuthnService links, provisions and issues the session, and runs the
+ * `authn.login.identified` hooks. One is built for each `authn.strategies` entry `{ name: 'oidc:<name>', service: 'OidcStrategy' }`.
  */
+@Injectable(AuthenticationStrategy)
+@NewInstance()
+@OptionsSchema({ type: 'object', required: ['name'], properties: { name: { type: 'string', pattern: `^${NAME_PREFIX}` } } })
 export class OidcStrategy extends AuthenticationStrategy {
   public readonly name: OidcStrategyName;
   public readonly kinds: readonly string[] = Object.freeze(['external']);
   public readonly interactive = true;
 
-  constructor(public readonly provider: OidcProvider) {
+  public provider: OidcProvider;
+
+  @Autoinject(OidcProviders)
+  protected Providers: OidcProviders;
+
+  constructor(entry: { readonly name: OidcStrategyName }) {
     super();
-    this.name = provider.options.strategy;
+    this.name = entry.name;
+  }
+
+  /** Fails the start for a name that is not in `authn.oidc.providers`. */
+  public async resolve(): Promise<void> {
+    this.provider = this.Providers.provider(this.name.slice(NAME_PREFIX.length));
+    await super.resolve();
   }
 
   /** Only this provider's external credentials. */
@@ -93,18 +113,6 @@ export class OidcStrategy extends AuthenticationStrategy {
   /** The provider's own linking switches: the core links or provisions only with these and authn.linking both on. Off for another provider. */
   public linkingFor(external: ExternalSubject): ExternalLinkingSwitches {
     return external.provider === this.name ? this.provider.options.linking : { jit: false, byVerifiedEmail: false };
-  }
-
-  /**
-   * A link flow's callback (D16): the same checks as a login, for a flow started by the session whose raw id hashes to
-   * `sessionHash`; no linking switch applies, the caller links explicitly. Throws on any failure.
-   */
-  public async verifyLink(c: Credentials, sessionHash: string, ctx: AuthnContext): Promise<OidcExternalSubject> {
-    const input = this.callbackOf(c);
-    if (input === null || input.flow === null || input.flow.m !== 'link' || input.flow.h !== sessionHash) {
-      throw new AuthenticationFailed('authn-oidc: not a link callback of this session');
-    }
-    return (await this.provider.complete(input.flow, input.query, ctx.now)).external;
   }
 
   protected callbackOf(c: Credentials): { flow: OidcFlow | null; query: OidcCallbackQuery; capture?: OidcTokenCapture } | null {

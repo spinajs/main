@@ -47,7 +47,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
       authn: {
         linking,
         session: MEMORY_SESSIONS,
-        strategies: [{ name: 'local', service: 'TestPasswordStrategy' }, { name: KIT_STRATEGY, service: KIT_STRATEGY }],
+        strategies: [{ name: 'local', service: 'TestPasswordStrategy' }, { name: KIT_STRATEGY, service: 'OidcStrategy' }],
         throttle: { service: 'TestThrottle', ...config.authn?.throttle },
         oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking } } },
       },
@@ -79,7 +79,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     return { status: res.status, headers, setCookie: res.headers.getSetCookie(), body };
   }
 
-  const { provider } = (await server.app.resolve(OidcProviders)).strategy(KIT_PROVIDER);
+  const provider = (await server.app.resolve(OidcProviders)).provider(KIT_PROVIDER);
   async function credentialsFor(subject: ExternalSubject): Promise<Credentials> {
     const { flow, location } = await provider.begin({ redirectUri: `${server.base}/auth/oidc/${KIT_PROVIDER}/callback`, mode: 'login', now: new Date() });
     return { kind: 'external', provider: KIT_STRATEGY, payload: { flow: encodeFlow(flow), query: idp.authorize(location, loginOf(subject)) } };

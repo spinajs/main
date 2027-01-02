@@ -10,6 +10,6 @@ What you can notice:
 - `authn.login.identified` hooks and `IdentityStore.provision()` get the `emailVerified` flag the provider sent. Until now it was `false` while `linking.byVerifiedEmail` of the provider was off.
 - A link or identity store that fails during an OIDC sign-in is audited as `store_error`, not as `strategy_error`.
 
-Removed: the interface `OidcStrategyDeps` and the property `OidcProviders.linking`. The constructor is `new OidcStrategy(provider)`.
+Removed: the interface `OidcStrategyDeps` and the property `OidcProviders.linking`.
 
 `FakeAuthnService` of `@spinajs/authn-testing` links by verified email only to an identity whose stored email equals it, as the real service does. Before, a matching login name was enough.

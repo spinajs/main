@@ -50,7 +50,7 @@ const corpServer = (idp: FakeIdp, services: OidcServerOptions['services'], o: { 
     config: {
       authn: {
         session: MEMORY_SESSIONS,
-        strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
+        strategies: [{ name: 'oidc:corp', service: 'OidcStrategy' }],
         // Named, because @spinajs/authn-orm adds a second throttle to the process.
         throttle: { service: 'MemoryAuthnThrottle' },
         oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } }, ...o.authn },

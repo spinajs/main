@@ -23,7 +23,7 @@ An implementation's **name** is its class name, or the function name of a factor
 4. An unset or `''` value takes `options.default`:
    - a string: that name;
    - a subclass of `Type`: its class name;
-   - any other function: a picker, called with the registered names, that returns a name or `undefined`.
+   - any other function: a picker, called with the registered names, that returns a name or `undefined`. A factory without a name and a value (`asValue`) are not among them, so with one of those registered it throws `InvalidOption` instead of choosing another.
    No default, or a picker that returns `undefined`, throws `InvalidOption`; with `optional: true` it gives `undefined` instead (the decorator injects `undefined`). An unknown name still throws.
 5. `container.getRegisteredNames(Type)` lists the names registered across the lineage. A name not in it throws `InvalidOption('<path> "<name>": no <Type> is registered under that name (registered: ...)')`.
 6. `container.resolveNamed(Type, name)` resolves the registration nearest to the container; its lifetime applies.
@@ -49,8 +49,8 @@ sequenceDiagram
 1. The decorator resolves `resolveNamedServices(container, path, Type, options)` when the instance is built; the class's resolve returns a promise.
 2. The value at `path` must be a list; unset gives an empty `Map`. Anything else throws `InvalidOption('<path> must be a list')`.
 3. Each entry needs a string `[keyBy]` and a string `service`, or `InvalidOption` is thrown. A key listed twice throws `InvalidOption`.
-4. A `service` not registered for `Type` in the lineage throws `ServiceNotFound`.
-5. The instance is resolved with `resolveNamed`. Its own `[keyBy]` property must equal the entry's key, or `InvalidOption` is thrown.
+4. A `service` not registered for `Type` in the lineage throws `ServiceNotFound`, which lists the registered names.
+5. The instance is resolved with `resolveNamed`. A class that has an `@OptionsSchema`, or whose base has one, is built with a checked copy of the entry as its first constructor argument instead; see [Options schemas](06-schema-validation.md#options-schemas). Its own `[keyBy]` property must equal the entry's key, or `InvalidOption` is thrown.
 6. The result is a `Map` keyed by `[keyBy]`, in list order.
 
 ### `@AutoinjectService`
@@ -310,7 +310,8 @@ A factory is called on every resolve and its result is not cached.
 - `@AutoinjectService` needs the configuration already resolved; it throws `InvalidOperation` otherwise.
 - Lookup is per container. `@AutoinjectNamedService(s)` search the whole lineage and take the registration nearest the resolving container, so a child can override one implementation. `@AutoinjectService` uses only the nearest container that registers anything for `Type`.
 - Names match `name` exactly and are case-sensitive. A minifier that renames classes breaks config names; register named factories in bundled builds.
-- `@AutoinjectNamedServices` passes nothing from the entry to the instance; the instance reads its own settings (with `@Config`). `@AutoinjectService` passes the whole entry, `service` key included; a class with an `@OptionsSchema` gets a checked copy of it.
+- `@AutoinjectNamedServices` passes the entry only to a class with an `@OptionsSchema`, as a checked copy; any other class and a factory read their own settings (with `@Config`). `@AutoinjectService` passes the whole entry to every class, `service` key included; a class with an `@OptionsSchema` gets a checked copy of it.
+- To list one class several times in `@AutoinjectNamedServices`, give it an `@OptionsSchema`, mark it `@NewInstance()` and take the key from the entry.
 - `@AutoinjectNamedServices` checks `instance[keyBy] === entry[keyBy]`. A typo in config fails at resolve with both names in the message.
 - An unknown name fails when the owning class is resolved, not at boot. Resolve such classes in a `Bootstrapper` or at startup to fail early.
 

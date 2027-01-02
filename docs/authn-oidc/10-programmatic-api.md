@@ -8,7 +8,7 @@ The layers, from the outside in:
 
 1. `OidcController` (not exported) builds an `OidcRequest` from route arguments and returns the response `OidcLogin` gives.
 2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `AuthnService`, `AccountLinkService`, `SessionIssuer` and `IdentityLinkStore`.
-3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `verifyLink()`, `linkingFor()`, `throttleKeys()`.
+3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `linkingFor()`, `throttleKeys()`.
 4. `OidcProvider` is one configured IdP at run time: `endpoints()`, `begin()`, `complete()`. It owns one `OidcDiscovery` and one `OidcJwks`.
 5. Pure functions do each step: the flow cookie, the authorization URL, the ID token checks and the claims mapping.
 
@@ -18,7 +18,7 @@ The layers, from the outside in:
 | --- | --- | --- | --- | --- |
 | Route logic | `OidcLogin`, `@PerChildInstance()` | `OidcLogin` | your own controller over it | Inject it. To change a step, register a subclass with `@Injectable(OidcLogin)`. |
 | Provider runtime | `OidcProvider`, `@NewInstance()`, resolved with `[options, relaxed]` | `OidcProvider` | none | It injects `OidcHttpClient` and `NonceStore`. `OidcProviders` resolves one per provider and keeps it: the caches live in it. To change a request, register a subclass with `@Injectable(OidcProvider)` and `@NewInstance()`. |
-| Strategy | none; `new OidcStrategy(provider)` | `OidcStrategy` | none | One per `OidcProvider`; `OidcProviders` builds it. |
+| Strategy | `AuthenticationStrategy`, `@NewInstance()`, resolved with `[{ name: 'oidc:<name>' }]` | `OidcStrategy` | none | The core builds one per `authn.strategies` entry; it takes its `OidcProvider` from `OidcProviders`. |
 
 ## Exports by feature
 
@@ -26,8 +26,8 @@ The layers, from the outside in:
 | --- | --- |
 | Configuration | `OidcConfig`, `OidcProviderConfig`, `OidcClientConfig`, `OidcProviderSource`, `OidcSecretRef`, `OidcTokenEndpointAuth`, `OidcAuthorizationParams`, `OidcReservedParam`, `OidcAppPath`, `OidcEntraTenantId`, `ConfiguredOidc`, `ConfiguredProvider`, `OidcProviderOptions`, `AUTHN_OIDC_CONFIGURATION_SCHEMA`, `AUTHN_OIDC_PROVIDER_SCHEMA`, `OIDC_RESERVED_PARAMS`, `OIDC_PROVIDER_NAME_PATTERN`, `OIDC_APP_PATH_PATTERN`, `OIDC_ENTRA_TENANT_PATTERN`, `OIDC_HOST_PATTERN`, `OIDC_SEGMENT_PATTERN` ([Provider configuration](02-provider-configuration.md)) |
 | Presets | `OidcPresetId`, `OIDC_PRESET_IDS`, `OidcPreset`, `OidcEndpoints`, `OIDC_PRESETS`, `GENERIC_PRESET`, `DEFAULT_CLAIMS`, `resolveIssuer`, `resolveEndpoints` ([Presets](03-presets.md)) |
-| Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims`, `MAX_SUBJECT_LENGTH`, `MAX_EMAIL_LENGTH` ([Claims mapping](04-claims-mapping.md)) |
-| Registration | `OidcBootstrapper`, `OidcProviders`, `registerOidcStrategies`, `providerNamesOf`, `OidcStrategyName` |
+| Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims` ([Claims mapping](04-claims-mapping.md)) |
+| Registration | `OidcStrategy`, `OidcProviders`, `OidcStrategyName` |
 | Strategy | `OidcStrategy`, `OidcCallbackPayload`, `OidcTokenCapture` |
 | Provider runtime | `OidcProvider`, `OidcEndpointSet`, `OidcCallbackQuery`, `OidcCallbackResult`, `OidcTokenSet` |
 | Routes | `OidcLogin`, `OidcRequest` |
@@ -90,7 +90,7 @@ export class SignInLink {
 
   /** Where to send the browser, and the cookie it needs when it comes back. */
   public async start(returnTo: string) {
-    const provider = this.Providers.strategy('github').provider;
+    const provider = this.Providers.provider('github');
     const { flow, location } = await provider.begin({ redirectUri: 'https://app.example.com/auth/oidc/github/callback', returnTo, mode: 'login', now: new Date() });
     return { location, cookie: flowCookie(flow, this.Providers.env) };
   }

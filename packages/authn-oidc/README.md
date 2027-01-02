@@ -10,7 +10,7 @@ Microsoft Entra ID, Keycloak, Auth0, Okta, GitHub).
 ```ts
 export default {
   authn: {
-    strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
+    strategies: [{ name: 'oidc:corp', service: 'OidcStrategy' }],
     oidc: {
       providers: {
         corp: { issuer: 'https://sso.example.com/realms/corp', clientId: 'canvas', clientSecret: { secret: 'env://OIDC_SECRET' } },
@@ -21,9 +21,8 @@ export default {
 };
 ```
 
-- Each provider becomes the strategy `oidc:<name>`. The package's
-  bootstrapper registers one strategy service per provider under that same
-  name, so list `{ name: 'oidc:<name>', service: 'oidc:<name>' }`.
+- Each provider becomes the strategy `oidc:<name>`: list
+  `{ name: 'oidc:<name>', service: 'OidcStrategy' }`.
 - Routes: `GET /auth/oidc/:provider` (optional `?returnTo=/path`),
   `GET /auth/oidc/:provider/callback`, and for linking
   `POST` / `DELETE /auth/oidc/:provider/link`.

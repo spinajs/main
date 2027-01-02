@@ -27,6 +27,6 @@ export async function providerRequests(http: OidcHttpClient, config: Record<stri
     [OidcHttpClient, http],
     [NonceStore, new MemoryNonceStore()],
   ]);
-  const { options } = (await app.resolve(OidcProviders)).strategy('corp').provider;
+  const { options } = (await app.resolve(OidcProviders)).provider('corp');
   return app.container.resolve(ProviderRequests, [options, false]);
 }

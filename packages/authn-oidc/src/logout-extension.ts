@@ -4,12 +4,10 @@ import '@spinajs/authn-http/register-schema';
 import type { Session } from '@spinajs/authn/contracts';
 import { AuthnLogoutExtension } from '@spinajs/authn-http';
 import type { Request } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 import { OidcProviders } from './providers.js';
-
-export { OIDC_ID_TOKEN_KEY };
 
 /** `logout.postLogoutRedirectUri`, else `/` on the origin of the provider's `redirectUri`, else on `origin`. */
 function postLogoutRedirectOf(options: { readonly logout: { readonly postLogoutRedirectUri: string | null }; readonly redirectUri: string | null }, origin: string | undefined): string | undefined {
@@ -46,22 +44,22 @@ export class OidcLogoutExtension extends AuthnLogoutExtension {
    */
   protected async endSessionUrl(session: Session, origin: string | undefined): Promise<string | undefined> {
     const external = session.facts.external;
-    const strategy = external === undefined ? undefined : [...this.Providers.strategies().values()].find((s) => s.name === external.provider);
-    const discovery = strategy?.provider.discovery;
-    if (strategy === undefined || external === undefined || discovery === null || discovery === undefined) return undefined;
+    const provider = external === undefined ? undefined : [...this.Providers.providers().values()].find((p) => p.options.strategy === external.provider);
+    const discovery = provider?.discovery;
+    if (provider === undefined || external === undefined || discovery === null || discovery === undefined) return undefined;
 
     let endpoint: string | undefined;
     try {
       endpoint = (await discovery.metadata()).end_session_endpoint;
     } catch (err) {
-      this.Log.warn({ provider: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: no logout redirect for ${provider}, its discovery failed: ${errorName}');
+      this.Log.warn({ provider: provider.options.strategy, errorName: errorClassOf(err) }, 'authn-oidc: no logout redirect for ${provider}, its discovery failed: ${errorName}');
       return undefined;
     }
     if (endpoint === undefined) return undefined;
 
     const url = new URL(endpoint);
-    url.searchParams.set('client_id', strategy.provider.options.clientId);
-    const postLogout = postLogoutRedirectOf(strategy.provider.options, origin);
+    url.searchParams.set('client_id', provider.options.clientId);
+    const postLogout = postLogoutRedirectOf(provider.options, origin);
     if (postLogout !== undefined) url.searchParams.set('post_logout_redirect_uri', postLogout);
     if (external.sid !== undefined) url.searchParams.set('logout_hint', external.sid);
     const idToken = session.get(OIDC_ID_TOKEN_KEY);

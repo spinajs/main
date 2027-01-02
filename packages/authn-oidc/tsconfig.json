@@ -27,6 +27,9 @@
       "path": "../log/tsconfig.json"
     },
     {
+      "path": "../log-common/tsconfig.json"
+    },
+    {
       "path": "../authn-testing/tsconfig.json"
     },
     {
@@ -67,6 +70,9 @@
     },
     {
       "path": "../testing/tsconfig.json"
+    },
+    {
+      "path": "../throttle/tsconfig.json"
     }
   ]
 }

@@ -9,7 +9,7 @@ import { RecordingActionHook } from '@spinajs/hooks/testing';
 import type { Response } from '@spinajs/http';
 
 import { OidcHttpClient } from '../../src/http/client.js';
-import { OidcProviders, registerOidcStrategies } from '../../src/providers.js';
+import { OidcStrategy } from '../../src/strategy.js';
 import { OidcLogin } from '../../src/login.js';
 import { oidcApp, provide } from './oidc-app.js';
 import { locationOf } from './responses.js';
@@ -53,7 +53,7 @@ export async function world(o: WorldOptions = {}) {
     ENV,
     {
       linking,
-      strategies: [{ name: service, service }],
+      strategies: [{ name: service, service: 'OidcStrategy' }],
       session: { cookie: { name: SESSION_COOKIE, hostPrefix: false } },
       // Named, because @spinajs/authn-orm adds a second throttle to the process as soon as one suite imports it.
       throttle: { service: 'MemoryAuthnThrottle', ...o.throttle },
@@ -75,11 +75,10 @@ export async function world(o: WorldOptions = {}) {
       ...(o.hooks ?? [recorder]).map((h) => [ActionHook, h] as const),
     ],
     (c) => {
-      registerOidcStrategies([name], c);
       if (o.mfa) provide(c, MfaStep, o.mfa, 'TestMfaStep');
     },
   );
-  const strategy = (await app.resolve(OidcProviders)).strategy(name);
+  const strategy = await app.container.resolve(OidcStrategy, [{ name: service }]);
   const provider = strategy.provider;
   const options = provider.options;
   const authn = await app.resolve(AuthnService);

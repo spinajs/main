@@ -1,17 +1,15 @@
 # Provider configuration
 
-You configure each IdP under `authn.oidc.providers.<name>`. Each provider becomes the strategy `oidc:<name>`, which you list in `authn.strategies`, and gets the routes `/auth/oidc/<name>`.
+You configure each IdP under `authn.oidc.providers.<name>`. Each provider becomes the strategy `oidc:<name>`, which you list in `authn.strategies` with the service `OidcStrategy`, and gets the routes `/auth/oidc/<name>`.
 
 ## How it works
 
-1. Importing `@spinajs/authn-oidc` registers the `authn.oidc` configuration schema (`AUTHN_OIDC_CONFIGURATION_SCHEMA`) and the `OidcBootstrapper`.
-2. `OidcBootstrapper.bootstrap()` resolves `Configuration` (which validates `authn.oidc` and fills its defaults), then calls `registerOidcStrategies(providerNamesOf(config))`.
-3. `registerOidcStrategies()` registers one factory per provider name as an `AuthenticationStrategy`, named `oidc:<name>`. A name already registered in the container is left as it is.
-4. The core's `StrategyRegistry` reads `authn.strategies` and resolves the service `oidc:<name>`. The factory resolves `OidcProviders` and returns its strategy for that name.
-5. `OidcProviders.resolve()` reads the app env, the global `authn.linking` switches and `authn.oidc`. It then builds one `OidcProvider` (one discovery cache, one JWKS cache) and one `OidcStrategy` per provider.
-6. For each provider it checks what the schema cannot: the https rule, the subject mapping and finite `requiredClaims` numbers. It merges the preset and the defaults, and deep-freezes the result. A failure throws `InvalidOption` naming the provider and the key, never a value.
+1. Importing `@spinajs/authn-oidc` registers the `authn.oidc` configuration schema (`AUTHN_OIDC_CONFIGURATION_SCHEMA`) and `OidcStrategy` as an `AuthenticationStrategy`.
+2. The core's `StrategyRegistry` reads `authn.strategies` and builds one `OidcStrategy` for each entry `{ name: 'oidc:<name>', service: 'OidcStrategy' }`. The strategy gets the entry and takes the provider `<name>` from `OidcProviders`. A name that is not in `authn.oidc.providers` stops the start; the error lists the configured ones.
+3. `OidcProviders.resolve()` reads the app env, the global `authn.linking` switches and `authn.oidc`. It then builds one `OidcProvider` (one discovery cache, one JWKS cache) per provider.
+4. For each provider it checks what the schema cannot: the https rule, the subject mapping and finite `requiredClaims` numbers. It merges the preset and the defaults, and deep-freezes the result. A failure throws `InvalidOption` naming the provider and the key, never a value.
 
-`OidcProviders` resolves the first time something needs it: the strategy registry resolving `oidc:<name>`, or `OidcController` being built. A bad provider fails at that point.
+`OidcProviders` resolves the first time something needs it: the strategy registry building an `OidcStrategy`, or `OidcController` being built. A bad provider fails at that point.
 
 ## Configuration
 
@@ -75,8 +73,8 @@ export default {
   authn: {
     strategies: [
       { name: 'local', service: 'LocalPasswordStrategy' },
-      { name: 'oidc:corp', service: 'oidc:corp' },
-      { name: 'oidc:google', service: 'oidc:google' },
+      { name: 'oidc:corp', service: 'OidcStrategy' },
+      { name: 'oidc:google', service: 'OidcStrategy' },
     ],
     linking: { jit: false, byVerifiedEmail: true },
     oidc: {
@@ -129,9 +127,8 @@ It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Strategy per provider | `AuthenticationStrategy`, a factory named `oidc:<name>`, registered by `OidcBootstrapper` | `OidcStrategy` from `OidcProviders` | none | Not meant to be replaced. `registerOidcStrategies()` skips a name already registered in the container, so a second call is harmless. |
-| Provider registry | `OidcProviders`, `@PerChildInstance()` | `OidcProviders` | none | One per container, so a child container reads its own `authn.oidc`. `strategies()` and `strategy(name)` give the built strategies. |
-| Bootstrapper | `Bootstrapper`, registered with `@Injectable(Bootstrapper)` on import | `OidcBootstrapper` | none | Not meant to be replaced. Call `registerOidcStrategies(names, container)` yourself for a container the bootstrapper does not cover. |
+| Strategy per provider | `AuthenticationStrategy`, `@NewInstance()`, built from its `authn.strategies` entry | `OidcStrategy` | none | Register a subclass with `@Injectable(AuthenticationStrategy)` and `@NewInstance()`, and name it as the `service` of the entry. |
+| Provider registry | `OidcProviders`, `@PerChildInstance()` | `OidcProviders` | none | One per container, so a child container reads its own `authn.oidc`. `providers()` and `provider(name)` give the built providers. |
 
 ## Important behaviour
 
@@ -139,7 +136,7 @@ It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` 
 - **One issuer per name.** `sub` is unique per issuer only. A new issuer needs a new provider name, not an edited `issuer`.
 - **Changing `claims.subject` unlinks every user** of the provider: the stored subjects no longer match.
 - **The secret stays readable but never prints.** The built options keep `clientSecret.secret`; `JSON.stringify` and `util.inspect` show `[redacted]`.
-- **The app must import the package.** The controller scan finds `OidcController` alone, but the strategies are registered only by `OidcBootstrapper`, which runs when the package is imported.
+- **Import the package in the app entry.** The controller scan registers `OidcStrategy` too, but the first thing that resolves `AuthnService` may come before the scan, and then the start fails.
 - **List every provider.** A provider missing from `authn.strategies` is not a login candidate: its start route still redirects to the IdP, but the core finds no strategy for the callback, which gets the failure answer.
 
 ## Best practices
@@ -193,7 +190,7 @@ export async function checkCorp(): Promise<void> {
     register: (c) => c.register(MemoryNonceStore).as(NonceStore),
   });
 
-  const corp = (await app.resolve(OidcProviders)).strategy('corp').provider.options;
+  const corp = (await app.resolve(OidcProviders)).provider('corp').options;
   console.log(corp.strategy, corp.scopes, corp.tokenEndpointAuth); // oidc:corp [ 'openid', 'email', 'profile' ] client_secret_basic
   await disposeTestApps();
 }

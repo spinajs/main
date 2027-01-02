@@ -7,7 +7,8 @@ export const OIDC_ROUTE_PREFIX = 'auth/oidc';
 /** Longest value any OIDC query parameter may carry. */
 export const OIDC_QUERY_VALUE_MAX = 4096;
 export const OIDC_RETURN_TO_MAX = 1024;
-export const OIDC_LOGOUT_TOKEN_MAX = 16384;
+/** Longest token a provider may send: access, ID and logout token. */
+export const OIDC_TOKEN_MAX = 16_384;
 
 /** The `:provider` path segment; the names in `authn.oidc.providers` follow it. */
 export const oidcProviderParam = fieldSchema('authn.oidc.field.provider', { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' } as const);
@@ -62,7 +63,7 @@ export class OidcUnlinkQuery {
   type: 'object',
   additionalProperties: true,
   required: ['logout_token'],
-  properties: { logout_token: { type: 'string', minLength: 1, maxLength: OIDC_LOGOUT_TOKEN_MAX } },
+  properties: { logout_token: { type: 'string', minLength: 1, maxLength: OIDC_TOKEN_MAX } },
 })
 export class BackchannelForm {
   public logout_token: string;

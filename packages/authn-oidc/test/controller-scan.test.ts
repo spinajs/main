@@ -20,9 +20,9 @@ async function scannedApp(config: Record<string, unknown>): Promise<ScannedApp> 
 describe('an app that finds OidcController by the scan of its controller directory', function () {
   this.timeout(120000);
 
-  it('gets the logout extension, the bootstrapper and the defaults: an unknown provider gets the login failure answer, not a 500', async () => {
+  it('gets the logout extension, the strategy and the defaults: an unknown provider gets the login failure answer, not a 500', async () => {
     const app = await scannedApp({});
-    expect(app.registered).to.include.members(['OidcBootstrapper', 'OidcLogoutExtension']);
+    expect(app.registered).to.include.members(['OidcStrategy', 'OidcLogoutExtension']);
     expect(app.status).to.eq(401);
   });
 

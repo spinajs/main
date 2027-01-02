@@ -1,5 +1,3 @@
-import { createHmac, randomBytes } from 'node:crypto';
-
 import { AuthnThrottle } from '@spinajs/authn/contracts';
 import { authnAppEnv, checkThrottleParams } from '@spinajs/authn/env';
 import type { AuthnConfigSource } from '@spinajs/authn/env';
@@ -7,19 +5,17 @@ import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { Autoinject, Container, IContainer, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
-import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { deepFreeze, isNonEmptyString } from '@spinajs/util';
-import type { ThrottleStore } from '@spinajs/util';
+import type { ThrottleOptions } from '@spinajs/throttle';
+import { isNonEmptyString } from '@spinajs/util';
+import { hmacSha256, processSecret } from '@spinajs/util/crypto';
 
 import { checkedMs } from '../support/sql.js';
 import { DbThrottleStore } from './db-throttle-store.js';
 import type { DbThrottleStoreOptions } from './db-throttle-store.js';
-
-// The hash key without authn.audit.hashKey.secret, which checkConfiguration accepts in development and test only.
-let processKey: Buffer | undefined;
 
 export interface DbThrottleOptions {
   /** Overrides `authn.audit.hashKey.secret`; null: a random key of this process. */
@@ -59,36 +55,23 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
   @Logger('authn-orm')
   protected Log: Log;
 
-  @Autoinject(Container)
-  protected Container: IContainer;
+  /** Never read: a `@Config` property needs the Configuration of the container resolved. */
+  @Autoinject(Configuration)
+  protected Configuration: Configuration;
 
-  /** Complete params given to the constructor. */
-  private readonly fixedParams: ThrottleParams | undefined;
-  private loadedParams: ThrottleParams | undefined;
-  private readonly fromConfiguration: boolean;
-  private hmacKey: Buffer | undefined;
-  private loading: Promise<void> | undefined;
   private rows: DbThrottleStore | undefined;
 
   /**
-   * DI passes nothing: `authn.throttle` and `authn.audit.hashKey.secret` come from the configuration of the resolving
-   * container on first use (`init`). With `params` nothing is read from the configuration: the hash key is
-   * `options.hashKey`. The rows live on the connection of the `AuthnThrottle` model.
+   * DI passes nothing and both values come from `@Config`. With `fixedParams` nothing is read from the configuration:
+   * the hash key is `options.hashKey`. The rows live on the connection of the `AuthnThrottle` model.
    */
-  constructor(params?: ThrottleParams, private readonly options: DbThrottleOptions = {}) {
+  constructor(private readonly fixedParams?: ThrottleParams, private readonly options: DbThrottleOptions = {}) {
     super();
-    if (params) checkThrottleParams(params);
-    this.fromConfiguration = params === undefined;
-    this.fixedParams = params;
-    if (!this.fromConfiguration) {
-      this.loadedParams = this.fixedParams;
-      this.hmacKey = hashKeyOf(this.options.hashKey);
-    }
+    if (fixedParams) checkThrottleParams(fixedParams);
   }
 
   public get params(): ThrottleParams {
-    if (!this.loadedParams) throw new InvalidOption('DbAuthnThrottle: params are read from the configuration; await init() first');
-    return this.loadedParams;
+    return this.fixedParams ?? this.ConfiguredParams;
   }
 
   protected override get throttleName(): string {
@@ -101,40 +84,26 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
    * development or test env of the booting configuration accepts.
    */
   public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
-    // A @Config read needs the container's Configuration resolved.
-    if (this.fromConfiguration) await this.configurationContainer().resolve(Configuration);
-    if (isNonEmptyString(this.hashSecret())) return;
+    if (this.hashSecret()) return;
     const env = authnAppEnv(booting);
     if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`DbAuthnThrottle: authn.audit.hashKey.secret is not set; outside development and test (env ${JSON.stringify(env ?? 'unset')}) the throttle rows must be keyed with a secret of the app`);
     }
   }
 
-  /** Resolves the configuration; the first `attempt`, `peek` or `succeed` and every `purge` call it. */
-  public async init(): Promise<void> {
-    this.loading ??= this.load().catch((err: unknown) => {
-      this.loading = undefined;
-      throw err;
-    });
-    await this.loading;
-  }
-
   /** The row key: base64url(HMAC-SHA256(hash key, `flow|kind|value`)); logins and addresses are personal data (SR-19). */
   public rowKey(flow: ThrottleFlow, key: ThrottleKey): string {
     checkKey(key);
-    if (!this.hmacKey) throw new InvalidOption('DbAuthnThrottle: the hash key is read from the configuration; await init() first');
-    return createHmac('sha256', this.hmacKey)
-      .update(`${flow}|${String(key.kind)}|${key.value}`, 'utf8')
-      .digest('base64url');
+    return hmacSha256(this.hashSecret() ?? processSecret(), `${flow}|${String(key.kind)}|${key.value}`, 'base64url');
   }
 
   /** Deletes up to one batch of stale rows (idle for resetAfterSeconds and delaying nobody); returns how many went. */
   public async purge(now: Date = new Date()): Promise<number> {
     const nowMs = checkedMs(now, 'DbAuthnThrottle.purge: now');
-    return (await this.dbStore()).purge(nowMs);
+    return this.dbStore().purge(nowMs);
   }
 
-  protected store(): Promise<ThrottleStore> {
+  protected async store(): Promise<ThrottleOptions['store']> {
     return this.dbStore();
   }
 
@@ -157,39 +126,20 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
     return new DbThrottleStore(options);
   }
 
-  private async dbStore(): Promise<DbThrottleStore> {
-    await this.init();
-    this.rows ??= this.createStore({ resetAfterMs: this.params.resetAfterSeconds * 1000 });
+  private dbStore(): DbThrottleStore {
+    if (!this.rows) {
+      this.rows = this.createStore({ resetAfterMs: this.params.resetAfterSeconds * 1000 });
+      if (!this.fixedParams && !this.hashSecret()) {
+        this.Log.warnOnce('random-hash-key', 'DbAuthnThrottle: authn.audit.hashKey.secret is not set, so throttle rows are keyed with a random key of this process: their counts end with the process and are not shared with other instances');
+      }
+    }
     return this.rows;
   }
 
-  // Read once and frozen: Configuration hands out live objects, and the rows assume fixed limits.
-  private snapshotConfigured(): ThrottleParams {
-    const { service: _service, maxRows: _maxRows, memory: _memory, ipv6Prefix: _ipv6Prefix, ...params } = structuredClone(this.ConfiguredParams) as ThrottleParams & { service?: string; maxRows?: number; memory?: unknown; ipv6Prefix?: number };
-    return deepFreeze(params);
-  }
-
-  /** The key `init` uses: `options.hashKey` when given, else the configured one when there is a configuration. */
-  private hashSecret(): unknown {
-    return this.options.hashKey !== undefined || !this.fromConfiguration ? this.options.hashKey : this.ConfiguredHashSecret;
-  }
-
-  private configurationContainer(): IContainer {
-    if (!this.Container) throw new InvalidOperation('DbAuthnThrottle: built without params and not by DI, so it has no configuration');
-    return this.Container;
-  }
-
-  private async load(): Promise<void> {
-    if (this.fromConfiguration) {
-      // A @Config read needs the container's Configuration resolved.
-      await this.configurationContainer().resolve(Configuration);
-      this.loadedParams = this.fixedParams ?? this.snapshotConfigured();
-      const secret = this.hashSecret();
-      this.hmacKey = hashKeyOf(secret);
-      if (!isNonEmptyString(secret)) {
-        this.Log.warnOnce('random-hash-key','DbAuthnThrottle: authn.audit.hashKey.secret is not set, so throttle rows are keyed with a random key of this process: their counts end with the process and are not shared with other instances');
-      }
-    }
+  /** The secret the rows are keyed with, undefined when there is none. */
+  private hashSecret(): string | undefined {
+    const secret = this.options.hashKey !== undefined || this.fixedParams ? this.options.hashKey : this.ConfiguredHashSecret;
+    return isNonEmptyString(secret) ? secret : undefined;
   }
 }
 
@@ -197,8 +147,4 @@ function checkKey(key: ThrottleKey): void {
   if (typeof key?.value !== 'string') {
     throw new InvalidArgument(`DbAuthnThrottle: the value of a ${JSON.stringify(String(key?.kind))} key must be a string`);
   }
-}
-
-function hashKeyOf(secret: unknown): Buffer {
-  return isNonEmptyString(secret) ? Buffer.from(secret, 'utf8') : (processKey ??= randomBytes(32));
 }

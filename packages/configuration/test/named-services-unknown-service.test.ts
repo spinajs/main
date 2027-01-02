@@ -50,7 +50,7 @@ describe('config-listed services with an unknown service', () => {
     const error = await rejectionOf(c);
 
     expect(error).to.be.instanceOf(ServiceNotFound);
-    expect((error as Error).message).to.equal('http.guards entry "basic": no Guard is registered as service "BasicGuard" (registered: "TokenGuard", "SessionGuard")');
+    expect((error as Error).message).to.equal('http.guards entry "basic": no Guard is registered as service "BasicGuard" (registered: "TokenGuard", "SessionGuard"); set its service to one of these');
   });
 
   it('says none when no service of the type is registered', async () => {

@@ -72,7 +72,7 @@ export async function disconnect(provider: string, subject: string): Promise<boo
 
 - `POST /auth/oidc/google/link` needs the active session that `authn-http` restored. It builds a flow in `link` mode that carries a hash of the session id, and redirects to the provider.
 - The callback arrives cross-site, so the `SameSite=Strict` session cookie is missing. The route answers one same-site page that reloads the callback with `bounce=1`; the second request carries the cookie.
-- `OidcStrategy.verifyLink()` checks that the flow belongs to this session and runs every check of a login (state, code exchange, ID token, mapping). No linking switch applies: the user proved control of both accounts.
+- `OidcLogin` checks that the flow belongs to this session, and `OidcProvider.complete()` runs every check of a login (state, code exchange, ID token, mapping). No linking switch applies: the user proved control of both accounts.
 - `AccountLinkService.link()` refuses a stale session, an impersonation, and a subject already linked to another identity. A refusal is the usual failure answer, with the reason in the audit only.
 - `DELETE` goes through `AccountLinkService.unlink()`, which never removes the last usable credential: a user without a password, a key or another link keeps their only provider.
 

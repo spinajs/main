@@ -3,7 +3,7 @@
  * process with the configuration as JSON; prints what the scan registered and what `GET /auth/oidc/corp` answers.
  */
 import { readdirSync } from 'node:fs';
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 
 import type { OidcRequest } from '../../src/login.js';
@@ -15,10 +15,10 @@ const app = await createTestApp({ bootstrap: false, env: 'development', config: 
 for (const file of readdirSync(CONTROLLERS).filter((f) => f.endsWith('.ts'))) await import(new URL(file, CONTROLLERS).href);
 
 const { AuthnLogoutExtension } = await import('@spinajs/authn-http');
-const registered = [...namesOf(Bootstrapper), ...namesOf(AuthnLogoutExtension)];
+const { AuthenticationStrategy, AuthnService, SessionIssuer } = await import('@spinajs/authn/contracts');
+const registered = [...namesOf(AuthenticationStrategy), ...namesOf(AuthnLogoutExtension)];
 
 const { AccountLinkService } = await import('@spinajs/authn');
-const { AuthnService, SessionIssuer } = await import('@spinajs/authn/contracts');
 for (const type of [AccountLinkService, AuthnService, SessionIssuer]) DI.register(() => ({})).as(type);
 
 const { OidcController } = await import('../../src/controllers/OidcController.js');
