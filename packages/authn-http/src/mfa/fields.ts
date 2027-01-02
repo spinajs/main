@@ -5,23 +5,25 @@ import { FreshAuthCheck } from '@spinajs/authn';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
+import { authnFailed } from '../policies/v3/errors.js';
 import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
 
 // The re-authentication and the answers of the 3.0 MFA enrolment routes. No answer but the one that hands it out, no error message
 // and no event carries a provisioning URI, a recovery code or a password.
 
 /**
- * The inline re-authentication of an MFA route: no credentials without `reauthPassword` or for a pending session
- * (TotpService then needs a fresh session), the password credentials of the session's identity, or the login failure
- * answer for a password that can never verify. The DTO took the field off the request, as FreshAuth does, and TotpService
- * verifies the credentials only when an active session is not fresh: one check, counted in the reauth throttle.
+ * The inline re-authentication of an MFA route: no credentials without `password` or for a pending session
+ * (TotpService then needs a fresh session), the password credentials of the session's identity, or the login failure for a
+ * password that can never verify. TotpService verifies the credentials only when an active session is not fresh: one check,
+ * counted in the reauth throttle.
  */
-export async function reauthOf(container: IContainer, ctx: AuthnContext, session: Session, password: unknown): Promise<{ credentials?: Credentials } | { answer: Response }> {
-  if (typeof password !== 'string' || password === '') return {};
+export async function reauthOf(container: IContainer, ctx: AuthnContext, session: Session, password: unknown): Promise<Credentials | undefined> {
+  if (typeof password !== 'string' || password === '') return undefined;
   // An over-long password is a failed attempt even for a pending session.
-  if (password.length <= PASSWORD_HARD_CAP && session.handle.state !== 'active') return {};
+  if (password.length <= PASSWORD_HARD_CAP && session.handle.state !== 'active') return undefined;
   const credentials = await (await container.resolve(FreshAuthCheck)).passwordCredentials(session, password, ctx);
-  return credentials ? { credentials } : { answer: authnFailureResponse() };
+  if (!credentials) throw authnFailed();
+  return credentials;
 }
 
 export type TotpRefusal = 'no_session' | 'not_fresh' | 'enrolled' | 'not_begun' | 'not_enrolled' | 'invalid_code' | 'throttled';

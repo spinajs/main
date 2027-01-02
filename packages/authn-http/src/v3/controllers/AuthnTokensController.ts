@@ -1,11 +1,10 @@
 import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
+import { ActiveSession, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import {
   invalidExpiry,
   invalidGrace,
@@ -24,7 +23,6 @@ import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, badRequest, refusedByHook } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -89,9 +87,7 @@ export class AuthnTokensController extends BaseController {
   @AuthnSessionRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
-  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
-    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
+  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const parsed = tokenRequestOf(body);
     if ('answer' in parsed) return parsed.answer;
 
@@ -147,11 +143,8 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))
   // The body last: route args are extracted from the last parameter on, so the body is checked before the id, as before.
-  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
-    const input = body as AuthnTokenRotateBody | null;
-    const fresh = await freshAuthOrAnswer(this._container, client, ctx, input?.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
-    const grace = input?.graceSeconds;
+  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
+    const grace = (body as AuthnTokenRotateBody | null)?.graceSeconds;
 
     let result: Awaited<ReturnType<TokenService['rotate']>>;
     try {

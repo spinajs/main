@@ -39,8 +39,9 @@ export function takeReauthPassword(req: Request): unknown {
  * information); 403 for a per-request principal, an impersonation (never fresh) or a stale session without a password.
  * Under authn.freshAuth.requireMfa an identity enrolled in an MFA step gets 403 `fresh_mfa_required` first, unless it
  * answered a step within the same age.
- * Routes that take the password in their own body (role switch, impersonation) call it with that password. Answers the
- * credentials it verified, or null when the session was fresh without them.
+ * For an application's action that takes the password in its own body, behind policies that may refuse the caller; otherwise
+ * use `@Policy(FreshAuth)`. The actions of this package take `@FreshCredentials()`. Answers the credentials it verified, or
+ * null when the session was fresh without them.
  */
 export async function assertFreshAuth(container: IContainer, req: Request, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
   const client = clientOf(req);
@@ -59,16 +60,7 @@ function ownSessionOf(client: AuthnClientContext): { authn: AuthnFacts; session:
 
 const freshMfaRequired = () => refused('fresh_mfa_required', 'this route needs the second factor again');
 
-/**
- * 403 `fresh_mfa_required` when the session's identity is enrolled in an MFA step and answered none within
- * authn.freshAuth.maxAgeSeconds, whatever authn.freshAuth.requireMfa says: for a route that gives out a second factor or
- * takes one away. An identity enrolled in no step passes.
- */
-export async function assertRequiredMfa(container: IContainer, session: Session): Promise<void> {
-  if (await (await container.resolve(FreshAuthCheck)).lacksRecentMfa(session.identity, session.facts, new Date())) throw freshMfaRequired();
-}
-
-/** assertFreshAuth for the caller of a route handler. */
+/** assertFreshAuth within a request that has its context already. */
 export async function freshAuthOf(container: IContainer, client: AuthnClientContext, request: AuthnContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
   const { session } = ownSessionOf(client);
   // The time of the request: with a later one the audit puts the action before the password that allowed it, and the
@@ -81,9 +73,9 @@ export async function freshAuthOf(container: IContainer, client: AuthnClientCont
 }
 
 /**
- * freshAuthOf for a route handler, `password` taken from its body DTO: a failed re-authentication becomes the login
- * failure answer, since the thrown error's body carries a stack outside production. In the handler, not as a FreshAuth
- * policy: http runs every policy of a route at once, so the policy would verify a password while a gate answers 404.
+ * freshAuthOf for the role switch, which knows only in its action whether the role asks for a password; every other route
+ * takes `@FreshCredentials()`. A failed re-authentication becomes the login failure answer, since the thrown error's body
+ * carries a stack outside production.
  */
 export async function freshAuthOrAnswer(container: IContainer, client: AuthnClientContext, ctx: AuthnContext, password: unknown): Promise<{ credentials: Credentials | null } | { answer: Unauthorized }> {
   try {
