@@ -2,7 +2,7 @@
 
 Server-side sessions for SpinaJS authentication. `DefaultSessionIssuer` implements the `SessionIssuer` contract of `@spinajs/authn`: it issues, restores, rotates, elevates and revokes sessions, and keeps them in a `SessionProvider` store chosen by config.
 
-It does **not** authenticate anyone: `AuthnService` in `@spinajs/authn` decides when a session is issued. It does **not** read or set cookies on a request: `@spinajs/authn-http` does, with the cookie builders of this package. There is no JWT or other self-contained session format: the cookie carries an opaque random id, and all session state lives in the store.
+It does **not** authenticate anyone: `AuthnService` in `@spinajs/authn` decides when a session is issued. It does **not** read or set cookies on a request: `@spinajs/authn-http` does, from the `authn.session.cookie` keys of this package. There is no JWT or other self-contained session format: the cookie carries an opaque random id, and all session state lives in the store.
 
 ## Install
 
