@@ -1173,7 +1173,7 @@ export class FrameworkConfiguration extends Configuration {
 
   private failureOf(s: IConfigurationSchema, errors: ErrorObject[]): { errors: ErrorObject[]; violations: ConfigurationViolation[] } {
     const schema = schemaNameOf(s);
-    let violations = toViolations(s.$configurationModule, schema, errors);
+    let violations = toViolations(s.$configurationModule, schema, errors, s);
     if (violations.length === 0) {
       // An invalid configuration must never pass, whatever shape Ajv reported.
       violations = errors.map((e) => ({ path: [s.$configurationModule, ...segmentsOf(e.instancePath)].join('.'), schema, message: e.message ?? e.keyword }));
