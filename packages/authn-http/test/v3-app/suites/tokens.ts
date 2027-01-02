@@ -519,7 +519,6 @@ export function tokenRoutesSuite(): void {
       const first = isoIn(20 * MINUTE);
       const withOffset = new Date(Date.parse(first) + 330 * MINUTE).toISOString().replace('Z', '456789+05:30');
       expect(seconds(body<{ Token: Entry }>(await patch(c, Token.Uuid, { expiresAt: withOffset })).Token.ExpiresAt), withOffset).to.eq(seconds(first));
-      h.events!.clear();
       const res = await patch(c, Token.Uuid, { name: 'renamed', roles: ['viewer'], expiresAt: shorter });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
@@ -528,7 +527,7 @@ export function tokenRoutesSuite(): void {
       expect(updated).to.deep.include({ Uuid: Token.Uuid, Name: 'renamed', Roles: ['viewer'] });
       expect((await principalOf(Plaintext))?.ceiling?.roles, 'a cached validation sees it').to.deep.eq(['viewer']);
       expect(body<Entry[]>(await list(c)).map((e) => [e.Uuid, e.Name, e.Roles])).to.deep.eq([[Token.Uuid, 'renamed', ['viewer']]]);
-      expect(tokenEvents('token.update').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
+      expect(tokenEvents('token.update').map((e) => e.identity?.id)).to.deep.eq([u.ref.id, u.ref.id]);
 
       expectBadRequest(await patch(c, Token.Uuid, { roles: ['viewer', 'editor'] }), 'invalid_scope');
       expectBadRequest(await patch(c, Token.Uuid, { expiresAt: isoIn(2 * DAY) }), 'invalid_expiry');

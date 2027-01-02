@@ -195,9 +195,10 @@ describe('impersonation', function () {
       const c = await loggedInAal2(admin);
       resetRecorders();
       // Every read of the clock is later than the one before.
-      const clock = sinon.useFakeTimers({ now: Date.now() + 301_000, toFake: ['Date'] });
-      let time = clock.now;
-      Object.defineProperty(clock, 'now', { get: () => (time += 10) });
+      let time = Date.now() + STALE_MS;
+      clock.uninstall();
+      const running = sinon.useFakeTimers({ now: time, toFake: ['Date'] });
+      Object.defineProperty(running, 'now', { get: () => (time += 10) });
       // As the gates of DbAuthnThrottle, which refuse until the time of the attempt before.
       let allowedAt = 0;
       const gate = sinon.stub(throttle, 'attempt').callsFake(async (_keys, _flow, ctx) => {
@@ -211,7 +212,7 @@ describe('impersonation', function () {
         expect(gate.callCount, 'the route, then the service').to.eq(2);
       } finally {
         gate.restore();
-        clock.restore();
+        running.restore();
       }
       const at = (type: string) => events.ofType(type as 'reauth').map((e) => e.at.getTime());
       expect(at('reauth')).to.have.length(2);
