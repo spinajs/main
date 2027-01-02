@@ -81,6 +81,11 @@ export abstract class Configuration extends AsyncService {
    */
   public abstract merge(path: string[] | string, value: unknown): void;
 
+  /** Whether a config file of the application sets `path`, also when a later source, `set()` or `merge()` replaced the value. */
+  public isSetByFile(_path: string[] | string): boolean {
+    return false;
+  }
+
   /** Whether a read of `path` can answer differently in a configuration branch. */
   public isBranched(_path: string[] | string): boolean {
     return false;
@@ -89,6 +94,14 @@ export abstract class Configuration extends AsyncService {
   /** The configuration branches the current unit of work reads, the weakest first. */
   public activeBranches(): readonly string[] {
     return [];
+  }
+
+  /**
+   * Runs `fn` as if no branch were active: every configuration read inside it, also after an `await`, answers the shared
+   * value. For a value that serves every unit of work, such as one a service keeps.
+   */
+  public withoutBranches<T>(fn: () => T): T {
+    return fn();
   }
 
   /** Sets one value of a branch without a reload; false when this configuration keeps no branches. */
@@ -141,6 +154,8 @@ export abstract class ConfigurationSource {
 export interface IConfigEntryOptions {
   defaultValue?: unknown;
   required?: boolean;
+  /** `false`: the property answers the shared value in every configuration branch, see {@link Configuration.withoutBranches}. */
+  branches?: false;
 }
 
 /** Plain config objects that are package defaults: they lead the package layer, below the app's files and `onLoad()`; resolve as `Array.ofType(CONFIGURATION_SOURCES.key)`. */

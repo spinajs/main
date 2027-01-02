@@ -64,6 +64,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 | `http.static.order` | `number` | `4.5` | any finite number | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
 | `http.shutdownTimeout` | `number` | `10000` | milliseconds | Grace period for in-flight requests on `stop()`. |
 | `http.etag` | `'express' \| 'weak' \| 'strong' \| false` | `'express'` | | The `ETag` Express puts on replies, files and static files; see [ETag and 304](10-responses.md#etag-and-304). |
+| `http.export.maxRows` | `number` | `10000` | integer, at least 1 | Most rows one export of a route with `@ExportRequest()` may hold, unless the route sets its own. The handler gets it and refuses a larger export; see [Exports through `Accept`](10-responses.md#exports-through-accept). |
 | `http.AcceptHeaders` | `HttpAcceptHeaders` | `1 \| 2` (JSON and HTML) | bit flags `JSON` 1, `HTML` 2, `XML` 4 | Formats the response negotiation offers; see [Responses](10-responses.md#content-negotiation). |
 | `http.FatalTemplate` | `string` | built-in "HTTP 500" page | HTML with an optional `{ticket}` | Page sent when even the error page fails to render. |
 | `http.controllers.route.prefix` | `string` | `''` | path without slashes at the ends | Prefix for every controller route; see [Controllers and routing](02-controllers-and-routing.md#path-rules). |
@@ -104,6 +105,8 @@ The parsers are [server middlewares](15-server-middlewares.md) mounted through `
 | `TextBodyParser` | 3.5 | `text` | types `application/xml`, `text/xml`, `application/*+xml`, `limit: '5mb'` | feeds [`@FromXml()`](04-route-arguments.md) |
 
 Each key takes `enabled` (default `true`; `false` mounts nothing) and the options of `express.json()`, `express.urlencoded()`, `express.text()` or `cookie-parser`; your keys merge over the defaults. Their types are `JsonBodyParserOptions`, `UrlencodedBodyParserOptions`, `TextBodyParserOptions` and `CookieParserOptions`. A parser limit answers 413 with `EntityTooLargeException`, as `http.bodyLimits` does. A server middleware below Order 3.5 sees no `req.body`; one below 0.5 sees no `req.cookies`.
+
+The JSON parser answers 400 to a body with an own key `__proto__` at any depth, also under an `http.bodyLimits` path. An `express.json()` of your own in `http.middlewares` does not check it.
 
 An `http.middlewares` list that holds `express.json()`, `express.urlencoded()`, `express.text()`, `cookieParser(...)` or `configuredCookieParser` keeps parsing with them: the matching built-in recognises that handler (express's and cookie-parser's own handlers, also inside a nested array, and the tagged `configuredCookieParser`; not a parser wrapped in a function of yours, nor a function of yours that only shares the name), is not mounted, and logs one warning. The other built-ins stay on: a list holding only `express.json()` also gets the form, XML-text and cookie parsers; switch off the ones you do not want with `enabled: false`. Such a list parses before every server middleware, so its failures get no request id or CORS headers. Move the options to `http.bodyParsers` and drop the handlers.
 

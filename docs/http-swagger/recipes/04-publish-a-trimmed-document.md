@@ -1,6 +1,6 @@
 # Publish a trimmed API document and export it
 
-Serve one document per deployment: the release version, the deployment's own URL, and no internal routes. Do it once per build in a `SwaggerService` subclass, so Swagger UI, `/docs/swagger.json` and an exported file for client generators all show the same thing.
+Serve one document per deployment: the release version, the deployment's own URL, and no internal routes. Do it once per build in a `SwaggerService` subclass, so Swagger UI, `/docs/swagger.json` and an exported file for client generators all show the same routes.
 
 ## When to use
 
@@ -77,7 +77,7 @@ curl -i localhost:3000/api/docs/swagger.json   # started without PUBLISH_API_DOC
 ## How it works
 
 - `SwaggerController` injects `SwaggerService` by type with `@Autoinject()`. `DI.register(PublicSwaggerService).as(SwaggerService)` makes that resolve to your subclass, a singleton like the original.
-- `getSpec()` calls `buildSpec()` once, caches what it returns, and serves that object to every request until `invalidate()` runs.
+- `getSpec()` calls `buildSpec()` once, and caches what it returns until `invalidate()` runs. A signed-in caller gets that document, anyone else a copy [without access details](../05-policies-and-access.md#who-sees-access-details).
 - `buildSpec()` does not read `IsEnabled`, so the export in step 2 works when the docs routes are switched off, and it applies the same trimming.
 - The override also covers manifest mode: there `super.buildSpec()` returns the `@spinajs/openapi` document, and the edits apply to it.
 
@@ -86,13 +86,13 @@ Details: [Swagger service](../06-swagger-service.md).
 ## Variations
 
 - **Leave out whole controllers.** Subclass `OpenApiBuilder`, skip a controller in `addController()` (for example by `entry.classTags`), decorate it `@NewInstance()` and register it with `DI.register(...).as(OpenApiBuilder)`. A skipped controller registers no schemas, so `components.schemas` keeps none of its types ([OpenApiBuilder: custom implementation](../07-openapi-builder.md#openapibuilder-custom-implementation)).
-- **A second document next to the full one.** Add a controller under another `@BasePath` that injects `SwaggerService`, copies `getSpec()` and keeps only the operations for one audience; it shares the cached build ([Docs controller: custom implementation](../01-spec-and-ui-endpoints.md#docs-controller-custom-implementation)).
+- **A second document next to the full one.** Add a controller under another `@BasePath` that injects `SwaggerService`, copies `specFor('anonymous')` and keeps only the operations for one audience; it shares the cached build ([Docs controller: custom implementation](../01-spec-and-ui-endpoints.md#docs-controller-custom-implementation)). Copy `getSpec()` only where every caller is signed in: it names the permissions of every route.
 - **A file without booting the app.** `spinajs build` and `spinajs generate:openapi --out openapi.json` of [`@spinajs/openapi`](../../openapi/README.md) write an OpenAPI 3.1 document from `app.manifest.json`. Commit it and let CI diff it ([A CI recipe](../../manifest/diff-and-ci.md#a-ci-recipe)). The command passes no security schemes.
 - **Controllers added at run time.** After `Controllers.add()`, call `invalidate()` on `SwaggerService`; the next request builds the document again ([Swagger service](../06-swagger-service.md#document-a-controller-registered-at-runtime)).
 
 ## Pitfalls
 
-- Editing the object `getSpec()` returns changes what every later request gets. Change the document in `buildSpec()`, or copy it first.
+- Editing the object `getSpec()` returns changes what later requests get. Change the document in `buildSpec()`, or copy it first.
 - Register the subclass before `Controllers` is resolved. `@Autoinject()` fills `SwaggerController` when the controller is created, so a registration made after that is not used by it.
 - Deleting paths leaves their schemas in `components.schemas` and their shared responses in `components.responses`. Skip whole controllers in an `OpenApiBuilder` subclass when the schemas must go too.
 - An `OpenApiBuilder` subclass is not used in manifest mode, and without `@NewInstance()` it keeps the document of its first build.

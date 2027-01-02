@@ -6,7 +6,6 @@ import { DecisionLogTap, DecisionReplay, TRUE } from '@spinajs/authz';
 import type { DecisionRecord, PolicyHashSource, Principal, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { PolicyIR } from '@spinajs/authz-ir';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { DbScopeAttributeStore, SCOPE_ATTRIBUTE_TABLE, ScopeAttributeRecord, attributeChangeKey, scopeAttributeId } from '@spinajs/authz-orm/scope-attributes';
 import { DI } from '@spinajs/di';
@@ -17,6 +16,7 @@ import { useTestApp } from '@spinajs/testing';
 
 import { ScopeAttributeRowContributor } from '../../src/index.js';
 import { TEST_CONFIG, driverOf } from '../support/db.js';
+import { logDecisions } from '../support/log-decisions.js';
 
 const U1: Principal = { type: 'user', id: 'u1', authenticated: true, source: 'test', attributes: {} };
 const ALICE = { type: 'user', id: 'alice' };
@@ -71,9 +71,8 @@ async function decide(ir: PolicyIR, scope: ResourceRef): Promise<string> {
   const node = await store.get(scope);
   const records: DecisionRecord[] = [];
   const errors: unknown[] = [];
-  const sink = new DbDecisionLog({ error: (e: unknown) => void errors.push(e) });
   const policy: PolicyHashSource = { policyHash: () => policyHash(ir) };
-  const tap = new DecisionLogTap({ domain: 'root', sink: { write: (r) => (records.push(...r), sink.write(r)) }, mode: 'all', allowSampleRate: 1, captureInputs: true, batch: { size: 1, flushMs: 1000 }, policy, log: { error: () => undefined } });
+  const tap = new DecisionLogTap({ domain: 'root', sink: { write: (r) => (records.push(...r), logDecisions(r)) }, mode: 'all', allowSampleRate: 1, captureInputs: true, batch: { size: 1, flushMs: 1000 }, policy, log: { error: (e: unknown) => void errors.push(e) } });
   const decision = { allowed: true, permission: 'doc:read', resource: D1, principal: { type: 'user', id: 'u1' }, residual: TRUE, fields: { read: [], write: [] }, roles: {}, domain: 'root' };
   tap.onDecision({ principal: U1, permission: 'doc:read', resource: D1, env: {} }, decision, { env: {}, attributes: [{ ref: scope, path: '', value: node }], relations: [], modelVersions: {} }, { cached: false, durationMs: 3 });
   await tap.flush();

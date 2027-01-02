@@ -36,6 +36,7 @@ export class SetsExtension implements RbacExtension {
       for (const { setKey, expiresAt } of found) {
         const set = parseSetKey(setKey);
         if (!set) throw new Error(`rbac: the membership store returned ${JSON.stringify(setKey)}, which is no set key`);
+        if (!joinable(input.roles, set.set)) continue;
         const key = subjectKey(set);
         if (!baseKeys.has(key) && !memberships.has(key)) nested.set(key, Object.freeze({ subject: set, ...(expiresAt ? { expiresAt } : {}) }));
       }

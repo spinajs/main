@@ -4,12 +4,13 @@ import { BadRequestResponse, BaseController, BasePath, Body, Get, Ok, Policy, Po
 import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
+import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, RoleSourceRegistered } from '../index.js';
@@ -18,7 +19,7 @@ import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { answerFor, contextOf, onLiveSession, publishAuthnEvent } from '../routes.js';
+import { answerFor, contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
@@ -69,7 +70,7 @@ export class AuthnActiveRoleController extends BaseController {
    * @returns {AuthnRoleSwitchAnswer} The principal summary narrowed to the role
    * @response 400 {AuthnError} invalid_role
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
-   * @response 403 {AuthnError} role_not_held, fresh_auth_required, session_required, impersonating, or action_refused when an `authn.role.switch` hook refuses
+   * @response 403 {AuthnError} role_not_held, fresh_auth_required, fresh_mfa_required, session_required, impersonating, or action_refused when an `authn.role.switch` hook refuses
    * @security cookieAuth
    */
   @Post('active-role')
@@ -91,10 +92,9 @@ export class AuthnActiveRoleController extends BaseController {
     let rotated: SessionHandle | undefined;
     let principal: Principal;
     try {
-      principal = await runHookedAction(
-        this.Hooks,
+      principal = await this.Hooks.run(
         'authn.role.switch',
-        { session, role, ctx: contextOf(client, 'request', session.handle) },
+        { session: { ...session }, role, ctx: contextOf(client, 'request', session.handle) },
         async () => {
           const next = await onLiveSession(() => sessions.rotate(session.handle));
           rotated = next;

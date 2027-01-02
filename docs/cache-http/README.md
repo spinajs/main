@@ -211,9 +211,9 @@ The reply is stored after it was sent. It keeps its `Content-Type`, `Location`, 
 set, only those that describe the body (`Content-Language`, `Content-Disposition`, `Last-Modified`, `Link`,
 `Cache-Control`, `Expires`, `Vary`), on every scope: a route's `X-Request-Id`, CSRF token or rate-limit value belongs to
 one request or session, and one principal has many. A header like that is set by a middleware, which sets it again on
-a hit. Any other header the route sets itself is missing on a hit, also per principal: a total count such as
-`X-Total-Count` (the admin user list of `@spinajs/users-http` sends one) belongs in the body, or the route is not
-cached; a client that pages by that header breaks on its second request. A download keeps its filename
+a hit. Any other header the route sets itself is missing on a hit, also per principal. That includes `X-Total-Count` and
+`Content-Range` of a [list reply](../http/10-responses.md#list-replies): do not cache a route whose clients read them, as
+one that pages by the total breaks on its second request. The `Link` of a list reply is kept. A download keeps its filename
 (`Content-Disposition`) and a route's `Cache-Control: public, max-age=120` stays. A value read back from the store is checked
 before it is sent: a corrupt entry, or one an older version or another application wrote, is a miss and the route
 runs.

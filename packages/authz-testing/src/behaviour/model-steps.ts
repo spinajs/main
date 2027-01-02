@@ -6,7 +6,7 @@ import type { TestAdminCommand, TestAdminQuery, TestAssignment } from '../model-
 
 import { FakeScopeResolver } from '../fakes/index.js';
 import { assertDecision } from './expect.js';
-import type { HarnessSession, StepContext } from './harness.js';
+import type { StepContext } from './harness.js';
 import { laneHandle } from './lane.js';
 import type { DecisionExpectation, DoStep, Who } from './types.js';
 
@@ -90,16 +90,8 @@ declare module './harness.js' {
   }
 }
 
-const VARS = new WeakMap<HarnessSession, Map<string, unknown>>();
-
-function vars(ctx: StepContext): Map<string, unknown> {
-  let m = VARS.get(ctx.session);
-  if (!m) VARS.set(ctx.session, (m = new Map()));
-  return m;
-}
-
 function saved(ctx: StepContext, name: string): readonly AuthzCommandResult[] {
-  const v = vars(ctx).get(name);
+  const v = ctx.vars.get(`saved:${name}`);
   assert.ok(Array.isArray(v), `no results saved as "${name}" by an earlier step`);
   return v as readonly AuthzCommandResult[];
 }
@@ -171,7 +163,7 @@ export function exec(as: Who | undefined, commands: readonly TestAdminCommand[] 
       const list = typeof commands === 'function' ? commands((n) => saved(ctx, n)) : commands;
       const results = await execute(ctx, via, as === undefined ? undefined : ctx.principal(as), list, options);
       checkOutcome(results, list, outcome, 'execute');
-      if (save) vars(ctx).set(save, results);
+      if (save) ctx.vars.set(`saved:${save}`, results);
       if (sameAs) assert.deepEqual(results, saved(ctx, sameAs), `the retried batch answers like the first (${sameAs})`);
     },
   };
@@ -286,7 +278,7 @@ export function mark(name: string): DoStep {
   return {
     note: `mark ${name}`,
     do: (ctx) => {
-      vars(ctx).set(`mark:${name}`, { published: ctx.session.bus?.published?.length ?? 0, audit: ctx.session.audit?.entries.length ?? 0, events: ctx.session.lane?.adminEvents?.events.length ?? 0 });
+      ctx.vars.set(`mark:${name}`, { published: ctx.session.bus?.published?.length ?? 0, audit: ctx.session.audit?.entries.length ?? 0, events: ctx.session.lane?.adminEvents?.events.length ?? 0 });
     },
   };
 }
@@ -305,7 +297,7 @@ export function since(name: string, e: SinceExpectation): DoStep {
   return {
     note: `since ${name}`,
     do: (ctx) => {
-      const m = vars(ctx).get(`mark:${name}`) as { published: number; audit: number; events: number } | undefined;
+      const m = ctx.vars.get(`mark:${name}`) as { published: number; audit: number; events: number } | undefined;
       assert.ok(m, `no mark ${name}`);
       if (e.published !== undefined) {
         const published = ctx.session.bus?.published;
@@ -338,7 +330,7 @@ export function eventSince(name: string, e: EventExpectation): DoStep {
   return {
     note: `event ${e.type} since ${name}`,
     do: (ctx) => {
-      const m = vars(ctx).get(`mark:${name}`) as { events: number } | undefined;
+      const m = ctx.vars.get(`mark:${name}`) as { events: number } | undefined;
       assert.ok(m, `no mark ${name}`);
       const events = laneHandle(ctx, 'adminEvents').events.slice(m.events);
       const actor = e.actor === undefined ? undefined : ctx.principal(e.actor);

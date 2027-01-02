@@ -1,8 +1,6 @@
-/** Rule shapes for the DbRuleStore tests: the kit's rule sets of B06.rules and design §8.5. */
-import { GLOBAL } from '@spinajs/authz';
+/** Rule shapes for the DbRuleStore tests: one or more per rule kind, and design §8.5. */
 import type { ResourceRef } from '@spinajs/authz';
 import type { RuleDef } from '../../src/contracts.js';
-import { BEHAVIOUR_FIXTURES, mergeFixtures } from '@spinajs/authz-testing';
 
 import type { LadderDef } from '../../src/index.js';
 
@@ -10,13 +8,8 @@ export type Rule = Omit<RuleDef, 'source'>;
 
 export const O1: ResourceRef = { type: 'org', id: 'o1' };
 export const P1: ResourceRef = { type: 'project', id: 'p1' };
+const P2: ResourceRef = { type: 'project', id: 'p2' };
 export const F1: ResourceRef = { type: 'file', id: 'f1' };
-
-/** The ladders of the kit's rule worlds. */
-export const KIT_LADDERS: LadderDef[] = [
-  { name: 'project', roles: ['viewer', 'commenter', 'editor', 'maintainer'] },
-  { name: 'org', roles: ['org.guest', 'org.member'] },
-];
 
 /** Design §8.5. */
 export const CANVAS_LADDERS: LadderDef[] = [
@@ -24,21 +17,20 @@ export const CANVAS_LADDERS: LadderDef[] = [
   { name: 'org', roles: ['org.file_guest', 'org.guest', 'org.member', 'org.admin', 'org.owner'] },
 ];
 
-/**
- * The B06.rules cases (the kit's `RULE_SETS` without conditions) with their world's ladders, each rule
- * as `asDbRule` writes it: GLOBAL moves to o1. Read from `BEHAVIOUR_FIXTURES`, since the kit root does
- * not export `rule-worlds`.
- */
-export function kitRuleSets(): { name: string; rules: Rule[]; ladders: LadderDef[] }[] {
-  const part = mergeFixtures(BEHAVIOUR_FIXTURES)
-    .get('B06')!
-    .parts.find((p) => p.name === 'rules')!;
-  return part.cases.map((c) => ({
-    name: c.name,
-    rules: (c.world!.rbac!.rules ?? []).map(({ source: _source, ...r }) => (r.scope.type === GLOBAL.type ? { ...r, scope: O1 } : r)),
-    ladders: (c.world!.rbac!.ladders ?? []) as LadderDef[],
-  }));
-}
+/** Every rule kind, in each of its shapes. */
+export const RULE_KINDS: Rule[] = [
+  { id: 'restrict-p1', kind: 'restrict', scope: P1, allow: [{ type: 'user', id: 'bob' }] },
+  { id: 'restrict-f2', kind: 'restrict', scope: { type: 'file', id: 'f2' }, allow: [] },
+  { id: 'cap-o1', kind: 'cap', scope: O1, ladder: 'project', maxRole: 'viewer' },
+  { id: 'cap-ref', kind: 'cap', scope: O1, ladder: 'project', maxRole: { ref: 'scope.org.policies.max_role' } },
+  { id: 'strip-p1', kind: 'cap', scope: P1, stripTags: true },
+  { id: 'drop-p2', kind: 'cap', scope: P2, ladder: 'project', maxRole: null },
+  { id: 'cap-services', kind: 'cap', scope: O1, ladder: 'project', maxRole: 'viewer', subjects: { principalTypes: ['service'] } },
+  { id: 'cap-externals', kind: 'cap', scope: O1, ladder: 'project', maxRole: 'commenter', subjects: { principalTypes: ['user'], rank: { ladder: 'org', at: 'org', lt: 'org.member' } } },
+  { id: 'thr-p2', kind: 'threshold', scope: P2, permissions: ['file:edit'], minRole: 'maintainer', reason: { code: 'policy' } },
+  { id: 'thr-ref', kind: 'threshold', scope: O1, permissions: ['file:read', 'file:repo'], minRole: { ref: 'scope.org.policies.min_role' }, reason: { code: 'policy' } },
+  { id: 'thr-members', kind: 'threshold', scope: O1, permissions: ['*'], ladder: 'org', at: 'org', minRole: 'org.member', reason: { code: 'members_only' } },
+];
 
 /** Design §8.5: the config rules, moved to org o1 as DB rows, and the data rows (file restriction, branch rules). */
 export const CANVAS_RULES: Rule[] = [

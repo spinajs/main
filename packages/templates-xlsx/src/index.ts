@@ -4,6 +4,8 @@ import { Injectable } from '@spinajs/di';
 import { Renderer } from 'xlsx-renderer';
 import * as fs from 'fs';
 
+export * from './tabular.js';
+
 @Injectable(TemplateRenderer)
 export class XlsxRenderer extends TemplateRenderer {
   public get Type() {

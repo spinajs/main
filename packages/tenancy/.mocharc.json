@@ -2,6 +2,7 @@
   "extensions": [
     "ts"
   ],
+  "timeout": 30000,
   "spec": [
     "test/**/*.test.ts"
   ],

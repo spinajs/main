@@ -9,13 +9,14 @@ import chaiHttp from 'chai-http';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { FrameworkConfiguration } from '@spinajs/configuration';
-import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
+import { BaseController, Controllers, HttpServer } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { testHost } from '@spinajs/authz-testing';
 import { finishContractTesting, installContractTesting, manifestOfFragments } from '@spinajs/testing';
 import type { ContractTestingHandle } from '@spinajs/testing';
 
-import { PrincipalMiddleware } from '@spinajs/authz-http';
+import '@spinajs/authz-http';
+import '@spinajs/authz-http/authn';
 
 chai.use(chaiHttp);
 
@@ -48,7 +49,7 @@ const FRAGMENT = fileURLToPath(new URL('../../lib/manifest.fragment.json', impor
 
 let contract: ContractTestingHandle | undefined;
 
-let app: { server: HttpServer; controllers: Class<BaseController>[]; port: number } | undefined;
+let running: HttpServer | undefined;
 
 /**
  * Boots an http server on a free port over testHost's in-memory configuration (so `hostHarness`
@@ -56,18 +57,17 @@ let app: { server: HttpServer; controllers: Class<BaseController>[]; port: numbe
  * this app only. Pair with `stopApp()` in an `after` hook.
  */
 export async function startApp(opts: { controllers?: Class<BaseController>[]; config?: Readonly<Record<string, unknown>> } = {}): Promise<TestApp> {
-  if (app) throw new Error('startApp: an app is already running; call stopApp() first');
+  if (running) throw new Error('startApp: an app is already running; call stopApp() first');
+
+  // First: stopApp() takes back all that root gets from here on.
+  const cfg = await testHost.installHost();
 
   for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
     await b.bootstrap();
   }
 
   const defaults = (await DI.resolve(DefaultsConfiguration)) as DefaultsConfiguration;
-  const seeded = plain(defaults.RootConfig) as Record<string, unknown>;
-  DI.uncache(DefaultsConfiguration);
-
-  const cfg = await testHost.installHost();
-  cfg.set([], seeded);
+  cfg.set([], plain(defaults.RootConfig));
   cfg.set(['http', 'port'], 0);
   contract = await installContractTesting({ manifest: await manifestOfFragments([FRAGMENT]) });
   contract.register(DI.RootContainer);
@@ -78,9 +78,7 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
   cfg.set(['fs', 'defaultProvider'], 'authz-http-admin-test');
   for (const [path, value] of Object.entries(opts.config ?? {})) cfg.set(path.split('.'), value);
 
-  const before = new Set(DI.getRegisteredTypes(BaseController) ?? []);
-  const controllers = [...(opts.controllers ?? [])];
-  for (const c of controllers) DI.register(c).as(BaseController);
+  for (const c of opts.controllers ?? []) DI.register(c).as(BaseController);
 
   await DI.resolve(fsService);
   await DI.resolve(Controllers);
@@ -88,27 +86,17 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
   await server.start();
 
   const port = (server.Server.address() as AddressInfo).port;
-  // Also what http registered itself (the sources), so no controller outlives this app.
-  app = { server, controllers: [...new Set(DI.getRegisteredTypes(BaseController) ?? [])].filter((t) => !before.has(t)) as Class<BaseController>[], port };
+  running = server;
   return { server, request: () => chai.request(`http://127.0.0.1:${port}`) };
 }
 
-/** Stops the server and removes what `startApp` added; never `DI.clearCache()`. */
+/** Stops the server and removes what `startApp` added. */
 async function teardown(): Promise<void> {
-  if (!app) return;
-  const { server, controllers } = app;
-  app = undefined;
+  if (!running) return;
+  const server = running;
+  running = undefined;
 
   await server.stop();
-  DI.uncache(HttpServer);
-  DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type as Class<BaseController>);
-  for (const c of controllers) DI.unregister(c);
-  DI.uncache(BaseController);
-  await DI.get(PrincipalMiddleware)?.dispose();
-  // Middlewares keep what they resolved at boot (PrincipalMiddleware: the root AuthzService uninstallHost disposes).
-  for (const type of DI.getRegisteredTypes(ServerMiddleware) ?? []) DI.uncache(type as Class<ServerMiddleware>);
-  DI.uncache(ServerMiddleware);
   await testHost.uninstallHost();
 }
 

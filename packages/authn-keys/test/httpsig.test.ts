@@ -91,6 +91,22 @@ describe('HttpSignatureStrategy', () => {
     assert.strictEqual((await w.strategy.verify(w.cred(withAlg(ed.kp, ed.kid, 'hmac-sha256')), w.ctx())).ok, false, 'an algorithm outside the subset');
   });
 
+  it('acceptedAt: judges created and expires at that moment and claims no nonce, but reads the key at now', async () => {
+    const w = await world();
+    const { kp, kid } = await w.add();
+    const c = w.cred(w.signed(kp, kid));
+    const acceptedAt = w.clock.now();
+    assert.ok((await w.strategy.verify(c, w.ctx())).ok);
+
+    w.clock.tick(400_000);
+    assert.strictEqual((await w.strategy.verify(c, w.ctx())).ok, false, 'past expires');
+    for (let i = 0; i < 2; i++) assert.ok((await w.strategy.verify(c, w.ctx({ acceptedAt }))).ok, 'checked again');
+    assert.strictEqual((await w.strategy.verify(c, w.ctx({ acceptedAt: new Date(acceptedAt.getTime() + 300_000) }))).ok, false, 'expired at acceptedAt');
+
+    await w.p.registry.revoke(SVC, kid, w.ctx());
+    assert.deepStrictEqual(await w.strategy.verify(c, w.ctx({ acceptedAt })), { ok: false, reason: 'revoked' });
+  });
+
   it('refuses two signatures, an unknown parameter, covering the signature headers, and a missing header', async () => {
     const w = await world();
     const { kp, kid } = await w.add();

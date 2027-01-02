@@ -59,6 +59,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [Connection](01-mysql-driver.md#dates-and-time-zone) |
 | `DateTimeWrapper` | `MySqlDateTimeWrapper`: `CAST(col AS DATETIME(6))`, because MySQL has no `DATETIME()` function | yes | [Statements](../orm-sql/03-statements.md) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
+| `NumberWrapper` | `MySqlNumberWrapper`: `CAST(col AS DECIMAL(65,30))`; text that is no number reads as its numeric prefix or `0` | yes | [Statements](../orm-sql/03-statements.md) |
 | `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
 | `SelectQueryCompiler` | `MySqlSelectQueryCompiler`: `SqlSelectQueryCompiler` that refuses `distinct()` on a recursive query | yes | [Query compilers](../orm-sql/02-query-compilers.md) |
 

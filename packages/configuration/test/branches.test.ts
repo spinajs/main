@@ -10,6 +10,7 @@ import { BRANCHES_KEY, ConfigVar, Configuration, ConfigurationBranchResolver, Co
 
 import { NoSource } from './fixtures.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
+import { Config } from '../src/decorators.js';
 import { InvalidConfiguration } from '../src/exception.js';
 import { registerConfigurationSchema } from '../src/schemas.js';
 
@@ -592,6 +593,76 @@ describe('configuration branches', () => {
       expect(config.isBranched(['limits', 'exports'])).to.equal(true);
       expect(config.isBranched('intl')).to.equal(false);
       expect(config.isBranched('')).to.equal(false);
+    });
+
+    describe('withoutBranches()', () => {
+      class Mailer {
+        @Config('mail.from')
+        public From: string;
+      }
+
+      it('answers the shared values for get and @Config, also after an await and in a nested call', async () => {
+        const config = await boot();
+        const mailer = booted[booted.length - 1].resolve(Mailer);
+        TenantResolver.current = 'tenant:acme';
+
+        const read = () => [config.get('mail.from'), mailer.From, config.activeBranches()];
+        const shared = ['noreply@app.test', 'noreply@app.test', []];
+        const nested = await config.withoutBranches(async () => {
+          const before = read();
+          await new Promise((resolve) => setImmediate(resolve));
+          return [before, config.withoutBranches(read), read()];
+        });
+
+        expect(nested).to.deep.equal([shared, shared, shared]);
+        expect(read()).to.deep.equal(['hello@acme.test', 'hello@acme.test', ['tenant:acme']]);
+      });
+
+      it('a @Config property with `branches: false` answers the shared value in every branch', async () => {
+        class Limits {
+          @Config('mail.from', { branches: false })
+          public From: string;
+          @Config('mail.missing', { branches: false, defaultValue: 'fallback' })
+          public Missing: string;
+        }
+        await boot();
+        const limits = booted[booted.length - 1].resolve(Limits);
+        TenantResolver.current = 'tenant:acme';
+
+        expect([limits.From, limits.Missing]).to.deep.equal(['noreply@app.test', 'fallback']);
+      });
+
+      it('leaves the reads outside it in their branch while it runs, and after it throws', async () => {
+        const config = await boot();
+        TenantResolver.current = 'tenant:acme';
+        let finish = () => {};
+
+        const running = config.withoutBranches(async () => {
+          await new Promise<void>((resolve) => (finish = resolve));
+          return config.get('mail.from');
+        });
+        expect(config.get('mail.from')).to.equal('hello@acme.test');
+        finish();
+
+        expect(await running).to.equal('noreply@app.test');
+        expect(() =>
+          config.withoutBranches(() => {
+            throw new Error('refused');
+          }),
+        ).to.throw('refused');
+        expect(config.get('mail.from')).to.equal('hello@acme.test');
+      });
+
+      it('covers the configuration of another container, and a branch that is refused or has no valid name', async () => {
+        const config = await boot();
+        const other = await boot({ tree: () => ({ ...TREE(), [BRANCHES_KEY]: { 'tenant:bad': { mail: { from: 'not an address' } } } }) });
+
+        for (const name of ['tenant:bad', 'tenant:ACME']) {
+          TenantResolver.current = name;
+          expect(() => other.get('mail.from')).to.throw();
+          expect(config.withoutBranches(() => other.get<string>('mail.from'))).to.equal('noreply@app.test');
+        }
+      });
     });
 
     it('set, merge and the schema checks work on the shared tree only', async () => {

@@ -35,9 +35,8 @@ export interface PermissionMatrix {
   readonly opaque: Record<Permission, OpaqueRef[]>;
 }
 
-const RANK: Record<Access, number> = { never: 0, conditional: 1, always: 2 };
+export const RANK: Record<Access, number> = { never: 0, conditional: 1, always: 2 };
 const stronger = (a: Access, b: Access): Access => (RANK[a] >= RANK[b] ? a : b);
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 /**
  * What `holder` gets for `permission`: the most of what everyone holds and the cells of the holders it selects, the
@@ -45,14 +44,14 @@ const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
  * exact engine, `always` exactly where it is violated there.
  */
 export function accessOf(m: PermissionMatrix, holder: string, permission: Permission): Access {
-  let access: Access = own(m.everyone, permission) ? m.everyone[permission] : 'never';
+  let access: Access = Object.hasOwn(m.everyone, permission) ? m.everyone[permission] : 'never';
   // Such a row exists for a relation of a role that holds two relations of its type; that role's row reads both.
   const relationRow = m.holders.some((h) => h.kind === 'relation' && holderKey(h) === holder);
   for (const h of m.holders) {
     if (relationRow && h.kind === 'role') continue;
     const cells = m.cells[holderKey(h)];
     const named: HolderRef = h.kind === 'public' ? { ...h, kind: h.role === undefined ? 'relation' : 'role' } : h;
-    if ((matchesHolder(holder, h) || matchesHolder(holder, named)) && own(cells, permission)) access = stronger(access, cells[permission]);
+    if ((matchesHolder(holder, h) || matchesHolder(holder, named)) && Object.hasOwn(cells, permission)) access = stronger(access, cells[permission]);
   }
   return access;
 }
@@ -108,15 +107,15 @@ function mergeMatrices(a: PermissionMatrix, b: PermissionMatrix): PermissionMatr
   const holders = new Map([...a.holders, ...b.holders].map((h): [string, HolderRef] => [holderKey(h), h]));
   const keys = [...holders.keys()].sort();
   const permissions = [...new Set([...a.permissions, ...b.permissions])].sort();
-  const cell = (m: PermissionMatrix, h: string, p: Permission): Access => (own(m.cells, h) && own(m.cells[h], p) ? m.cells[h][p] : 'never');
+  const cell = (m: PermissionMatrix, h: string, p: Permission): Access => (Object.hasOwn(m.cells, h) && Object.hasOwn(m.cells[h], p) ? m.cells[h][p] : 'never');
   const cells: Record<string, Record<Permission, Access>> = {};
   for (const h of keys) cells[h] = Object.fromEntries(permissions.map((p) => [p, stronger(cell(a, h, p), cell(b, h, p))]));
   const everyone: Record<Permission, Access> = {};
   const opaque: Record<Permission, OpaqueRef[]> = {};
   for (const p of permissions) {
-    const e = stronger(own(a.everyone, p) ? a.everyone[p] : 'never', own(b.everyone, p) ? b.everyone[p] : 'never');
+    const e = stronger(Object.hasOwn(a.everyone, p) ? a.everyone[p] : 'never', Object.hasOwn(b.everyone, p) ? b.everyone[p] : 'never');
     if (e !== 'never') everyone[p] = e;
-    const refs = [...(own(a.opaque, p) ? a.opaque[p] : []), ...(own(b.opaque, p) ? b.opaque[p] : [])].filter((o, i, all) => all.findIndex((x) => x.kind === o.kind && x.name === o.name) === i);
+    const refs = [...(Object.hasOwn(a.opaque, p) ? a.opaque[p] : []), ...(Object.hasOwn(b.opaque, p) ? b.opaque[p] : [])].filter((o, i, all) => all.findIndex((x) => x.kind === o.kind && x.name === o.name) === i);
     if (refs.length > 0) opaque[p] = refs;
   }
   return { holders: keys.map((k) => holders.get(k)!), permissions, cells, everyone, opaque };
@@ -144,11 +143,11 @@ function matrixOf(ir: PolicyIR): PermissionMatrix {
     const refs = [...ir.opaque, ...ex.opaque.map((name): OpaqueRef => ({ kind: 'rewrite', name }))];
     if (refs.length > 0) opaque[permission] = refs;
     // What answers an opaque term or an undefined name may grant anyone, so never() leaves it undecided.
-    if (ex.opaque.length > 0) everyone[permission] = stronger(own(everyone, permission) ? everyone[permission] : 'never', 'conditional');
+    if (ex.opaque.length > 0) everyone[permission] = stronger(Object.hasOwn(everyone, permission) ? everyone[permission] : 'never', 'conditional');
     for (const r of reachersOf(ir, permission, ex)) {
       const access: Access = r.conditional ? 'conditional' : 'always';
       record(r.holder, permission, access);
-      if (r.holder.kind === 'anyone') everyone[permission] = stronger(own(everyone, permission) ? everyone[permission] : 'never', access);
+      if (r.holder.kind === 'anyone') everyone[permission] = stronger(Object.hasOwn(everyone, permission) ? everyone[permission] : 'never', access);
     }
     for (const [holder, access] of reachedBehind(a, start, members)) record(holder, permission, access);
   }

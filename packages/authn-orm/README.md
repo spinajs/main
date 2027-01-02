@@ -28,13 +28,12 @@ throttle names it. The package ships no config file: config files load whether o
 is imported, so a shipped service name would break an app that has this package installed but unused
 (authn-totp depends on it). The package stores no authentication events: `@spinajs/audit-authn` records them in the audit trail.
 
-The MFA cipher (`mfaKeyFrom`, `encryptMfaSecret`, `decryptMfaSecret`) uses AES-256-GCM.
-The format is `v1.<iv>.<tag>.<ct>`, and the additional authenticated data is
-`<identity>|<step>`. Callers must build the identity from `users.Uuid` exactly as it is
-stored (`user:<Uuid>`), or the secret will not decrypt. Recovery codes are stored as
-unsalted SHA-256, so steps must generate codes of at least 80 bits.
-The cipher and `identityKey` are also exported from the side-effect-free subpaths
-`@spinajs/authn-orm/cipher` and `@spinajs/authn-orm/identity`, which register nothing.
+`DbMfaStore` keeps the cipher text it is given. MFA steps encrypt with the `CipherKeyRing` of
+`@spinajs/util/crypto` and the context `<identity>|<step>`. Callers must build the identity from
+`users.Uuid` exactly as it is stored (`user:<Uuid>`), or the secret will not decrypt. Recovery codes
+are stored as unsalted SHA-256, so steps must generate codes of at least 80 bits.
+`identityKey` is also exported from the side-effect-free subpath `@spinajs/authn-orm/identity`,
+which registers nothing.
 
 Every store reads and writes through the package's models (`AuthnIdentity`, `AuthnSecret`,
 `AuthnNonce`, `AuthnMfa`, `AuthnRecoveryCode`, `AuthnThrottle`), which name the
@@ -71,9 +70,9 @@ resolves one gets its own instance, and the throttle reads that container's conf
     purpose, provider and subject for exact equality in Node. Writes keyed by identity
     still rely on the collation, so on these drivers the identity columns need a binary
     collation.
-- **Races:** two parallel `issue` calls, or two `replaceRecoveryCodes` calls, for the same
-  identity and purpose can leave two live rows. This is because the stores use no
-  transactions, since the sqlite driver shares one handle.
+- **Races:** two parallel `issue` calls for the same identity and purpose, or two
+  `replaceRecoveryCodes` calls for the same identity, can leave the rows of both: neither
+  call sees what the other is about to store.
 
 ## Throttle store
 

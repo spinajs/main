@@ -2,9 +2,11 @@ import { Autoinject, Container, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request, Unauthorized } from '@spinajs/http';
-import { FreshAuthCheck, isFresh } from '@spinajs/authn';
+import { Config } from '@spinajs/configuration';
+import { FreshAuthCheck, isFresh, isMfaFresh } from '@spinajs/authn';
+import '@spinajs/authn/register-schema';
 import { AuthnService, IdentityStore, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
-import type { Credentials, Session } from '@spinajs/authn/contracts';
+import type { AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
 import { _check_arg, _gte, _integer, _is_number, isPlainObject } from '@spinajs/util';
 
 import { clientOf } from '../../v3/client.js';
@@ -58,6 +60,8 @@ export async function reauthCredentials(container: IContainer, client: AuthnClie
  * authn.freshAuth.maxAgeSeconds), or `password` re-authenticates its identity with purpose 'reauth', counted in the reauth
  * throttle (SR-20). 401 without a principal, or after a failed or throttled re-authentication (the A02 body, no retry
  * information); 403 for a per-request principal, an impersonation (never fresh) or a stale session without a password.
+ * Under authn.freshAuth.requireMfa an identity enrolled in an MFA step gets 403 `fresh_mfa_required` first, unless it
+ * answered a step within the same age.
  * Routes that take the password in their own body (role switch, impersonation) call it with that password. Answers the
  * credentials it verified, or null when the session was fresh without them.
  */
@@ -65,26 +69,42 @@ export async function assertFreshAuth(container: IContainer, req: Request, maxAg
   return await freshAuthOf(container, clientOf(req), maxAgeSeconds, password);
 }
 
-/** assertFreshAuth for the caller of a route handler. */
-export async function freshAuthOf(container: IContainer, client: AuthnClientContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
+/** The caller's active session and its facts, or the refusal of a caller that can never be fresh. */
+function ownSessionOf(client: AuthnClientContext): { authn: AuthnFacts; session: Session } {
   const principal = authenticatedPrincipal(client);
   const authn = principal.authn;
   const session = client.session;
   if (!authn || !isSessionPrincipal(principal) || session?.handle.state !== 'active') throw refused('session_required', 'fresh authentication needs a session');
   if (authn.impersonator !== undefined) throw refused('impersonating', 'no fresh authentication while impersonating another user');
+  return { authn, session };
+}
+
+const freshMfaRequired = () => refused('fresh_mfa_required', 'this route needs the second factor again');
+
+/**
+ * 403 `fresh_mfa_required` when the session's identity is enrolled in an MFA step and answered none within
+ * authn.freshAuth.maxAgeSeconds, whatever authn.freshAuth.requireMfa says: for a route that gives out a second factor or
+ * takes one away. An identity enrolled in no step passes.
+ */
+export async function assertRequiredMfa(container: IContainer, session: Session): Promise<void> {
+  if (await (await container.resolve(FreshAuthCheck)).lacksRecentMfa(session.identity, session.facts, new Date())) throw freshMfaRequired();
+}
+
+/** assertFreshAuth for the caller of a route handler. */
+export async function freshAuthOf(container: IContainer, client: AuthnClientContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
+  const { authn, session } = ownSessionOf(client);
 
   const check = await container.resolve(FreshAuthCheck);
   const maxAge = maxAgeSeconds ?? check.maxAgeSeconds;
   const ctx = contextOf(client, 'reauth', session.handle);
+  if (await check.needsMfa(session.identity, authn, ctx.now, maxAge)) throw freshMfaRequired();
   if (isFresh(authn, ctx.now, maxAge)) return null;
 
   if (typeof password !== 'string' || password === '') throw refused('fresh_auth_required', 'this route needs a recent login or the password');
   const credentials = await reauthCredentials(container, client, session, password);
   if (!credentials) throw authnFailed();
-  // FreshAuthCheck.check passes a session that is fresh under its own, longer maxAge without verifying the password; a
-  // stricter route age therefore verifies through the core re-authentication itself.
-  const ok = maxAge >= check.maxAgeSeconds ? await check.check(session.handle, ctx, credentials) : await (await container.resolve(AuthnService)).reauthenticate(session.handle, credentials, ctx);
-  if (!ok) throw authnFailed();
+  // Not FreshAuthCheck.check: it applies the configured age, not the one of the route.
+  if (!(await (await container.resolve(AuthnService)).reauthenticate(session.handle, credentials, ctx))) throw authnFailed();
   return credentials;
 }
 
@@ -102,6 +122,10 @@ export async function freshAuthOrAnswer(container: IContainer, client: AuthnClie
   }
 }
 
+const checkMaxAge = (maxAgeSeconds: number | undefined): void => {
+  if (maxAgeSeconds !== undefined) _check_arg(_is_number(_integer(), _gte(1)))(maxAgeSeconds, 'maxAgeSeconds');
+};
+
 /**
  * Passes for a session principal (principal.authn.sessionHandle is set) whose authn.authenticatedAt is at most maxAgeSeconds old,
  * or after an inline re-authentication in the same request (body field `reauthPassword`) through
@@ -115,9 +139,7 @@ export class FreshAuth extends BasePolicy {
 
   constructor(public readonly maxAgeSeconds?: number) {
     super();
-    if (maxAgeSeconds !== undefined) {
-      _check_arg(_is_number(_integer(), _gte(1)))(maxAgeSeconds, 'maxAgeSeconds');
-    }
+    checkMaxAge(maxAgeSeconds);
   }
 
   public isEnabled(_action: IRoute, _instance: IController): boolean {
@@ -126,5 +148,30 @@ export class FreshAuth extends BasePolicy {
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     await freshAuthOf(this.Container, clientOf(req), this.maxAgeSeconds, takeReauthPassword(req));
+  }
+}
+
+/**
+ * Passes for a session principal whose second factor was verified at most maxAgeSeconds ago (authn.mfaAt; undefined:
+ * authn.freshAuth.maxAgeSeconds), else 403 `fresh_mfa_required`: POST /auth/mfa/step-up, then try again. An identity
+ * enrolled in no step enrols one first, or signs in with a passkey that verifies the user.
+ */
+@NewInstance()
+export class FreshMfa extends BasePolicy {
+  @Config('authn.freshAuth.maxAgeSeconds')
+  protected DefaultMaxAgeSeconds: number;
+
+  constructor(public readonly maxAgeSeconds?: number) {
+    super();
+    checkMaxAge(maxAgeSeconds);
+  }
+
+  public isEnabled(_action: IRoute, _instance: IController): boolean {
+    return true;
+  }
+
+  public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
+    const { authn } = ownSessionOf(clientOf(req));
+    if (!isMfaFresh(authn, new Date(), this.maxAgeSeconds ?? this.DefaultMaxAgeSeconds)) throw freshMfaRequired();
   }
 }

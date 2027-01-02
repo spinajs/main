@@ -6,8 +6,9 @@ import type { ModelFactory } from '@spinajs/authz-testing';
 import * as fc from 'fast-check';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel } from '../../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel } from '../../src/index.js';
 import type { LadderDef, RbacModelOptions, RoleDef } from '../../src/index.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 /*
  * runModelConformance over RbacModel with what L1b adds: a ladder (implicit extends, ranks), implied
@@ -100,7 +101,7 @@ const factory =
       ),
     ];
     const store = new MemoryAssignmentStore(shuffle(rows));
-    const rules = new ConfigRuleStore(shuffle(seed.rules.map((i) => ({ ...pool[i], source: 'conformance' }))));
+    const rules = ruleStoreOf(shuffle(seed.rules.map((i) => ({ ...pool[i], source: 'conformance' }))));
     const options: RbacModelOptions = { roles: new MemoryRoleStore(shuffle(ROLES), LADDERS), assignments: store, rules, log: { warn: () => undefined } };
     const model = new RbacModel(options);
     const files = adapter();

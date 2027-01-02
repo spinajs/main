@@ -7,10 +7,10 @@ import path from 'node:path';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { InProcessCredentialChangeBus } from '@spinajs/authn/bus';
-import { CredentialChangeBus } from '@spinajs/authn/contracts';
-import type { AuthnContext, CredentialChange, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
+import { credentialTag, identityTag } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
 import { FakeClock, FakeIdentityStore } from '@spinajs/authn-testing';
+import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
@@ -90,7 +90,8 @@ describe('DbTokenService validation cache', function () {
   async function world(cache: TokenCacheConfig = { ttlSeconds: 10, maxEntries: 10_000 }) {
     DI.get(Configuration)!.set(CACHE_PATH, cache);
     const identities = new CountingIdentityStore();
-    const bus = new InProcessCredentialChangeBus();
+    const bus = new ProcessBus(new FakeTransport(new FakeWire()));
+    await bus.live();
     const service = await tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
     const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
 
@@ -182,17 +183,17 @@ describe('DbTokenService validation cache', function () {
     const a = await w.mint(owner);
     const b = await w.mint(owner);
     await w.mint(owner);
-    const seen: unknown[] = [];
-    w.bus.subscribe((c) => seen.push(c));
+    const seen: string[] = [];
+    w.bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
 
     await w.service.revoke(owner, a.record.id, w.ctx());
     await w.service.revokeById(b.record.id, w.ctx());
     await w.service.revokeAllFor(owner, w.ctx());
 
     assert.deepStrictEqual(seen, [
-      { kind: 'token', id: a.record.id },
-      { kind: 'token', id: b.record.id },
-      { kind: 'identity', identity: owner },
+      `authn:token:${a.record.id}`,
+      `authn:token:${b.record.id}`,
+      `authn:identity:user:${owner.id}`,
     ]);
   });
 
@@ -207,7 +208,7 @@ describe('DbTokenService validation cache', function () {
       assert.ok((await w.validate(t.plaintext)).result.ok);
     }
 
-    await w.bus.publish({ kind: 'identity', identity: alice });
+    await w.bus.publish([identityTag(alice)]);
 
     for (const t of [pat, agent]) {
       const again = await w.validate(t.plaintext);
@@ -225,7 +226,7 @@ describe('DbTokenService validation cache', function () {
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
     w.identities.setStatus(owner, { banned: true });
-    await w.bus.publish({ kind: 'identity', identity: owner });
+    await w.bus.publish([identityTag(owner)]);
 
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'invalid_credentials' });
   });
@@ -238,7 +239,7 @@ describe('DbTokenService validation cache', function () {
     assert.ok((await w.validate(a.plaintext)).result.ok);
     assert.ok((await w.validate(b.plaintext)).result.ok);
 
-    await w.bus.publish({ kind: 'token', id: a.record.id });
+    await w.bus.publish([credentialTag('token', a.record.id)]);
 
     assert.strictEqual((await w.validate(a.plaintext)).statements.length, 1);
     assert.deepStrictEqual((await w.validate(b.plaintext)).statements, []);
@@ -374,14 +375,14 @@ describe('DbTokenService validation cache', function () {
     const t = await w.mint(owner);
     assert.ok((await other.validate(t.plaintext, w.ctx())).ok, 'cached by the other service');
     assert.ok((await w.validate(t.plaintext)).result.ok, 'cached by the revoking service');
-    const seen: unknown[] = [];
-    w.bus.subscribe((c) => seen.push(c));
+    const seen: string[] = [];
+    w.bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
 
     assert.strictEqual(await w.service.revokeByPlaintext(t.plaintext, w.ctx()), true);
     assert.strictEqual(await w.service.revokeByPlaintext(t.plaintext, w.ctx()), false);
     assert.strictEqual(await w.service.revokeByPlaintext('spt_unknown', w.ctx()), false);
 
-    assert.deepStrictEqual(seen, [{ kind: 'token', id: t.record.id }], 'one change, for the revocation only');
+    assert.deepStrictEqual(seen, [credentialTag('token', t.record.id)], 'one message, for the revocation only');
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'revoked' });
     assert.deepStrictEqual(await other.validate(t.plaintext, w.ctx()), { ok: false, reason: 'revoked' });
   });
@@ -390,17 +391,14 @@ describe('DbTokenService validation cache', function () {
     const w = await world();
     const owner = await w.owner();
     const t = await w.mint(owner);
-    const seen: unknown[] = [];
-    w.bus.subscribe((c) => seen.push(c));
+    const seen: string[] = [];
+    w.bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
 
     assert.ok((await w.service.rotate(owner, t.record.id, w.ctx(), { graceSeconds: 30 })).ok);
     assert.ok((await w.service.update(owner, t.record.id, { name: 'renamed' }, w.ctx())).ok);
     assert.deepStrictEqual((await w.service.rotate({ type: 'user', id: randomUUID() }, t.record.id, w.ctx())).ok, false);
 
-    assert.deepStrictEqual(seen, [
-      { kind: 'token', id: t.record.id },
-      { kind: 'token', id: t.record.id },
-    ]);
+    assert.deepStrictEqual(seen, [credentialTag('token', t.record.id), credentialTag('token', t.record.id)]);
   });
 
   it('a second service on the same bus drops its cached secret when the first rotates or updates the token', async () => {
@@ -423,32 +421,6 @@ describe('DbTokenService validation cache', function () {
     assert.ok((await ok(r.plaintext)).ok);
   });
 });
-
-/** One process's end of a bus between processes: a change reaches every other process, never the publisher's own. */
-class PeerBus extends CredentialChangeBus {
-  public readonly received: CredentialChange[] = [];
-  public down = false;
-  private readonly listeners: ((change: CredentialChange) => void)[] = [];
-
-  constructor(private readonly peers: PeerBus[]) {
-    super();
-    peers.push(this);
-  }
-
-  public publish(change: CredentialChange): Promise<void> {
-    if (this.down) return Promise.reject(new Error('bus down'));
-    for (const peer of this.peers.filter((p) => p !== this)) {
-      peer.received.push(change);
-      peer.listeners.forEach((listener) => listener(change));
-    }
-    return Promise.resolve();
-  }
-
-  public subscribe(listener: (change: CredentialChange) => void): () => void {
-    this.listeners.push(listener);
-    return () => void this.listeners.splice(this.listeners.indexOf(listener), 1);
-  }
-}
 
 function gate(): { readonly passed: Promise<void>; open(): void } {
   let open!: () => void;
@@ -483,12 +455,14 @@ describe('DbTokenService revocation inside an application transaction', function
 
   afterEach(() => clock.uninstall());
 
-  /** `here` revokes; `there` stands for another process with its own cache on the same bus. */
+  /** `here` revokes; `there` stands for another process with its own bus and cache. */
   async function processes() {
     const identities = new FakeIdentityStore();
-    const peers: PeerBus[] = [];
-    const [hereBus, thereBus] = [new PeerBus(peers), new PeerBus(peers)];
-    const over = (bus: PeerBus) => tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
+    const wire = new FakeWire();
+    const hereBus = new ProcessBus(new FakeTransport(wire));
+    const thereBus = new ProcessBus(new FakeTransport(wire));
+    await Promise.all([hereBus.live(), thereBus.live()]);
+    const over = (bus: ProcessBus) => tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
     const [here, there] = [await over(hereBus), await over(thereBus)];
     const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
     const owner = identities.add({ login: randomUUID() });
@@ -503,7 +477,7 @@ describe('DbTokenService revocation inside an application transaction', function
       assert.strictEqual(await revoke(), true);
       await body();
     });
-    return { here, owner, ctx, hereBus, thereBus, change: { kind: 'token', id: t.record.id }, verdicts, revoke, revokeIn };
+    return { here, owner, ctx, wire, hereBus, sent: () => wire.sent.flatMap(({ tags }) => tags), tag: credentialTag('token', t.record.id), verdicts, revoke, revokeIn };
   }
 
   it('is refused on both sides after the commit, though both validated again before it', async () => {
@@ -521,7 +495,7 @@ describe('DbTokenService revocation inside an application transaction', function
     await tx;
 
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
-    assert.deepStrictEqual(p.thereBus.received, [p.change]);
+    assert.deepStrictEqual(p.sent(), [p.tag]);
   });
 
   it('publishes nothing when the transaction rolls back, also from a nested one whose outer transaction rolls back', async () => {
@@ -544,7 +518,7 @@ describe('DbTokenService revocation inside an application transaction', function
     });
     await assert.rejects(nested, /outer rolls back/);
 
-    assert.deepStrictEqual(p.thereBus.received, []);
+    assert.deepStrictEqual(p.sent(), []);
     assert.deepStrictEqual(await p.verdicts(), ['ok', 'ok']);
   });
 
@@ -558,22 +532,22 @@ describe('DbTokenService revocation inside an application transaction', function
     ended.open();
     assert.strictEqual(await late, true);
 
-    assert.deepStrictEqual(p.thereBus.received, [p.change]);
+    assert.deepStrictEqual(p.sent(), [p.tag]);
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
   });
 
   it('keeps a committed revocation when the publish fails: refused here, and there once its cache lifetime ends', async () => {
     const p = await processes();
-    p.hereBus.down = true;
-    const errors: { kind?: unknown; subject?: unknown }[] = [];
+    p.wire.down = true;
+    const errors: { tag?: unknown }[] = [];
     const log = (p.here as unknown as { Log: object }).Log;
-    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { kind?: unknown; subject?: unknown }) => void errors.push(fields) }) });
+    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
 
     await p.revokeIn(() => Promise.resolve());
 
     assert.deepStrictEqual(
-      errors.map(({ kind, subject }) => ({ kind, subject })),
-      [{ kind: 'token', subject: p.change.id }],
+      errors.map(({ tag }) => tag),
+      [p.tag],
       'the failure names the token',
     );
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
@@ -581,17 +555,44 @@ describe('DbTokenService revocation inside an application transaction', function
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
   });
 
+  it('refuses the token here after a revocation that runs once the bus is disposed', async () => {
+    const p = await processes();
+    await p.hereBus.dispose();
+
+    assert.strictEqual(await p.revoke(), true);
+
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
+    assert.deepStrictEqual(p.sent(), []);
+  });
+
+  it('refuses the token here before the bus has delivered anything', async () => {
+    const p = await processes();
+    const publishing = gate();
+    const slow = gate();
+    p.hereBus.publish = () => {
+      publishing.open();
+      return slow.passed;
+    };
+
+    const revoking = p.revoke();
+    await publishing.passed;
+
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
+    slow.open();
+    assert.strictEqual(await revoking, true);
+  });
+
   it('names the identity when the publish of an identity change fails', async () => {
     const p = await processes();
-    p.hereBus.down = true;
-    const errors: { kind?: unknown; subject?: unknown }[] = [];
+    p.wire.down = true;
+    const errors: { tag?: unknown }[] = [];
     const log = (p.here as unknown as { Log: object }).Log;
-    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { kind?: unknown; subject?: unknown }) => void errors.push(fields) }) });
+    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
 
     await v3Connection().transaction(async () => {
       await p.here.revokeAllFor(p.owner, p.ctx());
     });
 
-    assert.deepStrictEqual(errors.map(({ kind, subject }) => ({ kind, subject })), [{ kind: 'identity', subject: `${p.owner.type}:${p.owner.id}` }]);
+    assert.deepStrictEqual(errors.map(({ tag }) => tag), [identityTag(p.owner)]);
   });
 });

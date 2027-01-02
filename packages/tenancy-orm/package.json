@@ -20,6 +20,10 @@
     "./audit": {
       "types": "./lib/audit/index.d.ts",
       "import": "./lib/audit/index.js"
+    },
+    "./custom-fields": {
+      "types": "./lib/custom-fields/index.d.ts",
+      "import": "./lib/custom-fields/index.js"
     }
   },
   "type": "module",
@@ -35,7 +39,7 @@
     "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
     "clean": "rimraf lib/",
     "pretest": "npm run compile",
-    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams-pglite/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/audit/*.test.ts\" --",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams-pglite/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/audit/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/custom-fields/*.test.ts\" --",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/tenancy-orm"
@@ -77,6 +81,7 @@
     "@spinajs/authz": "3.0.23",
     "@spinajs/authz-orm": "3.0.23",
     "@spinajs/authz-rbac": "3.0.23",
+    "@spinajs/custom-fields": "3.0.23",
     "@spinajs/hooks": "3.0.23",
     "@spinajs/teams": "3.0.23"
   },
@@ -91,6 +96,9 @@
       "optional": true
     },
     "@spinajs/authz-rbac": {
+      "optional": true
+    },
+    "@spinajs/custom-fields": {
       "optional": true
     },
     "@spinajs/hooks": {
@@ -108,6 +116,7 @@
     "@spinajs/authz-rbac": "3.0.23",
     "@spinajs/authz-testing": "3.0.23",
     "@spinajs/authz-verify": "3.0.23",
+    "@spinajs/custom-fields": "3.0.23",
     "@spinajs/hooks": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-mssql": "3.0.23",

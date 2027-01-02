@@ -5,8 +5,7 @@ import sinon from 'sinon';
 import { AuthzConfigError, SYSTEM, authzStorage, runWithPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
-import { HasMany, Recursive, Relation } from '@spinajs/orm';
-import type { ModelBase } from '@spinajs/orm';
+import { DeleteQueryBuilder, HasMany, HasManyToMany, Ignore, ModelBase, OrmException, Recursive, Relation, SelectQueryBuilder, UpdateQueryBuilder, createQuery } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { Log, renderTemplate } from '@spinajs/log-common';
 
@@ -94,6 +93,49 @@ describe('authz-orm runtime guard', function () {
     });
   });
 
+  describe('a class that extends a resource, without its own @Model()', () => {
+    const errorOf = (run: () => Promise<unknown>): Promise<unknown> =>
+      as(alice, run).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+
+    it('its queries are refused, and so is a relation to it', async () => {
+      env('test');
+      class Draft extends Task {
+        @Ignore() public preview: string;
+      }
+
+      for (const run of [
+        async () => await createQuery(Draft, SelectQueryBuilder).query,
+        async () => await createQuery(Draft, UpdateQueryBuilder).query.update({ title: 'changed' }).where('id', 't1'),
+        async () => await createQuery(Draft, DeleteQueryBuilder).query.where('id', 't1'),
+      ]) {
+        expect(await errorOf(run)).to.be.instanceOf(OrmException).with.property('message').that.contains('model Draft has no @Model() of its own');
+      }
+      expect(await db.rows(Task)).to.deep.equal([{ id: 't1', title: 'a' }, { id: 't2', title: 'b' }]);
+
+      class Folder extends ModelBase {
+        @HasMany(Draft, { foreignKey: 'title', primaryKey: 'id' }) public drafts: Relation<ModelBase, Folder>;
+      }
+      expect(await errorOf(() => db.define({ name: 'Folder', base: Folder, columns: {} }))).to.be.instanceOf(OrmException).with.property('message').that.contains('type Draft not found for relation drafts');
+    });
+
+    it('a relation that uses it as the junction model is refused', async () => {
+      env('test');
+      const Link = await db.define({ name: 'Link', columns: { board_id: 'TEXT', plain_id: 'TEXT' }, rows: [{ id: 'l1', board_id: 'b1', plain_id: 'x' }], decorate: (c) => AccessResource('link')(c) });
+      class DraftLink extends Link {
+        @Ignore() public preview: string;
+      }
+      class Base extends ModelBase {
+        @HasManyToMany(DraftLink, Plain, { sourceModelPKey: 'id', targetModelPKey: 'id', junctionModelTargetPk: 'plain_id', junctionModelSourcePk: 'board_id' }) public plains: Relation<ModelBase, Base>;
+      }
+      const Board = await db.define({ name: 'Board', base: Base, columns: {}, rows: [{ id: 'b1' }] });
+
+      expect(await errorOf(async () => await Board.populate('plains', 'b1'))).to.be.instanceOf(OrmException).with.property('message').that.contains('model DraftLink has no @Model() of its own');
+    });
+  });
+
   it('does not judge a sub-query: the statement around it is the one that returns rows', async () => {
     env('test');
     type S = Promise<ModelBase[]> & { select(column: string): S };
@@ -107,7 +149,7 @@ describe('authz-orm runtime guard', function () {
   it('in development, warns once per call site', async () => {
     env('development');
     process.env.APP_ENV = 'development';
-    // ormLog().warnOnce writes through the registered Log's own warn.
+    // this.Log.warnOnce writes through the registered Log's own warn.
     const warn = sinon.stub(DI.resolve(Log, ['authz-orm']) as Log, 'warn');
     for (let i = 0; i < 3; i++) await as(alice, async () => await Task.query());
     await as(alice, async () => await Task.query());

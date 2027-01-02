@@ -7,7 +7,7 @@ import type { Configuration, IConfigurationSchema } from '@spinajs/configuration
 import { Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-import { AbacModel, abacConfigurationSchema } from '../../src/index.js';
+import { AUTHZ_ABAC_CONFIGURATION_SCHEMA, AbacModel } from '../../src/index.js';
 
 const DEFAULTS = { stores: ['ConfigPolicyStore'], policies: [], cache: { policiesCheckSeconds: 60 } };
 const TOKEN_SCHEMA = { $id: 'test/authz-token', $configurationModule: 'authz.token', type: 'object' };
@@ -51,7 +51,7 @@ describe('authz-abac: the configuration section of a named model', () => {
       () => expect.fail('expected a rejection'),
       (e: unknown) => e as Error,
     );
-  const registrations = (c: IContainer, name: string): number => ((c.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as IConfigurationSchema[]).filter((s) => s === abacConfigurationSchema(name)).length;
+  const registrations = (c: IContainer, name: string): number => ((c.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & { $id?: string })[]).filter((s) => s.$id === `${AUTHZ_ABAC_CONFIGURATION_SCHEMA.$id}/${name}`).length;
 
   it('gets the defaults when the app never set it', async () => {
     const { root, configuration } = await host('billing');
@@ -69,11 +69,11 @@ describe('authz-abac: the configuration section of a named model', () => {
   });
 
   it('fails the boot with an InvalidConfiguration that names the section', async () => {
-    const { root } = await host('billing', { billing: { stores: ['Nope'], cache: { policiesCheckSeconds: 'soon' } } });
+    const { root } = await host('billing', { billing: { stores: ['Nope'], cache: { policiesCheckSeconds: 'soon' }, connection: 'reporting' } });
     const error = await failure(boot(root));
 
     expect(error).to.be.instanceOf(AuthzConfigError).and.have.property('cause').instanceOf(InvalidConfiguration);
-    expect((error.cause as InvalidConfiguration).violations.map((v) => v.path)).to.have.members(['authz.billing.stores.0', 'authz.billing.cache.policiesCheckSeconds']);
+    expect((error.cause as InvalidConfiguration).violations.map((v) => v.path)).to.have.members(['authz.billing.stores.0', 'authz.billing.cache.policiesCheckSeconds', 'authz.billing.connection']);
     expect(error.message).to.include('authz.billing.stores.0');
   });
 

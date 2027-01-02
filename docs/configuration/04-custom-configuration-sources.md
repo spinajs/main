@@ -48,7 +48,7 @@ Choose `Order` by what the source needs and what it must override:
 | `0` | Defaults that files override (the `StaticConfigurationSource` default). `ManifestConfigurationSource` runs here too; see [Manifest settings](12-manifest-settings.md). |
 | `1` | The shipped file sources. |
 | `2` to `998` | Sources that need file values (connection strings) or override files. |
-| `999` | `ConfiguratioDbSource`: database rows override everything. |
+| `999` | `ConfiguratioDbSource`: database rows override everything, except at the paths of [`fileWins`](../configuration-db-source/01-database-source.md#paths-a-config-file-keeps). |
 
 ### Configuration source: custom implementation
 

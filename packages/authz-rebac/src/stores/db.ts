@@ -5,9 +5,10 @@ import { AUTHZ_CONNECTION, AuthzConfigError, changeLog, principalKey } from '@sp
 import type { AuthzTx, ChangeEntry, PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 // Registers DbChangeLog and its migration: the tuple writes below append to it.
 import '@spinajs/authz-orm/changelog';
+import { requireTransaction } from '@spinajs/authz-orm/records';
 import { stableStringify } from '@spinajs/authz-ir';
 import { ConcurrencyConflict } from '@spinajs/exceptions';
-import { Connection, ConnectionMismatch, DateTime as DateTimeColumn, Model, ModelBase, NotAnOrmDriver, OrmConnectionMissing, OrmNotResolved, Primary, TransactionRequired, UniqueViolation, captureBatch, modelDriver, requireModelTransaction, supportsRowLocks } from '@spinajs/orm';
+import { Connection, DateTime as DateTimeColumn, Model, ModelBase, Primary, UniqueViolation, captureBatch, modelDriver, supportsRowLocks } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 // A value import: @DateTime() reads the property's design type.
 import { DateTime } from 'luxon';
@@ -105,20 +106,6 @@ function checked(t: Tuple, where: string, actor: PrincipalRef): Tuple {
     if (typeof value === 'string' && value.length > width) throw new AuthzConfigError(`DbTupleStore: ${where}: ${column} is longer than ${width} characters`);
   }
   return tuple;
-}
-
-/** The driver of `tx`, an `AuthzAdmin` transaction on the connection of authz_rebac_tuple. */
-export function requireTupleTransaction(tx: AuthzTx, where: string): OrmDriver {
-  try {
-    return requireModelTransaction(TupleRecord, tx?.driver);
-  } catch (err) {
-    if (err instanceof NotAnOrmDriver) throw new AuthzConfigError(`${where}: AuthzTx.driver must be the OrmDriver of an open transaction`, { cause: err });
-    if (err instanceof TransactionRequired) throw new AuthzConfigError(`${where}: writes only inside a transaction, and none is in scope`, { cause: err });
-    if (err instanceof ConnectionMismatch) throw new AuthzConfigError(`${where}: the AuthzTx runs on connection ${JSON.stringify(err.actual)}, but ${err.table} is on connection ${JSON.stringify(err.expected)} (db.Aliases.${AUTHZ_CONNECTION})`, { cause: err });
-    if (err instanceof OrmNotResolved) throw new AuthzConfigError(`${TupleRecord.name}: the Orm is not resolved yet; resolve it (await DI.resolve(Orm)) before the authz tables are used`, { cause: err });
-    if (err instanceof OrmConnectionMissing) throw new AuthzConfigError(`${TupleRecord.name}: no ORM connection answers to "${AUTHZ_CONNECTION}"; set db.Aliases.${AUTHZ_CONNECTION}`, { cause: err });
-    throw err;
-  }
 }
 
 /** The rows among `keys` that authz_rebac_tuple holds, by tuple_key; with `shared`, read under a shared row lock. */
@@ -304,7 +291,7 @@ export class DbTupleStore extends TupleStore {
     const adds = add.map((t, i) => checked(t, `add[${i}]`, actor));
     const removes = remove.map((t, i) => checked(t, `remove[${i}]`, actor));
     if (principalKey(actor).length > TUPLE_COLUMN_WIDTHS.created_by) throw new AuthzConfigError(`DbTupleStore: the actor key is longer than the created_by column (${TUPLE_COLUMN_WIDTHS.created_by})`);
-    const driver = requireTupleTransaction(tx, 'DbTupleStore.writeIn');
+    const driver = requireTransaction(TupleRecord, tx, 'DbTupleStore.writeIn');
     const changes: ChangeEntry[] = [];
     const change = (op: 'add' | 'remove') => (tuple: Tuple, key: string) => changes.push({ kind: 'tuple', op, key, payload: tuple, actor: principalKey(actor), at: now });
     const removed = await removeRows(removes, change('remove'));

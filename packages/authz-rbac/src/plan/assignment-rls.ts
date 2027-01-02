@@ -1,7 +1,7 @@
 import { GLOBAL } from '@spinajs/authz';
 import type { RlsRow } from '@spinajs/authz-orm/plan';
-import { outer } from '@spinajs/orm';
-import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
+import { Wrapper, outer } from '@spinajs/orm';
+import type { ISelectQueryBuilder, IWhereBuilder, Wrap } from '@spinajs/orm';
 
 import { AUTHZ_ASSIGNMENT_TABLE } from '../stores/tables.js';
 import type { RbacAssignmentPlanArgs, RbacPlanRole, RbacTagHolders } from './args.js';
@@ -14,12 +14,6 @@ type Where = IWhereBuilder<unknown>;
  * ancestor, at $global. A type-only scope of an ancestor's type reaches no row, as scopeMatcher reads it.
  */
 function scope(q: Where, row: RlsRow, levels: number, descendantsOnly: boolean, global: boolean): void {
-  const ancestor = row
-    .from(row.ancestorTable, 'authz_a')
-    .where('resource_type', row.type)
-    .whereColumn('resource_id', '=', outer(row.id, levels + 1))
-    .whereColumn('ancestor_type', '=', outer('scope_type'))
-    .whereColumn('ancestor_id', '=', outer('scope_id'));
   q.where(function () {
     if (!descendantsOnly) {
       this.orWhere(function () {
@@ -29,7 +23,7 @@ function scope(q: Where, row: RlsRow, levels: number, descendantsOnly: boolean, 
       });
     }
     this.orWhere(function () {
-      this.whereExist(ancestor);
+      this.whereExist(above(row, row.type, row.id, levels + 1));
     });
     if (global) this.orWhere('scope_type', GLOBAL.type);
   });

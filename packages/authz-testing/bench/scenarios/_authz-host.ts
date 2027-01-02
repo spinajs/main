@@ -1,9 +1,8 @@
 import { AuthorizationModel, AuthzContributor, DecisionAudit, GLOBAL } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
 import { AssignmentStore, ConfigRoleStore, MemoryAdminAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
-import { Configuration } from '@spinajs/configuration';
 
-import { fixtureDsl, testHost, userPrincipal } from '../../src/index.js';
+import { bindConfiguration, fixtureDsl, testHost, userPrincipal } from '../../src/index.js';
 
 const { assignment, combine, role } = fixtureDsl;
 
@@ -50,7 +49,7 @@ export async function bootRbacHost(): Promise<BenchHost> {
   const container = ds.create(DOMAIN, 'root');
   try {
     const assignments = new MemoryAdminAssignmentStore({ assignments: [assignment('a1', alice, 'admin')] });
-    const roles = new ConfigRoleStore((await container.resolve(Configuration)) as Configuration);
+    const roles = bindConfiguration(new ConfigRoleStore(), container);
     const model = new RbacModel({ roles, assignments });
     container.register(testHost.instance(roles)).as(RoleStore);
     container.register(testHost.instance(assignments)).as(AssignmentStore);

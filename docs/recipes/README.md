@@ -21,3 +21,4 @@ For a task inside one package, see the recipes of that package, for example [htt
 | [Ship to production: build, manifest, configuration and deploy](11-ship-to-production.md) | You deploy: per-environment config, a validated schema, the manifest, CI gates and the container image |
 | [Keep an audit trail and row history for compliance](12-keep-an-audit-trail.md) | You must show who changed what and when, what a row looked like on a day, and erase personal data on request |
 | [Customize a package without forking it](13-customize-a-package-without-forking.md) | One route, service or model of a package must behave differently, and package updates must keep flowing in |
+| [Add custom fields to a model](14-add-custom-fields-to-a-model.md) | Users of the app define fields of their own, fill them in, and filter and sort lists by them, per tenant when there are tenants |

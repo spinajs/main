@@ -15,8 +15,8 @@ export abstract class AuthnService extends AsyncService {
    */
   abstract reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean>;
   /**
-   * Step-up of an active aal1 session: verifies `step` (an enrolled step of the MFA policy, or 'recovery' for a recovery
-   * code) with `response`; success reissues the session at aal2 under a new id. An aal2 session succeeds as it is.
+   * Step-up of an active aal1 session, or the second factor asked again at aal2: verifies `step` (an enrolled step of the
+   * MFA policy, or 'recovery' for a recovery code) with `response`; success reissues the session at aal2 under a new id.
    * Throttled like completeMfa (flow 'mfa'); a pending or impersonated session fails.
    */
   abstract stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult>;

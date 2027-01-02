@@ -6,7 +6,7 @@
 
 ### Reads
 
-1. `AbacModel.init` refuses a left-over `authz.<model>.connection` key, then builds its stores: the ones passed in `stores`, else those `authz.<model>.stores` names (`storesFromConfig`).
+1. `AbacModel.init` checks its configuration section, then builds its stores: the ones passed in `stores`, else those `authz.<model>.stores` names (`storesFromConfig`).
 2. `DbPolicyStore.load()` reads through `PolicyRecord`, and a model loads its policies at domain boot. The store is built with `new`, not by DI, so it cannot inject the `Orm`: `AbacModel.init` resolves the `Orm` from the domain's container when one of its stores is a `DbPolicyStore`, so the CLI and the app get it with the boot. That boot fails while a migration is pending. Code that reads a `DbPolicyStore` outside the model before the `Orm` resolved fails with the `AuthzConfigError` below.
 3. It reads every `PolicyRecord` row, sorts them by id in code-unit order and maps each with `recordToPolicy` (source `'db'`).
 4. `version()` hashes the same rows (SHA-256, first 16 hex characters), so it changes with every write, also one made by another process.
@@ -16,7 +16,7 @@
 
 1. `AuthzAdmin` runs `policy.put` or `policy.delete` in its batch transaction. `AbacPolicyHandler` has validated the policy before ([Policy administration](07-policy-administration.md)); `AuthzAdmin` bumps `authz_version` in the same transaction.
 2. `put(policy, actor, tx, now)` checks the policy with the model's loader (shape, globs, condition grammar; function names are the model's business) and the column widths.
-3. `requirePolicyTransaction(tx, where)` accepts only the `AuthzTx` driver of an open transaction on the connection of `authz_policy`.
+3. `requireTransaction(PolicyRecord, tx, where)` of `@spinajs/authz-orm/records` accepts only the `AuthzTx` driver of an open transaction on the connection of `authz_policy`.
 4. `put` deletes the row with that id, then inserts the new one (`policyToRecord`). A `UniqueViolation` from a concurrent write becomes `AuthzAdminFailure('conflict')`.
 5. `delete(id, tx)` reads only the id, so a row whose JSON no longer parses can still be deleted. It answers `affected: 0` for an unknown id.
 6. Both return the change tags `['policy', 'policy:<id>']`, on which `AbacModel` reloads.
@@ -30,14 +30,14 @@ sequenceDiagram
   A->>H: policy.put (in the batch transaction)
   H->>S: put(policy, actor, tx)
   S->>S: loadPolicy + column widths
-  S->>S: requirePolicyTransaction(tx)
+  S->>S: requireTransaction(PolicyRecord, tx)
   S->>DB: DELETE + INSERT authz_policy
   S-->>H: { affected: 1, tags: ['policy', 'policy:<id>'] }
 ```
 
 ### Errors on the way
 
-`requirePolicyTransaction` maps the ORM's errors to `AuthzConfigError`, naming `PolicyRecord` or the alias:
+`requireTransaction` maps the ORM's errors to `AuthzConfigError`, naming `PolicyRecord` or the alias:
 
 | Cause | Message |
 | --- | --- |
@@ -57,9 +57,9 @@ sequenceDiagram
 | `authz.abac.stores` | `string[]` | `['ConfigPolicyStore']` | `ConfigPolicyStore`, `DbPolicyStore` | Stores `new AbacModel()` builds when no `stores` option is passed. |
 | `authz.abac.policies` | `Policy[]` | `[]` | policy objects | Policies `ConfigPolicyStore` reads. |
 | `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more | How soon a policy changed past this process's change bus takes effect. Each check reads every row once (`version()`). |
-| `authz.abac.connection` | none | none | none | Not read. The schema accepts it only so `AbacModel.init` can fail with an `AuthzConfigError` naming `db.Aliases.authz`. |
+| `authz.abac.connection` | none | none | none | Removed: the schema refuses it (`InvalidConfiguration`). Name the connection in `db.Aliases.authz`. |
 
-A model with another name reads the same keys under `authz.<name>`, checked and defaulted by the same schema, and fails on `connection` too ([Policy stores](05-policy-stores.md#configuration)).
+A model with another name reads the same keys under `authz.<name>`, checked and defaulted by the same schema, and refuses `connection` too ([Policy stores](05-policy-stores.md#configuration)).
 
 ```ts sample
 const config = {
@@ -118,7 +118,7 @@ Its `down` stops the same way once two ids differ only by case or accents:
 
 `AuthzAdmin` writes through the store registered as `PolicyStore`. A model built from `authz.abac.stores` registers none, so `policy.put` and `policy.delete` fail with `AuthzConfigError` ([Policy administration](07-policy-administration.md#how-it-works)).
 
-Public exports of this feature: `DbPolicyStore`, `PolicyRecord`, `PolicyFields`, `PolicyValues`, `AUTHZ_POLICY_TABLE`, `POLICY_ID_MAX_LENGTH`, `POLICY_TEXT_MAX_LENGTH`, `POLICY_ACTOR_MAX_LENGTH`, `requirePolicyTransaction`, `policyToRecord`, `recordToPolicy`, `hydrateRecords`, `policyTags`.
+Public exports of this feature: `DbPolicyStore`, `PolicyRecord`, `PolicyFields`, `PolicyValues`, `AUTHZ_POLICY_TABLE`, `POLICY_ID_MAX_LENGTH`, `POLICY_TEXT_MAX_LENGTH`, `POLICY_ACTOR_MAX_LENGTH`, `policyToRecord`, `recordToPolicy`, `hydrateRecords`, `policyTags`.
 
 ### Policy store: custom implementation
 

@@ -307,7 +307,7 @@ describe('action hooks: authn flows', function () {
       assert.strictEqual(run.callCount, 0);
     });
 
-    it('with no hook on them, impersonation stop, link and unlink never call the runner', async () => {
+    it('with no hook on them, impersonation stop, link and unlink build no hook context', async () => {
       const p = await boot([], { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
       const a = await seed(p);
       const b = await seed(p, BOB);
@@ -316,14 +316,14 @@ describe('action hooks: authn flows', function () {
       // The kit's start hook is the only hook: it watches authn.impersonation.start alone.
       const started = await impersonation.start(admin, b, ctx());
       assert.ok(started.ok);
-      const run = sinon.spy(DefaultHooks.prototype, 'run');
+      const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
       const own = await impersonation.stop(started.session, ctx());
       assert.ok(own);
       const links = await p.child.resolve(AccountLinkService);
       const linked = await links.link(own, G1, { now: new Date(), session: own, ip: IP, purpose: 'link' });
       assert.ok(linked.ok);
       assert.deepStrictEqual(await links.unlink(own, linked.link.id, { now: new Date(), session: own, ip: IP, purpose: 'link' }), { ok: true });
-      assert.strictEqual(run.callCount, 0);
+      assert.strictEqual(createContext.callCount, 0);
     });
   });
 });

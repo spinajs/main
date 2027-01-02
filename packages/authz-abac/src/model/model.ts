@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUTHZ_CONNECTION, AuthorizationModel, AuthzConfigError, AuthzContributor, BUILTIN_CONDITION_FUNCTIONS, ConditionFunction, DefaultConditionCompiler, compareDenyReasons, engineLog, FALSE, GLOBAL, TRUE, and, or, registeredFunctions, subtractFieldGlobs, unionFieldGlobs } from '@spinajs/authz';
+import { AuthorizationModel, AuthzConfigError, AuthzContributor, BUILTIN_CONDITION_FUNCTIONS, ConditionFunction, DefaultConditionCompiler, compareDenyReasons, engineLog, FALSE, GLOBAL, TRUE, and, or, registerModelConfiguration, registeredFunctions, subtractFieldGlobs, unionFieldGlobs } from '@spinajs/authz';
 import type { AuthzContribution, CompiledCondition, ConditionPath, DecisionRequest, DenyReason, EvaluationContext, FieldSet, IRCompileContext, ListPlanRequest, ListSupport, ModelCapabilities, ModelListPlan, ModelInitContext, ModelSummary, ParsedCondition, PermissionDef, PermissionRegistry, Principal, ResourceFilter, ResourceRef, ResourceType, Vote } from '@spinajs/authz';
 import type { IRFragment } from '@spinajs/authz-ir';
 import { Injectable, PerChildInstance } from '@spinajs/di';
@@ -10,7 +10,7 @@ import { PolicyStore } from '../contracts.js';
 import { notListFilterable, rowDependence } from './list.js';
 import { PolicyIndex, loadPolicy, scopeFilter, targets, targetsPrincipal } from './policies.js';
 import type { LoadedPolicy } from './policies.js';
-import { registerAbacConfigurationSchema } from './schema.js';
+import { AUTHZ_ABAC_CONFIGURATION_SCHEMA } from './schema.js';
 import type { AbacStoreName } from './schema.js';
 import { AbacContributor } from './contributor.js';
 import { ConfigPolicyStore } from './stores/config.js';
@@ -139,8 +139,7 @@ export class AbacModel extends AuthorizationModel {
     this.disposed = false;
     this.versionsUnreadable = false;
     this.failedChecks = 0;
-    registerAbacConfigurationSchema(this.name, ctx.container);
-    refuseConnectionKey(this.name, ctx);
+    registerModelConfiguration(AUTHZ_ABAC_CONFIGURATION_SCHEMA, this.name, ctx.container);
     ctx.container.register(() => new AbacContributor(this)).as(AuthzContributor);
     this.registry = ctx.permissions;
     if (!this.functions) this.parser = new DefaultConditionCompiler(await registeredFunctions(ctx.container));
@@ -270,8 +269,8 @@ export class AbacModel extends AuthorizationModel {
         continue;
       }
       const c = await this.compile(p, request, ctx);
-      if (c.filter.op === 'true') held.push(p);
-      else if (c.filter.op !== 'false') throw new Error(`${p.where}: its condition is not decided before the query (${JSON.stringify(c.filter)})`);
+      // As a check: an undecided permit gives nothing, an undecided deny denies.
+      if (c.filter.op === 'true' || (c.filter.op !== 'false' && p.policy.effect === 'deny')) held.push(p);
     }
     const denies = held.filter((p) => p.policy.effect === 'deny').map((p) => reasonOf({ p, when: TRUE, needsSubject: false }));
     if (denies.length > 0) return Object.freeze({ kind: 'deny-all', reason: Object.freeze(denies.sort(compareDenyReasons)[0]) });
@@ -482,9 +481,9 @@ export class AbacModel extends AuthorizationModel {
 
   /**
    * Checks a policy a write handler is about to store as this model would load it: shape, condition
-   * with this model's functions, registered permissions, and an id no other store's policy uses.
-   * One bad row would make every reload fail, and the model indeterminate, so the handler (L9's
-   * `policy.put`) calls this first.
+   * with this model's functions, registered permissions, an id no other store's policy uses, and resource
+   * types the named permissions are checked on. One bad row would make every reload fail, and the model
+   * indeterminate, or stop the next boot, so the handler (L9's `policy.put`) calls this first.
    */
   validate(policy: Omit<Policy, 'source'>, source = 'db'): void {
     if (!this.registry) throw new AuthzConfigError(`${this.name}: the model is used before init`);
@@ -492,6 +491,12 @@ export class AbacModel extends AuthorizationModel {
     const holder = this.policies.storeOf.get(p.policy.id);
     if (holder !== undefined && holder !== source) throw new AuthzConfigError(`${p.where}: the id is already used by a policy from store ${JSON.stringify(holder)}`);
     new PolicyIndex([p], this.registry);
+    // Boot rule 7 (validateBoot): a stored policy that breaks it would stop the next start.
+    for (const name of p.policy.permissions.filter((n) => !n.includes('*'))) {
+      const { types } = this.registry.require(name);
+      const wrong = p.policy.resourceTypes?.find((type) => type !== GLOBAL.type && !types.includes(type));
+      if (wrong !== undefined) throw new AuthzConfigError(`${p.where}: resourceTypes names ${JSON.stringify(wrong)}, which ${name} is not checked on`);
+    }
   }
 
   /** Boot refs for validateBoot (design §6.5 rules 7 and 10), fed through AbacContributor. */
@@ -739,10 +744,4 @@ function fieldsOf(permits: readonly Entry[], denies: readonly Entry[]): FieldSet
 export function storesFromConfig(ctx: Pick<ModelInitContext, 'config'>): PolicyStore[] {
   const policies = ctx.config<readonly unknown[] | undefined>('policies');
   return ctx.config<readonly AbacStoreName[]>('stores').map((name) => (name === 'DbPolicyStore' ? new DbPolicyStore() : new ConfigPolicyStore(policies)));
-}
-
-/** db.Aliases.authz replaced `authz.<model>.connection`; a key left set fails, so policies never move database unnoticed. */
-function refuseConnectionKey(model: string, ctx: Pick<ModelInitContext, 'config'>): void {
-  if (ctx.config<unknown>('connection') === undefined) return;
-  throw new AuthzConfigError(`authz.${model}.connection: removed; the authz tables use the ORM connection alias "${AUTHZ_CONNECTION}", so set db.Aliases.${AUTHZ_CONNECTION} to the connection name instead (default: "default")`);
 }

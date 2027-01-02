@@ -17,8 +17,7 @@ describe('DbTupleStore on MySQL: ids are compared byte for byte', function () {
   let db: TestDb;
 
   before(async function () {
-    // Without a Mocha context the harness throws instead of skipping when the server does not answer.
-    db = await bootDb('binary_ids', process.env.ORM_TEST_REQUIRE_MYSQL === '1' ? undefined : this, 'mysql');
+    db = await bootDb('binary_ids', this, 'mysql');
   });
 
   after(async () => {

@@ -352,7 +352,10 @@ export function tableParents(model: ModelClass, entry: ResourceEntry): TablePare
 
 const keyed = (c: ModelClass): boolean => (extractModelDescriptor(c)?.PrimaryKey ?? []).length > 0;
 
-/** Fails the boot on a table whose classes disagree on their parents, which a write or a read would refuse later. */
+/**
+ * Fails the boot on a table whose classes disagree on their parents, which a write or a read would refuse later. The
+ * entries it builds refuse two resource types on one table: checkOneTypeOnTable().
+ */
 export function checkTableParents(): void {
   for (const cls of registeredClasses()) {
     const table = tableKey(cls);
@@ -364,16 +367,16 @@ export function checkTableParents(): void {
 }
 
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */
-export function tableKey(model: ModelClass): string | undefined {
+function tableKey(model: ModelClass): string | undefined {
   const table = extractModelDescriptor(model)?.TableName;
   return typeof table === 'string' && table !== '' ? table.toLowerCase() : undefined;
 }
 
-export function oneTypePerTableMessage(first: ModelClass, firstType: ResourceType, second: ModelClass, secondType: ResourceType): string {
+function oneTypePerTableMessage(first: ModelClass, firstType: ResourceType, second: ModelClass, secondType: ResourceType): string {
   return `authz-orm: @AccessResource models ${nameOf(first)} (resource '${firstType}') and ${nameOf(second)} (resource '${secondType}') map to one table '${extractModelDescriptor(first)?.TableName}'; a write keeps authz_resource_ancestor for the written model's type only and a rebuild writes every row of the table as both types, so the links of one type go stale: use one resource type per table (register both classes as '${firstType}'), or map '${secondType}' to a table of its own`;
 }
 
-/** Refused here as well as at the domain boot, so a class registered after the boot fails at its first use. */
+/** Runs when an entry is built: at the domain boot through checkTableParents(), or at the first use of a class without a primary key or registered later. */
 function checkOneTypeOnTable(model: ModelClass, type: ResourceType): void {
   const table = tableKey(model);
   if (table === undefined) return;

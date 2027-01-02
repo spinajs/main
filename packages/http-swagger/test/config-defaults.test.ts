@@ -40,6 +40,7 @@ const DEFAULTS = {
   description: '',
   basePath: '',
   servers: [],
+  access: 'public',
   ui: {
     cssUrl: '/docs/ui/swagger-ui.css',
     bundleUrl: '/docs/ui/swagger-ui-bundle.js',
@@ -57,11 +58,22 @@ describe('http.swagger configuration schema', () => {
     expect(check(DEFAULTS).paths).to.deep.eq([]);
   });
 
+  it('accepts each access shape', () => {
+    for (const access of ['public', 'authenticated', { policy: 'DocsKeyPolicy' }]) {
+      expect(check({ access }).paths, JSON.stringify(access)).to.deep.eq([]);
+    }
+  });
+
   for (const [label, config, path] of [
     ['an enabled switch that is no boolean', { enabled: 'maybe' }, '/enabled'],
     ['a UI stylesheet url that is no string', { ui: { cssUrl: {} } }, '/ui/cssUrl'],
     ['a server without url', { servers: [{ description: 'x' }] }, '/servers/0'],
     ['servers that are no list', { servers: {} }, '/servers'],
+    ['a misspelled access mode', { access: 'authenticate' }, '/access'],
+    ['an access mode that is no string or object', { access: true }, '/access'],
+    ['an access object without policy', { access: {} }, '/access'],
+    ['an empty access policy name', { access: { policy: '' } }, '/access/policy'],
+    ['an access object with an unknown key', { access: { policy: 'P', extra: 1 } }, '/access'],
   ] as Array<[string, Json, string]>) {
     it(`refuses ${label}`, () => {
       expect(check(config).paths).to.include(path);

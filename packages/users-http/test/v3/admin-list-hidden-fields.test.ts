@@ -43,7 +43,7 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
     sinon.restore();
   });
 
-  const list = (role: string, query: { filter?: unknown; order?: unknown } = {}): Promise<Res> =>
+  const list = (role: string, query: { filter?: unknown; order?: unknown; pagination?: unknown } = {}): Promise<Res> =>
     clients[role].get(`/users?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, JSON.stringify(v)])).toString()}`);
   const where = (Column: string, Operator: string, Value: unknown) => ({ Column, Operator, Value });
   const all = (...filters: unknown[]) => ({ op: 'and', filters });
@@ -121,6 +121,34 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
     const res = await list('metadata-reader', { filter });
     expect(res.status, res.text).to.eq(200);
     expect(logins(res)).to.deep.eq(['target']);
+  });
+
+  it('answers a page with its total, Content-Range and the Link to the other pages', async () => {
+    const order = { column: 'Login', order: 'ASC' };
+    const filter = all(where('Login', 'like', '-reader'));
+
+    const res = await list('admin', { filter, order, pagination: { limit: 2, page: 1 } });
+
+    expect(res.status, res.text).to.eq(200);
+    expect(logins(res)).to.deep.eq(['the-metadata-reader', 'the-role-reader']);
+    expect(res.headers).to.include({ 'x-total-count': '4', 'content-range': 'items 2-3/4' });
+
+    const links = [...res.headers.link.matchAll(/<([^>]+)>; rel="(\w+)"/g)].map(([, target, rel]) => ({ rel, target }));
+    expect(links.map((l) => l.rel)).to.deep.eq(['first', 'prev', 'last']);
+
+    const first = new URL(links[0].target, 'http://app.test').searchParams;
+    expect(JSON.parse(first.get('pagination')!)).to.deep.eq({ limit: 2, page: 0 });
+    expect(JSON.parse(first.get('filter')!)).to.deep.eq(filter);
+    expect(logins(await clients.admin.get(links[0].target))).to.deep.eq(['the-login-reader', 'the-metadata-key-reader']);
+  });
+
+  it('links the next page with the page size the list applied', async () => {
+    const res = await list('admin', { pagination: { limit: 2, page: 1 } });
+
+    expect(res.status, res.text).to.eq(200);
+    expect(res.headers['content-range']).to.eq(`items 2-3/${res.headers['x-total-count']}`);
+    const next = /<([^>]+)>; rel="next"/.exec(res.headers.link)![1];
+    expect(JSON.parse(new URL(next, 'http://app.test').searchParams.get('pagination')!)).to.deep.eq({ limit: 2, page: 2 });
   });
 
   it('filters and sorts by every column for a grant without a field limit', async () => {

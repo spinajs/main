@@ -123,6 +123,10 @@ export class AccTestDomains extends AuthzDomains {
     return service;
   }
 
+  public resolved(): undefined {
+    return unused('resolved');
+  }
+
   public create(): IContainer {
     return unused('create');
   }

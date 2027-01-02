@@ -47,7 +47,7 @@ When the converter writes any `authz.admin.guard` key but no `privilegedPermissi
 | `rbac.session` | `authn.session` | Copied with the same sub-paths. |
 | `rbac.twoFactorAuth.forceUser` | `authn.mfa.policy.force` | Same boolean. |
 | `rbac.twoFactorAuth.enabled`, `.service` | `authn.mfa.steps` | On with `Default2FaToken` (the 2.x defaults when unset): `[{ name: 'totp', service: 'TotpMfaStep' }]` and an `mfa-key` warning to set `authn.mfa.encryptionKey`. Off: no step (`mfa-off` note), and a manual item when `forceUser` is on. Another service: manual `custom-service` item. |
-| `rbac.otpauth` | `authn.mfa.totp` | Copied. |
+| `rbac.otpauth` | `authn.mfa.totp` | Copied. The app does not start while a key is there that [`authn.mfa.totp`](../authn-totp/01-setup.md) does not have; the error names it. |
 | `rbac.token.prefix`, `.headerName` | `authn.token.prefix`, `authn.token.headerName` | Copied (non-empty strings). |
 | `rbac.token.length` | `authn.token.length` | Copied. Below 32: manual `token-length` item, as 3.0 fails boot on it. |
 | `rbac.token.lastUsedUpdateInterval` | `authn.token.lastUsedUpdateInterval` | Copied (whole seconds, 0 or more). |

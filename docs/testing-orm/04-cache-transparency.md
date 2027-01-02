@@ -89,6 +89,7 @@ models, a declared junction written through `sync()`, and a model on a second co
 `@spinajs/cache-orm` and `@spinajs/cache` test those, this one does not.
 
 Every run reads as one tenant and one user. Whether a cached answer of one tenant or user can reach another (a key
-without the tenant's scope, or without the user a statement is filtered for) cannot show here. The suites of
-`@spinajs/tenancy-cache` (the tenant's cache scope, `test/scope.test.ts`) and `@spinajs/authz` (the cached plans of
-`.accessible()`, keyed by the whole principal, `test/engine/plan-cache.test.ts`) test it.
+without the tenant's scope, or a kept statement that is filtered for a user) cannot show here. Other tests hold it:
+`packages/tenancy-cache/test/scope.test.ts` (the tenant's cache scope), `packages/cache-orm/test/refusals.test.ts` (a
+statement scoped to the user is not cached) and `packages/authz-orm/test/lists/principal-scope.test.ts` (authz marks
+every statement it filters).

@@ -2,17 +2,17 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
-import { AuthzAdminFailure, AuthzClock, AuthzConfigError, GLOBAL } from '@spinajs/authz';
+import { AuthzAdminFailure, AuthzClock, AuthzConfigError, GLOBAL, changeLog } from '@spinajs/authz';
 import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { LinkDef } from '../../src/contracts.js';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { setPastSchema } from '@spinajs/testing';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 import { AdminLinkStore, AuthzRbac_2026_10_01_00_00_00, DbAssignmentStore, DbLinkStore, LINK_LIST_MAX_LIMIT, LINK_SECRET_KEY, LINK_TOKEN_MAX_LENGTH, LinkStore, linkTokenHash, readVersion, AssignmentRecord, fromDateTime, LinkRecord } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
-import { setPastSchema } from '../support/set-past-schema.js';
 import { statementsOf } from '../support/statements.js';
 
 chai.use(chaiAsPromised);
@@ -484,6 +484,22 @@ for (const kind of DB_KINDS) {
         expect(rows).to.have.length(2);
         expect(rows.map((r) => r.expires_at)).to.deep.eq([null, null]);
         expect(await version()).to.eq('2');
+      });
+
+      it('logs the moved expiry of every assignment of the link with the actor', async () => {
+        const { link } = await create();
+        await inTx((tx) => db.container.resolve(DbAssignmentStore).assign({ subject: { type: 'link', id: link.id }, role: 'editor', scope: O1, expiresAt: BEFORE }, root, tx));
+        const seq = (await changeLog().since(0)).at(-1)!.seq;
+
+        await inTx((tx) => store.update(link.id, { expiresAt: null }, alice, tx));
+
+        const logged = await changeLog().since(seq);
+        expect(logged.map((c) => [c.kind, c.op, c.actor])).to.deep.eq([
+          ['assignment', 'put', 'user:alice'],
+          ['assignment', 'put', 'user:alice'],
+        ]);
+        expect(logged.map((c) => c.key).sort()).to.deep.eq((await linkAssignments(link.id)).map((r) => r.id).sort());
+        expect(logged.map((c) => (c.payload as { expiresAt: unknown }).expiresAt)).to.deep.eq([null, null]);
       });
 
       it('does not touch a link that a concurrent transaction revoked after the read', async () => {

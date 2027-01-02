@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import type { Manifest } from '@spinajs/manifest';
-import { buildClientModel, emitMsw, generateClientFiles, type GeneratedFile } from '../src/index.js';
+import { buildClientModel, emitMsw, emitZod, generateClientFiles, type GeneratedFile } from '../src/index.js';
 import { appBasicManifest, corpusManifest } from './support/fixture.js';
 import { clearGenerated, loadGenerated } from './support/msw.js';
+import { pagedManifest } from './support/paged.js';
 import { serverCheck } from './support/mocks.js';
 import { typecheckFiles } from './support/typecheck.js';
-import { manifestWith, route } from './support/zod.js';
+import { clearLoaded, loadZod, manifestWith, route } from './support/zod.js';
 
 // The mocks snapshots already hold client.ts and client.mocks.ts, which client.msw.ts imports.
 const snapshot = (name: string) => fileURLToPath(new URL(`./__snapshots__/mocks/${name}`, import.meta.url));
@@ -36,6 +37,7 @@ describe('client.msw.ts', function () {
   after(() => {
     server.close();
     clearGenerated();
+    clearLoaded();
   });
 
   for (const [fixture, load] of [
@@ -159,6 +161,55 @@ describe('client.msw.ts', function () {
     it('tolerates a trailing slash on the base URL', async () => {
       server.resetHandlers(...loaded.createAppHandlers(`${baseUrl}/`));
       expect(await client.health.get()).to.have.property('ok');
+    });
+  });
+
+  describe('header-paged lists against MSW setupServer (paged-app)', () => {
+    const baseUrl = 'http://127.0.0.1:59321';
+    const page = { items: [{ id: 1, name: 'Ada' }], total: 41 };
+    let manifest: Manifest;
+    let files: GeneratedFile[];
+    let loaded: Awaited<ReturnType<typeof loadGenerated>>;
+
+    before(async () => {
+      manifest = await pagedManifest();
+      files = await generateClientFiles({ manifest, mocks: true, msw: true });
+      loaded = await loadGenerated(files);
+    });
+
+    it('answers the rows as the body, which the reply schemas accept and the client folds back into the mock page', async () => {
+      const { zodReplies } = (await loadZod(emitZod(buildClientModel(manifest), { replies: true }).contents)) as { zodReplies: () => unknown };
+      server.use(...loaded.createAppHandlers(baseUrl));
+      const client = loaded.createAppClient({ baseUrl, parseReply: zodReplies() });
+      const mock = loaded.createMockAppClient({}, { fallback: 'mock' });
+      for (const [name, args] of [['list', []], ['zero', [{ page: 0 }]], ['feed', []], ['names', []]] as const) {
+        expect(await (await fetch(`${baseUrl}/members/${name}`)).json(), name).to.be.an('array');
+        expect(await client.members[name](...args), name).to.deep.equal(await mock.members[name]());
+      }
+    });
+
+    it('sends the total in X-Total-Count and the next cursor in Link, and no Link on the last page', async () => {
+      const replies = [{ ...page, total: 41 }, { items: [], next: 'a/b, ł' }, { items: [], next: null }].map((p) => loaded.pageReply(p, 'cursor'));
+      expect(replies.map((r) => [r.headers.get('x-total-count'), r.headers.get('link')])).to.deep.equal([['41', null], [null, '<?cursor=a%2Fb%2C+%C5%82>; rel="next"'], [null, null]]);
+      expect(await replies[0].json()).to.deep.equal(page.items);
+    });
+
+    it('folds the page an override sends with pageReply', async () => {
+      server.use(...loaded.createAppHandlers(baseUrl, { members: { list: () => loaded.pageReply(page), feed: () => loaded.pageReply({ items: page.items, next: 'a/b, ł' }, 'cursor') } }));
+      const client = loaded.createAppClient({ baseUrl });
+      expect(await client.members.list()).to.deep.equal(page);
+      expect(await client.members.feed()).to.deep.equal({ items: page.items, next: 'a/b, ł' });
+    });
+
+    it('types an override as the rows, which pageReply takes from a page', () => {
+      const check = (...overrides: string[]) =>
+        typecheckFiles(
+          { ...byPath(files), 'usage.ts': ["import { HttpResponse } from 'msw';", "import { mockPage, mockUserDto } from './client.mocks.js';", "import { createAppHandlers, pageReply } from './client.msw.js';", ...overrides.map((o) => `createAppHandlers('http://x', { members: { ${o} } });`), 'void [HttpResponse, mockPage, mockUserDto, pageReply];', ''].join('\n') },
+          { noUnusedLocals: true },
+        );
+      expect(check("list: () => pageReply(mockPage(() => mockUserDto(), { total: 41 }))", "feed: () => pageReply({ items: [mockUserDto()], next: 'x' })", 'list: () => HttpResponse.json([mockUserDto()])')).to.deep.equal([]);
+      expect(check('list: () => HttpResponse.json([{ wrong: true }])')).to.have.length.greaterThan(0);
+      expect(check("list: () => pageReply({ items: ['wrong'], total: 1 })")).to.have.length.greaterThan(0);
     });
   });
 

@@ -24,11 +24,13 @@ export class AuditUnattendedCommand extends AuthzOrmCliCommand {
         if (!driver) throw new Error(`authz:audit-unattended: the ORM has no connection ${JSON.stringify(AUDIT_CONNECTION)}; map it to the audit database with db.Aliases`);
         if (!(await driver.schema().tableExists(AUDIT_TABLE))) throw new Error(`authz:audit-unattended: the ${AUDIT_TABLE} table does not exist: DbDecisionAudit is not enabled`);
 
-        const rows = (await driver.select().from(AUDIT_TABLE).where('reason', 'unattended').columns(['resource'])) as unknown as Array<{ resource: unknown }>;
+        // count() clears the columns selected before it.
+        const rows = (await driver.select().from(AUDIT_TABLE).where('reason', 'unattended').count('id', 'n').select('resource').groupBy('resource')) as unknown as Array<{ resource: unknown; n: number | string }>;
         const counts = new Map<string, number>();
         for (const r of rows) {
           const type = typeOf(r.resource);
-          counts.set(type, (counts.get(type) ?? 0) + 1);
+          // Postgres returns a count as a bigint string.
+          counts.set(type, (counts.get(type) ?? 0) + Number(r.n));
         }
 
         if (counts.size === 0) {

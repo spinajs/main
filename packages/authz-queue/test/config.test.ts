@@ -6,10 +6,10 @@ import { bindConfiguration, bootConfiguration, testHost, violationPaths } from '
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
+import { setPastSchema } from '@spinajs/testing';
 
 import { AUTHZ_BUS_TOPIC_CONFIGURATION_SCHEMA, AUTHZ_QUEUE_CONFIGURATION_SCHEMA, AuthzQueueHook, StampedInitiatorPrincipalFactory } from '../src/index.js';
 import { AuthzQueueTrackingHook } from '../src/job/index.js';
-import { setPastSchema } from './support/set-past-schema.js';
 
 describe('authz-queue configuration through @Config', () => {
   const children: IContainer[] = [];

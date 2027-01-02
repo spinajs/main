@@ -2,9 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import type { ChangeRecord, Condition, DecisionRecord, Principal } from '@spinajs/authz';
 
-import { MemoryChangeLog, StoreUnreadable, canonicalize, changeLogReplay, policyHash, replayContext, replayDecision } from '../../src/index.js';
+import { StoreUnreadable, canonicalize, policyHash, replayContext, replayDecision } from '../../src/index.js';
 import type { KeyState, PolicyIR, ReplayDeps, Rewrite, StoredEdge, StoredPlaceholder, StoredPolicySplicer } from '../../src/index.js';
+import { changeLogReplay } from '../fixtures/changelog-ports.js';
 import { Switches, TupleStore } from '../fixtures/history-store.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 import { tapped } from '../fixtures/tap.js';
 
 const T = new Date('2026-11-17T12:00:00.000Z');
@@ -86,6 +88,14 @@ describe('replayDecision', function () {
     const report = await replayDecision(w.record({ principal: 'user:u2', facts: { principal: { type: 'user', id: 'u2' } } }), w.deps);
     expect(report.replay).to.equal('divergent');
     expect(report.divergence).to.deep.equal([{ part: 'outcome', recorded: 'allow', replayed: 'deny' }]);
+  });
+
+  it('with a model the IR cannot see, a different answer is unreplayable and names the model; an equal one stays faithful', async () => {
+    const w = await world({ ...irOf(), opaque: [{ kind: 'model', name: 'custom' }, { kind: 'condition-function', name: 'app.inOffice' }] });
+    const report = await replayDecision(w.record({ allowed: false }), w.deps);
+    expect(report).to.deep.include({ replay: 'unreplayable', divergence: [] });
+    expect(report.missing).to.deep.equal([{ input: 'opaque', key: 'custom', reason: 'the model has no toIR, so its vote is not in the IR' }]);
+    expect((await replayDecision(w.record(), w.deps)).replay).to.equal('faithful');
   });
 
   it('names the policy version it cannot load, and divergent when the stored IR hashes elsewhere', async () => {

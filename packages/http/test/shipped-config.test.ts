@@ -109,6 +109,7 @@ describe('shipped http config and the http schema', () => {
       deadline: { enabled: false, ms: 30000 },
       errors: { includeStack: false, includeFields: [], handlers: [] },
       etag: 'express',
+      export: { maxRows: 10000 },
       maintenance: { enabled: false, retryAfter: 60, allow: [], message: 'The service is down for maintenance, try again later' },
       middlewares: [],
       perf: { enabled: true },

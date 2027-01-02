@@ -76,14 +76,18 @@ describe('authz-http-admin swagger', function () {
     expect((doc as IOpenApiDocument).paths['/authz/commands'].post.responses['429']).to.deep.eq({ $ref: '#/components/responses/TooManyRequests' });
   });
 
-  it('answers a write with { results } and a list with { items, total }', () => {
+  it('answers a write with { results } and a list with an array and the paging headers', () => {
     expect(doc.paths['/authz/commands'].post.responses['200'].content['application/json'].schema.$ref).to.eq('#/components/schemas/AuthzAdminResults');
-    expect(doc.paths['/authz/rules'].get.responses['200'].content['application/json'].schema.$ref).to.eq('#/components/schemas/AuthzAdminPage');
+    const reads = ROUTES.filter((r) => r.method === 'get');
+    expect(reads).to.have.length(6);
+    for (const { path } of reads) {
+      const list = doc.paths[path].get.responses['200'];
+      expect(list.content['application/json'].schema, path).to.deep.eq({ type: 'array', items: { type: 'object' } });
+      expect(list.headers, path).to.include.keys(['X-Total-Count', 'Content-Range', 'Link']);
+    }
     const attributes = doc.paths['/authz/scopes/{type}/{id}/attributes'].get.responses;
-    expect(attributes['200'].content['application/json'].schema.$ref).to.eq('#/components/schemas/AuthzAdminPage');
     expect(attributes, 'an unknown scope answers 200 with empty attributes').to.not.have.property('404');
     expect(doc.components.schemas.AuthzAdminResults.required).to.deep.eq(['results']);
-    expect(doc.components.schemas.AuthzAdminPage.required).to.deep.eq(['items', 'total']);
     expect(doc.components.schemas.AuthzAdminError.properties.error.required).to.deep.eq(['code', 'message']);
   });
 
@@ -153,17 +157,14 @@ describe('authz-http-admin swagger', function () {
     expect([holders.scope.required, holders.permission.required, holders.expandSets.required]).to.deep.eq([true, true, false]);
   });
 
-  it('documents the after cursor on the keyset-paged lists and next in the page schema', () => {
+  it('documents the after cursor on the keyset-paged lists', () => {
     interface Described {
       readonly paths: Record<string, { get: { parameters: readonly { in: string; name: string }[] } }>;
-      readonly components: { schemas: Record<string, { properties: Record<string, { type: string }>; required: readonly string[] }> };
     }
     const described = doc as Described;
     const query = (path: string) => described.paths[path].get.parameters.filter((p) => p.in === 'query').map((p) => p.name);
     for (const path of ['/authz/assignments', '/authz/holders', '/authz/links', '/authz/rules']) expect(query(path), path).to.include('after');
     expect(query('/authz/policies')).to.not.include('after');
-    expect(described.components.schemas.AuthzAdminPage.properties.next.type).to.eq('string');
-    expect(described.components.schemas.AuthzAdminPage.required).to.deep.eq(['items', 'total']);
   });
 
   it('documents a request body exactly on the routes that take one', () => {
@@ -176,7 +177,7 @@ describe('authz-http-admin swagger', function () {
     const options = query('/authz/links', 'post');
     expect(options.reason.schema.maxLength).to.eq(512);
     expect(options.idempotencyKey.schema.maxLength).to.eq(128);
-    expect(query('/authz/assignments', 'get').limit.schema).to.include({ type: 'integer', minimum: 0, maximum: 500 });
+    expect(query('/authz/assignments', 'get').limit.schema).to.include({ type: 'integer', minimum: 1, maximum: 500 });
     expect(doc.paths['/authz/assignments/{id}'].delete.parameters.find((p: any) => p.in === 'path').schema.maxLength).to.eq(160);
   });
 
@@ -193,7 +194,6 @@ describe('authz-http-admin swagger', function () {
       ['/authz/links/{id}', 'delete'],
     ])
       expect(query(path, method), `${method} ${path}`).to.have.members(['reason', 'idempotencyKey', 'dryRun']);
-    expect(doc.paths['/authz/links'].get.responses['200'].content['application/json'].schema.$ref).to.eq('#/components/schemas/AuthzAdminPage');
 
     for (const [path, method] of [
       ['/authz/links', 'post'],

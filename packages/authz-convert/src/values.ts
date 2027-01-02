@@ -1,7 +1,6 @@
 import { isStrictPlainObject } from '@spinajs/util';
-export type Plain = Record<string, unknown>;
 
-export const isPlain = isStrictPlainObject;
+export type Plain = Record<string, unknown>;
 
 export const keyPath = (parent: string, key: string): string => (/^[A-Za-z_$][\w$]*$/.test(key) ? `${parent}.${key}` : `${parent}[${JSON.stringify(key)}]`);
 
@@ -17,7 +16,7 @@ export function firstNonData(value: unknown, root: string): string | undefined {
     }
     return undefined;
   }
-  if (isPlain(value)) {
+  if (isStrictPlainObject(value)) {
     for (const [k, v] of Object.entries(value)) {
       const bad = firstNonData(v, keyPath(root, k));
       if (bad !== undefined) return bad;
@@ -30,7 +29,7 @@ export function firstNonData(value: unknown, root: string): string | undefined {
 export function setPath(root: Plain, path: readonly string[], value: unknown): void {
   let at = root;
   for (const k of path.slice(0, -1)) {
-    if (!isPlain(at[k])) at[k] = {};
+    if (!isStrictPlainObject(at[k])) at[k] = {};
     at = at[k] as Plain;
   }
   at[path[path.length - 1]] = value;
@@ -39,7 +38,7 @@ export function setPath(root: Plain, path: readonly string[], value: unknown): v
 /** Plain data copy; callers have checked it with `firstNonData`. */
 export function copy<T>(value: T): T {
   if (Array.isArray(value)) return value.map(copy) as T;
-  if (isPlain(value)) return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, copy(v)])) as T;
+  if (isStrictPlainObject(value)) return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, copy(v)])) as T;
   return value;
 }
 
