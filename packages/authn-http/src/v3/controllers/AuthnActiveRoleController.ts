@@ -8,11 +8,10 @@ import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import { onLiveSession } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { refused } from '../../policies/v3/errors.js';
+import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthRefusal } from '../../policies/v3/fresh-auth.js';
 import { authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -65,8 +64,7 @@ export class AuthnActiveRoleController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ role: invalidRole, password: uniformFailure }, unknownField))
   public async switch(@Body({ required: true, sensitive: ['password'] }) body: AuthnActiveRoleBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
-    const roles = await this.RoleSwitch;
-    const switched = await onLiveSession(() => roles.switchTo(session, body.role, body.password, ctx));
+    const switched = await (await this.RoleSwitch).switchTo(session, body.role, body.password, ctx);
     if (switched.ok) {
       const answer = await this.Answers.answerFor('role-switch', switched.principal, { ActiveRole: body.role });
       return new Ok(answer, { Coockies: [authnSessionCookie(this._cfg, switched.session)] });
@@ -74,8 +72,11 @@ export class AuthnActiveRoleController extends BaseController {
     switch (switched.code) {
       case 'action_refused':
         return hookRefusedAnswer(switched.hook);
+      // Answered, not thrown: outside production the body of a thrown error carries a stack, so it is not the login failure body.
       case 'reauth_failed':
         return authnFailureResponse();
+      case 'session_ended':
+        throw unauthenticated('the session has ended');
       case 'role_not_held':
         throw refused(switched.code, 'the caller does not hold this role');
       case 'impersonating':
