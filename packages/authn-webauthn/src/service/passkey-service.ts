@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { PasskeyService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, PasskeyCeremony, PasskeyEntry, PasskeyRegisterResult, PasskeyRegistration } from '@spinajs/authn/contracts';
@@ -58,7 +58,7 @@ export class WebAuthnPasskeyService extends PasskeyService {
     }
     // The contract's result has no member for a refusal: ActionRefused and ActionHookFailed reach the caller.
     try {
-      return await runHookedAction(this.Hooks, 'authn.passkey.register', { identity: id, credentialId: credential.credentialId, ctx }, () => this.addCredential(credential, id, ctx), { mutable: [] });
+      return await this.Hooks.run('authn.passkey.register', { identity: id, credentialId: credential.credentialId, ctx }, () => this.addCredential(credential, id, ctx), { mutable: [] });
     } catch (err) {
       const reason = hookRefusalOf(err, 'authn.passkey.register')?.reason;
       if (reason) await this.Audit.publishIn(ctx, { type: 'passkey.register', outcome: 'failure', reason, identity: id });
@@ -85,8 +85,7 @@ export class WebAuthnPasskeyService extends PasskeyService {
   async remove(id: IdentityRef, credentialId: string, ctx: AuthnContext): Promise<boolean> {
     if (typeof credentialId !== 'string' || credentialId === '') return false;
     try {
-      return await runHookedAction(
-        this.Hooks,
+      return await this.Hooks.run(
         'authn.passkey.revoke',
         { identity: id, credentialId, ctx },
         async () => {

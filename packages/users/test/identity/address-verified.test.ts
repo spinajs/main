@@ -11,6 +11,7 @@ import { createTestDatabase, type TestDatabase } from '@spinajs/testing-orm';
 
 import { updateUser } from '../../src/actions.js';
 import { UserAddressVerifier, UserIdentityStore } from '../../src/index.js';
+import type { User } from '../../src/index.js';
 import { withHook } from '../hooks/support.js';
 import { bootUsersDb, registerUsersTestHost, seedUser, storedUser } from '../support/users-db.js';
 
@@ -190,6 +191,15 @@ describe('users: the verified address (FEAT-2)', function () {
       const now = await storedUser(ref.id);
       expect(now.Email).to.eq('hook-other@seed.test');
       expect(now.EmailVerifiedAt).to.not.be.ok;
+    });
+
+    it('is dropped as a Date too, of which the hook gets a copy', async () => {
+      const { ref, user } = await verifiedUser('hook-moves-date');
+      const data: Partial<User> = { Email: 'hook-asked-date@seed.test' };
+      Reflect.set(data, 'EmailVerifiedAt', PROVED.toJSDate());
+      await withHook(rewriting({ Email: 'hook-other-date@seed.test' }), () => updateUser(user, data));
+
+      expect((await storedUser(ref.id)).EmailVerifiedAt).to.not.be.ok;
     });
 
     it('does not mark the old address when the hook keeps it', async () => {

@@ -5,7 +5,7 @@
 ## How it works
 
 1. The owner method runs its own checks first (see [Where each hook runs](#where-each-hook-runs)). A failed check answers its result code and reaches no hook. `adminReset` has no checks of its own.
-2. The method calls `runHookedAction` (`@spinajs/authn/hooks`). With no matching hook (`Hooks.has(action)` is false), it runs alone and copies nothing.
+2. The method calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md). With no matching hook the action runs alone and copies nothing.
 3. The `before` hooks run; one may refuse with `ctx.refuse(code)`.
 4. The action runs on its own values: the identity always comes from the restored session, never from the hook input.
 5. The `after` hooks see the input and the output, failure results included.
@@ -61,7 +61,7 @@ A refused confirm or disable counts no attempt in the `mfa` throttle. A `reauth`
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
+- **Hooks get copies.** Each input key is a frozen copy, and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **The `session` input is a copy of the `SessionHandle`** (`{ id, state }`), plain data like every other input. A pending session that enrols at first login reaches the begin and confirm hooks with `state: 'pending'`.
 - **A refused admin reset looks like a reset of nobody.** `{ reset: false }` is also the answer for an identity without an enrolment, so the admin route answers 200 `{ reset: false }` and `authn:mfa-reset` logs `No MFA enrolment for <login>`. Only the audit event tells them apart.
 - **`adminReset` does not decide who may reset whom.** The admin route runs it as the effect of `authn.admin.credentials`, whose `CredentialAdminRule` must allow first. The rule, the `authn.admin.credentials` hooks and the `authn.mfa.adminReset` hooks must all allow; `authn:mfa-reset` runs the hooks with the actor `{ type: 'system', id: 'cli' }`.

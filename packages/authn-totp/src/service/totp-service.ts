@@ -3,8 +3,8 @@ import '@spinajs/authn/register-schema';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import type { ActionName, InputOf, OutputOf } from '@spinajs/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
+import type { RunRefusal } from '@spinajs/hooks';
 import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
@@ -77,20 +77,12 @@ export class TotpService extends MfaEnrolmentService {
     if (!(await this.fresh(c, ctx, reauth))) {
       return { ok: false, code: 'not_fresh' };
     }
-    let result: TotpBeginResult | undefined;
-    await this.refusable(
-      'authn.mfa.enrol.begin',
-      { session, ctx },
-      async () => {
-        result = await this.beginNow(step, c);
-        // The provisioning URI holds the secret: hooks see the outcome only.
-        return result.ok ? { ok: true as const } : result;
-      },
-      ctx,
-      c,
-      'mfa.enrol',
-    );
-    return result!;
+    return this.Hooks.run('authn.mfa.enrol.begin', { session, ctx }, () => this.beginNow(step, c), {
+      mutable: [],
+      // The provisioning URI holds the secret: hooks see the outcome only.
+      output: (result: TotpBeginResult) => (result.ok ? { ok: true as const } : result),
+      onRefused: this.auditRefusal(ctx, c, 'mfa.enrol'),
+    });
   }
 
   protected async beginNow(step: TotpMfaStep, c: Session): Promise<TotpBeginResult> {
@@ -123,19 +115,11 @@ export class TotpService extends MfaEnrolmentService {
       await this.audit(ctx, c, { type: 'mfa.enrol', outcome: 'failure', reason: failure });
       return { ok: false, code: failure };
     }
-    let result: TotpConfirmResult | undefined;
-    await this.refusable(
-      'authn.mfa.enrol.confirm',
-      { session, ctx },
-      async () => {
-        result = await this.confirmNow(step, throttle, c, code, ctx);
-        return result.ok ? { ok: true as const } : result;
-      },
-      ctx,
-      c,
-      'mfa.enrol',
-    );
-    return result!;
+    return this.Hooks.run('authn.mfa.enrol.confirm', { session, ctx }, () => this.confirmNow(step, throttle, c, code, ctx), {
+      mutable: [],
+      output: (result: TotpConfirmResult) => (result.ok ? { ok: true as const } : result),
+      onRefused: this.auditRefusal(ctx, c, 'mfa.enrol'),
+    });
   }
 
   protected async confirmNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Session, code: string, ctx: AuthnContext): Promise<TotpConfirmResult> {
@@ -187,7 +171,10 @@ export class TotpService extends MfaEnrolmentService {
     if (!(await step.enrolled(c.identity))) {
       return { ok: false, code: 'not_enrolled' };
     }
-    return this.refusable('authn.mfa.disable', { session, ctx }, () => this.disableNow(step, throttle, c, code, ctx), ctx, c, 'mfa.disable');
+    return this.Hooks.run('authn.mfa.disable', { session, ctx }, () => this.disableNow(step, throttle, c, code, ctx), {
+      mutable: [],
+      onRefused: this.auditRefusal(ctx, c, 'mfa.disable'),
+    });
   }
 
   protected async disableNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Session, code: string, ctx: AuthnContext): Promise<TotpDisableResult> {
@@ -220,20 +207,11 @@ export class TotpService extends MfaEnrolmentService {
       await this.audit(ctx, c, { type: 'mfa.enrol', outcome: 'failure', reason: 'not_fresh', data });
       return { ok: false, code: 'not_fresh' };
     }
-    let result: TotpRegenerateResult | undefined;
-    await this.refusable(
-      'authn.mfa.recovery.regenerate',
-      { session, ctx },
-      async () => {
-        result = await this.regenerateNow(step, c, ctx);
-        return result.ok ? { ok: true as const } : result;
-      },
-      ctx,
-      c,
-      'mfa.enrol',
-      data,
-    );
-    return result!;
+    return this.Hooks.run('authn.mfa.recovery.regenerate', { session, ctx }, () => this.regenerateNow(step, c, ctx), {
+      mutable: [],
+      output: (result: TotpRegenerateResult) => (result.ok ? { ok: true as const } : result),
+      onRefused: this.auditRefusal(ctx, c, 'mfa.enrol', data),
+    });
   }
 
   protected async regenerateNow(step: TotpMfaStep, c: Session, ctx: AuthnContext): Promise<TotpRegenerateResult> {
@@ -254,14 +232,13 @@ export class TotpService extends MfaEnrolmentService {
 
   /** True when an enrolment or a pending row existed. */
   async adminReset(actor: PrincipalRef, target: IdentityRef, ctx: AuthnContext): Promise<{ reset: boolean }> {
-    try {
-      return await runHookedAction(this.Hooks, 'authn.mfa.adminReset', { actor, target, ctx }, () => this.adminResetNow(actor, target, ctx), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.mfa.adminReset');
-      if (!refusal) throw err;
-      await this.publish(ctx, { type: 'mfa.disable', outcome: 'failure', identity: target, actor, reason: refusal.reason, data: { reset: true } });
-      return { reset: false };
-    }
+    return this.Hooks.run('authn.mfa.adminReset', { actor, target, ctx }, () => this.adminResetNow(actor, target, ctx), {
+      mutable: [],
+      onRefused: async (refusal) => {
+        await this.publish(ctx, { type: 'mfa.disable', outcome: 'failure', identity: target, actor, reason: hookFailure(refusal).reason, data: { reset: true } });
+        return { reset: false };
+      },
+    });
   }
 
   protected async adminResetNow(actor: PrincipalRef, target: IdentityRef, ctx: AuthnContext): Promise<{ reset: boolean }> {
@@ -272,18 +249,12 @@ export class TotpService extends MfaEnrolmentService {
     return { reset: before !== 'none' };
   }
 
-  /**
-   * Runs an owner action through its hooks. A refusal is audited as `type` and thrown: the contract's results have no member
-   * for it, so the caller maps ActionRefused and ActionHookFailed.
-   */
-  private async refusable<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, ctx: AuthnContext, c: Session, type: 'mfa.enrol' | 'mfa.disable', data?: Record<string, unknown>): Promise<OutputOf<A>> {
-    try {
-      return await runHookedAction(this.Hooks, action, input, impl, { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, action);
-      if (refusal) await this.audit(ctx, c, { type, outcome: 'failure', reason: refusal.reason, ...(data ? { data } : {}) });
-      throw err;
-    }
+  /** Audits a refused owner action as `type` and throws it: the results of the contract have no member for it. */
+  private auditRefusal(ctx: AuthnContext, c: Session, type: 'mfa.enrol' | 'mfa.disable', data?: Record<string, unknown>): (refusal: RunRefusal) => Promise<never> {
+    return async (refusal) => {
+      await this.audit(ctx, c, { type, outcome: 'failure', reason: hookFailure(refusal).reason, ...(data ? { data } : {}) });
+      throw refusal;
+    };
   }
 
   /** The restored session, active or pending, unless it is gone or impersonated. */
