@@ -32,8 +32,7 @@
 | `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
 | `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
-| `drain()` | Waits for the deferred reset and code lookups scheduled so far, including those scheduled while it waits, and for the mails they request. For tests. |
-| `dispose()` | Called by the container at a shutdown. Waits for the deferred lookups, at most 10 seconds, then logs a warning that mails may be lost. `AuthnMailRequests` does the same for the mails. |
+| `drain()` | Waits for the deferred reset and code lookups scheduled so far, including those scheduled while it waits, and for the mails they request. The same as [`AuthnMailRequests.drain()`](13-mail-delivery.md), which a shutdown waits for. |
 
 ### Sessions and tokens that cannot be ended
 
@@ -172,7 +171,7 @@ Leave a registration out to test the service without it, for example without a `
 
 - **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
 - **Secret store and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
-- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it, at most 10 seconds. A command that requests a reset and exits without `DI.dispose()` calls `drain()` first.
+- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it and for its mail, at most 10 seconds together. A command that requests a reset and exits without `DI.dispose()` calls `drain()` first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
 
 ## Best practices

@@ -140,7 +140,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 - Set `authn.local.reset.url` to an absolute URL. With `''`, the mail has no link, and the template of `EmailPasswordMailer` shows the bare code.
 - Keep the invite lifetime short unless your users need days to accept; the secret is a password-setting credential.
 - Raise `authn.local.invite.ttlSeconds` when links are passed on by hand. The default of 900 seconds is often over before the person opens the message; a day (`86400`) is a common choice.
-- Call `LocalPasswordService.drain()` in tests, so the deferred reset work and the dispatched mails finish. At the end of a command that sent an invite, `AuthnMailRequests.drain()` is enough. At a shutdown `DI.dispose()` waits for them.
+- Call `AuthnMailRequests.drain()` in tests and at the end of a command, so the deferred reset work and the dispatched mails finish. At a shutdown `DI.dispose()` waits for them.
 
 ## Patterns and antipatterns
 

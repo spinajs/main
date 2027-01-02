@@ -27,7 +27,6 @@ class CountingSecretStore extends MemorySecretStore {
   }
 }
 
-
 async function changing(address: string | null = NEW, over: LocalAppOptions = {}) {
   const change = new PendingAddress(address);
   const verifier = new RecordingVerifier();

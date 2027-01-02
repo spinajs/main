@@ -1,4 +1,3 @@
-import { settleWithin, TaskTracker } from '@spinajs/util';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -35,7 +34,7 @@ import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
 import { throwaway } from './throwaway.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { AuthnMailDelivery } from './mail/delivery.js';
-import { AuthnMailRequests, DISPOSE_TIMEOUT_MS } from './mail/requests.js';
+import { AuthnMailRequests } from './mail/requests.js';
 import { emailChangePurpose, parseVerifySecret } from './mail/verify-secret.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 import { normalizeLogin } from './strategy.js';
@@ -129,20 +128,9 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(AuthnMailRequests)
   protected Mails: AuthnMailRequests;
 
-  protected readonly Work = new TaskTracker((err) => this.Log.warn({ errorName: errorClassOf(err) }, 'Deferred authn-local work failed: ${errorName}'));
-
   /** Resolves once the deferred lookups and every mail requested so far are done. */
-  public async drain(): Promise<void> {
-    await this.Work.drain();
-    await this.Mails.drain();
-  }
-
-  public async dispose(): Promise<void> {
-    const { status } = await settleWithin(this.Work.drain(), DISPOSE_TIMEOUT_MS);
-    if (status !== 'fulfilled') {
-      this.Log.warn({ status }, 'The password service stopped before its deferred lookups were done (${status}); some mails may be lost');
-    }
-    await super.dispose();
+  public drain(): Promise<void> {
+    return this.Mails.drain();
   }
 
   /** D9. Keeps every API and agent token (H32). */
@@ -274,7 +262,7 @@ export class LocalPasswordService extends PasswordService {
         'authn.password.reset.request',
         { login, ctx },
         async () => {
-          this.Work.defer(() => this.sendReset(login, ctx));
+          this.Mails.defer(() => this.sendReset(login, ctx));
           return { status: 'accepted' } as const;
         },
         { mutable: [] },
@@ -501,7 +489,7 @@ export class LocalPasswordService extends PasswordService {
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
 
-    this.Work.defer(() => this.sendLoginCode(login, ctx));
+    this.Mails.defer(() => this.sendLoginCode(login, ctx));
     return { status: 'accepted' };
   }
 

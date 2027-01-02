@@ -16,7 +16,6 @@ class RecordingVerifier extends IdentityAddressVerifier {
   }
 }
 
-
 async function verifying() {
   const verifier = new RecordingVerifier();
   const x = await setup({ verifier, local: { verify: { url: VERIFY_URL } } }, RecordingDispatcher);

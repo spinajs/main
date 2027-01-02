@@ -27,8 +27,9 @@ From `packages/authn-local`, one file or one test:
   after it. No `AuthnMailRequest`, job, event, log line or hook holds a secret, code, link or stored address, except
   `PasswordResetOutput.address`. Only the answer of `inviteLink()` hands a link to the caller.
 - **Log the error name, never the error**: a store error can carry the hash in its message.
-- **`requestReset` and `requestCode` count the throttle, answer, and look the login up in deferred work.** A lookup
-  before the answer shows by its time which logins exist (`reset.test.ts` SR-04).
+- **`requestReset` and `requestCode` count the throttle, answer, and look the login up in work given to
+  `AuthnMailRequests.defer()`.** A shutdown waits for it. A lookup before the answer shows by its time which logins exist
+  (`reset.test.ts` SR-04).
 - **Requests for mailed second-factor codes count in the `mfa` flow, on the account key alone**, which `completeMfa` and
   `stepUp` clear. On the `ip` key, unanswered requests slow down everyone behind the address. Login codes stay in `reset`.
 - **`assertRevocable()` runs before `set` stores a password and before a reset secret is redeemed.** A process that
