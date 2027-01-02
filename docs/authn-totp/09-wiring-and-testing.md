@@ -1,6 +1,6 @@
 # Wiring and testing
 
-`TotpMfaStep` and `TotpService` get every dependency injected. A test registers its own store, without a database, and sets the key and the TOTP options in its configuration.
+`TotpMfaStep` and `TotpService` get every dependency injected. A test registers its own stores, without a database, and sets the key and the TOTP options in its configuration.
 
 ## How it works
 
@@ -9,6 +9,7 @@
 | Dependency | From | When missing |
 | --- | --- | --- |
 | Secret store | the registered `MfaSecretStore` (optional injection) | each call throws `InvalidOperation` naming `@spinajs/authn-orm` |
+| Recovery codes | the registered `RecoveryCodeStore` (optional injection) | each call throws `InvalidOperation` naming `@spinajs/authn-orm` |
 | Key ring | `cipherKeyRingFrom` over `authn.mfa.encryptionKey`, built on the first call and kept | each call throws `InvalidOption` naming `authn.mfa.encryptionKey.secret` |
 | Options | `authn.mfa.totp` | the schema fills the defaults |
 | Identities | the registered `IdentityStore` (optional injection) | the `otpauth://` label is `id.id` instead of the email or name |
@@ -54,9 +55,9 @@ Each method uses only what it needs, so `adminReset` runs with the step and `Aut
 ### Unit-test enrolment and replay protection without a database
 
 ```ts sample
-import { MfaSecretStore } from '@spinajs/authn/contracts';
+import { MfaSecretStore, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
-import { parseOtpauth, totp } from '@spinajs/authn-testing';
+import { MemoryRecoveryCodeStore, parseOtpauth, totp } from '@spinajs/authn-testing';
 import { createTestApp } from '@spinajs/testing';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -64,7 +65,10 @@ import { randomBytes } from 'node:crypto';
 export async function totpCodeWorksOnce(): Promise<void> {
   const app = await createTestApp({
     config: { authn: { mfa: { encryptionKey: { secret: randomBytes(32).toString('hex') }, totp: { issuer: 'Acme Test' } } } },
-    register: (container) => container.register(MemoryMfaSecretStore).as(MfaSecretStore),
+    register: (container) => {
+      container.register(MemoryMfaSecretStore).as(MfaSecretStore);
+      container.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
+    },
   });
   try {
     const step = await app.resolve(TotpMfaStep);

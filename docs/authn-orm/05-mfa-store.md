@@ -8,10 +8,10 @@
 
 | Class | Port | Caller | When it calls |
 | --- | --- | --- | --- |
-| `DbMfaStore` | `MfaSecretStore` | `TotpMfaStep` of [`@spinajs/authn-totp`](../authn-totp/README.md), also on behalf of `TotpService` | `completeMfa`, on the pending session that login step 7 of [How a login runs](../authn/01-authentication-flow.md) issued: `get` and `acceptStep` verify a TOTP code; `redeemRecoveryCode` spends a normalised recovery code. Enrolment: `get`, `put`, `acceptStep`, `confirm` with the cipher text the code was checked against, `replaceRecoveryCodes`. Disabling and admin reset: `remove`, `removeRecoveryCodes`. |
+| `DbMfaStore` | `MfaSecretStore` | `TotpMfaStep` of [`@spinajs/authn-totp`](../authn-totp/README.md), also on behalf of `TotpService` | `completeMfa`, on the pending session that login step 7 of [How a login runs](../authn/01-authentication-flow.md) issued: `get` and `acceptStep` verify a TOTP code. Enrolment: `get`, `put`, `acceptStep`, `confirm` with the cipher text the code was checked against. Disabling and admin reset: `remove`. |
 | `DbMfaEnrolments` (this package) | `MfaEnrolments` | `DefaultMfaPolicy` and `authn:check-config` ([`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md)) | Login step 6: when the identity is enrolled in no listed step, `stepsOf` reports confirmed steps that `authn.mfa.steps` does not list. |
 | `DbMfaEnrolmentMarks` (this package) | `MfaEnrolmentMarks` | `EmailCodeMfaStep` ([`@spinajs/authn-local`](../authn-local/15-email-codes.md)) | `has` reads a confirmed row; `mark` calls `put` with a placeholder and confirms that placeholder, so exactly one caller marks; `unmark` calls `remove`. The row holds no secret: `secret_enc` is `mark` and `key_id` is `none`. |
-| `DbRecoveryCodeStore` (this package) | `RecoveryCodeStore` | `WebAuthnMfaStep` of [`@spinajs/authn-webauthn`](../authn-webauthn/04-second-factor.md) | `issue` at the confirmation and for new codes, `redeem` for a recovery code in `completeMfa`, `remove` when the step is turned off. |
+| `DbRecoveryCodeStore` (this package) | `RecoveryCodeStore` | `TotpMfaStep` of [`@spinajs/authn-totp`](../authn-totp/04-recovery-codes.md) and `WebAuthnMfaStep` of [`@spinajs/authn-webauthn`](../authn-webauthn/04-second-factor.md) | `issue` at the confirmation and for new codes, `redeem` for a recovery code in `completeMfa`, `remove` when the step is turned off. |
 
 ## How it works
 
@@ -43,7 +43,9 @@ Every method first builds the identity key with `identityKey(id)` (`<type>:<id>`
 3. `confirmedStepNames()` resolves with each step name that has a confirmed row of any identity, once. Duplicates are removed in Node, so `totp` and `TOTP` stay apart on a case-blind collation.
 4. `remove(id, step)` deletes the enrolment.
 
-### Recovery codes of the TOTP step
+### Recovery code methods of `DbMfaStore`
+
+No step of the framework calls them: the steps use the [recovery code store](#recovery-code-store).
 
 1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. In one transaction it deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
 2. `redeemRecoveryCode(id, raw)` resolves `false` for a `raw` that is not a non-empty string of at most 1024 characters. Otherwise one `UPDATE` sets `used_at` = now where the identity and hash match and `used_at IS NULL`; it resolves `true` for exactly one caller.
@@ -79,7 +81,7 @@ Importing the package registers `DbMfaEnrolmentMarks` under `MfaEnrolmentMarks` 
 | `authn.mfa.steps` | `{ name, service }[]` | `[]` | names other than `recovery` | The step names the store keys rows by. |
 | `authn.mfa.encryptionKey.secret` | `string \| null` | unset | 32 bytes as 64 hex characters, base64 or base64url | Key a step encrypts `secret_enc` with; its id goes to `key_id`. |
 | `authn.mfa.encryptionKey.previous` | `string[]` | unset | as `secret` | Earlier keys, so rows written under them still decrypt. |
-| `authn.mfa.totp.recoveryCodes` | `number` | `10` | 0 to 100 | Codes `authn-totp` passes to `replaceRecoveryCodes`. |
+| `authn.mfa.totp.recoveryCodes` | `number` | `10` | 0 to 100 | Codes `authn-totp` asks `issue` for. |
 | `authn.webauthn.recoveryCodes` | `number` | `10` | 0 to 100 | Codes `authn-webauthn` asks `issue` for. |
 
 See [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md).
@@ -155,7 +157,7 @@ The store keeps the cipher text and the key id it is given. A step makes both wi
 
 ## Recovery code format
 
-The TOTP step writes into the set of [`RecoveryCodeStore`](#recovery-code-store) through `DbMfaStore`, and makes and reads its codes, in the same format, with three functions. They are exported from the package and from `@spinajs/authn-orm/recovery-codes`, which loads no store, model or migration.
+Three functions make, show and read codes of the [recovery code store](#recovery-code-store) format for the methods of `DbMfaStore`. They are exported from the package and from `@spinajs/authn-orm/recovery-codes`, which loads no store, model or migration.
 
 | Export | Meaning |
 | --- | --- |

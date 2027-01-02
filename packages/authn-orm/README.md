@@ -21,7 +21,7 @@ Each one is registered under its class name, so configuration can name it:
 | `IdentityLinkStore` | `DbIdentityLinkStore` | — |
 | — | `DbNonceStore` (`NonceStore`, `MemoryNonceStore`) | — |
 | `MfaSecretStore` | `DbMfaStore` | for MFA steps (authn-totp) |
-| `RecoveryCodeStore` | `DbRecoveryCodeStore` | for MFA steps (authn-webauthn) |
+| `RecoveryCodeStore` | `DbRecoveryCodeStore` | for MFA steps (authn-totp, authn-webauthn) |
 
 Once this package is imported, the core uses `DbAuthnThrottle` when `authn.throttle.service` is unset:
 it takes the only registered throttle besides `MemoryAuthnThrottle`. An app that wants the memory

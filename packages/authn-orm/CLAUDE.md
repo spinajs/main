@@ -52,8 +52,8 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 - A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
 - `DbMfaStore` is the `MfaSecretStore` of `TotpMfaStep` (authn-totp), `DbRecoveryCodeStore` the `RecoveryCodeStore` of
-  `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own (`mfa-store-registration.test.ts`).
-  Both write one set of recovery codes per identity, so their code format must stay the same.
+  `TotpMfaStep` and `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own
+  (`mfa-store-registration.test.ts`).
 - `identityKey`: authn-totp and authn-webauthn import it. `readInstant` and `parseIdentityKey`: authn-webauthn.
 - Throttle and nonce behaviour: the conformance suites in `authn-testing` run against the memory stores as well.
 - A new subpath: `exports` and `typesVersions` in `package.json`.

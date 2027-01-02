@@ -36,6 +36,7 @@ sequenceDiagram
   participant T as TotpMfaStep
   participant K as CipherKeyRing
   participant M as MfaSecretStore
+  participant R as RecoveryCodeStore
   participant H as AuthnThrottle
   C->>S: begin(session, ctx, reauth?)
   S->>I: restore(session.id)
@@ -51,8 +52,8 @@ sequenceDiagram
   S->>T: confirmEnrolment(identity, code)
   T->>K: decrypt(identity|totp, secretEnc, keyId)
   T->>M: acceptStep(identity, 'totp', timeStep)
-  T->>M: confirm(identity, 'totp', at, secretEnc)
-  T->>M: replaceRecoveryCodes(identity, codes)
+  T->>M: confirm(identity, 'totp', secretEnc)
+  T->>R: issue(identity, recoveryCodes)
   T-->>S: { recoveryCodes }
   S->>H: succeed(keys, 'mfa')
   S-->>C: { ok: true, recoveryCodes }

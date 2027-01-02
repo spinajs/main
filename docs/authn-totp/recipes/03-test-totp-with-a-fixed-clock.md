@@ -10,20 +10,20 @@ TOTP codes change every 30 seconds, so a test that reads `Date.now()` passes or 
 
 ## What you need
 
-- Packages: `@spinajs/authn-totp`, and as dev dependencies `@spinajs/authn-testing` (`FakeClock`, `totp`, `parseOtpauth`) and `@spinajs/testing` (`createTestApp`).
-- A test key in `authn.mfa.encryptionKey.secret` and a `MemoryMfaSecretStore`, both given to the test app; see [Wiring and testing](../09-wiring-and-testing.md).
+- Packages: `@spinajs/authn-totp`, and as dev dependencies `@spinajs/authn-testing` (`FakeClock`, `MemoryRecoveryCodeStore`, `totp`, `parseOtpauth`) and `@spinajs/testing` (`createTestApp`).
+- A test key in `authn.mfa.encryptionKey.secret`, a `MemoryMfaSecretStore` and a `MemoryRecoveryCodeStore`, all given to the test app; see [Wiring and testing](../09-wiring-and-testing.md).
 
 ## Steps
 
-1. Install a `FakeClock` on `Date` and boot a test app with a `MemoryMfaSecretStore`, a test key and explicit options. Resolve the step from it.
+1. Install a `FakeClock` on `Date` and boot a test app with the two memory stores, a test key and explicit options. Resolve the step from it.
 2. Enrol: `beginEnrolment` returns the `otpauth://` URI, `parseOtpauth` reads the secret back from it, and a code of the current time step confirms the enrolment.
 3. Move the clock and check codes of chosen time steps with `totp(secret, at, options)`.
 
 ```ts sample
-import { MfaSecretStore } from '@spinajs/authn/contracts';
+import { MfaSecretStore, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import type { TotpOptions } from '@spinajs/authn-totp';
-import { FakeClock, parseOtpauth, totp } from '@spinajs/authn-testing';
+import { FakeClock, MemoryRecoveryCodeStore, parseOtpauth, totp } from '@spinajs/authn-testing';
 import { createTestApp } from '@spinajs/testing';
 import assert from 'node:assert/strict';
 
@@ -35,7 +35,10 @@ export async function totpAcceptsDriftAndRefusesReplay(): Promise<void> {
   clock.install();
   const app = await createTestApp({
     config: { authn: { mfa: { encryptionKey: { secret: TEST_KEY }, totp: OPTIONS } } },
-    register: (container) => container.register(MemoryMfaSecretStore).as(MfaSecretStore),
+    register: (container) => {
+      container.register(MemoryMfaSecretStore).as(MfaSecretStore);
+      container.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
+    },
   });
   try {
     const step = await app.resolve(TotpMfaStep);
@@ -91,7 +94,7 @@ export async function seedKnownTotp(store: MfaSecretStore, keys: CipherKeyRing, 
 ```
 
 - **Other settings.** Pass the options your app uses: with `period: 60` and `window: 0`, only the code of the current minute passes. Keep them within the schema ranges (`digits` 6 to 10, `period` 1 to 300, `window` 0 to 10, `recoveryCodes` 0 to 100): the test app refuses other values, as your app does.
-- **Your own secret store.** Run `runMfaStoreConformance` of `@spinajs/authn-testing` against it. It checks the atomic `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` that replay protection and single-use codes rely on; see [Conformance suites](../../authn-testing/03-conformance-suites.md#direct-store-and-service-runners).
+- **Your own secret store.** Run `runMfaStoreConformance` of `@spinajs/authn-testing` against it. It checks the atomic `put`, `confirm` and `acceptStep` that replay protection relies on, and `runRecoveryCodeStoreConformance` does the same for a `RecoveryCodeStore` of your own; see [Conformance suites](../../authn-testing/03-conformance-suites.md#direct-store-and-service-runners).
 
 ```ts
 runMfaStoreConformance('RedisMfaSecretStore conformance', async () => {

@@ -1,5 +1,6 @@
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { IdentityStore, MfaSecretStore, MfaStep } from '@spinajs/authn/contracts';
+import { IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
 import type { IContainer } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -12,6 +13,8 @@ export const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d
 export interface TotpAppOptions {
   /** Left out, the store that the root container has registered, if any. */
   readonly store?: MfaSecretStore;
+  /** Left out, a memory store; `null` leaves the one of the root container, if any. */
+  readonly recoveryCodes?: RecoveryCodeStore | null;
   readonly identities?: IdentityStore;
   readonly totp?: Partial<TotpOptions>;
   /** `authn.mfa.encryptionKey`. */
@@ -22,7 +25,7 @@ export interface TotpAppOptions {
 }
 
 /** A child app whose only MFA step is the real TotpMfaStep; `disposeTestApps()` ends it. */
-export function totpApp({ store, identities, totp = {}, encryptionKey = { secret: KEY }, authn = {}, register }: TotpAppOptions = {}): Promise<TestApp> {
+export function totpApp({ store, recoveryCodes = new MemoryRecoveryCodeStore(), identities, totp = {}, encryptionKey = { secret: KEY }, authn = {}, register }: TotpAppOptions = {}): Promise<TestApp> {
   return createTestApp({
     scope: 'child',
     bootstrap: false,
@@ -31,6 +34,7 @@ export function totpApp({ store, identities, totp = {}, encryptionKey = { secret
     register: (container) => {
       container.register(TotpMfaStep).as(MfaStep);
       if (store) container.register(() => store).as(MfaSecretStore);
+      if (recoveryCodes) container.register(() => recoveryCodes).as(RecoveryCodeStore);
       if (identities) container.register(() => identities).as(IdentityStore);
       register?.(container);
     },

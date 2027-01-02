@@ -1,22 +1,22 @@
 # Recovery codes
 
-Recovery codes let a user who lost the authenticator device finish a login. `TotpMfaStep` issues them at confirmation and on regeneration, stores only their SHA-256 hashes, and accepts each one once.
+Recovery codes let a user who lost the authenticator device finish a login. `TotpMfaStep` issues them at confirmation and on regeneration from the `RecoveryCodeStore` of `@spinajs/authn/contracts`, which keeps only their SHA-256 hashes and accepts each one once. An identity has one set: every step that issues codes, such as the [WebAuthn step](../authn-webauthn/04-second-factor.md), replaces and reads the same one.
 
 ## How it works
 
 ### Issue
 
-1. `TotpMfaStep.confirmEnrolment` (see [Enrolment](02-enrolment.md)) or `regenerateRecoveryCodes` draws `authn.mfa.totp.recoveryCodes` distinct codes. Each is 10 random bytes (80 bits) as 16 base32 characters.
-2. `MfaSecretStore.replaceRecoveryCodes(identity, codes)` voids the identity's earlier codes and stores the SHA-256 hex of each new one.
-3. The codes are returned once, as `XXXX-XXXX-XXXX-XXXX`.
+1. `TotpMfaStep.confirmEnrolment` (see [Enrolment](02-enrolment.md)) or `regenerateRecoveryCodes` calls `RecoveryCodeStore.issue(identity, count)` with `authn.mfa.totp.recoveryCodes`.
+2. `issue` makes distinct codes, each 10 random bytes (80 bits) as 16 base32 characters, voids the identity's earlier codes and stores the SHA-256 hex of each new one.
+3. It returns the codes once, as `XXXX-XXXX-XXXX-XXXX`.
 
 ### Log in with a recovery code
 
 1. The client posts the code to `POST auth/mfa/recovery` with the pending session (`@spinajs/authn-http`).
 2. `AuthnService.completeMfa(pending, 'recovery', code, ctx)` counts the attempt into the `mfa` throttle. `recovery` is a reserved step name, not a step.
 3. `completeMfa` picks the first listed step that has `verifyRecovery` and in which the identity is enrolled, and calls `TotpMfaStep.verifyRecovery(identity, code)`.
-4. `verifyRecovery` normalises the input: ASCII only, upper case, dashes and whitespace removed, then exactly 16 base32 characters. Anything else returns `false` with no store call.
-5. It returns `false` unless the enrolment is confirmed, then calls `MfaSecretStore.redeemRecoveryCode(identity, normalised)`. The store marks the code used; of parallel calls with one code, exactly one gets `true`.
+4. `verifyRecovery` returns `false` unless the enrolment is confirmed, then calls `RecoveryCodeStore.redeem(identity, code)`.
+5. `redeem` normalises the input: ASCII only, upper case, dashes and whitespace removed, then exactly 16 base32 characters. Anything else is `false`. It marks the code used; of parallel calls with one code, exactly one gets `true`.
 6. On `true`, `completeMfa` elevates the session to `aal2` with `mfa: ['recovery']`.
 
 ### Regenerate, `TotpService.regenerateRecoveryCodes(session, ctx, reauth?)`
@@ -38,13 +38,40 @@ Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it, f
 
 ## Schema
 
-`DbMfaStore` of `@spinajs/authn-orm` keeps the hashes in `authn_recovery_code`: one row per code with `code_hash` (hex SHA-256, unsalted) and `used_at`. Columns: [MFA store](../authn-orm/05-mfa-store.md).
+`DbRecoveryCodeStore` of `@spinajs/authn-orm` keeps the hashes in `authn_recovery_code`: one row per code with `code_hash` (hex SHA-256, unsalted) and `used_at`. Columns: [MFA store](../authn-orm/05-mfa-store.md).
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Code storage | `MfaSecretStore`; `DbMfaStore` is `@PerChildInstance()` | `DbMfaStore` | `MemoryMfaSecretStore` | Implement `replaceRecoveryCodes`, `redeemRecoveryCode`, `countRecoveryCodes`, `removeRecoveryCodes`; see [Secret store](06-secret-store.md). |
+| Code storage | `RecoveryCodeStore`; `DbRecoveryCodeStore` is `@PerChildInstance()` | none; `DbRecoveryCodeStore` after `import '@spinajs/authn-orm'` | `MemoryRecoveryCodeStore` of `@spinajs/authn-testing` | Extend `RecoveryCodeStore`, implement `remove`, `replace` and `spend`, and register the class as `RecoveryCodeStore`; or subclass `DbRecoveryCodeStore`, see below. |
+
+### Recovery code store: custom implementation
+
+Subclass `DbRecoveryCodeStore` to add behaviour around a call, and register it as `DbRecoveryCodeStore` in the root container before the first resolve.
+
+```ts sample
+import type { IdentityRef } from '@spinajs/authn/contracts';
+import { DbRecoveryCodeStore } from '@spinajs/authn-orm';
+import { DI } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log';
+
+/** Logs each used recovery code, so support can reach a user who may have lost the device. */
+export class AlertingRecoveryCodeStore extends DbRecoveryCodeStore {
+  @Logger('authn-totp')
+  protected Log: Log;
+
+  public override async redeem(id: IdentityRef, code: string): Promise<boolean> {
+    const used = await super.redeem(id, code);
+    if (used) {
+      this.Log.warn({ identity: `${id.type}:${id.id}` }, 'recovery code used by ${identity}');
+    }
+    return used;
+  }
+}
+
+DI.register(AlertingRecoveryCodeStore).as(DbRecoveryCodeStore);
+```
 
 ## Important behaviour
 
@@ -56,31 +83,34 @@ Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it, f
 - `TotpMfaStep.disable` removes every recovery code of the identity together with the enrolment.
 - `verify` refuses a recovery code, and `verifyRecovery` refuses a TOTP code.
 - `TotpService.disable` accepts a recovery code in place of a TOTP code; that use spends it.
-- `MemoryMfaSecretStore` and `DbMfaStore` refuse a set with an empty or repeated code with `InvalidArgument`.
-- The step makes, shows and normalises codes with the functions of `@spinajs/authn-orm/recovery-codes`, the same ones the WebAuthn step uses; see [Recovery code format](../authn-orm/05-mfa-store.md#recovery-code-format).
 
 ## Best practices
 
 - Show the codes in the `XXXX-XXXX-XXXX-XXXX` form `TotpMfaStep` returns, and offer a download or print step before the user leaves the page.
-- Warn users who are running low: `MfaSecretStore.countRecoveryCodes(identity)` returns the unused codes.
+- Warn users who are running low; the example counts the unused codes in the table.
 
 ## Examples
 
 ### Warn a user with fewer than three recovery codes left
 
 ```ts sample
-import { MfaSecretStore } from '@spinajs/authn/contracts';
-import '@spinajs/authn-orm';
-import { DI } from '@spinajs/di';
+import { AuthnRecoveryCode, identityKey } from '@spinajs/authn-orm';
+import { TotpMfaStep } from '@spinajs/authn-totp';
+import { Autoinject, Injectable } from '@spinajs/di';
 
-export async function recoveryCodesRunningLow(userUuid: string): Promise<boolean> {
-  const store = await DI.resolve(MfaSecretStore);
-  const user = { type: 'user', id: userUuid };
-  const enrolment = await store.get(user, 'totp');
-  if (!enrolment?.confirmedAt) {
-    return false;
+@Injectable()
+export class RecoveryCodeReminder {
+  @Autoinject(TotpMfaStep)
+  protected Totp: TotpMfaStep;
+
+  public async runningLow(userUuid: string): Promise<boolean> {
+    const user = { type: 'user', id: userUuid };
+    if (!(await this.Totp.enrolled(user))) {
+      return false;
+    }
+    const unused = await AuthnRecoveryCode.where('identity', identityKey(user)).whereNull('used_at');
+    return unused.length < 3;
   }
-  return (await store.countRecoveryCodes(user)) < 3;
 }
 ```
 

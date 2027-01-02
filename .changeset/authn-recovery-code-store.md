@@ -14,4 +14,4 @@ Removed from `@spinajs/authn-webauthn`:
 
 An application that registers its own WebAuthn credential and challenge stores and imports `@spinajs/authn-orm` without `@spinajs/authn-webauthn/db` now gets recovery codes at the WebAuthn enrolment.
 
-A subclass of `DbMfaStore` that overrides the recovery code methods serves the TOTP step only. For the codes of the WebAuthn step extend `DbRecoveryCodeStore` and register the subclass as `DbRecoveryCodeStore`.
+A subclass of `DbMfaStore` that overrides the recovery code methods no longer sees the codes of the WebAuthn step. Extend `DbRecoveryCodeStore` and register the subclass as `DbRecoveryCodeStore`.
