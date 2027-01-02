@@ -140,11 +140,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3/di-name-clash.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3/http-config.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
