@@ -10,9 +10,15 @@ const SCHEMAS = [AUTHN_HTTP_CONFIGURATION_SCHEMA];
 describe('authn-http shipped config', () => {
   afterEach(disposeTestApps);
 
-  it('ships no rbac keys and no lockout setting (H31: backoff in the authn throttle, never a lock)', () => {
+  it('ships no rbac keys and no lockout setting: the authn throttle backs off and never locks', () => {
     expect(shipped).to.not.have.property('rbac');
     expect(JSON.stringify(shipped)).to.not.match(/blockAfterAttempts|lockoutTime/);
+  });
+
+  it('scans v3/controllers and no other controller dir', () => {
+    const dirs = shipped.system.dirs.controllers.map((d: string) => d.replace(/\\/g, '/'));
+    expect(dirs).to.not.be.empty;
+    for (const dir of dirs) expect(dir).to.match(/\/v3\/controllers$/);
   });
 
   it('scans its cli dir, so authn:check-config is on in every app', () => {
