@@ -1,22 +1,17 @@
 # Wiring and testing
 
-`TotpMfaStep` takes every dependency from DI on first use and `TotpService` through `@Autoinject` properties, unless you pass it to their constructor. Passing dependencies is how unit tests run them without a database, and how an app with per-child-container MFA steps points `TotpService` at the right steps.
+`TotpMfaStep` and `TotpService` get every dependency injected. A test registers its own store, without a database, and sets the key and the TOTP options in its configuration. `TotpService` also takes its dependencies through its constructor.
 
 ## How it works
 
-### `TotpMfaStep(deps?: TotpMfaStepDeps)`
+### `TotpMfaStep`
 
-1. DI builds the step with no arguments (`@Injectable(MfaStep)`). Each dependency left out of `deps` comes from DI.
-2. On the first call, the step resolves all four at once and keeps them:
-
-| Dependency | From `deps` | From DI when left out |
+| Dependency | From | When missing |
 | --- | --- | --- |
-| `store` | `MfaSecretStore` | the registered `MfaSecretStore` (optional; none throws `InvalidOperation` on use) |
-| `keys` | `CipherKeyRing` | `cipherKeyRingFrom` over `authn.mfa.encryptionKey` |
-| `options` | `TotpOptions` | `authn.mfa.totp` |
-| `identities` | `IdentityStore \| null`; `null` means none | the registered `IdentityStore`, else none |
-
-3. Without an `IdentityStore`, the `otpauth://` label is `id.id` instead of the email or name.
+| Secret store | the registered `MfaSecretStore` (optional injection) | each call throws `InvalidOperation` naming `@spinajs/authn-totp/db` |
+| Key ring | `cipherKeyRingFrom` over `authn.mfa.encryptionKey`, built on the first call and kept | each call throws `InvalidOption` naming `authn.mfa.encryptionKey.secret` |
+| Options | `authn.mfa.totp` | the schema fills the defaults |
+| Identities | the registered `IdentityStore` (optional injection) | the `otpauth://` label is `id.id` instead of the email or name |
 
 ### `TotpService(deps?: TotpServiceDeps)`
 
@@ -41,19 +36,19 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| TOTP step | `MfaStep`, singleton | `TotpMfaStep`, built by DI with no `deps` | | Construct `new TotpMfaStep(deps)` in tests, or pass one as `TotpServiceDeps.step`. |
+| TOTP step | `MfaStep`, singleton | `TotpMfaStep` | | Register the services it injects. |
 | Owner service | `MfaEnrolmentService`, singleton | `TotpService`, built by DI with no `deps` | | Construct `new TotpService(deps)` in tests or for per-container steps. |
 
 ## Important behaviour
 
 - The singleton `TotpService` is built and injected in the container that owns its registration, the root after the package import. An app that registers MFA steps per child container passes `steps` (and `step`) itself.
 - `@spinajs/authn-http` injects the `MfaEnrolmentService` as optional and serves its routes while `enabled(steps)` is true for the steps of the configured MFA policy. A subclass of `TotpMfaStep` listed in `authn.mfa.steps` turns them off (404).
-- `TotpMfaStep` keeps what it resolved on its first call, and `TotpService` its injected properties, for their lifetime. A test that swaps a registration after that needs a new instance.
+- Both keep their injected services, and `TotpMfaStep` its key ring, for their lifetime. A test that swaps a registration after that needs a new app.
 - `@spinajs/authn-testing` has the helpers the package's own tests use: `totp(secret, at, options)` computes a code, `parseOtpauth(uri)` reads the secret and options of a URI, and `FakeClock` controls `Date.now()`.
 
 ## Best practices
 
-- In unit tests pass `identities: null` to `TotpMfaStep`, so the step never resolves an `IdentityStore` another test registered.
+- Give each test an app of its own with `createTestApp` of `@spinajs/testing` and dispose it, so no test sees the store of another one.
 - Pass `maxAgeSeconds` to `TotpService` in tests that check fresh auth, instead of changing the config.
 - `new TotpService(deps)` gets no `@Autoinject` properties: pass every dependency the calls under test need, `listeners` included, or the call throws `InvalidOperation`.
 
@@ -62,30 +57,33 @@
 ### Unit-test enrolment and replay protection without a database
 
 ```ts sample
-import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
+import { MemoryMfaSecretStore, MfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import { parseOtpauth, totp } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { createTestApp } from '@spinajs/testing';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
 export async function totpCodeWorksOnce(): Promise<void> {
-  const step = new TotpMfaStep({
-    store: new MemoryMfaSecretStore(),
-    keys: cipherKeyRingFrom({ secret: randomBytes(32).toString('hex') }, 'authn.mfa.encryptionKey'),
-    options: { issuer: 'Acme Test', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 },
-    identities: null,
+  const app = await createTestApp({
+    config: { authn: { mfa: { encryptionKey: { secret: randomBytes(32).toString('hex') }, totp: { issuer: 'Acme Test' } } } },
+    register: (container) => container.register(MemoryMfaSecretStore).as(MfaSecretStore),
   });
-  const jane = { type: 'user', id: '3b1f2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' };
+  try {
+    const step = await app.resolve(TotpMfaStep);
+    const jane = { type: 'user', id: '3b1f2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' };
 
-  const { provisioning } = await step.beginEnrolment(jane);
-  const otp = parseOtpauth(provisioning);
-  const { recoveryCodes } = await step.confirmEnrolment(jane, totp(otp.secret, new Date(), otp));
-  assert.equal(recoveryCodes?.length, 10);
+    const { provisioning } = await step.beginEnrolment(jane);
+    const otp = parseOtpauth(provisioning);
+    const { recoveryCodes } = await step.confirmEnrolment(jane, totp(otp.secret, new Date(), otp));
+    assert.equal(recoveryCodes?.length, 10);
 
-  // confirmEnrolment spent the current time step; a code of the next one is inside window 1.
-  const next = totp(otp.secret, new Date(Date.now() + 30_000), otp);
-  assert.equal(await step.verify(jane, next), true);
-  assert.equal(await step.verify(jane, next), false);
+    // confirmEnrolment spent the current time step; a code of the next one is inside window 1.
+    const next = totp(otp.secret, new Date(Date.now() + 30_000), otp);
+    assert.equal(await step.verify(jane, next), true);
+    assert.equal(await step.verify(jane, next), false);
+  } finally {
+    await app.dispose();
+  }
 }
 ```
 

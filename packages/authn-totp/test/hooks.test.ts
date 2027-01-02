@@ -5,13 +5,12 @@ import { ActionRefused } from '@spinajs/hooks';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, fakeSeedPort, kitHooks, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { TotpService } from '../src/service/index.js';
-import { TotpMfaStep } from '../src/step/index.js';
+import type { TotpMfaStep } from '../src/step/index.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../src/store/index.js';
-import { totpOpts } from './v3/support/totp-defaults.js';
+import { totpStep } from './v3/support/totp-app.js';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
 const CODE = 'not-today';
 
@@ -83,7 +82,7 @@ describe('TotpService action hooks', () => {
     throttle = new KeyThrottle(throttleParams());
     events = new RecordingEventListener();
     store = new CountingStore();
-    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+    step = await totpStep({ store });
     const authn = new FakeAuthnService({
       strategies: [FakeStrategy.password({ identities, passwords })],
       throttle,
@@ -100,8 +99,9 @@ describe('TotpService action hooks', () => {
     service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64, hooks: await kitHooks([hook]) });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   it('begin refused throws ActionRefused and writes no secret', async () => {
