@@ -23,7 +23,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const creation = rowOf(store, pd)!.Creation.toMillis();
       expect(rowOf(store, pd)!.Expiration!.toMillis(), 'the pending TTL').to.equal(clock.now().getTime() + 300_000);
-      clock.tick(60_000);
+      clock.advance(60_000);
 
       const e = await issuer.elevate(pd, { mfa: ['totp'] });
       expect([...rowsOf(store).keys()], 'the pending row is gone').to.deep.equal([storageKeyOf(e.id)]);
@@ -54,7 +54,7 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(await rejects(issuer.elevate({ id: 'kQ7c1d0yYcH1m3S2bA9x_w', state: 'pending' }, {}))).to.be.true;
 
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
-      clock.tick(301_000);
+      clock.advance(301_000);
       expect(await rejects(issuer.elevate(pd, { mfa: ['totp'] }))).to.be.true;
     });
 
@@ -152,7 +152,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const deadline = clock.now().getTime() + 300_000;
 
-      clock.tick(200_000);
+      clock.advance(200_000);
       await issuer.set(pd, 'Ip', '203.0.113.7');
       expect(rowOf(store, pd)!.Expiration!.toMillis(), 'set').to.equal(deadline);
       expect((await issuer.restore(pd.id))!.data.get('Ip')).to.equal('203.0.113.7');
@@ -161,7 +161,7 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(rotated.state).to.equal('pending');
       expect(rowOf(store, rotated)!.Expiration!.toMillis(), 'rotate').to.equal(deadline);
 
-      clock.tick(101_000);
+      clock.advance(101_000);
       expect(await issuer.restore(rotated.id)).to.be.null;
     });
 
@@ -170,7 +170,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const cap = clock.now().getTime() + 32 * MIN;
 
-      clock.tick(4 * MIN);
+      clock.advance(4 * MIN);
       const e = await issuer.elevate(pd, { mfa: ['totp'] });
       expect(rowOf(store, e)!.Expiration!.toMillis()).to.equal(cap);
     });
@@ -180,7 +180,7 @@ describe('DefaultSessionIssuer hardening', () => {
     it('restore (idle refresh) after a ban does not bring the session back', async () => {
       const { issuer, store } = await bootIssuer();
       const h = await issuer.issue(alice, facts());
-      clock.tick(2 * MIN);
+      clock.advance(2 * MIN);
 
       beforeNextWrite(store, () => issuer.revokeAll(alice));
       await issuer.restore(h.id);
@@ -259,7 +259,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const { issuer, store } = await bootIssuer();
       const h = await issuer.issue(alice, facts());
       await issuer.set(h, 'cart', 1);
-      clock.tick(2 * MIN);
+      clock.advance(2 * MIN);
       beforeNextWrite(store, () => issuer.set(h, 'cart', 2));
 
       expect(await issuer.restore(h.id)).to.not.equal(null);

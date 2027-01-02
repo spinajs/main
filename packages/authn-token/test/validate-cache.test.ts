@@ -116,10 +116,10 @@ describe('DbTokenService validation cache', function () {
     const t = await w.mint(await w.owner());
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
-    clock.tick(10 * SECOND - 1);
+    clock.advance(10 * SECOND - 1);
     assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'still cached just before the ttl');
 
-    clock.tick(1);
+    clock.advance(1);
     const after = await w.validate(t.plaintext);
     assert.ok(after.result.ok);
     assert.strictEqual(after.statements.length, 1);
@@ -131,9 +131,9 @@ describe('DbTokenService validation cache', function () {
     const t = await w.mint(await w.owner());
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
-    clock.tick(300 * SECOND - 1);
+    clock.advance(300 * SECOND - 1);
     assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'still cached just before the ttl');
-    clock.tick(1);
+    clock.advance(1);
     assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1, 'read again at the ttl');
   });
 
@@ -272,7 +272,7 @@ describe('DbTokenService validation cache', function () {
     const t = await w.mint(await w.owner(), { expiresAt: new Date(clock.now().getTime() + 5 * SECOND) });
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
-    clock.tick(5 * SECOND);
+    clock.advance(5 * SECOND);
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'expired' });
   });
 
@@ -341,9 +341,9 @@ describe('DbTokenService validation cache', function () {
     assert.strictEqual(first.statements.filter((s) => /rbac_access_tokens/i.test(s)).length, 1, first.statements.join('\n'));
     assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'cached');
 
-    clock.tick(60 * SECOND - 1);
+    clock.advance(60 * SECOND - 1);
     assert.ok((await w.validate(t.plaintext)).result.ok, 'cached one millisecond before the grace ends');
-    clock.tick(1);
+    clock.advance(1);
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'invalid_credentials' });
     assert.ok((await w.validate(r.plaintext)).result.ok, 'the new secret is not tied to the grace');
   });
@@ -522,7 +522,7 @@ describe('DbTokenService revocation inside an application transaction', function
       'the failure names the token',
     );
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
-    clock.tick(10 * SECOND);
+    clock.advance(10 * SECOND);
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
   });
 

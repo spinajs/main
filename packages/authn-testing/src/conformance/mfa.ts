@@ -58,7 +58,7 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
       const at = clock.now().getTime();
       assert.strictEqual(await store.confirm(ALICE, STEP, SECRET_ENC), true);
       assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt?.getTime(), at);
-      clock.tick(5000);
+      clock.advance(5000);
       assert.strictEqual(await store.confirm(ALICE, STEP, SECRET_ENC), false, 'already confirmed');
       assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt?.getTime(), at);
     });

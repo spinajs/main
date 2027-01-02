@@ -49,7 +49,7 @@ describe('authn-keys per-request throttling (K5, K6, DefaultAuthnService)', func
     for (let i = 0; i < free; i++) assert.deepStrictEqual(await w.auth(w.assertion(forged, kid)), { status: 'failure', reason: 'invalid_credentials' }, `bad ${i + 1}`);
     assert.deepStrictEqual(await w.auth(w.assertion(forged, kid)), { status: 'failure', reason: 'throttled', retryAfterSeconds: 1 });
     assert.deepStrictEqual(await w.auth(w.signed(kp, kid)), { status: 'failure', reason: 'throttled', retryAfterSeconds: 1 });
-    w.clock.tick(1000);
+    w.clock.advance(1000);
     assert.strictEqual((await w.auth(w.signed(kp, kid))).status, 'success', 'the owner after the delay');
     assert.strictEqual((await w.auth(w.assertion(forged, kid))).status, 'failure');
   });

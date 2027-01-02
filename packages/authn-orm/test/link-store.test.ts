@@ -107,7 +107,7 @@ for (const kind of DB_KINDS) {
       await store.touch(link.id, later);
 
       expect(await store.find('oidc:g', 's-1')).to.deep.eq({ ...link, lastUsedAt: later });
-      clock.tick(5000);
+      clock.advance(5000);
       await store.touch(link.id);
       expect((await store.list(ALICE))[0].lastUsedAt).to.deep.eq(new Date(T0.getTime() + 5000));
     });
@@ -115,7 +115,7 @@ for (const kind of DB_KINDS) {
     it('lists only the links of that identity', async () => {
       const store = new DbIdentityLinkStore();
       const a1 = await store.link(ALICE, { provider: 'p1', subject: 'x' });
-      clock.tick(1000);
+      clock.advance(1000);
       const a2 = await store.link(ALICE, { provider: 'p2', subject: 'x' });
       await store.link(BOB, { provider: 'p3', subject: 'x' });
       await store.link({ type: 'service', id: ALICE.id }, { provider: 'p4', subject: 'x' });

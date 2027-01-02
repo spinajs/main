@@ -107,8 +107,8 @@ runBehaviour(['B01', 'B03', 'B04.core'], engineHarness);
 - Lanes with their own query side (`list`, `sql` facets) implement `session.list(principal,
   permission, type)` returning the ids of the world rows the residual selects; `session.load(ref)`
   returns what the lane's adapter loads for a row (an ORM instance).
-- A harness for both this kit and `@spinajs/authn-testing` adapts authn's `FakeClock` to the kit's
-  `BehaviourClock`: `{ now: () => c.now(), advance: (ms) => c.tick(ms) }` (`FakeClock.now()` returns a `Date`).
+- A harness for both this kit and `@spinajs/authn-testing` gives authn's `FakeClock` as the kit's
+  `BehaviourClock`; no adapter is needed.
 - `beforeAll`/`afterAll` run once around the cases (bootstrap an app, open a database).
 - A harness whose root is a test domain names it in `domain` (boot messages are matched against it).
 - Lane handles (orm, http, fs, …) are declared by the fixture file that first needs them, by

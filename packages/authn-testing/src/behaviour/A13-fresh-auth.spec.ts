@@ -51,7 +51,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
       assert.ok(r.session, 'an interactive login issues a session');
       const f0 = (await h.sessions.restore(r.session.id))?.facts;
       assert.ok(f0, 'the session restores');
-      k.clock.tick(10 * SECOND);
+      k.clock.advance(10 * SECOND);
       assert.strictEqual(await h.service.reauthenticate(r.session, pw(ALICE.login, ALICE.password), k.ctx({ purpose: 'reauth', session: r.session })), true);
       assert.deepStrictEqual((await h.sessions.restore(r.session.id))?.facts, f0, 'same id, same facts');
     },
@@ -96,7 +96,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
         assert.strictEqual(await reauth(WRONG), false, `wrong password ${i + 1}`);
       }
       assert.strictEqual(await reauth(ALICE.password), false, 'the right password at the same instant is throttled');
-      k.clock.tick(SECOND);
+      k.clock.advance(SECOND);
       assert.strictEqual(await reauth(ALICE.password), true, 'one second later');
     },
   }),
@@ -124,7 +124,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
         await seedUser(h, ALICE);
         const jar = k.jar();
         await send(h, routes(h).login(ALICE.login, ALICE.password), jar);
-        k.clock.tick(row.staleSeconds * SECOND);
+        k.clock.advance(row.staleSeconds * SECOND);
         const created = await send(h, routes(h).tokenCreate({ name: 'kit', expiresAt: new Date(k.clock.now().getTime() + DAY), ...(row.reauth ? { reauthPassword: ALICE.password } : {}) }), jar);
         assert.ok(row.minted ? created.status >= 200 && created.status < 300 : in4xx(created.status), `token creation answered ${created.status}`);
         const listed = await send(h, routes(h).tokenList(), jar);
@@ -144,7 +144,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
       const jar = k.jar();
       assert.strictEqual((await send(h, R.login(ALICE.login, ALICE.password), jar)).status, 200, 'the login');
       const old = jar.get(h.http.sessionCookie) ?? assert.fail('the login sets the session cookie');
-      k.clock.tick(301 * SECOND);
+      k.clock.advance(301 * SECOND);
 
       const reauth = await send(h, R.reauth(ALICE.password), jar);
       assert.strictEqual(reauth.status, 200, `the re-authentication answered ${reauth.status} ${JSON.stringify(reauth.body)}`);
@@ -169,7 +169,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
       const jar = k.jar();
       assert.strictEqual((await send(h, R.login(ALICE.login, ALICE.password), jar)).status, 200, 'the login');
       const cookie = jar.get(h.http.sessionCookie) ?? assert.fail('the login sets the session cookie');
-      k.clock.tick(301 * SECOND);
+      k.clock.advance(301 * SECOND);
 
       for (let i = 0; i < REAUTH_FREE; i++) {
         const wrong = await send(h, R.reauth(WRONG), jar);
@@ -181,7 +181,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
       const refused = await send(h, R.tokenCreate({ name: 'kit', expiresAt: new Date(k.clock.now().getTime() + DAY) }), jar);
       assert.ok(in4xx(refused.status), `the session is still stale: token creation answered ${refused.status}`);
 
-      k.clock.tick(SECOND);
+      k.clock.advance(SECOND);
       assert.strictEqual((await send(h, R.reauth(ALICE.password), jar)).status, 200, 'one second later');
     },
   }),
@@ -199,7 +199,7 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
       const old = jar.get(h.http.sessionCookie) ?? assert.fail('the login sets the session cookie');
       const before = (await principalOf(h, jar))?.authn?.authenticatedAt;
       assert.ok(before, 'the login yields a session principal');
-      k.clock.tick(301 * SECOND);
+      k.clock.advance(301 * SECOND);
 
       const reauth = await oidcStart(h, `/auth/oidc/${h.oidc.provider}/reauth`, jar);
       assert.strictEqual(reauth.searchParams.get('prompt'), 'login');

@@ -144,9 +144,9 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
       const b = await seedUser(h, BOB);
       const x = await h.secrets.issue(a, 'reset', 60);
       const y = await h.secrets.issue(b, 'reset', 60);
-      k.clock.tick(59 * SECOND);
+      k.clock.advance(59 * SECOND);
       assert.strictEqual(await h.secrets.redeem(a, 'reset', x), true, 'live at +59 s');
-      k.clock.tick(2 * SECOND);
+      k.clock.advance(2 * SECOND);
       assert.strictEqual(await h.secrets.redeem(b, 'reset', y), false, 'expired at +61 s');
     },
   }),
@@ -179,7 +179,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const x = await requestAndTake(h, k, a);
-      k.clock.tick(3601 * SECOND);
+      k.clock.advance(3601 * SECOND);
       assert.deepStrictEqual({ ...(await redeem(h, k, x)) }, { status: 'invalid' });
     },
   }),
@@ -191,7 +191,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
       const p = throttleParams(k.config);
       const a = await seedUser(h, ALICE);
       const x1 = await requestAndTake(h, k, a);
-      k.clock.tick((Math.ceil(p.reset.account!.baseDelayMs / SECOND) + 1) * SECOND);
+      k.clock.advance((Math.ceil(p.reset.account!.baseDelayMs / SECOND) + 1) * SECOND);
       const x2 = await requestAndTake(h, k, a);
       assert.deepStrictEqual({ ...(await redeem(h, k, x1)) }, { status: 'invalid' }, 'the older link');
       assert.deepStrictEqual({ ...(await redeem(h, k, x2)) }, { status: 'reset', purpose: 'reset' });
@@ -256,7 +256,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const x = await requestAndTake(h, k, a);
-      k.clock.tick(SECOND);
+      k.clock.advance(SECOND);
       assert.strictEqual((await redeem(h, k, x)).status, 'reset');
     },
   }),

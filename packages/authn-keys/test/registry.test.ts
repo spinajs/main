@@ -95,7 +95,7 @@ describe('DefaultKeyRegistry', () => {
     w.clock.install();
     try {
       const ch = await w.challenge();
-      w.clock.tick(121_000);
+      w.clock.advance(121_000);
       assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, ch)), w.ctx()), { ok: false, code: 'invalid_proof' }, 'expired');
     } finally {
       w.clock.uninstall();
@@ -154,7 +154,7 @@ describe('DefaultKeyRegistry', () => {
     assert.strictEqual(await w.registry.revoke(SVC, 'nope', w.ctx()), false);
     const first = w.clock.now();
     assert.strictEqual(await w.registry.revoke(SVC, r.key.kid, w.ctx(), { actor: ADMIN }), true);
-    w.clock.tick(5000);
+    w.clock.advance(5000);
     assert.strictEqual(await w.registry.revoke(SVC, r.key.kid, w.ctx()), true);
     assert.strictEqual((await w.registry.byId(r.key.kid))!.revokedAt!.getTime(), first.getTime());
     const text = JSON.stringify(w.events.all());

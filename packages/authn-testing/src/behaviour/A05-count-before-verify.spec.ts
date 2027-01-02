@@ -44,7 +44,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
       for (let i = 0; i < p.login.account!.free; i++) {
         expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), `free attempt ${i + 1}`);
       }
-      k.clock.tick(1000);
+      k.clock.advance(1000);
       const r = await burst(20, () => throttle.attempt(keys, 'login', k.ctx()));
       assert.strictEqual(
         r.count((x) => x.allowed),
@@ -155,7 +155,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
         expectThrottled(await h.service.authenticate(c, request(k)), 1, `refusal ${i + 1}`);
       }
       assert.strictEqual(h.spy.verifyCalls(), v, 'a throttled request verifies nothing');
-      k.clock.tick(1000);
+      k.clock.advance(1000);
       expectFailure(await h.service.authenticate(c, request(k)), 'invalid_credentials', 'the slot at +1 s');
       expectThrottled(await h.service.authenticate(c, request(k)), 1);
     },

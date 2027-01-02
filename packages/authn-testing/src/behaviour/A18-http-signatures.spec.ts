@@ -84,7 +84,7 @@ export const A18: AuthnRule = defineRule('A18', 'HTTP signatures cover method, t
         const { kp, kid } = await userKey(h, k);
         const signed = row.sign(world(k, kp, kid));
         if (row.tickSeconds) {
-          k.clock.tick(row.tickSeconds * SECOND);
+          k.clock.advance(row.tickSeconds * SECOND);
         }
         expectFail(await auth(h, k, request(signed), { purpose: 'request' }));
       },

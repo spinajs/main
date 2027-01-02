@@ -117,9 +117,9 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
       const a = await seedUser(h, ALICE);
       const pd = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
       assert.strictEqual(pd.state, 'pending');
-      k.clock.tick(299_000);
+      k.clock.advance(299_000);
       assert.ok(await h.sessions.restore(pd.id), 'alive at +299 s');
-      k.clock.tick(2_000);
+      k.clock.advance(2_000);
       assert.strictEqual(await h.sessions.restore(pd.id), null, 'gone at +301 s');
     },
   }),
@@ -132,10 +132,10 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
       const a = await seedUser(h, ALICE);
       const pd = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
       for (const step of [100, 100, 90]) {
-        k.clock.tick(step * 1000);
+        k.clock.advance(step * 1000);
         assert.ok(await h.sessions.restore(pd.id), `alive after +${step} s`);
       }
-      k.clock.tick(11_000);
+      k.clock.advance(11_000);
       assert.strictEqual(await h.sessions.restore(pd.id), null, 'gone at +301 s despite use');
     },
   }),

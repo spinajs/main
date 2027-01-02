@@ -203,7 +203,7 @@ describe('runAuthnBehaviour: execution', () => {
         prepare: async () => (p.prepare++, { close: async () => void p.close++ }),
         async run(_h, k) {
           p.installedInRun.push(k.clock.installed && Date.now() === k.clock.now().getTime());
-          k.clock.tick(5000);
+          k.clock.advance(5000);
           p.installedInRun.push(Date.now() === k.clock.now().getTime());
           await body();
         },

@@ -90,7 +90,7 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
     config: FRESH_300,
     async run(h, k) {
       const { b, session } = await adminSession(h, k);
-      k.clock.tick(301_000);
+      k.clock.advance(301_000);
       assert.strictEqual((await h.impersonation.start(session, b, k.ctx())).ok, false, 'a stale session without a password');
       assert.strictEqual((await h.impersonation.start(session, b, k.ctx(), pw(ALICE.login, ALICE.password))).ok, true, 'a stale session with an inline password');
     },
@@ -124,10 +124,10 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
       const r = await h.impersonation.start(session, b, k.ctx());
       assert.ok(r.ok, 'impersonation starts');
       for (const minutes of [20, 20, 19]) {
-        k.clock.tick(minutes * 60_000);
+        k.clock.advance(minutes * 60_000);
         assert.strictEqual((await h.impersonation.principalOf(r.session, k.ctx()))?.id, b.id, `still the target after +${minutes} min`);
       }
-      k.clock.tick(2 * 60_000);
+      k.clock.advance(2 * 60_000);
       const p = await h.impersonation.principalOf(r.session, k.ctx());
       assert.ok(p === null || (p.id === a.id && p.authn?.impersonator === undefined), 'after 61 min the session is gone or back to the impersonator');
       assert.ok(hasEvent(h.events, 'impersonation.expire'), 'an impersonation.expire event');
@@ -169,7 +169,7 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
         const b = await seedUser(h, BOB);
         const { a, jar } = row.session ? await adminJar(h, k) : { a: undefined, jar: k.jar() };
         const before = jar.get(h.http.sessionCookie);
-        k.clock.tick(row.staleSeconds * 1000);
+        k.clock.advance(row.staleSeconds * 1000);
         const res = await send(h, routes(h).impersonateStart(b), jar);
         if (!row.ok) {
           assert.ok(in4xx(res.status), `impersonation answered ${res.status}`);

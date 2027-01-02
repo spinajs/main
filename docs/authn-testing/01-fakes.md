@@ -40,11 +40,13 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 
 ### `FakeClock`
 
+Extends `ManualClock` of `@spinajs/util` and adds the faked `Date` and `ctx()`.
+
 | Member | Effect |
 | --- | --- |
 | `new FakeClock(start?)` | Starts at `start`, or at the current time truncated to whole seconds |
 | `now()` | The clock's time as a new `Date` |
-| `tick(ms)` | Moves forward by `ms`; throws for a negative or `NaN` value |
+| `advance(ms)` | Moves forward by `ms` |
 | `set(at)` | Jumps to `at` |
 | `install()` / `uninstall()` | Fakes the global `Date` through `@sinonjs/fake-timers`; `installed` tells whether it is on |
 | `ctx(over?)` | An `AuthnContext`: `now` from the clock, `ip` `'192.0.2.10'`, `userAgent` `'authn-testing'`, `purpose` `'login'`, then `over` |
@@ -186,16 +188,16 @@ Swap the fakes per test by making the factory answer with the current instance, 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the session issuer reads Date.now(), so ticking a clock that is not installed changes nothing
+// Don't: the session issuer reads Date.now(), so advancing a clock that is not installed changes nothing
 const clock = new FakeClock();
-clock.tick(31 * 60_000);
+clock.advance(31 * 60_000);
 assert.equal(await sessions.restore(session.id), null); // fails: the session is still live
 
 // Do
 const clock = new FakeClock();
 clock.install();
 try {
-  clock.tick(31 * 60_000);
+  clock.advance(31 * 60_000);
   assert.equal(await sessions.restore(session.id), null);
 } finally {
   clock.uninstall();
@@ -221,10 +223,10 @@ describe('session timeout', () => {
       const facts: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: clock.now() };
       const session = await sessions.issue({ type: 'user', id: 'u-1' }, facts);
 
-      clock.tick(29 * 60_000);
+      clock.advance(29 * 60_000);
       assert.ok(await sessions.restore(session.id), 'still live, and the restore extends it');
 
-      clock.tick(31 * 60_000);
+      clock.advance(31 * 60_000);
       assert.equal(await sessions.restore(session.id), null);
     } finally {
       clock.uninstall();

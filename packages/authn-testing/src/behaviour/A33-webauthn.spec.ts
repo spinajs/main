@@ -100,7 +100,7 @@ export const A33: AuthnRule = defineRule('A33', 'WebAuthn: passkeys log in at aa
     config: FRESH_300,
     async run(h, k) {
       const jar = await passwordLogin(h, k);
-      k.clock.tick(301 * SECOND);
+      k.clock.advance(301 * SECOND);
       const stale = await send(h, routes(h).passkeyOptions({}), jar);
       assert.ok(in4xx(stale.status), `options on a stale session answered ${stale.status}`);
       const key = new SoftAuthenticator({ seed: 'a33-alice-stale' });

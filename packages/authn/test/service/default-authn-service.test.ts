@@ -1319,7 +1319,7 @@ describe('DefaultAuthnService', function () {
       try {
         const p = await boot(undefined, {}, { authn: { session: { pendingTtlSeconds: 300 } } });
         const { a, pending } = await pendingAlice(p);
-        clock.tick(301_000);
+        clock.advance(301_000);
         failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx({ now: clock.now() })), 'invalid_credentials');
         assert.deepStrictEqual(flowCalls(throttle!.attempts, 'mfa'), []);
         assert.strictEqual(p.step.verifyCalls.length, 0);

@@ -177,7 +177,7 @@ describe('WebAuthnPasskeyService', function () {
   it('register refuses an expired challenge', async () => {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
     const response = key.create(options as CreationOptions, ORIGIN);
-    clock.tick(301_000);
+    clock.advance(301_000);
     assert.deepStrictEqual(await service.register(ALICE, { challengeId, response }, ctx()), { ok: false, code: 'invalid_response' });
   });
 

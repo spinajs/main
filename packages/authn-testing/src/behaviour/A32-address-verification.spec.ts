@@ -97,7 +97,7 @@ export const A32: AuthnRule = defineRule('A32', 'an address is verified by a sin
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: false });
       const secret = await requestAndTake(h, k, a);
-      k.clock.tick(61_000);
+      k.clock.advance(61_000);
       assert.deepStrictEqual({ ...(await redeem(h, k, secret)) }, { status: 'invalid' });
     },
   }),

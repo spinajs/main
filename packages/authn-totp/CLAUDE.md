@@ -14,7 +14,7 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 
 - `entry.test.ts` and `cli-orm-boot.test.ts` start processes over the built `lib/`: build this package first.
 - `totp-step.test.ts` freezes the time with `FakeClock`. A code is valid for its time step only, and confirming spends
-  that step: tick the clock before you verify again.
+  that step: advance the clock before you verify again.
 - `totpApp()` of `test/v3/support/totp-app.ts` boots a child app over the store and options of a test; resolve
   `TotpMfaStep` and `TotpService` from it. `sqliteTotpApp()` of `sqlite.ts` beside it does the same over the stores of
   authn-orm, on a database of its own. `disposeTestApps()` ends both.

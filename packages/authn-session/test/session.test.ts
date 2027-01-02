@@ -176,7 +176,7 @@ describe('Session provider tests', () => {
       const after = (await store.restore('k-never'))!;
       expect(after.Expiration).to.equal(undefined);
       expect(after.Data.get('Ip')).to.equal('203.0.113.4');
-      clock.tick(365 * 24 * 60 * MIN);
+      clock.advance(365 * 24 * 60 * MIN);
       expect(await store.restore('k-never'), 'a row without an expiration never expires').to.not.equal(null);
     });
   });

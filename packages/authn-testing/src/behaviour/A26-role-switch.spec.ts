@@ -75,7 +75,7 @@ export const A26: AuthnRule = defineRule('A26', 'role switch takes only held rol
       config: FRESH_300,
       async run(h, k) {
         const jar = await aliceWithRoles(h, k);
-        k.clock.tick(301_000);
+        k.clock.advance(301_000);
         const res = await send(h, routes(h).activeRoleSet('kit-root', row.password ? ALICE.password : undefined), jar);
         if (row.password) {
           assert.ok(res.status >= 200 && res.status < 300, `the role switch answered ${res.status}`);

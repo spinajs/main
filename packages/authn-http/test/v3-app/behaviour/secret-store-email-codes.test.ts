@@ -105,11 +105,11 @@ describe('emailed codes over the database secret store', function () {
 
   it('a code lives as long as its lifetime', async () => {
     const first = await codes.issue(ALICE, TTL);
-    clock.tick(TTL * 1000 - 1);
+    clock.advance(TTL * 1000 - 1);
     expect(await codes.verify(ALICE, first)).to.eq(true);
 
     const second = await codes.issue(ALICE, TTL);
-    clock.tick(TTL * 1000);
+    clock.advance(TTL * 1000);
     expect(await codes.verify(ALICE, second)).to.eq(false);
   });
 

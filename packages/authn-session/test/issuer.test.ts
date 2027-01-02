@@ -95,10 +95,10 @@ describe('DefaultSessionIssuer', () => {
       const { issuer } = await bootIssuer();
       const h = await issuer.issue(alice, facts());
 
-      clock.tick(30_000);
+      clock.advance(30_000);
       await issuer.restore(h.id);
       expect((await issuer.list(alice))[0].lastSeenAt.getTime(), 'not rewritten within a minute').to.equal(t0);
-      clock.tick(40_000);
+      clock.advance(40_000);
       await issuer.restore(h.id);
       expect((await issuer.list(alice))[0].lastSeenAt.getTime()).to.equal(t0 + 70_000);
     });
@@ -108,7 +108,7 @@ describe('DefaultSessionIssuer', () => {
     it('keeps Creation and Expiration, so a rotation never resets the lifetime', async () => {
       const { issuer, store } = await bootIssuer();
       const h1 = await issuer.issue(alice, facts());
-      clock.tick(10 * MIN);
+      clock.advance(10 * MIN);
       const before = rowOf(store, h1);
       const creation = before!.Creation.toMillis();
       const expiration = before!.Expiration!.toMillis();

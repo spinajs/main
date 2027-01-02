@@ -171,7 +171,7 @@ describe('impersonation', function () {
       const target = await seedUser();
       const c = await loggedInAal2(admin);
       resetRecorders();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id });
       expect(res.status).to.eq(403);
       expect(res.body).to.have.property('error', 'fresh_auth_required');
@@ -182,7 +182,7 @@ describe('impersonation', function () {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(reauthAttempts(), 'the route, then the service under requirePassword').to.have.length(2);
@@ -195,7 +195,7 @@ describe('impersonation', function () {
       const c = await loggedInAal2(admin);
       const before = c.cookie;
       resetRecorders();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: 'Wrong-Pass-9876' });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
@@ -210,7 +210,7 @@ describe('impersonation', function () {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: target.password });
       expect(res.status).to.eq(401);
     });
@@ -373,7 +373,7 @@ describe('impersonation with authn.impersonation.requirePassword false', functio
     const admin = await seedUser();
     const target = await seedUser();
     const c = await loggedInAal2(admin);
-    clock.tick(STALE_MS);
+    clock.advance(STALE_MS);
     const stale = await c.post('/auth/impersonate', { target: target.ref.id });
     expect(stale.status).to.eq(403);
     expect(stale.body).to.have.property('error', 'fresh_auth_required');

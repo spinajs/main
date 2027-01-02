@@ -203,7 +203,7 @@ describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', f
         for (const origin of [PARTNER, PARTNER, PARTNER, OTHER]) send({ origin });
         expect(lines(app)).to.have.length(2);
         expect(lines(app)[0]).to.not.contain('suppressed');
-        clock.tick(60_000);
+        clock.advance(60_000);
         send({ origin: PARTNER });
         expect(lines(app)).to.have.length(3);
         expect(lines(app)[2]).to.contain('(2 suppressed)');
