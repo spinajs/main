@@ -1,235 +1,117 @@
 import 'mocha';
 import { expect } from 'chai';
-import { bindConfigurationContainer } from '@spinajs/configuration';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
-import type { IContainer } from '@spinajs/di';
-import type { IControllerDescriptor, Request } from '@spinajs/http';
+import sinon from 'sinon';
 import { AuthnThrottle, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import { MemoryTokenService, RecordingThrottle } from '@spinajs/authn-testing';
 
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
-import { callRoute } from '../support/route-call.js';
-import { fakeContainer } from '@spinajs/testing';
+import { bind, startHttpApp } from './app.js';
+import type { HttpAnswer, HttpApp } from './app.js';
 
 const IP = '192.0.2.7';
-const FREE = 20;
 const RETRY_AFTER = 37;
-const LIVE = 'spt_live-secret';
+const OWNER = { type: 'user', id: 'u1' } as const;
 
-/** Revokes only `LIVE`, once; records what it was asked. */
-class StubTokenService extends TokenService {
-  public readonly raws: unknown[] = [];
-  public readonly contexts: AuthnContext[] = [];
-  private live = true;
+describe('POST /auth/tokens/revoke (self-revocation by plaintext)', function () {
+  this.timeout(30000);
 
-  public async revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean> {
-    this.raws.push(raw);
-    this.contexts.push(ctx);
-    const hit = this.live && raw === LIVE;
-    if (hit) {
-      this.live = false;
-    }
-    return hit;
-  }
+  const tokens = new MemoryTokenService();
+  const throttle = new RecordingThrottle();
+  const revoke = sinon.spy(tokens, 'revokeByPlaintext');
+  const asked = () => revoke.args.map(([raw]) => raw);
+  let app: HttpApp;
+  let live: string;
 
-  public async create(): Promise<never> {
-    throw new Error('not used');
-  }
+  /** A request of a client that holds nothing but the secret, from `ip` behind the trusted proxy. */
+  const post = (body: unknown, ip = IP): Promise<HttpAnswer> =>
+    app.send('/auth/tokens/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'mocha', 'X-Forwarded-For': ip }, body });
+  const answerOf = ({ status, text, headers }: HttpAnswer) => ({ status, text, noStore: headers['cache-control'] === 'no-store', others: Object.keys(headers).sort() });
+  const REVOKED = { status: 200, text: '{}', noStore: true };
 
-  public async list(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async revoke(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async rotate(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async update(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async revokeAllFor(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async validate(): Promise<never> {
-    throw new Error('not used');
-  }
-}
-
-/** Allows `FREE` attempts per flow and key, then refuses; the backoff itself is the throttle's own business. */
-class CountingThrottle extends AuthnThrottle {
-  public readonly attempts: { keys: readonly ThrottleKey[]; flow: ThrottleFlow }[] = [];
-  private readonly counts = new Map<string, number>();
-
-  public async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
-    this.attempts.push({ keys, flow });
-    const ids = keys.map((k) => `${flow}|${k.kind}|${k.value}`);
-    if (ids.some((id) => (this.counts.get(id) ?? 0) >= FREE)) {
-      return { allowed: false, retryAfterSeconds: RETRY_AFTER };
-    }
-    ids.forEach((id) => this.counts.set(id, (this.counts.get(id) ?? 0) + 1));
-    return { allowed: true };
-  }
-
-  public async succeed(): Promise<void> {
-    throw new Error('a self-revocation has nothing to clear');
-  }
-}
-
-interface World {
-  readonly controller: AuthnTokenRevocationController;
-  readonly tokens: StubTokenService;
-  readonly throttle: CountingThrottle;
-  request(body: unknown, ip?: string): Request;
-}
-
-function world(): World {
-  const tokens = new StubTokenService();
-  const throttle = new CountingThrottle();
-  const services = new Map<unknown, unknown>([
-    [TokenService, tokens],
-    [AuthnThrottle, throttle],
-  ]);
-  const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({}));
-  (controller as unknown as { Container: IContainer }).Container = container;
-
-  // No session, no principal and no cookie: the route is for a caller who holds nothing but the secret.
-  const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;
-  return { controller, tokens, throttle, request };
-}
-
-interface Answer {
-  readonly status: number;
-  readonly body: unknown;
-  readonly noStore: boolean;
-  readonly retryAfter: string | undefined;
-}
-
-/** What the response would send, read off the response object without an express round trip. */
-function answerOf(res: unknown): Answer {
-  const r = res as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
-  const headers = r.options?.Headers ?? [];
-  return {
-    status: r._errorCode,
-    body: r.responseData,
-    noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'),
-    retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
-  };
-}
-
-describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
-  describe('route table', () => {
-    const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokenRevocationController.prototype) as IControllerDescriptor;
-
-    it('holds one public POST route', () => {
-      const d = descriptor();
-      expect([...d.Routes.keys()]).to.deep.eq(['revoke']);
-      expect(d.Routes.get('revoke')).to.include({ Type: RouteType.POST, Path: 'auth/tokens/revoke' });
-      expect([...d.Policies, ...(d.Routes.get('revoke')!.Policies ?? [])], 'the route needs no session, no principal and no fresh authentication').to.have.length(0);
+  before(async () => {
+    app = await startHttpApp({
+      controllers: [AuthnTokenRevocationController],
+      authn: { throttle: { service: 'RevocationThrottle' } },
+      http: { trustProxy: 1 },
+      register: (c) => {
+        bind(c, TokenService, 'RevocationTokens', tokens);
+        bind(c, AuthnThrottle, 'RevocationThrottle', throttle);
+      },
     });
   });
 
-  describe('answers', () => {
-    it('revokes a live token by its plaintext and answers 200 {} with no-store, for a caller without a session', async () => {
-      const w = world();
-      const res = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
+  beforeEach(async () => {
+    const now = new Date();
+    const created = await tokens.create(OWNER, { name: 'ci', kind: 'pat', expiresAt: new Date(now.getTime() + 3_600_000) }, { now, purpose: 'request' });
+    if (!created.ok) throw new Error(created.code);
+    live = created.plaintext;
+    revoke.resetHistory();
+    throttle.attempts.length = 0;
+  });
 
-      expect(res).to.deep.include({ status: 200, body: {}, noStore: true });
-      expect(w.tokens.raws).to.deep.eq([LIVE]);
-      expect(w.tokens.contexts[0]).to.deep.include({ ip: IP, userAgent: 'mocha', purpose: 'request' });
-      expect(w.tokens.contexts[0].session, 'there is no session to name').to.eq(undefined);
-    });
+  after(() => app?.dispose());
 
-    it('answers the same 200 {} for an unknown token and for one that is already revoked, and nothing else tells them apart', async () => {
-      const w = world();
-      const live = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
-      const again = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
-      const unknown = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: 'spt_never-issued' })));
+  it('revokes a live token by its plaintext and answers 200 {} with no-store, for a caller without a session', async () => {
+    expect(answerOf(await post({ token: live }))).to.deep.include(REVOKED);
 
-      expect(w.tokens.raws).to.deep.eq([LIVE, LIVE, 'spt_never-issued']);
-      expect(again).to.deep.eq(live);
-      expect(unknown).to.deep.eq(live);
-      expect(JSON.stringify(unknown.body)).to.eq('{}');
-    });
+    expect(await tokens.validate(live, { now: new Date(), purpose: 'request' })).to.deep.include({ ok: false, reason: 'revoked' });
+    expect(asked()).to.deep.eq([live]);
+    const ctx = revoke.firstCall.args[1];
+    expect(ctx).to.deep.include({ ip: IP, userAgent: 'mocha', purpose: 'request' });
+    expect(ctx.session, 'there is no session to name').to.eq(undefined);
+  });
 
-    it('answers 200 {} without asking the service when the token is missing, blank, not a string or longer than 1024 characters', async () => {
-      const w = world();
-      const bodies: unknown[] = [undefined, null, 'token=x', [], {}, { token: '' }, { token: 42 }, { token: null }, { token: [LIVE] }, { token: { toString: () => LIVE } }, { token: 'x'.repeat(1025) }];
-      for (const body of bodies) {
-        expect(answerOf(await callRoute(w.controller, 'revoke', w.request(body))), JSON.stringify(body)).to.deep.include({ status: 200, body: {}, noStore: true });
-      }
-      expect(w.tokens.raws).to.deep.eq([]);
-    });
+  it('answers the same for an unknown token and for one that is already revoked, and no header tells them apart', async () => {
+    const first = answerOf(await post({ token: live }));
+    expect(answerOf(await post({ token: live })), 'already revoked').to.deep.eq(first);
+    expect(answerOf(await post({ token: 'spt_never-issued' })), 'unknown').to.deep.eq(first);
+    expect(asked()).to.deep.eq([live, live, 'spt_never-issued']);
+  });
 
-    it('accepts a token of 1024 characters', async () => {
-      const w = world();
-      const long = 'x'.repeat(1024);
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: long }))).status).to.eq(200);
-      expect(w.tokens.raws).to.deep.eq([long]);
-    });
+  it('answers 200 {} without asking the service when the token is missing, blank, not a string or longer than 1024 characters', async () => {
+    for (const body of ['', '[]', {}, { token: '' }, { token: 42 }, { token: null }, { token: [live] }, { token: { value: live } }, { token: 'x'.repeat(1025) }]) {
+      expect(answerOf(await post(body)), JSON.stringify(body)).to.deep.include(REVOKED);
+    }
+    // The JSON parser refuses these before the route.
+    for (const body of ['null', '"token=x"']) expect((await post(body)).status, body).to.eq(400);
+    expect(asked()).to.deep.eq([]);
+  });
 
-    it("takes RFC 7009's token_type_hint and ignores it; any other field answers the same 200 {} and revokes nothing (D5)", async () => {
-      const w = world();
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, token_type_hint: 'access_token' }))).status).to.eq(200);
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, id: 'abc', owner: { type: 'user', id: 'x' } })))).to.deep.include({ status: 200, body: {}, noStore: true });
-      expect(w.tokens.raws).to.deep.eq([LIVE]);
-    });
+  it('accepts a token of 1024 characters', async () => {
+    const long = 'x'.repeat(1024);
+    expect((await post({ token: long })).status).to.eq(200);
+    expect(asked()).to.deep.eq([long]);
+  });
+
+  it("takes RFC 7009's token_type_hint and ignores it; any other field answers the same 200 {} and revokes nothing", async () => {
+    expect(answerOf(await post({ token: live, id: 'abc', owner: OWNER }))).to.deep.include(REVOKED);
+    expect(asked()).to.deep.eq([]);
+    expect(answerOf(await post({ token: live, token_type_hint: 'access_token' }))).to.deep.include(REVOKED);
+    expect(asked()).to.deep.eq([live]);
   });
 
   describe('throttle', () => {
-    it('keys an IPv6 client on its /64', async () => {
-      const w = world();
-      await callRoute(w.controller, 'revoke', w.request({}, '2001:db8::1'));
-      await callRoute(w.controller, 'revoke', w.request({}, '2001:db8::ffff'));
-      await callRoute(w.controller, 'revoke', w.request({}, '2001:db8:0:1::1'));
+    it('counts each request in the reset flow, one without a usable token too, keyed on the client ip alone, an IPv6 client on its /64', async () => {
+      await post({ token: live });
+      await post({});
+      await post({}, '2001:db8::1');
+      await post({}, '2001:db8::ffff');
+      await post({}, '2001:db8:0:1::1');
 
-      expect(w.throttle.attempts.map((a) => a.keys)).to.deep.eq([[{ kind: 'ip', value: '2001:db8::/64' }], [{ kind: 'ip', value: '2001:db8::/64' }], [{ kind: 'ip', value: '2001:db8:0:1::/64' }]]);
+      expect(throttle.attempts.map(({ keys, flow }) => ({ keys, flow }))).to.deep.eq([IP, IP, '2001:db8::/64', '2001:db8::/64', '2001:db8:0:1::/64'].map((value) => ({ keys: [{ kind: 'ip', value }], flow: 'reset' })));
     });
 
-    it('counts each request in the reset flow, keyed on the client ip alone', async () => {
-      const w = world();
-      await callRoute(w.controller, 'revoke', w.request({ token: LIVE }));
-      await callRoute(w.controller, 'revoke', w.request({}));
-
-      expect(w.throttle.attempts).to.deep.eq([
-        { keys: [{ kind: 'ip', value: IP }], flow: 'reset' },
-        { keys: [{ kind: 'ip', value: IP }], flow: 'reset' },
-      ]);
-    });
-
-    it('answers 429 with Retry-After to the 21st request from one ip, without asking the service, and still serves another ip', async () => {
-      const w = world();
-      for (let i = 0; i < FREE; i++) {
-        expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: `spt_guess-${i}` }))).status, `request ${i + 1}`).to.eq(200);
-      }
-      expect(w.tokens.raws).to.have.length(FREE);
-
-      const refused = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
+    it('a refused attempt answers 429 with Retry-After without asking the service; the next one is served', async () => {
+      throttle.refuse(RETRY_AFTER);
+      const refused = await post({ token: live });
       expect(refused.status).to.eq(429);
-      expect(refused.retryAfter).to.eq(String(RETRY_AFTER));
-      expect(refused.noStore).to.eq(true);
+      expect(refused.headers).to.include({ 'retry-after': String(RETRY_AFTER), 'cache-control': 'no-store' });
       expect(refused.body).to.deep.include({ error: 'throttled' });
-      expect(JSON.stringify(refused.body)).to.not.include(LIVE);
-      expect(w.tokens.raws, 'a refused request revokes nothing').to.have.length(FREE);
+      expect(refused.text).to.not.include(live);
+      expect(asked()).to.deep.eq([]);
 
-      const other = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE }, '192.0.2.99')));
-      expect(other).to.deep.include({ status: 200, body: {} });
-      expect(w.tokens.raws).to.have.length(FREE + 1);
-    });
-
-    it('counts a request with no usable token too, so guessing cannot dodge the budget', async () => {
-      const w = world();
-      for (let i = 0; i < FREE; i++) {
-        await callRoute(w.controller, 'revoke', w.request({}));
-      }
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE }))).status).to.eq(429);
-      expect(w.tokens.raws).to.deep.eq([]);
+      expect(answerOf(await post({ token: live }))).to.deep.include(REVOKED);
+      expect(asked()).to.deep.eq([live]);
     });
   });
 });
