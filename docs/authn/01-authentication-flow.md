@@ -176,7 +176,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnService` | `AuthnService`, per child container | `DefaultAuthnService` | `FakeAuthnService` in [`@spinajs/authn-testing`](../authn-testing/README.md) | Subclass `DefaultAuthnService`, declare `@PerChildInstance()` again and register it with `@Injectable(AuthnService)`; a single resolve takes the last registration |
+| `AuthnService` | `AuthnService`, per child container | `DefaultAuthnService` | `FakeAuthnService` in [`@spinajs/authn-testing`](../authn-testing/README.md) | Subclass `DefaultAuthnService`, declare `@PerChildInstance()` again and register it with `@Injectable(AuthnService)`; a single resolve takes the last registration. To change what the service works with, register that service (`MfaPolicy`, `AuthnThrottle`, `SessionIssuer`, `Hooks`): the second factor and the start of a session are parts of their own and do not see what a subclass injects |
 
 `DefaultAuthnService` needs these neighbours at boot. A missing one fails the boot, also when only per-request strategies are listed:
 
@@ -187,7 +187,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 | `MfaPolicy` | Named by `authn.mfa.policy.service` | `DefaultMfaPolicy` |
 | `AuthnThrottle` | Named by `authn.throttle.service`, or picked | `MemoryAuthnThrottle`, `DbAuthnThrottle` |
 | `IdentityLinkStore` | Optional | [`@spinajs/authn-orm`](../authn-orm/README.md) |
-| `StrategyRegistry`, `IdentityStatusCheck`, `ExternalIdentities`, `SessionStart`, `AuthnAudit` | Built in | `@spinajs/authn` |
+| `StrategyRegistry`, `IdentityStatusCheck`, `AuthnSecondFactor`, `AuthnExternalIdentities`, `AuthnSessionStart`, `AuthnAudit` | Built in | `@spinajs/authn` |
 
 ## Important behaviour
 

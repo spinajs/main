@@ -18,7 +18,7 @@ const sameEmail = (stored: unknown, verified: string): boolean => isNonEmptyStri
 
 /** Which identity an external subject logs in as. AccountLinkService links and unlinks on purpose. */
 @PerChildInstance()
-export class ExternalIdentities extends AsyncService {
+export class AuthnExternalIdentities extends AsyncService {
   @Autoinject(IdentityStore, { check: true })
   protected Identities: IdentityStore;
 

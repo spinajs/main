@@ -74,7 +74,7 @@ See [Throttling](../05-throttling.md) for every key, flow and default.
 - **`MemoryAuthnThrottle` behind a load balancer.** Each instance counts apart, so an attacker gets `free` attempts per instance, and a restart forgets every row. The boot never falls back to memory when a named throttle is missing; it fails.
 - **No trusted proxy.** Every client then has the proxy's address and shares one `ip` key: one attacker slows everyone behind it.
 - **A typo under `authn.throttle`.** Unknown keys fail the boot instead of being dropped.
-- **Registering a throttle as a factory.** A factory is called once per container and each container would count apart. Register a class.
+- **Registering a throttle as a factory.** A factory is called again for each service that injects the throttle, and each would count apart. Register a class.
 
 ## See also
 
