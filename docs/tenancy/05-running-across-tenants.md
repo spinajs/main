@@ -51,7 +51,7 @@ sequenceDiagram
 
 - `forEachTenant` reads the registry of `DI.RootContainer`; it takes no container argument.
 - It does not go through `admitTenant`: tenants in the given states are visited without an access check, as whatever principal is ambient.
-- An error thrown by the registry's iterator (`next()` rejects) rejects the whole call, and the report is lost. Workers still running are not stopped.
+- When the registry's iterator fails (`next()` rejects), no tenant starts after that, and once the tenants already started have finished the call rejects with `TenantIterationAborted`: `cause` is the registry's error, `report` covers the tenants that ran.
 - With `concurrency: 1` the tenants run in list order. With more, they start in list order and finish in any order; `failed` is in finish order.
 - `fn` gets the record as `list` yielded it; a configuration read inside `fn` answers the tenant's settings, at most `tenancy.registryCacheMs` old. The shipped registries take their snapshot when `list` is called, so a tenant suspended during the run is still visited.
 
