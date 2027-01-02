@@ -5,12 +5,12 @@ import { FALSE, GLOBAL, PermissionRegistryImpl, TRUE } from '@spinajs/authz';
 import type { EvaluationContext, ResourceRef, Vote } from '@spinajs/authz';
 import { ManualClock, fakeEvaluationContext, fakeModelInitContext, userPrincipal } from '@spinajs/authz-testing';
 import { QueryContext } from '@spinajs/orm';
+import { withTimeout } from '@spinajs/util';
 
 import { AssignmentStore, DbAssignmentStore, DbMembershipStore, DbRuleStore, MembershipStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel, RuleStore, scopeToColumns, subjectKeyOf, subjectToColumns } from '../../src/index.js';
 import type { Assignment, AssignmentSubject, RbacModelOptions, RoleDef, RuleDef } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
-import { microtasks, within } from '../support/deadline.js';
 
 const expect = chai.expect;
 // The load counts are the point of a failure message; chai shortens objects by default.
@@ -24,6 +24,11 @@ const alice = userPrincipal('alice');
 const ALICE: AssignmentSubject = { type: 'user', id: 'alice' };
 const VIEWER: RoleDef = { name: 'viewer', extends: [], assignable: true, source: 'test', grants: [{ permission: 'file:read' }] };
 const CONCURRENT = 10;
+
+/** Resolves after `ticks` microtasks. */
+async function microtasks(ticks: number): Promise<void> {
+  for (let i = 0; i < ticks; i++) await Promise.resolve();
+}
 
 /** Counts the loads that reach the DB store; `hold` keeps an answer back after the store answered. It does not answer `inTransaction()`, as a third-party store may not. */
 class CountedAssignments extends AssignmentStore {
@@ -156,7 +161,7 @@ for (const kind of DB_KINDS) {
         await microtasks(ticks);
         return db.driver.transaction(() => check(model, ctx, resource));
       };
-      const votes = await within(10_000, `${what}, ${ticks} microtasks later`, db.driver.transaction(() => Promise.all([check(model, ctx, resource), nested()])));
+      const votes = await withTimeout(db.driver.transaction(() => Promise.all([check(model, ctx, resource), nested()])), 10_000, new Error(`${what}, ${ticks} microtasks later: still running`));
       for (const vote of votes) expect(vote.permitWhen).to.deep.equal(TRUE);
       return votes[0];
     }
@@ -180,7 +185,7 @@ for (const kind of DB_KINDS) {
             await microtasks(ticks);
             return db.driver.transaction(() => check(model, ctx));
           };
-          const votes = await within(10_000, `an outside assignment check beside a nested one, ${ticks} microtasks later`, Promise.all([check(model, ctx), nested()]));
+          const votes = await withTimeout(Promise.all([check(model, ctx), nested()]), 10_000, new Error(`an outside assignment check beside a nested one, ${ticks} microtasks later: still running`));
           for (const vote of votes) expect(vote.permitWhen).to.deep.equal(TRUE);
         }
       });
@@ -193,11 +198,11 @@ for (const kind of DB_KINDS) {
           release = resolve;
         });
         const outside = check(model, ctx);
-        await within(10_000, 'the outside load starts', (async () => {
+        await withTimeout((async () => {
           while (assignments.loads === 0) await new Promise<void>((resolve) => setImmediate(resolve));
-        })());
+        })(), 10_000, new Error('the outside load starts: still running'));
         assignments.hold = undefined;
-        const inside = await within(10_000, 'a nested check while an outside load is held', db.driver.transaction(() => check(model, ctx)));
+        const inside = await withTimeout(db.driver.transaction(() => check(model, ctx)), 10_000, new Error('a nested check while an outside load is held: still running'));
         release();
         expect((await outside).permitWhen).to.deep.equal(TRUE);
         expect({ inside: inside.permitWhen, loads: assignments.loads }).to.deep.equal({ inside: TRUE, loads: 2 });
