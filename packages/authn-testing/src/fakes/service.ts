@@ -149,16 +149,20 @@ export class FakeAuthnService extends AuthnService {
     }
     let id: IdentityRef | null = null;
     if (this.d.linking.byVerifiedEmail && own.byVerifiedEmail === true && external.emailVerified && external.email) {
-      // findByLogin also matches login names; as in the core, only the stored email decides.
-      const found = await this.d.identities.findByLogin(external.email);
-      const stored = found ? (await this.d.identities.display(found))?.email : undefined;
-      if (stored !== undefined && asciiLower(stored) === asciiLower(external.email)) id = found;
+      id = await this.byStoredEmail(external.email);
     }
     if (!id && this.d.linking.jit && own.jit === true && this.d.identities.provision) {
       id = await this.d.identities.provision(external);
     }
     if (id) await this.d.links.link(id, external);
     return id;
+  }
+
+  /** `findByLogin` also matches login names; as in the core, only the stored email decides. */
+  private async byStoredEmail(email: string): Promise<IdentityRef | null> {
+    const found = await this.d.identities.findByLogin(email);
+    const stored = found ? (await this.d.identities.display(found))?.email : undefined;
+    return stored !== undefined && asciiLower(stored) === asciiLower(email) ? found : null;
   }
 
   private async handleOf(h: SessionHandle): Promise<string | undefined> {
