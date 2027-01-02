@@ -30,7 +30,6 @@ const PROBE = `
   });
   const before = snapshot();
   await import('@spinajs/authn/contracts');
-  await import('@spinajs/authn/store-throttle');
   console.log(JSON.stringify({ before, after: snapshot() }));`;
 
 function listFiles(dir: string): string[] {
@@ -58,7 +57,7 @@ describe('@spinajs/authn/contracts boundary', () => {
     expect(imports.filter((i) => !allowed(i.file, i.spec)).map((i) => `${relative(PKG_ROOT, i.file)}: ${i.spec}`)).to.deep.eq([]);
   });
 
-  it('loading the contracts and the store throttle registers nothing in the root container', function () {
+  it('loading the contracts registers nothing in the root container', function () {
     this.timeout(60000);
     const { NODE_OPTIONS: _loader, ...env } = process.env;
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', PROBE], { cwd: PKG_ROOT, encoding: 'utf8', env });

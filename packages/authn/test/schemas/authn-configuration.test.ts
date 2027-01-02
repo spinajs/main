@@ -14,11 +14,9 @@ type Row = [authn: Record<string, unknown>, why: string, ...paths: string[]];
 const REFUSED: Row[] = [
   [{ audit: 'AuthnAuditRecorder' }, 'a text for a section', 'audit'],
   [{ audit: { typo: 1 } }, 'an unknown key', 'audit.typo'],
-  [{ audit: { hashKey: KEY } }, 'a text for a secret', 'audit.hashKey'],
-  [{ audit: { hashKey: { secret: 7 } } }, 'a short secret', 'audit.hashKey.secret'],
-  [{ audit: { hashKey: { secret: KEY, version: 1 } } }, 'an unknown key of a secret', 'audit.hashKey.version'],
+  [{ audit: { hashKey: { secret: KEY } } }, 'the removed hash key', 'audit.hashKey'],
   ...[0, -1, 1.5, 60001, null].map((listenerTimeoutMs): Row => [{ audit: { listenerTimeoutMs } }, `a timeout of ${listenerTimeoutMs}`, 'audit.listenerTimeoutMs']),
-  [{ audit: { hashKey: { secret: 'short' }, listenerTimeoutMs: 0, typo: 1 } }, 'every bad value of one boot', 'audit.typo', 'audit.hashKey.secret', 'audit.listenerTimeoutMs'],
+  [{ audit: { listenerTimeoutMs: 0, typo: 1 } }, 'every bad value of one boot', 'audit.typo', 'audit.listenerTimeoutMs'],
 
   [{ mfa: { steps: 'totp' } }, 'a text for a list', 'mfa.steps'],
   [{ mfa: { steps: null } }, 'null for a list', 'mfa.steps'],
