@@ -659,7 +659,7 @@ export function keyRoutesSuite(): void {
       const u = await user();
       const { kid } = await mintKey(u.ref);
       const t = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, ctx());
-      if (!t.ok) throw new Error(t.code);
+      if (!t.ok) throw new Error(t.reason);
       for (const res of await manage(new LaneClient(h, { authorization: `Bearer ${t.plaintext}` }), kid)) expectRefused(res, 403, 'session_required');
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
     });

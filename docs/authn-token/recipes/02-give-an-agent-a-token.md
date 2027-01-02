@@ -55,9 +55,9 @@ export async function startReportTask(user: IdentityRef, projectId: string): Pro
   );
   if (!result.ok) {
     // invalid_expiry: beyond authn.token.agentMaxTtlMinutes; invalid_scope: roles, a profile, or a malformed scope.
-    throw new Error(`agent token refused: ${result.code}`);
+    throw new Error(`agent token refused: ${result.reason}`);
   }
-  return { tokenId: result.record.id, plaintext: result.plaintext };
+  return { tokenId: result.token.id, plaintext: result.plaintext };
 }
 
 /** The task is done: the assistant's token stops working at once. */
@@ -95,7 +95,7 @@ sequenceDiagram
   participant A as AuthnService
   participant Z as Authorization
   App->>S: create(user, kind agent, scope)
-  S-->>App: plaintext, record.id
+  S-->>App: plaintext, token.id
   App->>Agent: plaintext
   Agent->>A: Bearer spt_...
   A->>S: validate (TokenStrategy)

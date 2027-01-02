@@ -167,10 +167,10 @@ describe('DbTokenService validation cache', function () {
       assert.ok((await w.validate(t.plaintext)).result.ok, 'cached before the revoke');
     }
 
-    assert.strictEqual(await w.service.revoke(owner, byOwner.record.id, w.ctx()), true);
+    assert.strictEqual(await w.service.revoke(owner, byOwner.token.id, w.ctx()), true);
     assert.deepStrictEqual((await w.validate(byOwner.plaintext)).result, { ok: false, reason: 'revoked' });
 
-    assert.strictEqual(await w.service.revokeById(byId.record.id, w.ctx()), true);
+    assert.strictEqual(await w.service.revokeById(byId.token.id, w.ctx()), true);
     assert.deepStrictEqual((await w.validate(byId.plaintext)).result, { ok: false, reason: 'revoked' });
 
     assert.strictEqual(await w.service.revokeAllFor(owner, w.ctx()), 1);
@@ -186,13 +186,13 @@ describe('DbTokenService validation cache', function () {
     const seen: string[] = [];
     w.bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
 
-    await w.service.revoke(owner, a.record.id, w.ctx());
-    await w.service.revokeById(b.record.id, w.ctx());
+    await w.service.revoke(owner, a.token.id, w.ctx());
+    await w.service.revokeById(b.token.id, w.ctx());
     await w.service.revokeAllFor(owner, w.ctx());
 
     assert.deepStrictEqual(seen, [
-      `authn:token:${a.record.id}`,
-      `authn:token:${b.record.id}`,
+      `authn:token:${a.token.id}`,
+      `authn:token:${b.token.id}`,
       `authn:identity:user:${owner.id}`,
     ]);
   });
@@ -213,7 +213,7 @@ describe('DbTokenService validation cache', function () {
     for (const t of [pat, agent]) {
       const again = await w.validate(t.plaintext);
       assert.ok(again.result.ok);
-      assert.strictEqual(again.statements.length, 1, `the ${t.record.kind} token is read again`);
+      assert.strictEqual(again.statements.length, 1, `the ${t.token.kind} token is read again`);
       assert.strictEqual(again.statusReads, 1);
     }
     assert.deepStrictEqual((await w.validate(other.plaintext)).statements, [], "another owner's token stays cached");
@@ -239,7 +239,7 @@ describe('DbTokenService validation cache', function () {
     assert.ok((await w.validate(a.plaintext)).result.ok);
     assert.ok((await w.validate(b.plaintext)).result.ok);
 
-    await w.bus.publish([credentialTag('token', a.record.id)]);
+    await w.bus.publish([credentialTag('token', a.token.id)]);
 
     assert.strictEqual((await w.validate(a.plaintext)).statements.length, 1);
     assert.deepStrictEqual((await w.validate(b.plaintext)).statements, []);
@@ -308,7 +308,7 @@ describe('DbTokenService validation cache', function () {
     while (w.identities.statusCalls === 0) {
       await new Promise((resolve) => setImmediate(resolve));
     }
-    assert.strictEqual(await w.service.revoke(owner, t.record.id, w.ctx()), true);
+    assert.strictEqual(await w.service.revoke(owner, t.token.id, w.ctx()), true);
     w.identities.gate = null;
     release();
     await racing;
@@ -321,7 +321,7 @@ describe('DbTokenService validation cache', function () {
     const t = await w.mint(await w.owner());
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
-    assert.strictEqual(await w.service.touch(t.record.id, w.ctx(), 60), true);
+    assert.strictEqual(await w.service.touch(t.token.id, w.ctx(), 60), true);
     const cached = await w.validate(t.plaintext);
     assert.deepStrictEqual(cached.statements, []);
     assert.ok(cached.result.ok);
@@ -336,7 +336,7 @@ describe('DbTokenService validation cache', function () {
     assert.ok((await w.validate(t.plaintext)).result.ok);
     assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'cached');
 
-    const r = await w.service.rotate(owner, t.record.id, w.ctx());
+    const r = await w.service.rotate(owner, t.token.id, w.ctx());
     assert.ok(r.ok);
 
     const old = await w.validate(t.plaintext);
@@ -353,7 +353,7 @@ describe('DbTokenService validation cache', function () {
     const w = await world({ ttlSeconds: 100, maxEntries: 10_000 });
     const owner = await w.owner();
     const t = await w.mint(owner);
-    const r = await w.service.rotate(owner, t.record.id, w.ctx(), { graceSeconds: 60 });
+    const r = await w.service.rotate(owner, t.token.id, w.ctx(), { graceSeconds: 60 });
     assert.ok(r.ok);
 
     const first = await w.validate(t.plaintext);
@@ -382,7 +382,7 @@ describe('DbTokenService validation cache', function () {
     assert.strictEqual(await w.service.revokeByPlaintext(t.plaintext, w.ctx()), false);
     assert.strictEqual(await w.service.revokeByPlaintext('spt_unknown', w.ctx()), false);
 
-    assert.deepStrictEqual(seen, [credentialTag('token', t.record.id)], 'one message, for the revocation only');
+    assert.deepStrictEqual(seen, [credentialTag('token', t.token.id)], 'one message, for the revocation only');
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'revoked' });
     assert.deepStrictEqual(await other.validate(t.plaintext, w.ctx()), { ok: false, reason: 'revoked' });
   });
@@ -394,11 +394,11 @@ describe('DbTokenService validation cache', function () {
     const seen: string[] = [];
     w.bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
 
-    assert.ok((await w.service.rotate(owner, t.record.id, w.ctx(), { graceSeconds: 30 })).ok);
-    assert.ok((await w.service.update(owner, t.record.id, { name: 'renamed' }, w.ctx())).ok);
-    assert.deepStrictEqual((await w.service.rotate({ type: 'user', id: randomUUID() }, t.record.id, w.ctx())).ok, false);
+    assert.ok((await w.service.rotate(owner, t.token.id, w.ctx(), { graceSeconds: 30 })).ok);
+    assert.ok((await w.service.update(owner, t.token.id, { name: 'renamed' }, w.ctx())).ok);
+    assert.deepStrictEqual((await w.service.rotate({ type: 'user', id: randomUUID() }, t.token.id, w.ctx())).ok, false);
 
-    assert.deepStrictEqual(seen, [credentialTag('token', t.record.id), credentialTag('token', t.record.id)]);
+    assert.deepStrictEqual(seen, [credentialTag('token', t.token.id), credentialTag('token', t.token.id)]);
   });
 
   it('a second service on the same bus drops its cached secret when the first rotates or updates the token', async () => {
@@ -410,12 +410,12 @@ describe('DbTokenService validation cache', function () {
     const warm = await ok(t.plaintext);
     assert.ok(warm.ok);
 
-    assert.ok((await w.service.update(owner, t.record.id, { roles: ['viewer'] }, w.ctx())).ok);
+    assert.ok((await w.service.update(owner, t.token.id, { roles: ['viewer'] }, w.ctx())).ok);
     const narrowed = await ok(t.plaintext);
     assert.ok(narrowed.ok);
     assert.deepStrictEqual(narrowed.ceiling?.roles, ['viewer']);
 
-    const r = await w.service.rotate(owner, t.record.id, w.ctx());
+    const r = await w.service.rotate(owner, t.token.id, w.ctx());
     assert.ok(r.ok);
     assert.deepStrictEqual(await ok(t.plaintext), { ok: false, reason: 'invalid_credentials' });
     assert.ok((await ok(r.plaintext)).ok);
@@ -472,12 +472,12 @@ describe('DbTokenService revocation inside an application transaction', function
     /** Each side's verdict, validated from outside the transaction, as another request would. */
     const verdicts = async () => Promise.all([here, there].map(async (s) => s.validate(t.plaintext, ctx()).then((v) => (v.ok ? 'ok' : v.reason))));
     assert.deepStrictEqual(await verdicts(), ['ok', 'ok'], 'cached on both sides');
-    const revoke = () => here.revoke(owner, t.record.id, ctx());
+    const revoke = () => here.revoke(owner, t.token.id, ctx());
     const revokeIn = (body: () => Promise<void>) => v3Connection().transaction(async () => {
       assert.strictEqual(await revoke(), true);
       await body();
     });
-    return { here, owner, ctx, wire, hereBus, sent: () => wire.sent.flatMap(({ tags }) => tags), tag: credentialTag('token', t.record.id), verdicts, revoke, revokeIn };
+    return { here, owner, ctx, wire, hereBus, sent: () => wire.sent.flatMap(({ tags }) => tags), tag: credentialTag('token', t.token.id), verdicts, revoke, revokeIn };
   }
 
   it('is refused on both sides after the commit, though both validated again before it', async () => {

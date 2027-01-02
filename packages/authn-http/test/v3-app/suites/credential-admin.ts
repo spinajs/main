@@ -193,7 +193,7 @@ export function credentialAdminRoutesSuite(): void {
 
   const mint = async (owner: IdentityRef) => {
     const t = await h.tokens!.create(owner, { name: 'admin lane', kind: 'pat', expiresAt: new Date(Date.now() + DAY) }, { now: new Date(), purpose: 'request' });
-    if (!t.ok) throw new Error(`token create: ${t.code}`);
+    if (!t.ok) throw new Error(`token create: ${t.reason}`);
     return t.plaintext;
   };
 

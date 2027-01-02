@@ -127,7 +127,7 @@ describe('agent tokens (A15)', function () {
         ['no Scope', null],
       ] as const) {
         const g = await agent(a, { permissions: ['file:read'] });
-        await edit(g.record.id, { Scope: scope });
+        await edit(g.token.id, { Scope: scope });
         await failsClosed(g.plaintext, label);
       }
     });
@@ -137,7 +137,7 @@ describe('agent tokens (A15)', function () {
       for (const kind of ['pat', 'service']) {
         for (const agentValue of [true, 'true', 1]) {
           const t = await pat(a, { kind, scope: { permissions: ['file:read'] } });
-          await edit(t.record.id, { Scope: JSON.stringify({ agent: agentValue, permissions: ['file:read'] }) });
+          await edit(t.token.id, { Scope: JSON.stringify({ agent: agentValue, permissions: ['file:read'] }) });
           await failsClosed(t.plaintext, `${kind} with agent ${JSON.stringify(agentValue)}`);
         }
       }
@@ -148,11 +148,11 @@ describe('agent tokens (A15)', function () {
       profiles.allowed = ['editor'];
 
       const withRoles = await agent(a);
-      await edit(withRoles.record.id, { Roles: 'admin' });
+      await edit(withRoles.token.id, { Roles: 'admin' });
       await failsClosed(withRoles.plaintext, 'Roles');
 
       const withProfile = await agent(a);
-      await edit(withProfile.record.id, { Profile: 'editor' });
+      await edit(withProfile.token.id, { Profile: 'editor' });
       await failsClosed(withProfile.plaintext, 'Profile');
     });
 
@@ -168,16 +168,16 @@ describe('agent tokens (A15)', function () {
         ['a resource with an extra key', { resources: [{ type: 'file', id: '7', under: 'p1' }] }],
       ] as const) {
         const g = await agent(a, { permissions: ['file:read'] });
-        await edit(g.record.id, { Scope: JSON.stringify({ agent: true, ...scope }) });
+        await edit(g.token.id, { Scope: JSON.stringify({ agent: true, ...scope }) });
         await failsClosed(g.plaintext, `agent, ${label}`);
 
         const t = await pat(a, { scope: { permissions: ['file:read'] } });
-        await edit(t.record.id, { Scope: JSON.stringify(scope) });
+        await edit(t.token.id, { Scope: JSON.stringify(scope) });
         await failsClosed(t.plaintext, `pat, ${label}`);
       }
       for (const scope of ['"file:read"', '[]', '7']) {
         const t = await pat(a, { scope: { permissions: ['file:read'] } });
-        await edit(t.record.id, { Scope: scope });
+        await edit(t.token.id, { Scope: scope });
         await failsClosed(t.plaintext, `pat, Scope ${scope}`);
       }
     });
@@ -187,10 +187,10 @@ describe('agent tokens (A15)', function () {
       for (const kind of ['pat', 'service']) {
         for (const scope of ['{}', '{"agent":false}']) {
           const t = await pat(a, { kind });
-          await edit(t.record.id, { Scope: scope });
+          await edit(t.token.id, { Scope: scope });
           const v = await valid(t.plaintext);
           expect(v.ceiling, `${kind} ${scope}`).to.equal(undefined);
-          expect((await tokens.list(a)).find((r) => r.id === t.record.id)?.kind).to.equal(kind);
+          expect((await tokens.list(a)).find((r) => r.id === t.token.id)?.kind).to.equal(kind);
         }
       }
     });
@@ -203,11 +203,11 @@ describe('agent tokens (A15)', function () {
 
       const v = await valid(g.plaintext);
       expect(Object.keys(v).sort()).to.deep.equal(['ceiling', 'delegation', 'identity', 'method', 'ok', 'token']);
-      expect(v.identity).to.deep.equal({ type: 'agent', id: g.record.id });
+      expect(v.identity).to.deep.equal({ type: 'agent', id: g.token.id });
       expect(v.method).to.equal('token');
       expect(v.delegation).to.deep.equal({ onBehalfOf: a, mode: 'inherit' });
       expect(v.ceiling).to.deep.equal({ permissions: ['file:read'], reason: 'out_of_scope' });
-      expect(v.token).to.deep.equal(g.record);
+      expect(v.token).to.deep.equal(g.token);
     });
 
     it('copies the stored permissions and resources exactly: [] stays [], absent stays absent', async () => {
@@ -238,7 +238,7 @@ describe('agent tokens (A15)', function () {
         await failsClosed(g.plaintext, JSON.stringify(status));
         identities.setStatus(a, { active: true, banned: false, deleted: false });
         await identityChanged(a);
-        expect((await valid(g.plaintext)).identity).to.deep.equal({ type: 'agent', id: g.record.id });
+        expect((await valid(g.plaintext)).identity).to.deep.equal({ type: 'agent', id: g.token.id });
       }
     });
 
@@ -264,10 +264,10 @@ describe('agent tokens (A15)', function () {
       const b = await owner();
       const g = await agent(a);
 
-      expect(await tokens.revoke(b, g.record.id, ctx())).to.equal(false);
+      expect(await tokens.revoke(b, g.token.id, ctx())).to.equal(false);
       await valid(g.plaintext);
 
-      expect(await tokens.revoke(a, g.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, g.token.id, ctx())).to.equal(true);
       expect(await tokens.validate(g.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
       expect(await strategy.verify({ kind: 'bearer', token: g.plaintext }, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
     });
@@ -292,7 +292,7 @@ describe('agent tokens (A15)', function () {
       const a = await owner();
       setToken('agentMaxTtlMinutes', 30);
       await agent(a, {}, at(30 * MINUTE));
-      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(30 * MINUTE + 1) })).to.deep.equal({ ok: false, code: 'invalid_expiry' });
+      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(30 * MINUTE + 1) })).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
     });
 
     it('never lets an agent token outlive the PAT cap', async () => {
@@ -300,8 +300,8 @@ describe('agent tokens (A15)', function () {
       setToken('maxTtlDays', 1);
       setToken('agentMaxTtlMinutes', 3 * 1440);
       await agent(a, {}, at(DAY));
-      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(DAY + 1) })).to.deep.equal({ ok: false, code: 'invalid_expiry' });
-      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(3 * DAY) })).to.deep.equal({ ok: false, code: 'invalid_expiry' });
+      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(DAY + 1) })).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
+      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(3 * DAY) })).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
     });
   });
 
@@ -313,7 +313,7 @@ describe('agent tokens (A15)', function () {
       const outcome = await strategy.verify({ kind: 'bearer', token: g.plaintext }, ctx());
       expect(outcome).to.deep.equal({
         ok: true,
-        identity: { type: 'agent', id: g.record.id },
+        identity: { type: 'agent', id: g.token.id },
         method: 'token',
         ceiling: { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }], reason: 'out_of_scope' },
         delegation: { onBehalfOf: a, mode: 'inherit' },

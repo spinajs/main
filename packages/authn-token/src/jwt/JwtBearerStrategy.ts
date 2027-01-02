@@ -1,12 +1,13 @@
-import { createHash, createPublicKey } from 'node:crypto';
+import { createPublicKey } from 'node:crypto';
 import type { JsonWebKey as NodeJwk } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { InvalidOption, UnexpectedServerError, errorCode } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { _is_string, _max_length, _reg_match, _try_check_arg, isPlainObject, toEpochMs } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, ExternalSubject, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { createLocalJWKSet, createRemoteJWKSet, customFetch, decodeJwt, decodeProtectedHeader, jwtVerify } from 'jose';
@@ -52,7 +53,6 @@ const JWT_FORMAT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
 const MAX_PROVIDER = 128;
 const MAX_SUBJECT = 255;
 const MAX_EMAIL = 255;
-const CLIENT_ASSERTION_TYP = 'spinajs-client+jwt';
 
 /** Design §22.9: an unknown `kid` refreshes the JWKS at most once a minute. */
 const JWKS_REFRESH_MS = 60_000;
@@ -121,13 +121,8 @@ function algorithmFits(alg: string, kty: unknown, crv: unknown): boolean {
 }
 
 /** A typ compares case-insensitively and may omit `application/` (RFC 7515 §4.1.9). */
-function isClientAssertionTyp(typ: unknown): boolean {
-  if (typeof typ !== 'string') {
-    return false;
-  }
-  const t = typ.toLowerCase();
-  return (t.startsWith('application/') ? t.slice('application/'.length) : t) === CLIENT_ASSERTION_TYP;
-}
+const sameTyp = (a: string, b: string): boolean => normalTyp(a) === normalTyp(b);
+const normalTyp = (typ: string): string => typ.toLowerCase().replace(/^application\//, '');
 
 /**
  * Optional JWT bearer from configured issuers (design §22.9, A16). Answers the token's subject as an external
@@ -142,6 +137,9 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
 
   @Config('authn.jwt.issuers')
   protected Issuers: ConfiguredIssuer[];
+
+  @Config('authn.keys.assertion.typ')
+  protected ClientAssertionTyp: string;
 
   @Logger('authn-token')
   protected Log: Log;
@@ -237,17 +235,13 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
   }
 
   /** From a hash of the token, never its claims: a forged `iss`/`sub` must not make a victim's key back off. */
-  public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  public throttleKeys(c: Credentials): readonly ThrottleKey[] {
     const token = this.tokenOf(c);
     if (token === null) {
       return [];
     }
 
-    const id = `jwt:${createHash('sha256').update(`authn-jwt-throttle:${token}`).digest('hex').slice(0, 32)}`;
-    return [
-      { kind: 'account', value: id },
-      { kind: 'account-ip', value: `${id}|${ctx?.ip ?? ''}` },
-    ];
+    return [{ kind: 'account', value: `jwt:${sha256(`authn-jwt-throttle:${token}`).slice(0, 32)}` }];
   }
 
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
@@ -269,7 +263,8 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
         return { ok: false, reason: 'invalid_credentials' };
       }
       // Client assertions belong to authn-keys; one must never pass as a bearer.
-      if (isClientAssertionTyp(decodeProtectedHeader(token).typ)) {
+      const { typ } = decodeProtectedHeader(token);
+      if (typeof typ === 'string' && sameTyp(typ, this.ClientAssertionTyp)) {
         return { ok: false, reason: 'invalid_credentials' };
       }
 

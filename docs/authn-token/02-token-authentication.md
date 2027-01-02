@@ -56,18 +56,15 @@ sequenceDiagram
 ### Last-use stamp
 
 1. `TokenStrategy.stamp` skips the write when the record's `lastUsedAt` is younger than `authn.token.lastUsedUpdateInterval` seconds.
-2. Otherwise it calls `DbTokenService.touch(id, ctx, interval)`. `touch` sets `LastUsedAt = ctx.now` and `LastUsedIp = ctx.ip` (cut to 64 characters, `NULL` when the context has no IP) with `WHERE LastUsedAt IS NULL OR LastUsedAt < now - interval`.
+2. Otherwise it calls `TokenService.touch(id, ctx, interval)`. `DbTokenService` sets `LastUsedAt = ctx.now` and `LastUsedIp = ctx.ip` (cut to 64 characters, `NULL` when the context has no IP) with `WHERE LastUsedAt IS NULL OR LastUsedAt < now - interval`.
 3. Of several requests that race past the same stale read, only one writes.
-4. A failing stamp is logged; the request still succeeds. A `TokenService` without `touch` gets no stamps.
+4. A failing stamp is logged; the request still succeeds.
 
 ### Throttling
 
-`TokenStrategy.throttleKeys` answers two keys for a token in its format, and `[]` for any other value:
+`TokenStrategy.throttleKeys` answers one `account` key for a token in its format, and `[]` for any other value: `token:` plus the first 32 hex characters of `SHA-256('authn-token-throttle:' + token)`.
 
-- `account`: `token:` plus the first 32 hex characters of `SHA-256('authn-token-throttle:' + token)`.
-- `account-ip`: the same id plus `|` and `ctx.ip`.
-
-The core drops the strategy's `account-ip` key and builds its own from the `account` key and `ctx.ip`, and turns the `account` key of a per-request strategy into `request:<id>|<ip>`. The keys never contain the token or its stored hash. The core only reads the throttle before verifying and counts after a failure, so parallel requests with a valid token never back off, while a repeated invalid token does (K5). The rules and the `login` flow limits are in [Throttling](../authn/05-throttling.md).
+The core turns the `account` key of a per-request strategy into `request:<id>|<ip>` and builds the `account-ip` key from it. The keys never contain the token or its stored hash. The core only reads the throttle before verifying and counts after a failure, so parallel requests with a valid token never back off, while a repeated invalid token does (K5). The rules and the `login` flow limits are in [Throttling](../authn/05-throttling.md).
 
 ## Configuration
 
@@ -92,7 +89,6 @@ authn: {
 | --- | --- | --- | --- | --- |
 | Token strategy | `AuthenticationStrategy`; singleton; `@Injectable(AuthenticationStrategy)` when the package loads | `TokenStrategy` | none | Selected by `authn.strategies` through its class name. Subclass it, register with `@Injectable(AuthenticationStrategy)` and list your class name as the `service` of the `token` entry. |
 | Token service | `TokenService`; `@Autoinject` property `Tokens`, checked | `DbTokenService` | none | See [Issuing and revoking tokens](01-token-service.md#services-and-extension-points). |
-| Last-use recorder | `TokenUseRecorder` interface, found by duck typing on the `TokenService` | `DbTokenService.touch` | none | Implement `touch(id, ctx, intervalSeconds)` on your `TokenService`. |
 
 ### Token strategy: custom implementation
 

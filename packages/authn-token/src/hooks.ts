@@ -10,7 +10,7 @@ export interface TokenCreateInput {
 }
 
 /** No output carries a plaintext token. */
-export type TokenCreateOutput = Exclude<TokenCreateResult, { ok: true }> | { readonly ok: true; readonly record: Extract<TokenCreateResult, { ok: true }>['record'] };
+export type TokenCreateOutput = Exclude<TokenCreateResult, { ok: true }> | { readonly ok: true; readonly token: Extract<TokenCreateResult, { ok: true }>['token'] };
 
 export type TokenRotateOutput = Exclude<TokenRotateResult, { ok: true }> | { readonly ok: true; readonly token: Extract<TokenRotateResult, { ok: true }>['token'] };
 

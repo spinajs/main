@@ -22,7 +22,7 @@ Importing `@spinajs/authn-keys` registers the key registry, the stores, the JWS 
 | `authn.keys.algorithms` | `string[]` | `['EdDSA', 'ES256']` | non-empty, unique; `EdDSA`, `ES256` | Key types `register` accepts, and header `alg` values a JWS assertion may carry |
 | `authn.keys.challenge.ttlSeconds` | `integer` | `120` | `1`-`3600` | Lifetime of a register or login challenge |
 | `authn.keys.challenge.audience` | `string \| null` | `null` | non-empty string or `null` | The service name clients put in a challenge's signing input; `null` falls back to `assertion.audience` |
-| `authn.keys.assertion.typ` | `string` | `'spinajs-client+jwt'` | non-empty string | The JWS header `typ` of a client assertion; `authn-http` also uses it to tell an assertion from a JWT |
+| `authn.keys.assertion.typ` | `string` | `'spinajs-client+jwt'` | non-empty string | The JWS header `typ` of a client assertion; `authn-http` and the JWT strategy of `authn-token` also use it to tell an assertion from a JWT |
 | `authn.keys.assertion.audience` | `string \| null` | `null` | non-empty string or `null` | The `aud` claim an assertion must carry; required when `keys-jws` is listed |
 | `authn.keys.assertion.maxLifetimeSeconds` | `integer` | `300` | `1`-`300` | Largest `exp - iat` of an assertion |
 | `authn.keys.assertion.skewSeconds` | `integer` | `30` | `0`-`300` | Clock skew allowed on `iat` and `exp` |

@@ -9,8 +9,8 @@ const MINUTE = 60_000;
 const after = (k: CaseKit, ms: number): Date => new Date(k.clock.now().getTime() + ms);
 
 const TTL_ROWS = [
-  { label: '1440 minutes', minutes: 1440, code: null },
-  { label: '1441 minutes', minutes: 1441, code: 'invalid_expiry' },
+  { label: '1440 minutes', minutes: 1440, reason: null },
+  { label: '1441 minutes', minutes: 1441, reason: 'invalid_expiry' },
 ] as const;
 
 const SCOPE_ROWS: readonly { readonly label: string; readonly opts: (expiresAt: Date) => unknown }[] = [
@@ -30,7 +30,7 @@ export const A15: AuthnRule = defineRule('A15', 'agent tokens act for their owne
       assert.ok(t.ok, `the agent token is minted: ${JSON.stringify(t)}`);
       const v = await h.tokens.validate(t.plaintext, k.ctx({ purpose: 'request' }));
       assert.ok(v.ok && v.delegation, `validation ${JSON.stringify(v)}`);
-      assert.deepStrictEqual({ ...v.identity }, { type: 'agent', id: t.record.id });
+      assert.deepStrictEqual({ ...v.identity }, { type: 'agent', id: t.token.id });
       assert.deepStrictEqual({ ...v.delegation }, { onBehalfOf: a, mode: 'inherit' });
       assert.strictEqual(v.ceiling.reason, 'out_of_scope');
       assert.strictEqual(v.ceiling.roles, undefined);
@@ -46,10 +46,10 @@ export const A15: AuthnRule = defineRule('A15', 'agent tokens act for their owne
       async run(h, k) {
         const a = await seedUser(h, ALICE);
         const t = await h.tokens.create(a, { name: 'kit-agent', kind: 'agent', scope: { agent: true }, expiresAt: after(k, row.minutes * MINUTE) }, k.ctx());
-        if (row.code === null) {
+        if (row.reason === null) {
           assert.ok(t.ok, `accepted: ${JSON.stringify(t)}`);
         } else {
-          assert.deepStrictEqual({ ...t }, { ok: false, code: row.code });
+          assert.deepStrictEqual({ ...t }, { ok: false, reason: row.reason });
         }
       },
     }),
@@ -62,7 +62,7 @@ export const A15: AuthnRule = defineRule('A15', 'agent tokens act for their owne
       async run(h, k) {
         const a = await seedUser(h, ALICE);
         const t = await h.tokens.create(a, row.opts(after(k, 60 * MINUTE)) as TokenCreateOptions, k.ctx());
-        assert.deepStrictEqual({ ...t }, { ok: false, code: 'invalid_scope' });
+        assert.deepStrictEqual({ ...t }, { ok: false, reason: 'invalid_scope' });
       },
     }),
   ),
