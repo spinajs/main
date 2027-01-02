@@ -384,8 +384,6 @@ export class Client {
 /** The signed cookie value for a raw session id, as the server sets it. */
 export const signed = (rawId: string): string => 's:' + cs.sign(rawId, COOKIE_SECRET);
 
-let users = 0;
-
 export interface KitUser {
   ref: IdentityRef;
   login: string;
@@ -393,9 +391,9 @@ export interface KitUser {
 }
 
 export async function seedUser(o: { status?: Parameters<FakeIdentityStore['add']>[0]['status']; email?: boolean } = {}): Promise<KitUser> {
-  users++;
-  const login = `user${users}-${Date.now()}@example.test`;
-  const password = `Pass-${users}-word`;
+  const name = randomUUID();
+  const login = `${name}@example.test`;
+  const password = `Pass-${name}`;
   const ref = identities.add({ login, ...(o.email === false ? {} : { email: login }), ...(o.status ? { status: o.status } : {}) });
   await passwords.set(ref, fakeHash(password));
   return { ref, login, password };
@@ -411,9 +409,12 @@ export async function loggedIn(u: KitUser, c = new Client()): Promise<Client> {
 }
 
 /** Enrols `u` in the second factor and logs in with the password alone: a pending session. */
-export function loggedInPending(u: KitUser): Promise<Client> {
+export async function loggedInPending(u: KitUser): Promise<Client> {
   step.enrol(u.ref);
-  return loggedIn(u);
+  const c = await loggedIn(u);
+  const [{ body }] = c.answers;
+  if (getOwnPath(body, 'MfaRequired') === undefined) throw new Error(`the login asked for no second factor: ${JSON.stringify(body)}`);
+  return c;
 }
 
 /** Logs in an MFA-enrolled `u` and completes the step: an aal2 session. */
