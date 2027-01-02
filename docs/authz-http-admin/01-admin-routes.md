@@ -190,8 +190,17 @@ X-Total-Count: 250
 Content-Range: items 100-199/250
 Link: </authz/assignments?scope=project%3Ap1&offset=0&limit=100>; rel="first", </authz/assignments?scope=project%3Ap1&offset=0&limit=100>; rel="prev", </authz/assignments?scope=project%3Ap1&offset=200&limit=100>; rel="next", </authz/assignments?scope=project%3Ap1&offset=200&limit=100>; rel="last"
 ```
-GET /authz/assignments?scope=project:p1&limit=100
+
+### Keyset paging
+
+The list routes for assignments, holders, links and rules page by cursor as well as by `offset`. Ask for the first page without an `offset` and follow the `rel="next"` target of each answer until there is none:
+
+```http
 GET /authz/assignments?scope=project:p1&limit=100&after=eyJoIjoiYUw1TkhKNktzT0NKREdpOCIsInYiOlt7IiRkIjoiMjAyNi0xMC0wMVQxMjowMDowMC4wMDBaIn0sImE0MiJdfQ
+
+HTTP/1.1 200 OK
+X-Total-Count: 250
+Link: </authz/assignments?scope=project%3Ap1&limit=100&after=eyJoIjoiYUw1TkhKNktzT0NKREdpOCIsInYiOlt7IiRkIjoiMjAyNi0xMC0wMlQwODowMDowMC4wMDBaIn0sImE5OSJdfQ>; rel="next"
 ```
 
 - The cursor names the last row read, in `(created_at, id)` order (holders: its subject key), so a row added or removed between two reads never repeats or skips a row you already have. Rows added later appear on a later page.
