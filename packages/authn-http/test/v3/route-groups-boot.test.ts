@@ -99,6 +99,7 @@ const CONTROLLERS_OF: Record<Group, string[]> = {
 
 interface Case {
   packages: Package[];
+  blocklist?: string;
 }
 
 // Every package is absent and present at least once.
@@ -131,7 +132,7 @@ function boot(c: Case): Promise<Boot> {
   return new Promise((done, fail) => {
     // The runner's cwd, not PKG_ROOT: @spinajs/configuration loads the shipped configs of every node_modules above the
     // cwd, so the child has to find the same ones this process found.
-    const child = spawn(process.execPath, [CHILD, c.packages.join(','), off.join(','), cacheDir], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
+    const child = spawn(process.execPath, [CHILD, c.packages.join(','), off.join(','), cacheDir, ...(c.blocklist ? [c.blocklist] : [])], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
     children.push(child);
     let out = '';
     let err = '';
@@ -205,6 +206,14 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
       }
     });
   }
+
+  it('an unknown authn.local.policy.blocklist stops the start, not the first password change', async () => {
+    const failure = await boot({ packages: ['local'], blocklist: 'NoSuchBlocklist' }).then(
+      () => null,
+      (err: Error) => err.message,
+    );
+    expect(failure).to.include('NoSuchBlocklist');
+  });
 
   describe('lane route table', () => {
     it('two routes that differ only in a parameter name have one shape', () => {

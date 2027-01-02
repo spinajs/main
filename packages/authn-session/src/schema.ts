@@ -15,7 +15,7 @@ export const AUTHN_SESSION_CONFIGURATION_SCHEMA = {
         ttl: { type: 'integer', minimum: 1, default: 30 },
       },
     },
-    pendingTtlSeconds: { type: 'integer', minimum: 1, default: 300, description: 'Pre-MFA session (D25).' },
+    pendingTtlSeconds: { type: 'integer', minimum: 1, default: 300, description: 'A session that waits for its second factor.' },
     touchThresholdSeconds: {
       type: 'integer',
       minimum: 0,

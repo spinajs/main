@@ -1,7 +1,7 @@
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { Request } from '@spinajs/http';
+import { SessionKeys } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
-import { SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '@spinajs/authn-session';
 
 import { unauthenticated } from '../policies/v3/errors.js';
 
@@ -49,6 +49,6 @@ export async function onLiveSession<T>(step: () => Promise<T>): Promise<T> {
 /** Stores the client ip and user agent that GET /user/sessions shows (the issuer takes no request context, N2). */
 export async function stampClient(sessions: SessionIssuer, handle: SessionHandle, client: Pick<AuthnClientContext, 'ip' | 'userAgent'>): Promise<void> {
   const { ip, userAgent } = client;
-  if (typeof ip === 'string' && ip !== '') await onLiveSession(() => sessions.set(handle, SESSION_IP_KEY, ip));
-  if (typeof userAgent === 'string' && userAgent !== '') await onLiveSession(() => sessions.set(handle, SESSION_USER_AGENT_KEY, userAgent.slice(0, USER_AGENT_CAP)));
+  if (typeof ip === 'string' && ip !== '') await onLiveSession(() => sessions.set(handle, SessionKeys.Ip.name, ip));
+  if (typeof userAgent === 'string' && userAgent !== '') await onLiveSession(() => sessions.set(handle, SessionKeys.UserAgent.name, userAgent.slice(0, USER_AGENT_CAP)));
 }

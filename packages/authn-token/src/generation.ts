@@ -11,8 +11,7 @@ export interface IGeneratedToken {
 }
 
 /**
- * Token generation algorithm. Replaceable via config
- * `authn.token.generation.service` - same pattern as `authn.local.hasher.service`.
+ * Token generation algorithm. Replaceable via config `authn.token.generation.service`.
  */
 export abstract class AccessTokenGenerationProvider {
   /**

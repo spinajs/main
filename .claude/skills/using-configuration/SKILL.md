@@ -7,7 +7,8 @@ description: Use when a package adds configuration keys, defaults or a schema, r
 
 For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 
-1. Look for a key that already holds the setting: `graphify query "<setting> configuration schema"`. Read that one.
+1. Look for a key that already holds the setting: `graphify query "<setting> configuration schema"`. Read that one,
+   also when another package owns it: no second key for one setting, and no check that two keys agree.
 2. Otherwise pick the row that fits and read that page before writing code.
 3. Follow the rules below.
 
@@ -20,6 +21,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
 | A Redis connection opened from a section | A subclass of `RedisConnection` of `@spinajs/redis` | `docs/redis/README.md` |
 | Config names the implementation | `@AutoinjectNamedService`, `@AutoinjectService` | `08-config-selected-services.md` |
+| Config lists implementations by name | `@AutoinjectNamedServices`; an `@OptionsSchema` on a class gives it its entry | `08-config-selected-services.md` |
 | A setting that operators change at runtime | `@Config(path, { expose: true, exposeOptions })` with `@spinajs/configuration-db-source` | `docs/configuration-db-source/recipes/01-settings-operators-can-change.md` |
 | Read and change those settings over HTTP | `@spinajs/configuration-http`, no controller of your own | `docs/configuration-http/recipes/01-let-admins-change-settings.md` |
 | A file as a setting | `type: 'file'` and `ConfigFileUploads`; the upload route is yours | `docs/configuration-http/recipes/03-upload-a-file-setting.md` |
@@ -35,8 +37,9 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 
 - **`@Config(path)` sits in the service that uses the value.** No `readXConfig()` or `xSettings()` function, no settings
   object that only copies configuration.
-- **The schema owns type, bounds and default.** Read the value as it is: no `defaultValue`, no `?? 3`, no range check
-  in code. Code keeps only what a schema cannot say, such as "names a registered service".
+- **The schema owns type, bounds and default.** Read the value as it is: no `defaultValue`, no `?? 3`, no `DEFAULT_*`
+  constant, no range check in code. Code keeps only what a schema cannot say, such as "names a registered service": a
+  method of the service that uses the value checks it, usually `resolve()`.
 - **A new default goes into the schema, on each key.** A default on a whole object is lost when the app sets one of its
   keys. A shipped file holds only what the schema cannot: a joined list (`system.dirs.*`, permissions, providers), a
   value that depends on the environment, a value read without the schema.

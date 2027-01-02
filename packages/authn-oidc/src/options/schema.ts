@@ -37,11 +37,11 @@ const branch = (preset: string, then: Record<string, unknown>) => ({
 });
 
 const PROVIDER_MEMBERS = [
-  'preset', 'issuer', 'tenant', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host', 'clientId', 'clientSecret', 'tokenEndpointAuth',
+  'preset', ...SOURCE_KEYS, 'clientId', 'clientSecret', 'tokenEndpointAuth',
   'redirectUri', 'scopes', 'claims', 'algorithms', 'clockSkewSeconds', 'userinfo', 'requiredClaims', 'authorizationParams', 'linking', 'logout',
 ];
 
-/** One authn.oidc.providers.<name> entry (OidcProviderConfig). The https rule, the subject rule and the env are checked by buildOidcOptions. */
+/** One authn.oidc.providers.<name> entry (OidcProviderConfig). The https rule, the subject rule and the env are checked by OidcProviders. */
 export const AUTHN_OIDC_PROVIDER_SCHEMA = {
   type: 'object',
   propertyNames: { enum: PROVIDER_MEMBERS },

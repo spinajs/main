@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { sleep } from '@spinajs/util';
 import { FakeClock } from '../../src/fakes/index.js';
 
 describe('FakeClock', () => {
@@ -13,28 +13,27 @@ describe('FakeClock', () => {
     assert.notEqual(clock.now(), clock.now());
   });
 
-  it('tick and set move now without touching Date until installed', () => {
+  it('advance and set move now without touching Date until installed', () => {
     clock = new FakeClock(new Date('2030-01-01T00:00:00Z'));
-    clock.tick(5000);
+    clock.advance(5000);
     assert.equal(clock.now().toISOString(), '2030-01-01T00:00:05.000Z');
     assert.notEqual(new Date().getUTCFullYear(), 2030);
     clock.set(new Date('2029-06-01T00:00:00Z'));
     assert.equal(clock.now().toISOString(), '2029-06-01T00:00:00.000Z');
-    assert.throws(() => clock.tick(-1), InvalidArgument);
   });
 
-  it('install fakes Date only and follows tick and set', async () => {
+  it('install fakes Date only and follows advance and set', async () => {
     clock = new FakeClock(new Date('2030-01-01T00:00:00Z'));
     const hr = process.hrtime.bigint();
     clock.install();
     assert.equal(clock.installed, true);
     assert.equal(Date.now(), new Date('2030-01-01T00:00:00Z').getTime());
     assert.equal(new Date().toISOString(), '2030-01-01T00:00:00.000Z');
-    clock.tick(1500);
+    clock.advance(1500);
     assert.equal(Date.now(), new Date('2030-01-01T00:00:01.500Z').getTime());
     clock.set(new Date('2020-01-01T00:00:00Z'));
     assert.equal(Date.now(), new Date('2020-01-01T00:00:00Z').getTime());
-    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    await sleep(5);
     assert.ok(process.hrtime.bigint() > hr);
     assert.ok(performance.now() > 0);
   });

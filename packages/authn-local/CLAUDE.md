@@ -8,8 +8,8 @@ topic. A mistake here locks users out, keeps a stolen password alive, or tells s
 From `packages/authn-local`, one file or one test:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
 
-- `test/kit.test.ts` takes about 5 minutes: pass `--grep` with a requirement id (`"A11"`), or run it in the
-  background. Its cases live in `@spinajs/authn-testing` and are read from its `lib/`.
+- `test/kit.test.ts` takes about 3 minutes, for two timing cases: run it in the background. Its cases live in
+  `@spinajs/authn-testing` and are read from its `lib/`.
 - `test/config-schema.test.ts` starts processes that load `lib/config/authn-local.js`: build this package first.
 - `startLocal()` of `test/support/local-app.ts` boots the package in a child app over the fakes you pass.
 - A test that resolves from the root container uncaches the abstract key, the class and `AuthnAudit`, which keeps the
@@ -58,5 +58,4 @@ From `packages/authn-local`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-di` and `using-queue`. Do not copy or extend them:
-`authnMailDeliveryOf`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the `authn-mail` route.
+It breaks the rules of `using-di`. Do not copy or extend it: `authnMailDeliveryOf`.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import crypto, { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
-import { checkPublicJwk, isCanonicalPoint, isSmallOrder, KeySignatures, SMALL_ORDER, thumbprint } from '../src/jwk/index.js';
+import { isCanonicalPoint, isSmallOrder, SMALL_ORDER } from '../src/jwk/ed25519.js';
+import { checkPublicJwk, KeySignatures, thumbprint } from '../src/jwk/index.js';
 import { DI } from '@spinajs/di';
 import { decodeB64url } from '@spinajs/util/crypto';
 

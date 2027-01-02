@@ -149,7 +149,7 @@ See [Fake authentication service](../02-fake-authn-service.md) for every step an
 - **Calling `authenticate` without asserting the result.** A wrong password answers `{ status: 'failure' }`; it never throws. Always pass the result through `expectSuccess` or `expectMfaRequired`.
 - **Seeding a hash the strategy does not check.** `fakeSeedPort` stores `fakeHash(password)`, which only `FakeStrategy.password` accepts. A real argon2 strategy refuses it.
 - **Sharing fakes between tests.** A throttle or step from an earlier test keeps its counters and codes. Build the set in `beforeEach`.
-- **Moving time for sessions.** `MemorySessionIssuer` reads `Date.now()`. `clock.tick()` reaches it only after `clock.install()`; uninstall in a `finally` or an `after` hook.
+- **Moving time for sessions.** `MemorySessionIssuer` reads `Date.now()`. `clock.advance()` reaches it only after `clock.install()`; uninstall in a `finally` or an `after` hook.
 
 ## See also
 

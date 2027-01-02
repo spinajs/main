@@ -16,12 +16,12 @@ import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthenticationStrategy, AuthnThrottle, IdentityStore, ImpersonationGuard, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnFacts } from '@spinajs/authn';
-import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
 
 import * as barrel from '../../src/index.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
+import { SessionCookies } from '../../src/session-cookie.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { AUTHN_PROBE_PATH } from './probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
@@ -80,7 +80,7 @@ describe('one SessionIssuer.restore per authenticated cookie request (PERF-1)', 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) await b.bootstrap();
 
-    const config = await DI.resolve(Configuration);
+    await DI.resolve(Configuration);
     await DI.resolve(fsService);
     await migrateTestDatabase();
 
@@ -108,7 +108,7 @@ describe('one SessionIssuer.restore per authenticated cookie request (PERF-1)', 
     await registerAuthnHttpV3(child);
 
     authnInChild = buildAuthnMiddlewareIn(child);
-    cookieName = sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}), appEnvOf(config));
+    cookieName = (await DI.resolve(SessionCookies)).name;
     DI.uncache(AuthnMiddleware);
     DI.uncache(barrel.CsrfOriginGuard);
     DI.uncache(barrel.ClientIp);

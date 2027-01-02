@@ -1,26 +1,22 @@
 import '@spinajs/authn/register-schema';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, MountWhen, Ok, Param, Policy, Post } from '@spinajs/http';
 import { Hooks } from '@spinajs/hooks';
+import { AuthnAudit } from '@spinajs/authn';
 import { CREDENTIAL_ADMIN_REFUSALS, credentialAdminRuleRegistered, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { MfaEnrolmentService, PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEventType, CredentialAdminAction, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEventType, CredentialAdminAction, Credentials, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
 import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/fields.js';
-import { ClientContext } from '../../args/authn.js';
+import { AuthnPrincipal, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnAdminPasswordResetBody, USER_ID_PARAM } from '../../dto/credential-admin.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { activeSessionOf, authenticatedPrincipal } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, hookRefusedAnswer } from '../responses.js';
-import { contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
@@ -35,9 +31,6 @@ const REFUSED_EVENT: ReadonlyMap<CredentialAdminAction, AuthnEventType> = new Ma
   ['sessions', 'session.revoke'],
   ['tokens', 'token.revoke'],
 ]);
-
-type Admitted = { readonly answer: unknown } | { readonly principal: Principal; readonly actor: PrincipalRef; readonly target: IdentityRef; readonly ctx: AuthnContext };
-type Allowed = Exclude<Admitted, { readonly answer: unknown }>;
 
 /** The `:uuid` first (it is the last parameter, and route args are extracted from the last on): 404, as before. */
 const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswer => bySchema(USER_ID_PARAM.$id, targetNotFound, byField({ reauthPassword: uniformFailure, ...fields }, unknownField));
@@ -60,20 +53,23 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
 // Without a rule nobody can tell who may administer whom.
 @MountWhen(credentialAdminRuleRegistered)
 export class AuthnCredentialAdminController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
-  @Autoinject(MfaEnrolmentService, { optional: true })
-  protected MfaEnrolment: MfaEnrolmentService | undefined;
+  @LazyInject(MfaEnrolmentService)
+  protected MfaEnrolment!: Promise<MfaEnrolmentService>;
+
+  @LazyInject(TokenService)
+  protected Tokens!: Promise<TokenService>;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Reset a user's password
@@ -91,13 +87,10 @@ export class AuthnCredentialAdminController extends BaseController {
   @AuthnSessionRateLimit('adminPasswordReset')
   @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], registered(PasswordService))
   @OnInvalidInput(refusedInput({ sendReset: invalidSendReset }))
-  public async passwordReset(@Body({ sensitive: ['reauthPassword'] }) body: AuthnAdminPasswordResetBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
-    const input = body as AuthnAdminPasswordResetBody | null;
-    const sendReset = input?.sendReset ?? true;
-    const admitted = await this.admit(client, uuid, input?.reauthPassword);
-    if ('answer' in admitted) return admitted.answer;
-    return this.effect(client, admitted, 'password-reset', async () => {
-      await this.Passwords!.expire(admitted.target, { cause: 'admin', actor: admitted.actor, sendReset }, admitted.ctx);
+  public async passwordReset(@Body({ sensitive: ['reauthPassword'] }) body: AuthnAdminPasswordResetBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
+    const sendReset = (body as AuthnAdminPasswordResetBody | null)?.sendReset ?? true;
+    return this.effect(principal, uuid, ctx, 'password-reset', async (target, actor) => {
+      await (await this.Passwords).expire(target, { cause: 'admin', actor, sendReset }, ctx);
       return { expired: true, resetMailRequested: sendReset };
     });
   }
@@ -113,11 +106,9 @@ export class AuthnCredentialAdminController extends BaseController {
   @AuthnSessionRateLimit('adminCredentials')
   @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], mfaEnrolmentOn)
   @OnInvalidInput(refusedInput({}))
-  public async mfaReset(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
-    const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
-    if ('answer' in admitted) return admitted.answer;
-    return this.effect(client, admitted, 'mfa-reset', async () => {
-      const { reset } = await this.MfaEnrolment!.adminReset(admitted.actor, admitted.target, admitted.ctx);
+  public async mfaReset(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
+    return this.effect(principal, uuid, ctx, 'mfa-reset', async (target, actor) => {
+      const { reset } = await (await this.MfaEnrolment).adminReset(actor, target, ctx);
       return { reset };
     });
   }
@@ -132,13 +123,11 @@ export class AuthnCredentialAdminController extends BaseController {
   @AuthnSessionRateLimit('adminCredentials')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(refusedInput({}))
-  public async sessions(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
-    const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
-    if ('answer' in admitted) return admitted.answer;
-    return this.effect(client, admitted, 'sessions', async () => {
-      const revoked = await this.Sessions.revokeAll(admitted.target, { includeImpersonations: true });
+  public async sessions(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
+    return this.effect(principal, uuid, ctx, 'sessions', async (target, actor) => {
+      const revoked = await this.Sessions.revokeAll(target, { includeImpersonations: true });
       // SessionIssuer audits nothing.
-      await publishAuthnEvent(this.Container, client, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: admitted.target, actor: admitted.actor, data: { count: revoked } });
+      await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: target, actor, data: { count: revoked } });
       return { revoked };
     });
   }
@@ -153,12 +142,9 @@ export class AuthnCredentialAdminController extends BaseController {
   @AuthnSessionRateLimit('adminCredentials')
   @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], registered(TokenService))
   @OnInvalidInput(refusedInput({}))
-  public async tokens(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
-    const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
-    if ('answer' in admitted) return admitted.answer;
-    return this.effect(client, admitted, 'tokens', async () => {
-      // Per call: apps that list no token strategy register no TokenService.
-      const revoked = await (await this.Container.resolve(TokenService)).revokeAllFor(admitted.target, admitted.ctx, { actor: admitted.actor });
+  public async tokens(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
+    return this.effect(principal, uuid, ctx, 'tokens', async (target, actor) => {
+      const revoked = await (await this.Tokens).revokeAllFor(target, ctx, { actor });
       return { revoked };
     });
   }
@@ -168,27 +154,19 @@ export class AuthnCredentialAdminController extends BaseController {
    * as no guard refusal ever was); or 403 `{ code }` for another hook's refusal, also one of an action the effect runs
    * (an `authn.password.expire` hook).
    */
-  protected async effect(client: AuthnClientContext, admitted: Allowed, action: CredentialAdminAction, run: () => Promise<Readonly<Record<string, unknown>>>) {
+  protected async effect(principal: Principal, uuid: string, ctx: AuthnContext, action: CredentialAdminAction, run: (target: IdentityRef, actor: PrincipalRef) => Promise<Readonly<Record<string, unknown>>>) {
+    const target: IdentityRef = { type: 'user', id: uuid };
+    const actor: PrincipalRef = { type: principal.type, id: principal.id };
     try {
-      return new Ok(await runCredentialAdmin(this.Hooks, { actor: admitted.principal, target: admitted.target, action }, run), { Headers: [NO_STORE] });
+      return new Ok(await runCredentialAdmin(this.Hooks, { actor: principal, target, action }, () => run(target, actor)), { Headers: [NO_STORE] });
     } catch (err) {
       const own = hookRefusalOf(err, 'authn.admin.credentials');
       if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) return guardRefusal(own.code);
       // The expiry audits its own refusal.
       const refusal = own ?? hookRefusalOf(err, PASSWORD_EXPIRE as ActionName);
       if (!refusal) throw err;
-      if (own) await publishAuthnEvent(this.Container, client, { type: REFUSED_EVENT.get(action) ?? 'session.revoke', outcome: 'failure', reason: refusal.reason, identity: admitted.target, actor: admitted.actor, data: { action } });
+      if (own) await (await this.Audit).publishIn(ctx, { type: REFUSED_EVENT.get(action) ?? 'session.revoke', outcome: 'failure', reason: refusal.reason, identity: target, actor, data: { action } });
       return hookRefusedAnswer(refusal.code);
     }
-  }
-
-  /** Fresh auth: its answer when it refuses, or what the effect needs. */
-  protected async admit(client: AuthnClientContext, uuid: string, reauthPassword: string | undefined): Promise<Admitted> {
-    const session = activeSessionOf(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, reauthPassword);
-    if ('answer' in fresh) return fresh;
-    const target: IdentityRef = { type: 'user', id: uuid };
-    const principal = authenticatedPrincipal(client);
-    return { principal, actor: { type: principal.type, id: principal.id }, target, ctx: contextOf(client, 'request', session.handle) };
   }
 }

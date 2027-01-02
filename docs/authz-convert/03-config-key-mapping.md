@@ -32,7 +32,7 @@ When the converter writes any `authz.admin.guard` key but no `privilegedPermissi
 | 2.x key | 3.0 key | Conversion |
 | --- | --- | --- |
 | `rbac.auth.service` | `authn.strategies` | `SimpleDbAuthProvider` becomes `[{ name: 'local', service: 'LocalPasswordStrategy' }]`. Unset, the same entry is written (the 2.x default; see [Arrays across layers](02-config-loading-and-env-layers.md#arrays-across-layers)). Any other provider is a manual `custom-service` item. |
-| `rbac.password.service` | `authn.local.hasher.service` | `BasicPasswordProvider` becomes `Argon2PasswordHasher`. Any other provider is a manual `custom-service` item. |
+| `rbac.password.service` | none | Nothing is written for `BasicPasswordProvider`: `@spinajs/authn-local` registers `Argon2PasswordHasher`. Any other provider is a manual `custom-service` item. |
 | `rbac.password.generator` | `authn.local.generator` | Copied. `characters` gets the 2.x package character sets (`a-z`, `A-Z`, `0-9`) added, under the same rule as `protectedRoles`. |
 | `rbac.password.validation.rule` | `authn.local.policy.rule` | Copied. |
 | `rbac.password.validation.description` | `authn.local.policy.description` | Copied. |

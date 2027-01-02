@@ -7,12 +7,10 @@ import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { _check_arg, _finite, _gt, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
 import { sha256, taggedHash } from '@spinajs/util/crypto';
-import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
 import { AuthnSecret } from '../models/AuthnSecret.js';
 import { checkedMs, checkedText, instant } from '../support/sql.js';
-import { columnValues } from '../support/values.js';
 
 const PURPOSE_MAX = 32;
 const PURGE_EVERY = 64;
@@ -53,7 +51,7 @@ export class DbSecretStore extends SecretStore {
     await AuthnSecret.destroy().where('identity', key).where('purpose', purpose);
     const hash = value === undefined ? sha256(raw) : valueHash(key, purpose, value);
     try {
-      await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: hash, expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
+      await AuthnSecret.insert({ id: randomUUID(), identity: key, purpose, secret_hash: hash, expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) });
     } catch (err) {
       // A parallel issue of this value for this identity and purpose came after the delete: its row replaces this one.
       if (value === undefined || !(err instanceof UniqueViolation)) throw err;
@@ -73,14 +71,14 @@ export class DbSecretStore extends SecretStore {
     await this.purgeNowAndThen(nowMs);
 
     const rows = await AuthnSecret.query()
-      .columns(['id', 'identity', 'purpose', 'expires_at'])
+      .columns(['id', 'identity', 'purpose'])
       .whereIn('secret_hash', [sha256(raw), valueHash(key, purpose, raw)])
       .where('identity', key)
       .where('purpose', purpose)
       .whereNull('used_at');
     // MySQL and MSSQL default collations ignore case: the binding to identity and purpose is checked exactly here.
     const row = rows.find((r) => r.identity === key && r.purpose === purpose);
-    if (!row || !this.liveInNode(row.expires_at, nowMs)) return false;
+    if (!row) return false;
 
     const now = instant(nowMs);
     const { RowsAffected } = await AuthnSecret.update({ used_at: now }).where('id', row.id).whereNull('used_at').where('expires_at', '>', now);
@@ -98,12 +96,6 @@ export class DbSecretStore extends SecretStore {
     const ids = (await AuthnSecret.query().columns(['id']).where(done).orderBy('id').take(PURGE_BATCH)).map((r) => r.id);
     if (ids.length === 0) return 0;
     return (await AuthnSecret.destroy().whereIn('id', ids).where(done)).RowsAffected;
-  }
-
-  /** @internal An early exit only: the claim's SQL guard decides. */
-  protected liveInNode(expiresAt: DateTime | null | undefined, nowMs: number): boolean {
-    const ms = expiresAt ? expiresAt.toMillis() : NaN;
-    return !Number.isFinite(ms) || ms > nowMs;
   }
 
   private async purgeNowAndThen(nowMs: number): Promise<void> {

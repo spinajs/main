@@ -2,17 +2,7 @@ import { DateTime } from 'luxon';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { replacer as baseReplacer, reviver as baseReviver, ICustomDataType } from '@spinajs/util';
 
-/**
- * Shared session-data serialization codec (fixes B5 — symmetric write/read).
- *
- * Persistent session stores (db / dynamodb / redis) use this pair so the
- * `replacer` used on write and the `reviver` used on read are symmetric and
- * structural types survive the round-trip:
- *  - `Map` / `Set` / `Date` via the shared @spinajs/util replacer/reviver,
- *  - luxon `DateTime` via a tagged wrapper.
- *
- * The in-memory store keeps live objects and does not use this codec.
- */
+// The codec of the persistent stores: @spinajs/util's replacer and reviver for Map, Set and Date, and a tag for DateTime.
 
 const DATETIME_TAG = 'DateTime';
 
@@ -33,7 +23,7 @@ function sessionReplacer(this: Record<string, unknown>, key: string, value: unkn
 /**
  * `JSON.parse` reviver paired with {@link sessionReplacer}.
  */
-function sessionReviver(key: string, value: ICustomDataType | unknown): unknown {
+function sessionReviver(key: string, value: unknown): unknown {
   if (value && typeof value === 'object' && (value as ICustomDataType).dataType === DATETIME_TAG) {
     return DateTime.fromISO((value as ICustomDataType).value as string);
   }
@@ -56,7 +46,7 @@ export function encodeSessionData(data: Map<string, unknown>): string {
  *
  * @throws `InvalidArgument` when `data` is neither a string nor a non-null object
  */
-export function decodeSessionData(data: string | unknown): Map<string, unknown> {
+export function decodeSessionData(data: unknown): Map<string, unknown> {
   if (typeof data !== 'string' && (data === null || typeof data !== 'object')) {
     throw new InvalidArgument(`Cannot decode session data: expected a JSON string or an already-parsed object, got ${data === null ? 'null' : typeof data}`, 'data');
   }

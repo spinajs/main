@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { Credentials } from '@spinajs/authn/contracts';
+import { KIT_ATTRIBUTES } from '../../src/behaviour/index.js';
 import { FakeClock, FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore, fakeHash } from '../../src/fakes/index.js';
 
 const ctx = new FakeClock().ctx({ ip: '192.0.2.10' });
@@ -90,6 +91,24 @@ describe('FakeStrategy.external', () => {
   it('keys by provider and subject', () => {
     assert.deepEqual(strategy.throttleKeys({ kind: 'external', provider: 'fake-idp', payload: { subject: 's1' } }, ctx), [{ kind: 'account', value: 'fake-idp:s1' }]);
     assert.deepEqual(strategy.throttleKeys({ kind: 'bearer', token: 't' }, ctx), []);
+  });
+});
+
+describe('FakeStrategy.attributed', () => {
+  const id = { type: 'user', id: 'u-1' };
+  const strategy = FakeStrategy.attributed('kit-card', true);
+
+  it('logs in the identity the credentials carry, with the kit attributes', async () => {
+    assert.deepEqual([strategy.name, strategy.kinds, strategy.interactive], ['kit-card', ['kit-card'], true]);
+    assert.deepEqual(await strategy.verify({ kind: 'kit-card', id }, ctx), { ok: true, identity: id, method: 'kit', attributes: KIT_ATTRIBUTES });
+    assert.deepEqual(await strategy.verify({ kind: 'kit-card' }, ctx), { ok: false, reason: 'invalid_credentials' });
+  });
+
+  it('keys by the id of the identity', () => {
+    assert.deepEqual(strategy.throttleKeys({ kind: 'kit-card', id }, ctx), [
+      { kind: 'account', value: `attr:${id.id}` },
+      { kind: 'account-ip', value: `attr:${id.id}|192.0.2.10` },
+    ]);
   });
 });
 

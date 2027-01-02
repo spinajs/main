@@ -48,7 +48,7 @@ export async function totpAcceptsDriftAndRefusesReplay(): Promise<void> {
     const codeAt = (offsetSeconds: number) => totp(secret, new Date(clock.now().getTime() + offsetSeconds * 1000), OPTIONS);
     const { recoveryCodes } = await step.confirmEnrolment(jane, codeAt(0));
 
-    clock.tick(5 * 60_000);
+    clock.advance(5 * 60_000);
     assert.equal(await step.verify(jane, codeAt(-60)), false, 'two steps behind is outside window 1');
     assert.equal(await step.verify(jane, codeAt(-30)), true, 'a phone 30 s slow still signs in');
     assert.equal(await step.verify(jane, codeAt(0)), true);

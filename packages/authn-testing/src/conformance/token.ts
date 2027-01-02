@@ -89,10 +89,12 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
     kase('validate fails with expired once the clock passes expiresAt', async (t, clock) => {
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
+      const later = clock.ctx({ purpose: 'request', now: new Date(clock.now().getTime() + HOUR) });
+      assert.deepStrictEqual(await t.service.validate(created.plaintext, later), { ok: false, reason: 'expired' }, 'the time comes from ctx.now');
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok);
-      clock.tick(HOUR - 1);
+      clock.advance(HOUR - 1);
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok, 'still live one millisecond before expiry');
-      clock.tick(1);
+      clock.advance(1);
       assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
       assert.deepStrictEqual((await t.service.list(owner)).map((r) => r.id), [created.token.id], 'an expired token is still listed');
     });
@@ -142,8 +144,11 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const agent = await mint(t, clock, owner, 'agent', agentOptions(clock));
       const result = await t.service.validate(agent.plaintext, clock.ctx({ purpose: 'request' }));
       assert.ok(result.ok);
-      assert.strictEqual(result.identity.type, 'agent');
+      assert.deepStrictEqual({ ...result.identity }, { type: 'agent', id: agent.token.id });
       assert.deepStrictEqual(result.delegation, { onBehalfOf: owner, mode: 'inherit' });
+      assert.strictEqual(result.ceiling?.reason, 'out_of_scope');
+      assert.strictEqual(result.ceiling.roles, undefined);
+      assert.deepStrictEqual([...(result.ceiling.permissions ?? [])], ['conf:read']);
     });
 
     kase('create refuses a missing expiry, and an expiry not after now, with invalid_expiry', async (t, clock) => {
@@ -201,10 +206,10 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
 
       assert.ok(await ok(created.plaintext), 'the old plaintext works right after the rotation');
       assert.ok(await ok(r.plaintext));
-      clock.tick(60_000 - 1);
+      clock.advance(60_000 - 1);
       assert.ok(await ok(created.plaintext), 'and one millisecond before the grace ends');
       assert.ok(await ok(r.plaintext));
-      clock.tick(1);
+      clock.advance(1);
       assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'invalid_credentials' });
       assert.ok(await ok(r.plaintext));
     });
@@ -224,7 +229,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const ctx = clock.ctx({ purpose: 'request' });
       const expiring = await mint(t, clock, owner, 'expiring');
       const kept = await rotate(t, clock, owner, expiring.token.id, { graceSeconds: 2 * 3600 });
-      clock.tick(HOUR);
+      clock.advance(HOUR);
       for (const plaintext of [expiring.plaintext, kept.plaintext]) {
         assert.deepStrictEqual(await t.service.validate(plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
       }
@@ -291,7 +296,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.deepStrictEqual(await t.service.rotate(owner, '', ctx), notFound, 'blank');
       assert.ok((await t.service.validate(mine.plaintext, ctx)).ok, 'the foreign attempt left the token alone');
 
-      clock.tick(MINUTE);
+      clock.advance(MINUTE);
       assert.deepStrictEqual(await t.service.rotate(owner, short.token.id, clock.ctx({ purpose: 'request' })), notFound, 'expired');
     });
 
@@ -358,7 +363,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.strictEqual((await t.service.list(owner))[0].expiresAt.getTime(), at(30 * MINUTE).getTime(), 'refusals left the expiry alone');
 
       assert.ok((await t.service.update(owner, created.token.id, { expiresAt: at(30 * MINUTE) }, ctx)).ok, 'the same expiry is allowed');
-      clock.tick(30 * MINUTE);
+      clock.advance(30 * MINUTE);
       assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
     });
 
@@ -479,7 +484,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
       const next = await rotate(t, clock, owner, created.token.id, { graceSeconds: 60 });
-      clock.tick(60_000 - 1);
+      clock.advance(60_000 - 1);
       const ctx = clock.ctx({ purpose: 'request' });
 
       assert.strictEqual(await t.service.revokeByPlaintext(created.plaintext, ctx), true, 'the old plaintext still proves possession');
@@ -493,7 +498,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
       const next = await rotate(t, clock, owner, created.token.id, { graceSeconds: 60 });
-      clock.tick(60_000);
+      clock.advance(60_000);
       const ctx = clock.ctx({ purpose: 'request' });
       assert.strictEqual(await t.service.revokeByPlaintext(created.plaintext, ctx), false, 'grace over');
       assert.ok((await t.service.validate(next.plaintext, ctx)).ok);

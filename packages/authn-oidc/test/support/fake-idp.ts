@@ -3,6 +3,8 @@ import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import type { JWK } from 'jose';
 import { OidcHttpClient } from '../../src/http/client.js';
 import type { OidcHttpHeaders, OidcHttpResponse } from '../../src/http/client.js';
+import { atHashOf } from '../../src/token/id-token.js';
+import { BACKCHANNEL_LOGOUT_EVENT } from '../../src/token/logout-token.js';
 
 export interface FakeRequest {
   readonly method: 'GET' | 'POST';
@@ -29,7 +31,6 @@ export const FAKE_ISSUER = 'https://idp.example.test/realms/corp';
 export const FAKE_CLIENT_ID = 'canvas';
 export const FAKE_CLIENT_SECRET = 'fake-client-secret-0123456789';
 
-/** The kit's ID token tampers (IdTokenTamper of @spinajs/authn-testing) plus 'none'. */
 export type FakeTamper = 'none' | 'wrong-iss' | 'wrong-aud' | 'azp-mismatch' | 'wrong-nonce' | 'expired' | 'iat-future' | 'alg-none' | 'hmac-public-key' | 'at-hash-mismatch';
 
 export interface FakeLogin {
@@ -57,11 +58,6 @@ interface IssuedCode {
 
 const b64url = (b: Buffer | string): string => Buffer.from(b).toString('base64url');
 let sharedKeys: Promise<FakeIdpKey[]> | undefined;
-
-export function atHash(accessToken: string, alg: FakeKeyAlgorithm): string {
-  const digest = createHash(alg === 'EdDSA' ? 'sha512' : 'sha256').update(accessToken, 'ascii').digest();
-  return digest.subarray(0, digest.length / 2).toString('base64url');
-}
 
 /**
  * An in-memory identity provider behind the OidcHttpClient port: serves discovery, JWKS, token and userinfo from
@@ -148,6 +144,13 @@ export class FakeIdp extends OidcHttpClient {
     return new CompactSign(new TextEncoder().encode(payload)).setProtectedHeader({ alg: key.alg, kid: key.kid, ...header }).sign(key.privateKey);
   }
 
+  /** A back-channel logout token; a claim set to undefined is left out. */
+  async logoutToken(claims: Readonly<Record<string, unknown>>, opts: { readonly key?: FakeIdpKey; readonly header?: Record<string, unknown> } = {}): Promise<string> {
+    const now = Math.floor(Date.now() / 1000);
+    const body = { iss: this.issuer, aud: this.clientId, iat: now, exp: now + 120, jti: b64url(randomBytes(12)), events: { [BACKCHANNEL_LOGOUT_EVENT]: {} }, ...claims };
+    return this.sign(opts.key ?? this.keys[0], JSON.stringify(body), { typ: 'logout+jwt', ...opts.header });
+  }
+
   /**
    * Plays the authorization endpoint for the request URL `location`: checks it is a code request for this client,
    * remembers the login, and returns the callback query (code and state, plus iss when `withIss`).
@@ -189,7 +192,7 @@ export class FakeIdp extends OidcHttpClient {
       // OIDC Core §3.1.2.1: a request with max_age gets auth_time; every login here is immediate.
       ...(issued.maxAge !== undefined ? { auth_time: now } : {}),
       ...(issued.nonce !== null ? { nonce: issued.nonce } : {}),
-      at_hash: atHash(accessToken, key.alg),
+      at_hash: atHashOf(accessToken, key.alg),
       ...login.claims,
     };
     if (tamper === 'wrong-iss') claims.iss = 'https://evil.example.test/realms/corp';
@@ -198,7 +201,7 @@ export class FakeIdp extends OidcHttpClient {
     if (tamper === 'wrong-nonce') claims.nonce = b64url(randomBytes(32));
     if (tamper === 'expired') Object.assign(claims, { iat: now - 7200, exp: now - 3600 });
     if (tamper === 'iat-future') Object.assign(claims, { iat: now + 3600, exp: now + 7200 });
-    if (tamper === 'at-hash-mismatch') claims.at_hash = atHash(b64url(randomBytes(32)), key.alg);
+    if (tamper === 'at-hash-mismatch') claims.at_hash = atHashOf(b64url(randomBytes(32)), key.alg);
     claims = { ...claims, ...login.override };
     const payload = JSON.stringify(claims);
     if (tamper === 'alg-none') {

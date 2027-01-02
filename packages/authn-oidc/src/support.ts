@@ -1,6 +1,12 @@
-import { _custom, _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
+import { oidcSubjectField } from '@spinajs/authn/schemas';
+import { _custom, _is_string, _non_empty, _try_check_arg, isNonEmptyString } from '@spinajs/util';
 
-export { deepFreeze, isNonEmptyString, isPlainObject } from '@spinajs/util';
+import type { OidcSecretRef } from './contracts.js';
+
+/** The longest text taken from a claim: the width of the `authn_identity` columns. */
+export const MAX_CLAIM_LENGTH = oidcSubjectField.maxLength;
+
+export const isClaimText = (v: unknown): v is string => isNonEmptyString(v) && v.length <= MAX_CLAIM_LENGTH;
 
 export interface UrlRules {
   /** http allowed too (development and test). */
@@ -29,4 +35,13 @@ export function checkedUrl(value: unknown, rules: UrlRules): URL | null {
     return null;
   }
   return url;
+}
+
+/** The secret stays readable, but JSON and util.inspect show it redacted, so a dump of the options never leaks it. */
+export function redacted(secret: string): OidcSecretRef {
+  const ref = { secret };
+  const hidden = { secret: '[redacted]' };
+  Object.defineProperty(ref, 'toJSON', { value: () => hidden, enumerable: false });
+  Object.defineProperty(ref, Symbol.for('nodejs.util.inspect.custom'), { value: () => hidden, enumerable: false });
+  return ref;
 }

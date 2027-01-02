@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { UnsupportedConfig } from '../src/harness/index.js';
 import type { Harness, HttpRequest, HttpResponse } from '../src/harness/index.js';
-import { RecordingEventListener } from '../src/fakes/index.js';
-import { defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, settleCase } from '../src/behaviour/index.js';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, RecordingEventListener, fakeSeedPort } from '../src/fakes/index.js';
+import { bites, defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, settleCase } from '../src/behaviour/index.js';
 import type { AuthnCase, AuthnRule, BddApi, HarnessFactory, RuleId, RunOptions, TestThis } from '../src/behaviour/index.js';
 import { MOCHA_SLACK_MS, planCasesIn, runBehaviourIn } from '../src/behaviour/runner.js';
 import type { FakeClock } from '../src/fakes/index.js';
-import { pending, withSubject } from '../src/conformance/run.js';
+import { conformanceSuite } from '../src/conformance/run.js';
+import type { ConformanceCase } from '../src/conformance/run.js';
 
 const SKIP = Symbol('skip');
 const RealDate = Date;
@@ -17,6 +18,8 @@ interface Ran {
   readonly status: 'passed' | 'pending' | 'failed';
   readonly error?: unknown;
   readonly timeouts: number[];
+  /** skip() was called; real mocha then reports pending, whatever the case throws. */
+  readonly skipped: boolean;
   /** Date was the real one right after the case settled. */
   readonly dateReal: boolean;
 }
@@ -30,10 +33,12 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
   for (const c of its) {
     const test = { title: c.title };
     const timeouts: number[] = [];
+    let skipped = false;
     const self: TestThis = {
       test,
       timeout: (ms) => void timeouts.push(ms),
       skip: () => {
+        skipped = true;
         throw SKIP;
       },
     };
@@ -44,7 +49,7 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
     } catch (error) {
       outcome = error === SKIP ? { status: 'pending' } : { status: 'failed', error };
     }
-    ran.push({ title: test.title, ...outcome, timeouts, dateReal: Date === RealDate });
+    ran.push({ title: test.title, ...outcome, timeouts, skipped, dateReal: Date === RealDate });
   }
   return { describes, ran };
 }
@@ -53,8 +58,6 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
 class Probe {
   factory = 0;
   dispose = 0;
-  close = 0;
-  prepare = 0;
   installedInRun: boolean[] = [];
 }
 
@@ -66,7 +69,7 @@ function rules(cases: Record<string, AuthnCase[]>): Map<RuleId, AuthnRule> {
 
 const RULES = rules({
   A01: [defineCase({ name: 'A01 needs nothing', facet: 'A01/core', needs: [], run: ok }), defineCase({ name: 'A01 needs sessions', facet: 'A01/core', needs: ['sessions', 'events'], run: ok })],
-  A03: [defineCase({ name: 'A03 store case', facet: 'A03/argon2', needs: ['events'], run: ok })],
+  A07: [defineCase({ name: 'A07 store case', facet: 'A07/store', needs: ['events'], run: ok })],
 });
 
 const factory =
@@ -92,17 +95,17 @@ describe('runAuthnBehaviour: validation', () => {
     assert.throws(() => planCases(['A02'], { claim: ['A05'] }), /A05/);
     reg(['A99']);
     reg(['A01', 'A01']);
-    reg(['A01'], { claim: ['A03/argon2'] });
+    reg(['A01'], { claim: ['A07/store'] });
     reg(['A01'], { facets: ['A01/http'] });
   });
 
   it('facets filters the registered cases; claim marks facets and whole rules', () => {
-    const p = planCasesIn(RULES, ['A01', 'A03'], { facets: ['A03/argon2'] });
+    const p = planCasesIn(RULES, ['A01', 'A07'], { facets: ['A07/store'] });
     assert.deepStrictEqual(
       p.map((x) => x.kase.name),
-      ['A03 store case'],
+      ['A07 store case'],
     );
-    const c = planCasesIn(RULES, ['A01', 'A03'], { claim: ['A01'] });
+    const c = planCasesIn(RULES, ['A01', 'A07'], { claim: ['A01'] });
     assert.deepStrictEqual(
       c.map((x) => x.claimed),
       [true, true, false],
@@ -112,14 +115,14 @@ describe('runAuthnBehaviour: validation', () => {
 
 describe('runAuthnBehaviour: execution', () => {
   it('registers describe per rule and it per case, and runs a case with its ports', async () => {
-    const { describes, ran } = await collect((bdd) => runBehaviourIn(RULES, ['A01', 'A03'], factory({ sessions: {} as never, events: new RecordingEventListener() }), { bdd, title: 'kit' }));
-    assert.deepStrictEqual(describes, ['kit', 'A01 rule A01', 'A03 rule A03']);
+    const { describes, ran } = await collect((bdd) => runBehaviourIn(RULES, ['A01', 'A07'], factory({ sessions: {} as never, events: new RecordingEventListener() }), { bdd, title: 'kit' }));
+    assert.deepStrictEqual(describes, ['kit', 'A01 rule A01', 'A07 rule A07']);
     assert.deepStrictEqual(
       ran.map((r) => [r.title, r.status]),
       [
         ['A01 needs nothing', 'passed'],
         ['A01 needs sessions', 'passed'],
-        ['A03 store case', 'passed'],
+        ['A07 store case', 'passed'],
       ],
     );
   });
@@ -146,12 +149,12 @@ describe('runAuthnBehaviour: execution', () => {
     const throwing: HarnessFactory = () => {
       throw new UnsupportedConfig(['authn.local.pepper']);
     };
-    const free = await collect((bdd) => runBehaviourIn(RULES, ['A03'], throwing, { bdd }));
+    const free = await collect((bdd) => runBehaviourIn(RULES, ['A07'], throwing, { bdd }));
     assert.deepStrictEqual(
       free.ran.map((r) => [r.title, r.status]),
-      [['A03 store case [pending: missing config:authn.local.pepper]', 'pending']],
+      [['A07 store case [pending: missing config:authn.local.pepper]', 'pending']],
     );
-    const claimed = await collect((bdd) => runBehaviourIn(RULES, ['A03'], throwing, { bdd, claim: ['A03'] }));
+    const claimed = await collect((bdd) => runBehaviourIn(RULES, ['A07'], throwing, { bdd, claim: ['A07'] }));
     assert.strictEqual(claimed.ran[0].status, 'failed');
     assert.match((claimed.ran[0].error as Error).message, /misses: config:authn\.local\.pepper/);
   });
@@ -187,7 +190,7 @@ describe('runAuthnBehaviour: execution', () => {
     assert.deepStrictEqual((await run(route))[1], 'A07 route');
   });
 
-  it('every case gets a fresh harness; dispose, close and uninstall run once for passing, failing, pending and factory-throwing cases', async () => {
+  it('every case gets a fresh harness; dispose and uninstall run once for passing, failing, pending and factory-throwing cases', async () => {
     const probes: Record<string, Probe> = {};
     const mk = (name: string, needs: ('events' | 'sessions')[], body: () => Promise<void>) => {
       const p = (probes[name] = new Probe());
@@ -195,10 +198,9 @@ describe('runAuthnBehaviour: execution', () => {
         name,
         facet: 'A01/core',
         needs,
-        prepare: async () => (p.prepare++, { close: async () => void p.close++ }),
         async run(_h, k) {
           p.installedInRun.push(k.clock.installed && Date.now() === k.clock.now().getTime());
-          k.clock.tick(5000);
+          k.clock.advance(5000);
           p.installedInRun.push(Date.now() === k.clock.now().getTime());
           await body();
         },
@@ -222,9 +224,9 @@ describe('runAuthnBehaviour: execution', () => {
     );
     assert.match((ran[3].error as Error).message, /factory broke/);
     for (const name of ['A01 passes', 'A01 fails', 'A01 pending']) {
-      assert.deepStrictEqual({ ...probes[name], installedInRun: [] }, { factory: 1, dispose: 1, close: 1, prepare: 1, installedInRun: [] }, name);
+      assert.deepStrictEqual({ ...probes[name], installedInRun: [] }, { factory: 1, dispose: 1, installedInRun: [] }, name);
     }
-    assert.deepStrictEqual([probes['A01 factory throws'].factory, probes['A01 factory throws'].dispose, probes['A01 factory throws'].close], [1, 0, 1]);
+    assert.deepStrictEqual([probes['A01 factory throws'].factory, probes['A01 factory throws'].dispose], [1, 0]);
     assert.deepStrictEqual(probes['A01 passes'].installedInRun, [true, true]);
     assert.deepStrictEqual(
       ran.map((x) => x.dateReal),
@@ -303,7 +305,7 @@ describe('runAuthnBehaviour: execution', () => {
     assert.strictEqual(Date, RealDate);
   });
 
-  it('config and prepared reach the factory and the case', async () => {
+  it('the config reaches the factory and the case', async () => {
     const seen: unknown[] = [];
     const r = rules({
       A01: [
@@ -311,15 +313,14 @@ describe('runAuthnBehaviour: execution', () => {
           name: 'A01 config',
           facet: 'A01/core',
           needs: [],
-          prepare: async () => ({ data: 7 }),
-          config: (p) => ({ env: p?.data === 7 ? 'production' : 'test' }),
-          run: async (_h, k) => void seen.push(k.config, k.prepared?.data),
+          config: { env: 'production' },
+          run: async (_h, k) => void seen.push(k.config),
         }),
       ],
     });
     const f: HarnessFactory = (ctx) => (seen.push(ctx.rule, ctx.facet, ctx.caseName, ctx.config), {});
     await collect((bdd) => runBehaviourIn(r, ['A01'], f, { bdd }));
-    assert.deepStrictEqual(seen, ['A01', 'A01/core', 'A01 config', { env: 'production' }, { env: 'production' }, 7]);
+    assert.deepStrictEqual(seen, ['A01', 'A01/core', 'A01 config', { env: 'production' }, { env: 'production' }]);
   });
 
   it('settleCase reports passed, pending and failed outside mocha', async () => {
@@ -327,6 +328,17 @@ describe('runAuthnBehaviour: execution', () => {
     assert.strictEqual((await settleCase(p, factory())).status, 'pending');
     const failing = await settleCase(p, () => ({ service: {} as never, seed: {} as never, events: new RecordingEventListener() }));
     assert.strictEqual(failing.status, 'failed');
+  });
+
+  it('bites takes only a failed assertion on the mutant as proof', async () => {
+    const title = 'A11 a secret redeems once';
+    const good: HarnessFactory = () => ({ seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()), secrets: new MemorySecretStore() });
+    const crashes: HarnessFactory = () => {
+      throw new Error('no harness');
+    };
+    await assert.rejects(bites(title, good, good), /on the mutant/);
+    await assert.rejects(bites(title, good, crashes), /no harness/);
+    await assert.rejects(bites('A11 no such case', good, crashes), /exactly one case/);
   });
 
   it('runAuthnBehaviour binds the kit registry', async () => {
@@ -383,59 +395,47 @@ describe('steps.send and steps.sendRaw', () => {
   });
 });
 
-describe('conformance withSubject', () => {
+describe('conformanceSuite', () => {
+  const runOne = async (body: ConformanceCase<object>, dispose: () => Promise<void>, timeoutMs?: number): Promise<Ran> => {
+    const { ran } = await collect((bdd) => conformanceSuite('suite', () => ({ dispose }), { bdd, timeoutMs }, true, (kase) => kase('case', body)));
+    return ran[0];
+  };
+  const brokenDispose = async () => {
+    throw new Error('dispose broke');
+  };
+
   it('a body that hangs past the deadline fails, disposes and leaves Date real', async () => {
     let disposed = 0;
-    await assert.rejects(
-      withSubject(
-        () => ({ dispose: async () => void disposed++ }),
-        true,
-        () => new Promise<void>(() => undefined),
-        { timeoutMs: 100, name: 'hanging case' },
-      ),
-      /hanging case exceeded 100 ms/,
+    const r = await runOne(
+      () => new Promise<void>(() => undefined),
+      async () => void disposed++,
+      100,
     );
+    assert.strictEqual(r.status, 'failed');
+    assert.match((r.error as Error).message, /suite: case exceeded 100 ms/);
     assert.strictEqual(disposed, 1);
-    assert.strictEqual(Date, RealDate);
+    assert.strictEqual(r.dateReal, true);
+  });
+
+  it('a pending case carries its reason and disposes', async () => {
+    let disposed = 0;
+    const r = await runOne(
+      async (_subject, _clock, pending) => pending('n/a'),
+      async () => void disposed++,
+    );
+    assert.deepStrictEqual([r.status, r.title, disposed, r.dateReal], ['pending', 'case [pending: n/a]', 1, true]);
   });
 
   it('a skip followed by a dispose error fails with the dispose error alone', async () => {
-    const t: TestThis = {
-      test: { title: 'skipped case' },
-      timeout: () => undefined,
-      skip: () => {
-        throw SKIP;
-      },
-    };
-    const err = await withSubject(
-      () => ({
-        dispose: async () => {
-          throw new Error('dispose broke');
-        },
-      }),
-      true,
-      async () => pending(t, 'n/a'),
-    ).then(
-      () => assert.fail('expected a rejection'),
-      (e: unknown) => e as Error,
-    );
-    assert.match(err.message, /dispose broke/);
-    assert.ok(!err.message.includes('Symbol(skip)'), err.message);
+    const r = await runOne(async (_subject, _clock, pending) => pending('n/a'), brokenDispose);
+    assert.strictEqual(r.status, 'failed');
+    assert.strictEqual((r.error as Error).message, 'cleanup failed: dispose broke');
+    assert.strictEqual(r.skipped, false);
   });
 
   it('a body error stays the error; a dispose error rides along', async () => {
-    const err = await withSubject(
-      () => ({
-        dispose: async () => {
-          throw new Error('dispose broke');
-        },
-      }),
-      true,
-      async () => assert.fail('body broke'),
-    ).then(
-      () => assert.fail('expected a rejection'),
-      (e: unknown) => e as Error & { cleanupErrors?: Error[] },
-    );
+    const r = await runOne(async () => assert.fail('body broke'), brokenDispose);
+    const err = r.error as Error & { cleanupErrors?: Error[] };
     assert.strictEqual(err.message, 'body broke');
     assert.deepStrictEqual(
       err.cleanupErrors?.map((e) => e.message),

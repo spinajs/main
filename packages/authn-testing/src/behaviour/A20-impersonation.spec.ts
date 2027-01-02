@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import type { ProbeBody } from '../harness/http.js';
 import type { CookieJar } from '../helpers/cookies.js';
-import { ALICE, BOB, auth, expectMfaRequired, expectSuccess, hasEvent, in4xx, probe, pw, routes, seedUser, send, sessionJar } from './steps.js';
+import { FRESH_AUTH_300, httpLogin, is2xx, pendingLogin, probePrincipal, sessionOf } from './setup.js';
+import { ALICE, BOB, hasEvent, in4xx, pw, routes, seedUser, send, sessionJar } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
@@ -12,20 +12,15 @@ import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
  */
 const PINNED = { requireMfa: true, requirePassword: true };
 const BASE = { authn: { impersonation: PINNED } };
-const FRESH_300 = { authn: { impersonation: PINNED, freshAuth: { maxAgeSeconds: 300 } } };
+const FRESH_300 = { authn: { impersonation: PINNED, ...FRESH_AUTH_300.authn } };
 const MAX_60 = { authn: { impersonation: { ...PINNED, maxMinutes: 60 } } };
 
 /** ALICE with MFA, logged in and elevated: an aal2, fresh session that can impersonate BOB. */
 async function adminSession(h: HarnessWith<'service' | 'seed' | 'mfa'>, k: CaseKit): Promise<{ a: IdentityRef; b: IdentityRef; session: SessionHandle }> {
-  const a = await seedUser(h, ALICE);
-  await h.mfa.enrol(a);
-  const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-  expectMfaRequired(r);
-  const s = await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx());
-  expectSuccess(s);
-  assert.ok(s.session, 'completeMfa returns the session');
+  const { a, r } = await pendingLogin(h, k);
+  const session = sessionOf(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()));
   const b = await seedUser(h, BOB);
-  return { a, b, session: s.session };
+  return { a, b, session };
 }
 
 /** ALICE with MFA, logged in over HTTP: a jar holding the active aal2 session. */
@@ -33,13 +28,11 @@ async function adminJar(h: HarnessWith<'http' | 'seed' | 'mfa' | 'http.routes.lo
   const a = await seedUser(h, ALICE);
   await h.mfa.enrol(a);
   const jar = k.jar();
-  assert.strictEqual((await send(h, routes(h).login(ALICE.login, ALICE.password), jar)).status, 200);
+  await httpLogin(h, jar);
   const res = await send(h, routes(h).mfaVerify(await h.mfa.code(a)), jar);
   assert.strictEqual(res.status, 200, `mfaVerify answered ${res.status}`);
   return { a, jar };
 }
-
-const probePrincipal = async (h: HarnessWith<'http'>, jar: CookieJar) => ((await send(h, probe(h, 'GET'), jar)).body as ProbeBody).principal;
 
 const notTarget = (p: { id: string } | null, b: IdentityRef): boolean => p === null || p.id !== b.id;
 
@@ -90,7 +83,7 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
     config: FRESH_300,
     async run(h, k) {
       const { b, session } = await adminSession(h, k);
-      k.clock.tick(301_000);
+      k.clock.advance(301_000);
       assert.strictEqual((await h.impersonation.start(session, b, k.ctx())).ok, false, 'a stale session without a password');
       assert.strictEqual((await h.impersonation.start(session, b, k.ctx(), pw(ALICE.login, ALICE.password))).ok, true, 'a stale session with an inline password');
     },
@@ -124,10 +117,10 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
       const r = await h.impersonation.start(session, b, k.ctx());
       assert.ok(r.ok, 'impersonation starts');
       for (const minutes of [20, 20, 19]) {
-        k.clock.tick(minutes * 60_000);
+        k.clock.advance(minutes * 60_000);
         assert.strictEqual((await h.impersonation.principalOf(r.session, k.ctx()))?.id, b.id, `still the target after +${minutes} min`);
       }
-      k.clock.tick(2 * 60_000);
+      k.clock.advance(2 * 60_000);
       const p = await h.impersonation.principalOf(r.session, k.ctx());
       assert.ok(p === null || (p.id === a.id && p.authn?.impersonator === undefined), 'after 61 min the session is gone or back to the impersonator');
       assert.ok(hasEvent(h.events, 'impersonation.expire'), 'an impersonation.expire event');
@@ -169,13 +162,13 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
         const b = await seedUser(h, BOB);
         const { a, jar } = row.session ? await adminJar(h, k) : { a: undefined, jar: k.jar() };
         const before = jar.get(h.http.sessionCookie);
-        k.clock.tick(row.staleSeconds * 1000);
+        k.clock.advance(row.staleSeconds * 1000);
         const res = await send(h, routes(h).impersonateStart(b), jar);
         if (!row.ok) {
           assert.ok(in4xx(res.status), `impersonation answered ${res.status}`);
           return;
         }
-        assert.ok(res.status >= 200 && res.status < 300, `impersonation answered ${res.status}`);
+        assert.ok(is2xx(res.status), `impersonation answered ${res.status}`);
         const after = jar.get(h.http.sessionCookie);
         assert.ok(after && after !== before, 'a new cookie value');
         const p = await probePrincipal(h, jar);
@@ -193,7 +186,7 @@ export const A20: AuthnRule = defineRule('A20', 'impersonation is guarded, rotat
       const b = await seedUser(h, BOB);
       const { jar } = await adminJar(h, k);
       const start = await send(h, routes(h).impersonateStart(b), jar);
-      assert.ok(start.status >= 200 && start.status < 300, `impersonation answered ${start.status}`);
+      assert.ok(is2xx(start.status), `impersonation answered ${start.status}`);
       const cookie = jar.get(h.http.sessionCookie);
       assert.ok(cookie, 'the impersonation session cookie');
       await send(h, routes(h).logout(), jar);

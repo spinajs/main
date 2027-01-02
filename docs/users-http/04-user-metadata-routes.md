@@ -80,7 +80,7 @@ Owned by `@spinajs/users`; this package reads and writes it through `UserMetadat
 | `Value` | text | Value as text |
 | `Type` | varchar | Declared type of `Value` |
 
-Reserved key prefixes (`USER_RESERVED_METADATA_PREFIXES` of `@spinajs/users`): `2fa:`, `user:2fa:`, `user:pwd_reset:`, `user:pwd:`, `user:login:`, `user:ban:`, `user:invite:`. The check folds case, width, accents and invisible characters first.
+Reserved key prefixes (`USER_RESERVED_METADATA_PREFIXES` of `@spinajs/users`): `2fa:`, `user:2fa:`, `user:pwd_reset:`, `user:pwd:`, `user:login:`, `user:ban:`, `user:invite:`, `user:email:`. The check folds case, width, accents and invisible characters first.
 
 ## Services and extension points
 

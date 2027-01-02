@@ -45,7 +45,7 @@ export function tokenEndToEndSuite(): void {
     const login = `token-e2e-${users}@example.test`;
     const password = `Token-E2e-Pass-${users}`;
     const ref = await h.seed!.user({ login, password });
-    if (roles.length > 0) await h.roles!.grant(ref, roles.map((role) => ({ role, requirePassword: false })));
+    if (roles.length > 0) await h.roles.grant(ref, roles.map((role) => ({ role, requirePassword: false })));
     return { ref, login, password };
   };
 

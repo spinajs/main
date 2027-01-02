@@ -11,14 +11,15 @@ export { FreshAuth, FreshMfa, assertFreshAuth } from './policies/v3/fresh-auth.j
 export { AuthnLogoutExtension } from './v3/logout-extension.js';
 export { RegistrationMailHook } from './v3/registration-mail-hook.js';
 export { MfaSatisfied } from './policies/v3/mfa.js';
-export { Identity, AuthnSession, ClientContext } from './args/authn.js';
+export { ActiveSession, AuthnPrincipal, AuthnSession, ClientContext, Identity, RequestContext } from './args/authn.js';
 export type { AuthnClientContext } from './v3/client.js';
 export { stampClient } from './v3/client.js';
 export * from './extractors/index.js';
 // Loading it registers the 3.0 layer on the root container.
 export { registerAuthnHttpV3 } from './v3/register.js';
-// For authn-oidc: the one 401 body of a failed authentication and the session cookie helpers.
-export { AUTHN_FAILURE_BODY, authnFailureResponse, authnSessionCookie, authnClearedSessionCookie } from './v3/responses.js';
+// For authn-oidc: the one 401 body of a failed authentication and the session cookie.
+export { AUTHN_FAILURE_BODY, authnFailureResponse } from './v3/responses.js';
+export { SessionCookies } from './session-cookie.js';
 export { AUTHN_HTTP_SCHEMAS, AuthnHttpSchemaProvider } from './v3/schemas.js';
 export * from './schema.js';
 export { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey, pendingSessionKeyOf } from './rate-limits.js';

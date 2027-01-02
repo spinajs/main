@@ -8,12 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { Cli, CLI_ARGV_PROVIDER } from '@spinajs/cli';
 import { AuthnEventListener, AuthnService, CLI_ACTOR, IdentityStore, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, FakeIdentityStore, MemoryRecoveryCodeStore, parseOtpauth, RecordingEventListener, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeClock, FakeIdentityStore, MemoryRecoveryCodeStore, parseOtpauth, RecordingEventListener, totpFromProvisioning } from '@spinajs/authn-testing';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { LogLevel } from '@spinajs/log';
 import type { MemoryTarget } from '@spinajs/log';
 import { disposeTestApps } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { base32Decode } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpApp, withoutLoginService } from './support/totp-app.js';
@@ -102,6 +103,7 @@ describe('v3 cli', function () {
 
       const secret = parseOtpauth(provisioning).secret;
       const raw = base32Decode(secret);
+      assert.ok(raw, 'the secret is base32');
       const needles = [secret, raw.toString('hex'), raw.toString('base64'), raw.toString('base64url'), ...recoveryCodes, ...recoveryCodes.map((c) => c.replace(/-/g, ''))];
       const text = JSON.stringify({ log: logged(), events: events.all() }).toUpperCase();
       assert.strictEqual(

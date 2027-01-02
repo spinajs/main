@@ -1,27 +1,24 @@
 import { Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { errorClassOf } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { escapeHtml } from '@spinajs/util';
 import { AccountLinkService } from '@spinajs/authn';
 import { AuthnService, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
-import { authnFailureResponse, stampClient } from '@spinajs/authn-http';
-import { sessionCookie } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import '@spinajs/authn-session/register-schema';
+import { SessionCookies, authnFailureResponse, stampClient } from '@spinajs/authn-http';
 import { BadRequestResponse, BufferResponse, Conflict, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, NoContent, NotFound, Redirect } from '@spinajs/http';
 import type { ICookie, IResponseOptions, Response } from '@spinajs/http';
 
 import { OIDC_ROUTE_PREFIX } from './dto.js';
 import type { OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery } from './dto.js';
 import { failureResponse } from './failure.js';
+import type { ConfiguredOidc } from './options/options.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
-import type { OidcTokenCapture } from './provider.js';
 import { OidcProviders } from './providers.js';
-import type { OidcCallbackPayload, OidcStrategy } from './strategy.js';
+import type { OidcCallbackPayload, OidcStrategy, OidcTokenCapture } from './strategy.js';
 
 /** What the HTTP layer knows about the request. */
 export interface OidcRequest {
@@ -70,8 +67,11 @@ export class OidcLogin {
   @Logger('authn-oidc')
   protected Log: Log;
 
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  @Autoinject(SessionCookies)
+  protected Cookies: SessionCookies;
+
+  @Config('authn.oidc.redirects')
+  protected Redirects: ConfiguredOidc['redirects'];
 
   @Autoinject(OidcProviders)
   protected Providers: OidcProviders;
@@ -118,7 +118,7 @@ export class OidcLogin {
     await this.keepIdToken(strategy, handle, capture);
     // The login has succeeded either way: without them only the list of sessions shows less.
     await this.attempt('keeping the client address and browser', strategy, () => stampClient(this.Sessions, handle, req.ctx));
-    return this.moveOn(req, flow?.r ?? this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(handle)]);
+    return this.moveOn(req, flow?.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.Cookies.set(handle)]);
   }
 
   /** What `run` answers; undefined when it throws, which is logged by the class of the error only. */
@@ -159,7 +159,7 @@ export class OidcLogin {
     if (!next) return this.failure(req);
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
     await this.keepIdToken(strategy, next, capture);
-    return this.moveOn(req, flow.r ?? this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(next)]);
+    return this.moveOn(req, flow.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.Cookies.set(next)]);
   }
 
   /**
@@ -206,10 +206,6 @@ export class OidcLogin {
     return `/${OIDC_ROUTE_PREFIX}/${encodeURIComponent(provider)}/callback`;
   }
 
-  protected sessionCookieOf(handle: SessionHandle): ICookie {
-    return sessionCookie(handle.id, this.SessionCookie, undefined, this.Providers.env);
-  }
-
   /** A link flow's callback: the same session must come back, then the link service decides, which asks for fresh auth. */
   protected async linkCallback(strategy: OidcStrategy, flow: OidcFlow, credentials: Credentials, query: OidcCallbackQueryDto, req: OidcRequest): Promise<Response> {
     const hop = this.sessionHop(strategy, flow, query, req);
@@ -222,7 +218,7 @@ export class OidcLogin {
       return this.Linker.link(session, external, ctx);
     });
     if (!linked?.ok) return this.failure(req);
-    return this.moveOn(req, this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env)]);
+    return this.moveOn(req, this.Redirects.success, [clearFlowCookie(this.Providers.env)]);
   }
 
   /**
@@ -265,7 +261,7 @@ export class OidcLogin {
 
   /** One answer for every failure; a browser goes to the failure page with no reason in the URL. */
   public failure(req: Pick<OidcRequest, 'navigation'>, retryAfterSeconds?: number): Response {
-    return failureResponse(req.navigation, this.Providers.options.redirects.failure, this.Providers.env, retryAfterSeconds);
+    return failureResponse(req.navigation, this.Redirects.failure, this.Providers.env, retryAfterSeconds);
   }
 }
 

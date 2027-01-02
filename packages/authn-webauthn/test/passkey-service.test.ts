@@ -16,6 +16,7 @@ import '../src/step/index.js';
 import '../src/strategy/index.js';
 import { webauthnApp } from './support/app.js';
 import { ALICE, BOB, EVIL_ORIGIN, ORIGIN, RP_ID, START, authenticator, webauthnOptions } from './support/fixtures.js';
+import type { CreationOptions } from './support/fixtures.js';
 
 describe('WebAuthnPasskeyService', function () {
   this.timeout(30000);
@@ -42,7 +43,7 @@ describe('WebAuthnPasskeyService', function () {
 
   async function register(origin = ORIGIN, name?: string) {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
-    return service.register(ALICE, { challengeId, response: key.create(options as never, origin), ...(name !== undefined ? { name } : {}) }, ctx());
+    return service.register(ALICE, { challengeId, response: key.create(options as CreationOptions, origin), ...(name !== undefined ? { name } : {}) }, ctx());
   }
 
   beforeEach(async () => {
@@ -142,7 +143,7 @@ describe('WebAuthnPasskeyService', function () {
     assert.ok((await register()).ok);
     const strategy = await app.resolve(AuthenticationStrategy);
     const { challengeId, options } = await service.challenge(ctx({ purpose: 'login' }));
-    const out = await strategy.verify({ kind: 'webauthn', challengeId, response: key.get(options as never, ORIGIN) }, ctx({ purpose: 'login' }));
+    const out = await strategy.verify({ kind: 'webauthn', challengeId, response: key.get(options as { challenge: string }, ORIGIN) }, ctx({ purpose: 'login' }));
     assert.ok(out.ok, JSON.stringify(out));
     assert.deepStrictEqual(out.ok && out.identity, ALICE);
   });
@@ -165,7 +166,7 @@ describe('WebAuthnPasskeyService', function () {
 
   it('register refuses a used challenge, another identity’s challenge and a foreign origin', async () => {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
-    const response = key.create(options as never, ORIGIN);
+    const response = key.create(options as CreationOptions, ORIGIN);
     assert.deepStrictEqual(await service.register(BOB, { challengeId, response }, ctx()), { ok: false, code: 'invalid_response' });
     assert.deepStrictEqual(await service.register(ALICE, { challengeId, response }, ctx()), { ok: false, code: 'invalid_response' }, 'the refused attempt used the challenge up');
     assert.deepStrictEqual(await register(EVIL_ORIGIN), { ok: false, code: 'invalid_response' });
@@ -175,8 +176,8 @@ describe('WebAuthnPasskeyService', function () {
 
   it('register refuses an expired challenge', async () => {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
-    const response = key.create(options as never, ORIGIN);
-    clock.tick(301_000);
+    const response = key.create(options as CreationOptions, ORIGIN);
+    clock.advance(301_000);
     assert.deepStrictEqual(await service.register(ALICE, { challengeId, response }, ctx()), { ok: false, code: 'invalid_response' });
   });
 
@@ -205,7 +206,7 @@ describe('WebAuthnPasskeyService', function () {
 
   it('no event carries the public key, the attestation or the challenge', async () => {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
-    const response = key.create(options as never, ORIGIN);
+    const response = key.create(options as CreationOptions, ORIGIN);
     await service.register(ALICE, { challengeId, response }, ctx());
     const seen = JSON.stringify(events.all());
     for (const secret of [(options as { challenge: string }).challenge, challengeId, response.response.attestationObject, Buffer.from(key.cosePublicKey()).toString('base64url')]) {

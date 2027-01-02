@@ -1,24 +1,21 @@
-import { _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { NonceStore } from '@spinajs/authn/contracts';
+import { AsyncService, Autoinject, NewInstance } from '@spinajs/di';
+import { AuthenticationFailed, UnexpectedServerError } from '@spinajs/exceptions';
+import { basicAuthHeader } from '@spinajs/http';
+import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 import { timingSafeEqualStr } from '@spinajs/util/crypto';
-import { AuthenticationFailed } from '@spinajs/exceptions';
 
 import type { OidcExternalSubject } from './contracts.js';
 import type { OidcProviderOptions } from './options/options.js';
 import { OidcDiscovery } from './discovery.js';
-import type { OidcHttpClient } from './http/client.js';
+import { OidcHttpClient } from './http/client.js';
 import { OidcJwks } from './jwks.js';
 import { flowIsLive, flowSecrets, newFlow, stateClaim } from './flow/cookie.js';
 import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { authorizationUrl } from './flow/authorize.js';
-import { exchangeCode } from './token/exchange.js';
 import { validateIdToken } from './token/id-token.js';
-import { fetchUserinfo } from './token/userinfo.js';
 import { hasRequiredClaims, mapClaims, rawClaims } from './claims.js';
-
-/** The single-use store the provider claims states in; NonceStore of @spinajs/authn fits. */
-export interface OidcStateStore {
-  claim(key: string, expiresAt: Date, now: Date): Promise<boolean>;
-}
+import { OIDC_QUERY_VALUE_MAX, OIDC_TOKEN_MAX } from './dto.js';
 
 export interface OidcEndpointSet {
   readonly authorization: string;
@@ -28,9 +25,17 @@ export interface OidcEndpointSet {
   readonly issParameter: boolean;
 }
 
-/** Filled by `complete` with the validated ID token when the provider keeps it for logout. */
-export interface OidcTokenCapture {
-  idToken?: string;
+/** What a completed callback proved. */
+export interface OidcCallbackResult {
+  readonly external: OidcExternalSubject;
+  /** The validated ID token, when the provider keeps it for logout. */
+  readonly idToken?: string;
+}
+
+/** What the token endpoint answered. */
+export interface OidcTokenSet {
+  readonly accessToken: string;
+  readonly idToken?: string;
 }
 
 export interface OidcCallbackQuery {
@@ -40,26 +45,38 @@ export interface OidcCallbackQuery {
   readonly error?: string;
 }
 
-const MAX_CODE_LENGTH = 4096;
-
 /**
  * One configured provider at run time. It keeps one discovery and one JWKS cache for the life of the process, so their
- * refresh limits hold; build it once per provider.
+ * refresh limits hold: OidcProviders resolves it once per provider.
  */
-export class OidcProvider {
-  public readonly discovery: OidcDiscovery | null;
-  public readonly jwks: OidcJwks | null;
+@NewInstance()
+export class OidcProvider extends AsyncService {
+  @Autoinject(OidcHttpClient)
+  protected Http: OidcHttpClient;
 
+  /** Claims the state of a flow once. */
+  @Autoinject(NonceStore)
+  protected Nonces: NonceStore;
+
+  /** null for plain OAuth2, as is `jwks`. */
+  public discovery: OidcDiscovery | null = null;
+  public jwks: OidcJwks | null = null;
+
+  /** @param relaxed - allow http endpoints (development and test) */
   constructor(
     public readonly options: OidcProviderOptions,
-    protected readonly http: OidcHttpClient,
-    protected readonly states: OidcStateStore,
-    relaxed: boolean,
+    protected readonly relaxed: boolean,
   ) {
-    const issuer = options.issuer;
-    this.discovery = issuer === null ? null : new OidcDiscovery(issuer, http, relaxed);
-    const discovery = this.discovery;
-    this.jwks = discovery === null ? null : new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), http, relaxed);
+    super();
+  }
+
+  public async resolve(): Promise<void> {
+    if (this.options.issuer !== null) {
+      const discovery = new OidcDiscovery(this.options.issuer, this.Http, this.relaxed);
+      this.discovery = discovery;
+      this.jwks = new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), this.Http, this.relaxed);
+    }
+    await super.resolve();
   }
 
   public get name(): string {
@@ -104,7 +121,7 @@ export class OidcProvider {
    * once before any network call; then RFC 9207 iss, the code exchange, the ID token (auth_time no earlier than the
    * start of a reauth flow), userinfo and the mapping. Throws on every failure.
    */
-  public async complete(flow: OidcFlow, query: OidcCallbackQuery, now: Date, capture?: OidcTokenCapture): Promise<OidcExternalSubject> {
+  public async complete(flow: OidcFlow, query: OidcCallbackQuery, now: Date): Promise<OidcCallbackResult> {
     const refuse = (what: string): never => {
       throw new AuthenticationFailed(`authn-oidc: callback refused: ${what}`);
     };
@@ -113,26 +130,16 @@ export class OidcProvider {
     const secrets = flowSecrets(flow);
     if (typeof query.state !== 'string' || !timingSafeEqualStr(query.state, secrets.state)) refuse('state');
     const claim = stateClaim(flow, secrets.state);
-    if (!(await this.states.claim(claim.key, claim.expiresAt, now))) refuse('state already used');
+    if (!(await this.Nonces.claim(claim.key, claim.expiresAt, now))) refuse('state already used');
     if (query.error !== undefined) refuse('the provider answered an error');
-    const [codeOk] = _try_check_arg(_is_string(_non_empty(), _max_length(MAX_CODE_LENGTH)))(query.code, 'query.code');
-    if (!codeOk) refuse('code');
+    if (!isNonEmptyString(query.code) || query.code.length > OIDC_QUERY_VALUE_MAX) return refuse('code');
 
     const endpoints = await this.endpoints(now);
     const issuer = this.options.issuer ?? this.options.endpoints?.issuer;
     if (query.iss !== undefined && query.iss !== issuer) refuse('iss');
     if (query.iss === undefined && endpoints.issParameter) refuse('iss missing');
 
-    const tokens = await exchangeCode(this.http, {
-      endpoint: endpoints.token,
-      clientId: this.options.clientId,
-      clientSecret: this.options.clientSecret.secret,
-      auth: this.options.tokenEndpointAuth,
-      code: query.code!,
-      redirectUri: flow.u,
-      codeVerifier: secrets.codeVerifier,
-      idToken: this.options.idToken,
-    });
+    const tokens = await this.exchangeCode(endpoints.token, { code: query.code, redirectUri: flow.u, codeVerifier: secrets.codeVerifier });
 
     const idClaims =
       tokens.idToken === undefined
@@ -154,17 +161,58 @@ export class OidcProvider {
     let userinfo: Readonly<Record<string, unknown>> | null = null;
     if (wantsUserinfo) {
       if (endpoints.userinfo === undefined) refuse('no userinfo endpoint');
-      userinfo = await fetchUserinfo(this.http, endpoints.userinfo!, tokens.accessToken);
+      userinfo = await this.fetchUserinfo(endpoints.userinfo!, tokens.accessToken);
       if (idClaims !== null && userinfo.sub !== idClaims.sub) refuse('userinfo sub');
     }
 
     const raw = rawClaims(idClaims, userinfo);
     if (!hasRequiredClaims(raw, this.options.requiredClaims)) refuse('required claims');
-    this.keepIdToken(capture, tokens.idToken);
-    return mapClaims(this.options.strategy, this.options.claims, raw, [idClaims, userinfo].filter((x): x is Readonly<Record<string, unknown>> => x !== null));
+    const external = mapClaims(this.options.strategy, this.options.claims, raw, [idClaims, userinfo].filter((x): x is Readonly<Record<string, unknown>> => x !== null));
+    return { external, ...(this.options.logout.storeIdToken && tokens.idToken !== undefined ? { idToken: tokens.idToken } : {}) };
   }
 
-  protected keepIdToken(capture: OidcTokenCapture | undefined, idToken: string | undefined): void {
-    if (capture && idToken !== undefined && this.options.logout.storeIdToken) capture.idToken = idToken;
+  /** The authorization code grant (RFC 6749 §4.1.3) with the PKCE verifier; throws on any answer but a valid token set. */
+  protected async exchangeCode(endpoint: string, grant: { readonly code: string; readonly redirectUri: string; readonly codeVerifier: string }): Promise<OidcTokenSet> {
+    const { clientId, clientSecret, tokenEndpointAuth } = this.options;
+    const form: Record<string, string> = { grant_type: 'authorization_code', code: grant.code, redirect_uri: grant.redirectUri, code_verifier: grant.codeVerifier };
+    const headers: Record<string, string> = {};
+    if (tokenEndpointAuth === 'client_secret_post') {
+      form.client_id = clientId;
+      form.client_secret = clientSecret.secret;
+    } else {
+      headers.authorization = basicAuthHeader(clientId, clientSecret.secret, { formEncode: true });
+    }
+    const { status, json } = await this.Http.postForm(endpoint, form, headers);
+    // RFC 6749 §5.2, and GitHub's own name for it (sent with HTTP 200): the code is at fault, not the provider or the client's settings.
+    if (isPlainObject(json) && (json.error === 'invalid_grant' || json.error === 'bad_verification_code')) {
+      throw new AuthenticationFailed('authn-oidc: the token endpoint refused the code');
+    }
+    if (status !== 200 || !isPlainObject(json)) {
+      throw new UnexpectedServerError(`authn-oidc: the token endpoint answered HTTP ${status}`);
+    }
+    const { access_token: accessToken, token_type: tokenType, id_token: idToken } = json;
+    if (typeof tokenType !== 'string' || tokenType.toLowerCase() !== 'bearer') {
+      throw new UnexpectedServerError('authn-oidc: the token endpoint answered no Bearer token');
+    }
+    if (!isNonEmptyString(accessToken) || accessToken.length > OIDC_TOKEN_MAX) {
+      throw new UnexpectedServerError('authn-oidc: the token endpoint answered no access token');
+    }
+    if (!this.options.idToken) {
+      return { accessToken };
+    }
+    if (!isNonEmptyString(idToken) || idToken.length > OIDC_TOKEN_MAX) {
+      throw new UnexpectedServerError('authn-oidc: the token endpoint answered no ID token');
+    }
+    return { accessToken, idToken };
+  }
+
+  /** OIDC Core §5.3 over a Bearer access token; JSON answers only (a signed or encrypted userinfo is refused). */
+  protected async fetchUserinfo(endpoint: string, accessToken: string): Promise<Readonly<Record<string, unknown>>> {
+    // GitHub's API refuses requests without a User-Agent.
+    const { status, json } = await this.Http.getJson(endpoint, { authorization: `Bearer ${accessToken}`, 'user-agent': 'spinajs-authn-oidc' });
+    if (status !== 200 || !isPlainObject(json)) {
+      throw new UnexpectedServerError(`authn-oidc: the userinfo endpoint answered HTTP ${status} without a JSON object`);
+    }
+    return Object.freeze({ ...json });
   }
 }

@@ -4,28 +4,17 @@ import type { ConfigOverrides } from '../harness/config.js';
 import type { Harness, Need, PortName } from '../harness/ports.js';
 import type { CookieJar } from '../helpers/cookies.js';
 
-export const RULE_IDS = ['A01', 'A02', 'A03', 'A04', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18', 'A19', 'A20', 'A21', 'A22', 'A23', 'A25', 'A26', 'A27', 'A30', 'A32', 'A33', 'A34', 'A35', 'A36'] as const;
+export const RULE_IDS = ['A01', 'A02', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10', 'A11', 'A13', 'A14', 'A15', 'A17', 'A19', 'A20', 'A21', 'A22', 'A23', 'A30', 'A32', 'A34'] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 
-export const FACET_KINDS = ['core', 'store', 'http', 'local', 'argon2', 'external', 'step', 'totp', 'token', 'jwt', 'keys', 'jws', 'oidc', 'flow', 'lifecycle', 'log'] as const;
+export const FACET_KINDS = ['core', 'store', 'http', 'local', 'external', 'step', 'totp', 'token', 'keys', 'jws', 'oidc', 'flow', 'log'] as const;
 export type FacetKind = (typeof FACET_KINDS)[number];
 export type Facet = `${RuleId}/${FacetKind}`;
-
-export interface PrepareKit {
-  readonly clock: FakeClock;
-}
-
-export interface Prepared {
-  readonly config?: ConfigOverrides;
-  readonly data?: unknown;
-  close?(): Promise<void>;
-}
 
 export interface CaseKit {
   readonly clock: FakeClock;
   ctx(over?: Partial<AuthnContext>): AuthnContext;
   readonly config: ConfigOverrides;
-  readonly prepared: Prepared | undefined;
   jar(): CookieJar;
 }
 
@@ -36,8 +25,7 @@ export interface AuthnCase<N extends Need = Need> {
   readonly name: string;
   readonly facet: Facet;
   readonly needs: readonly N[];
-  readonly config?: ConfigOverrides | ((p: Prepared | undefined) => ConfigOverrides);
-  readonly prepare?: (k: PrepareKit) => Promise<Prepared>;
+  readonly config?: ConfigOverrides;
   readonly timeoutMs?: number;
   run(h: HarnessWith<N>, k: CaseKit): Promise<void>;
 }

@@ -8,6 +8,7 @@ import { isNonEmptyString } from '@spinajs/util';
 import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
+import { SessionCookies } from '../../../src/session-cookie.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, isRows, logLines, loggedIn, loggedInAal2, passwordStrategy, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
 
@@ -73,7 +74,10 @@ describe('login, logout, whoami', function () {
 
     it('the session cookie under APP_ENV test: ssid without Secure, still HttpOnly and SameSite=Strict', async () => {
       const u = await seedUser();
+      const cookies = DI.get(SessionCookies)!;
       config().set('process.env.APP_ENV', 'test');
+      // the service reads the env at boot
+      cookies.resolve();
       try {
         const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
         expect(res.status).to.eq(200);
@@ -84,6 +88,7 @@ describe('login, logout, whoami', function () {
         expect(Object.keys(ck.attributes)).to.not.include('secure');
       } finally {
         config().set('process.env.APP_ENV', 'development');
+        cookies.resolve();
       }
     });
 

@@ -6,7 +6,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
 
 ### Start, `GET /auth/oidc/:provider`
 
-1. Route arguments of `OidcController` check the query and the headers and build the `OidcRequest`. The route calls `OidcLogin.begin(provider, query, req)`.
+1. Route arguments of `OidcController` check the query and build the `OidcRequest`. The route calls `OidcLogin.begin(provider, query, req)`.
 2. `OidcLogin.begin()` looks up the `OidcStrategy` of the provider name. An unknown name gets the [failure answer](#answers).
 3. `OidcProvider.begin()` reads the endpoints: from discovery (`OidcDiscovery.metadata()`), or the fixed endpoints of plain OAuth2.
 4. `newFlow()` builds the flow: provider name, a random 32-byte seed, the issue time, the `returnTo` query value when it is an app-relative path, the redirect URI and the mode `login`.
@@ -27,15 +27,14 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
    - `NonceStore.claim()` accepts the state as its first use, before any call to the provider;
    - the query carries no `error`, and a non-empty `code`;
    - the RFC 9207 `iss`, when sent, equals the provider's issuer (GitHub: `https://<host>/login/oauth`), and is present when discovery advertises `authorization_response_iss_parameter_supported`.
-6. `exchangeCode()` posts the code, the redirect URI of the flow and the PKCE verifier to the token endpoint. See [Token exchange](#token-exchange).
+6. `OidcProvider` posts the code, the redirect URI of the flow and the PKCE verifier to the token endpoint. See [Token exchange](#token-exchange).
 7. `validateIdToken()` checks the ID token. See [Security guarantees](09-security.md#id-token-checks).
-8. `fetchUserinfo()` reads userinfo when the provider config asks for it. Its `sub` must equal the ID token's.
+8. `OidcProvider` reads userinfo when the provider config asks for it. Its `sub` must equal the ID token's.
 9. `rawClaims()` merges the claims, `hasRequiredClaims()` checks `requiredClaims`, and `mapClaims()` builds the `OidcExternalSubject`. See [Claims mapping](04-claims-mapping.md).
-10. `OidcStrategy.gate()` applies the provider's linking switches. An unlinked subject that no switch admits gives `not_linked`. See [Identity linking](05-identity-linking.md).
-11. The core maps the subject to an identity, checks its status, runs the [`authn.login.identified` hooks](07-login-hooks.md), asks the `MfaPolicy` and issues the session.
-12. `OidcLogin` stores the client ip and user agent in the session, for [`GET /user/sessions`](../authn-http/09-session-management-routes.md). It clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
+10. The core maps the subject to an identity with the global and the provider's linking switches ([Identity linking](05-identity-linking.md)); one that no switch admits gives `not_linked`. It then checks its status, runs the [`authn.login.identified` hooks](07-login-hooks.md), asks the `MfaPolicy` and issues the session.
+11. `OidcLogin` stores the client ip and user agent in the session, for [`GET /user/sessions`](../authn-http/09-session-management-routes.md). It clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
 
-A failed check in steps 5 to 10 becomes the strategy outcome `invalid_credentials`, also a code the token endpoint refuses. Any other error (a request to the provider fails or is answered with an error, the client secret expired, a store fails) is audited as `strategy_error`, with the class of the error in `data.error`. Two cases of an outage stay `invalid_credentials`: an `error` that the provider puts into the callback, and a token signed with a new key while the provider cannot send its key set and an older one is cached. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
+A failed check in steps 5 to 9 becomes the strategy outcome `invalid_credentials`, also a code the token endpoint refuses. Any other error (a request to the provider fails or is answered with an error, the client secret expired, the nonce store fails) is audited as `strategy_error`, with the class of the error in `data.error`. A link or identity store that fails in step 10 is audited as `store_error`. Two cases of an outage stay `invalid_credentials`: an `error` that the provider puts into the callback, and a token signed with a new key while the provider cannot send its key set and an older one is cached. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
 
 ```mermaid
 sequenceDiagram
@@ -79,7 +78,7 @@ The `authn.login` and `authn.login.identified` [hooks](07-login-hooks.md) do not
 
 ### Token exchange
 
-`exchangeCode()` sends `grant_type=authorization_code`, `code`, `redirect_uri` and `code_verifier` as a form post.
+`OidcProvider` sends `grant_type=authorization_code`, `code`, `redirect_uri` and `code_verifier` as a form post.
 
 - `client_secret_basic`: the client id and secret are form-encoded, then sent in a `Basic` `Authorization` header (RFC 6749 §2.3.1).
 - `client_secret_post`: `client_id` and `client_secret` go in the form.
@@ -166,11 +165,11 @@ authn: {
 ## Important behaviour
 
 - **Single use.** The state is claimed in `NonceStore` before the code exchange. A replayed callback fails even when the first attempt failed later.
-- **One answer.** Every failure, from an unknown provider to a bad signature, gets the same answer. Read the audit (`AuthnService` events) for the reason: `invalid_credentials` is a refused login, `strategy_error` a fault of the provider, the client settings or a store.
+- **One answer.** Every failure, from an unknown provider to a bad signature, gets the same answer. Read the audit (`AuthnService` events) for the reason: `invalid_credentials` is a refused login, `strategy_error` a fault of the provider, the client settings or the nonce store, `store_error` a fault of another store.
 - **Throttle.** The core throttles the callback like any interactive login. `OidcStrategy.throttleKeys()` returns no key: no account is known before verification, and a per-provider key would let one client slow every login. The core adds the `ip` key when `authn-http` set `ClientIp`.
 - **Redirect URI.** The flow keeps the redirect URI it sent and sends it unchanged to the token endpoint. Default: `<origin>/auth/oidc/<name>/callback`. The origin is `authn.http.publicOrigin` when set. Otherwise it comes from `Host`, with `X-Forwarded-Proto` and `X-Forwarded-Host` (first value) only from a proxy `RealIp` trusted for the request (`requestProxyTrust(req)`), and must pass `parseOrigin()`. The default `post_logout_redirect_uri` takes its origin the same way. The first request with an `http` origin outside development and test logs a warning.
 - **The flow cookie stays on the host the flow started on.** It is host-only, so with `authn.http.publicOrigin` set, a login started on another host (`Host`, or a trusted `X-Forwarded-Host`) than publicOrigin's sends the browser to a callback that does not get the cookie, and the login fails. The first such flow start logs a warning naming both origins. Serve the app on publicOrigin only, have a trusted proxy send `X-Forwarded-Host`, or set the provider's `redirectUri`: a provider with its own `redirectUri` takes neither origin. Scheme and port do not count, as for cookies.
-- **A malformed origin answers 400.** Without `authn.http.publicOrigin` and the provider's `redirectUri`, a `Host` or trusted `X-Forwarded-Host` that gives no valid origin (a path, credentials, a bad port, nothing, more than 2048 characters) answers `400 { error: { code: 'E_OIDC_ORIGIN' } }` (a client that prefers HTML gets http's 400 page) on the routes that start a flow (login, link, reauth). No flow cookie is set and the provider is not called. A well-formed forged `Host` still passes this check: the IdP's exact match of the registered URI refuses it.
+- **A malformed origin answers 400.** Without `authn.http.publicOrigin` and the provider's `redirectUri`, a `Host` or trusted `X-Forwarded-Host` that gives no valid origin (a path, credentials, a bad port, nothing) answers `400 { error: { code: 'E_OIDC_ORIGIN' } }` (a client that prefers HTML gets http's 400 page) on the routes that start a flow (login, link, reauth). No flow cookie is set and the provider is not called. A well-formed forged `Host` still passes this check: the IdP's exact match of the registered URI refuses it.
 - **Return path.** `returnTo` is kept only when it is an app-relative path of at most 1024 printable ASCII characters. A `returnTo` over 1024 characters is refused by the route's query schema and gets the failure answer. Any other value that is no such path falls back to `redirects.success`, so there is no open redirect. See [Route inputs](09-security.md#route-inputs).
 - **Flow expiry.** A user who waits more than 10 minutes at the IdP gets the failure answer and must start again.
 

@@ -104,7 +104,7 @@ async function sr05Burst(make: Make, clock: FakeClock): Promise<void> {
     acct.free,
     'one account: exactly the free attempts',
   );
-  clock.tick(1000);
+  clock.advance(1000);
   const slot = await burst(20, () => t.attempt(keys, 'login', clock.ctx()));
   assert.strictEqual(
     slot.count((x) => x.allowed),
@@ -124,14 +124,14 @@ async function sr05Owner(make: Make, clock: FakeClock): Promise<void> {
   const t = make(DEFAULT_THROTTLE_PARAMS);
   const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
   for (let i = 0; i < 10_000; i++) {
-    clock.tick(1000);
+    clock.advance(1000);
     await t.attempt(pwKeys(ALICE.login, attackerIp(i)), 'login', clock.ctx());
   }
   const r = await t.attempt(pwKeys(ALICE.login, IP_A), 'login', clock.ctx());
   assert.strictEqual(r.allowed, false, 'the attacker holds the account slot');
   const wait = (r as { retryAfterSeconds: number }).retryAfterSeconds;
   assert.ok(wait <= acct.maxDelayMs / 1000, `the owner waits ${wait} s`);
-  clock.tick(wait * 1000);
+  clock.advance(wait * 1000);
   expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'login', clock.ctx()), 'the owner after the wait');
 }
 
@@ -191,9 +191,9 @@ describe('MemoryAuthnThrottle', function () {
       const k = pwKeys('round@example.test', IP_A);
       expectAllowed(await t.attempt(k, 'login', ctx()));
       expectRefused(await t.attempt(k, 'login', ctx()), 2);
-      clock.tick(1499);
+      clock.advance(1499);
       expectRefused(await t.attempt(k, 'login', ctx()), 1);
-      clock.tick(1);
+      clock.advance(1);
       expectAllowed(await t.attempt(k, 'login', ctx()));
     });
 
@@ -202,7 +202,7 @@ describe('MemoryAuthnThrottle', function () {
       const k = pwKeys('early@example.test', IP_A);
       for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(k, 'login', ctx()));
       for (let i = 0; i < 20; i++) expectRefused(await t.attempt(k, 'login', ctx()), 1, `early attempt ${i + 1}`);
-      clock.tick(1000);
+      clock.advance(1000);
       expectAllowed(await t.attempt(k, 'login', ctx()), 'the slot after the first delay');
       expectRefused(await t.attempt(k, 'login', ctx()), 2, 'the sixth counted attempt waits 2 s, not more');
     });
@@ -222,13 +222,13 @@ describe('MemoryAuthnThrottle', function () {
     it('lets the owner in within maxDelayMs from another IP after 10,000 failures by others', async () => {
       const t = real(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 10_000; i++) {
-        clock.tick(500);
+        clock.advance(500);
         await t.attempt(pwKeys(ALICE.login, attackerIp(i)), 'login', ctx());
       }
       const r = await t.attempt(pwKeys(ALICE.login, IP_B), 'login', ctx());
       const wait = r.allowed ? 0 : r.retryAfterSeconds;
       assert.ok(wait <= 60, `waits ${wait} s`);
-      clock.tick(wait * 1000);
+      clock.advance(wait * 1000);
       expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_B), 'login', ctx()));
     });
 
@@ -297,14 +297,14 @@ describe('MemoryAuthnThrottle', function () {
       const at = (login: string) => t.attempt(pwKeys(login, IP_A), 'login', ctx());
       expectAllowed(await at(BOB.login));
       expectAllowed(await at(BOB.login));
-      clock.tick(1000);
+      clock.advance(1000);
       expectAllowed(await at(BOB.login));
-      clock.tick(2000);
+      clock.advance(2000);
       expectAllowed(await at(ALICE.login), 'alice at +3 s, the fourth on the ip key');
-      clock.tick(1000);
+      clock.advance(1000);
       await t.succeed(pwKeys(ALICE.login, IP_A), 'login');
       expectRefused(await at(CAROL.login), 1, 'three left: 2 s after the last attempt at +3 s');
-      clock.tick(1000);
+      clock.advance(1000);
       expectAllowed(await at(CAROL.login));
       expectRefused(await at(DAVE.login), 4);
     });
@@ -344,9 +344,9 @@ describe('MemoryAuthnThrottle', function () {
       const t = real({ ...tuned({ authn: { throttle: { login: { account: { free: 1, baseDelayMs: 600_000, maxDelayMs: 600_000 } } } } }), resetAfterSeconds: 1 });
       const k = pwKeys('long@example.test', IP_A);
       expectAllowed(await t.attempt(k, 'login', ctx()));
-      clock.tick(2000);
+      clock.advance(2000);
       expectRefused(await t.attempt(k, 'login', ctx()), 598);
-      clock.tick(598_000);
+      clock.advance(598_000);
       expectAllowed(await t.attempt(k, 'login', ctx()));
     });
   });
@@ -413,7 +413,7 @@ describe('MemoryAuthnThrottle', function () {
       for (let i = 0; i < 5; i++) expectRefused(await t.peek(keys, 'login', ctx()), 2);
       assert.deepStrictEqual(await t.peek(pwKeys(ALICE.login, IP_A), 'mfa', ctx()), { allowed: true, clean: true }, 'flows peek apart');
       assert.strictEqual(t.dump(), rows, 'a peek changes no row');
-      clock.tick(2000);
+      clock.advance(2000);
       assert.deepStrictEqual(await t.peek(keys, 'login', ctx()), { allowed: true, clean: false }, 'the rows are live past their delay');
       expectAllowed(await t.attempt(keys, 'login', ctx()), 'the peeks took no slot');
     });
@@ -456,7 +456,7 @@ describe('MemoryAuthnThrottle', function () {
       const t = new Probe(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 1000; i++) await t.attempt(pwKeys(`sweep${i}@example.test`, attackerIp(i)), 'login', ctx());
       assert.strictEqual(t.rowCount, 3000);
-      clock.tick(86_400_000);
+      clock.advance(86_400_000);
       for (let i = 0; i < 10_000; i++) await t.attempt([{ kind: 'account-ip', value: `keep|${IP_A}` }], 'login', ctx());
       assert.ok(t.rowCount <= 1, `rows left: ${t.rowCount}`);
     });
@@ -466,7 +466,7 @@ describe('MemoryAuthnThrottle', function () {
       const perWindow = 2000;
       let most = 0;
       for (let i = 0; i < 10 * perWindow; i++) {
-        clock.tick(60_000 / perWindow);
+        clock.advance(60_000 / perWindow);
         expectAllowed(await t.attempt(pwKeys(`fresh${i}@example.test`, attackerIp(i)), 'login', ctx()));
         most = Math.max(most, t.rowCount);
       }
@@ -477,7 +477,7 @@ describe('MemoryAuthnThrottle', function () {
       const t = new Probe({ ...tuned({ authn: { throttle: { login: { account: { free: 1, baseDelayMs: 600_000, maxDelayMs: 600_000 } } } } }), resetAfterSeconds: 1 });
       const k = pwKeys('held@example.test', IP_A);
       expectAllowed(await t.attempt(k, 'login', ctx()));
-      clock.tick(2000);
+      clock.advance(2000);
       for (let i = 0; i < 10_000; i++) await t.attempt([{ kind: 'account-ip', value: `other|${IP_B}` }], 'login', ctx());
       expectRefused(await t.attempt(k, 'login', ctx()), 598);
     });
@@ -493,7 +493,7 @@ describe('MemoryAuthnThrottle', function () {
       const users = [ALICE, BOB, CAROL].map((u, i) => pwKeys(u.login, `198.51.100.${i}`));
       for (const k of users) expectAllowed(await t.attempt(k, 'login', ctx()));
       assert.strictEqual(t.rowCount, 9);
-      clock.tick(61_000);
+      clock.advance(61_000);
       expectAllowed(await t.attempt(pwKeys(DAVE.login, IP_B), 'login', ctx()));
       assert.strictEqual(t.rowCount, 9);
       for (const k of users[0]) assert.strictEqual(t.has('login', k), false, `alice's ${k.kind} row went`);
@@ -505,7 +505,7 @@ describe('MemoryAuthnThrottle', function () {
       const keys = { a: pwKeys(ALICE.login, '198.51.100.1'), b: pwKeys(BOB.login, '198.51.100.2'), c: pwKeys(CAROL.login, '198.51.100.3') };
       for (const k of [keys.a, keys.b, keys.c, keys.a]) {
         expectAllowed(await t.attempt(k, 'login', ctx()));
-        clock.tick(1000);
+        clock.advance(1000);
       }
       expectAllowed(await t.attempt(pwKeys(DAVE.login, '198.51.100.4'), 'login', ctx()));
       assert.strictEqual(t.rowCount, 9);
@@ -517,10 +517,10 @@ describe('MemoryAuthnThrottle', function () {
       const t = new Probe(LONG, { maxRows: 4 }).noSweep();
       expectAllowed(await t.attempt(acct('held'), 'login', ctx()));
       for (const v of ['b', 'c', 'd']) {
-        clock.tick(1000);
+        clock.advance(1000);
         expectAllowed(await t.attempt(ip(v), 'login', ctx()));
       }
-      clock.tick(1000);
+      clock.advance(1000);
       expectAllowed(await t.attempt(ip('e'), 'login', ctx()));
       assert.strictEqual(t.has('login', ip('b')[0]), false, 'the oldest idle row went');
       expectRefused(await t.attempt(acct('held'), 'login', ctx()), 596);
@@ -529,14 +529,14 @@ describe('MemoryAuthnThrottle', function () {
     it('refuses when every row delays someone, counts nothing and logs once', async () => {
       const t = new Probe(LONG, { maxRows: 4 }).noSweep();
       for (const v of ['a1', 'a2', 'a3', 'a4']) expectAllowed(await t.attempt(acct(v), 'login', ctx()));
-      clock.tick(1000);
+      clock.advance(1000);
       expectRefused(await t.attempt(acct('a5'), 'login', ctx()), 599);
-      clock.tick(1000);
+      clock.advance(1000);
       expectRefused(await t.attempt(acct('a6'), 'login', ctx()), 598);
       assert.strictEqual(t.has('login', acct('a5')[0]), false, 'a refusal counts nothing');
       assert.strictEqual(t.rowCount, 4);
       assert.strictEqual(t.reported, 1);
-      clock.tick(598_000);
+      clock.advance(598_000);
       expectAllowed(await t.attempt(acct('a5'), 'login', ctx()), 'room once a delay ends');
     });
 
@@ -549,7 +549,7 @@ describe('MemoryAuthnThrottle', function () {
       }
       const t = new NoLog(LONG, { maxRows: 4 }).noSweep();
       for (const v of ['a1', 'a2', 'a3', 'a4']) expectAllowed(await t.attempt(acct(v), 'login', ctx()));
-      clock.tick(1000);
+      clock.advance(1000);
       expectRefused(await t.attempt(acct('a5'), 'login', ctx()), 599);
       assert.strictEqual(t.has('login', acct('a5')[0]), false, 'a refusal counts nothing');
       assert.strictEqual(t.reported, 1);
@@ -573,10 +573,10 @@ describe('MemoryAuthnThrottle', function () {
       while (guesses < 12) {
         const r = await t.attempt(victim, 'mfa', ctx());
         if (r.allowed) guesses++;
-        else clock.tick(r.retryAfterSeconds * 1000);
+        else clock.advance(r.retryAfterSeconds * 1000);
       }
       expectRefused(await t.attempt(victim, 'mfa', ctx()), 300);
-      clock.tick(300_000);
+      clock.advance(300_000);
       for (let i = 0; i < 300; i++) expectAllowed(await t.attempt(pwKeys(`flood${i}@example.test`, attackerIp(i)), 'login', ctx()));
       expectAllowed(await t.attempt(victim, 'mfa', ctx()), 'the open slot');
       expectRefused(await t.attempt(victim, 'mfa', ctx()), 300, 'the mfa row kept its count');
@@ -598,7 +598,7 @@ describe('MemoryAuthnThrottle', function () {
       for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(ip(`idle${i}`), 'login', ctx()));
       for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(acct(`new${i}`), 'login', ctx()), `new ${i + 1}`);
       expectRefused(await t.attempt(acct('new5'), 'login', ctx()), 1, 'refused without a rescan');
-      clock.tick(1000);
+      clock.advance(1000);
       expectRefused(await t.attempt(acct('new6'), 'login', ctx()), 599, 'after the hold-off every row still delays');
     });
   });
@@ -607,7 +607,7 @@ describe('MemoryAuthnThrottle', function () {
     it('does not take an account-ip run older than the ip key run off the ip key', async () => {
       const t = new Probe({ ...tuned({ authn: { throttle: { login: { ip: { free: 3, baseDelayMs: 1000, maxDelayMs: 1000 } } } } }), resetAfterSeconds: 60 }).noSweep();
       for (let i = 0; i < 2; i++) expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()));
-      clock.tick(61_000);
+      clock.advance(61_000);
       for (let i = 0; i < 3; i++) expectAllowed(await t.attempt(pwKeys(BOB.login, IP_A), 'login', ctx()), `bob ${i + 1}`);
       await t.succeed(pwKeys(ALICE.login, IP_A), 'login');
       expectRefused(await t.attempt(pwKeys(CAROL.login, IP_A), 'login', ctx()), 1, 'the ip key still holds bob');

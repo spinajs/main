@@ -1,4 +1,5 @@
-export * from './pepper.js';
+export { parseStored } from './pepper.js';
+export type { ParsedStoredHash, PepperEntry } from './pepper.js';
 export * from './hasher.js';
 export * from './policy.js';
 export * from './hibp.js';
@@ -9,5 +10,6 @@ export * from './mail/index.js';
 export * from './email-code/index.js';
 export * from './expiration.js';
 export * from './schema.js';
-export * from './legacy/index.js';
+export { legacyKind } from './legacy/index.js';
+export type { LegacyHashKind } from './legacy/index.js';
 export * from './hooks.js';

@@ -1,4 +1,4 @@
-import { Connection, DateTime as DT, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Connection, DateTime as DT, Int64, Json, Model, ModelBase, Primary } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 /** A registered WebAuthn credential; keyed by the SHA-256 of its id, which may be longer than an index allows. */
@@ -17,20 +17,19 @@ export class AuthnWebauthnCredential extends ModelBase<AuthnWebauthnCredential> 
   /** COSE key, base64url. */
   public public_key: string;
 
-  /** Postgres returns bigint as a string. */
-  public counter: number | string;
+  @Int64('number')
+  public counter: number;
 
-  /** JSON array, or null. */
-  public transports?: string | null;
+  @Json()
+  public transports: readonly string[] | null;
 
-  public aaguid?: string | null;
+  public aaguid: string | null;
 
-  public name?: string | null;
+  public name: string | null;
 
   @DT()
   public created_at: DateTime;
 
-  // Optional rather than `| null`: @DT() rejects the union, whose design type is Object.
-  @DT()
-  public last_used_at?: DateTime;
+  @DT({ nullable: true })
+  public last_used_at: DateTime | null;
 }

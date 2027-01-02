@@ -5,7 +5,6 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 
-import { expiryOf } from '../../../src/token/fields.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
@@ -26,6 +25,9 @@ const isoIn = (ms: number): string => new Date(Date.now() + ms).toISOString();
 
 /** Tomorrow's date at 24:00, which V8's Date.parse reads as the start of the day after. */
 export const endOfTomorrow = (): string => `${isoIn(DAY).slice(0, 10)}T24:00:00Z`;
+
+/** Texts the `iso-date-time` format lets through and no clock has or `new Date()` reads another way. */
+export const NOT_AN_INSTANT = ['2999-06-30T23:59:60Z', '2999-06-30 10:00:00Z', '2999-06-30t10:00:00z', '2999-06-30T10:00:00+02', '2999-06-30T10:00:00+24:00'];
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
@@ -179,15 +181,6 @@ export function tokenRoutesSuite(): void {
       expect(tokenEvents('token.create')).to.deep.eq([]);
     });
 
-    it('an expiry is an instant the calendar has: no rollover into the next day or month', () => {
-      for (const value of ['2026-02-30T00:00:00Z', '2027-02-29T00:00:00Z', '2026-11-31T00:00:00Z', '2026-10-05T24:00:00Z', '2026-10-05T23:60:00Z', '2026-10-05T23:59:60Z', '2026-10-05T10:00:00+24:00', '2026-10-05T10:00:00+05:60']) expect(expiryOf(value), value).to.eq(null);
-      expect(expiryOf('2028-02-29T23:59:59.5+02:00')?.toISOString()).to.eq('2028-02-29T21:59:59.500Z');
-      expect(expiryOf('2026-10-05T10:00Z')?.toISOString()).to.eq('2026-10-05T10:00:00.000Z');
-      expect(expiryOf('2026-10-05T10:00:00-03:30')?.toISOString()).to.eq('2026-10-05T13:30:00.000Z');
-      expect(expiryOf('2026-10-05T10:00:00.123456789Z')?.toISOString()).to.eq('2026-10-05T10:00:00.123Z');
-      expect(expiryOf('2026-10-05T10:00:00.1234567890Z')).to.eq(null);
-    });
-
     it('a malformed or over-long field answers 400 with a stable code and mints nothing', async () => {
       const u = await user();
       const c = await login(u);
@@ -224,6 +217,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       expectBadRequest(await create(c, valid({ owner: 'someone-else' })), 'invalid_field');
+      expectBadRequest(await create(c, valid({ options: {} })), 'invalid_field');
       expectFailureBody(await create(c, valid({ reauthPassword: 42 })));
       expectBadRequest(await rotate(c, 'any-id', { graceSeconds: '60' }), 'invalid_grace');
       expect(await stored(u.ref)).to.eq(0);
@@ -234,7 +228,7 @@ export function tokenRoutesSuite(): void {
       const c = await login(u);
       expectBadRequest(await create(c, valid({ roles: ['editor'] })), 'invalid_scope');
       expect(await stored(u.ref)).to.eq(0);
-      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const res = await create(c, valid({ roles: ['editor'] }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(res);
@@ -255,7 +249,7 @@ export function tokenRoutesSuite(): void {
 
     it('an agent token takes a scope and no roles, and expires within authn.token.agentMaxTtlMinutes', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [{ role: 'user', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'user', requirePassword: false }]);
       const c = await login(u);
       const scope = { agent: true, permissions: ['doc.read'], resources: [{ type: 'project', id: 'p1' }] };
       expectBadRequest(await create(c, valid({ kind: 'agent', scope, roles: ['user'] })), 'invalid_scope');
@@ -475,6 +469,18 @@ export function tokenRoutesSuite(): void {
       expect(logLines().join('\n')).to.not.include(u.password);
     });
 
+    it('a malformed uuid or a refused body costs a stale session with a wrong password no attempt', async () => {
+      const c = await login(await user());
+      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const wrong = { reauthPassword: 'Not-The-Pass-1' };
+      await later(301, async () => {
+        expectRefused(await rotate(c, 'x'.repeat(65), wrong), 404, 'token_not_found');
+        expectBadRequest(await rotate(c, Token.Uuid, { ...wrong, graceSeconds: -1 }), 'invalid_grace');
+        for (const expiresAt of NOT_AN_INSTANT) expectBadRequest(await create(c, valid({ ...wrong, expiresAt })), 'invalid_expiry');
+      });
+      expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
+    });
+
     it('a foreign, an unknown and a malformed uuid answer one 404 on both routes and change nothing', async () => {
       const alice = await user();
       const bob = await user();
@@ -499,7 +505,7 @@ export function tokenRoutesSuite(): void {
 
     it('PATCH /user/tokens/:uuid narrows roles and expiry at once, and only narrows', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [
+      await h.roles.grant(u.ref, [
         { role: 'editor', requirePassword: false },
         { role: 'viewer', requirePassword: false },
       ]);
@@ -508,6 +514,11 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(Plaintext))?.ceiling?.roles).to.have.members(['editor', 'viewer']);
 
       const shorter = isoIn(10 * MINUTE);
+      // A store may keep whole seconds only.
+      const seconds = (iso: unknown) => Math.floor(Date.parse(iso as string) / 1000);
+      const first = isoIn(20 * MINUTE);
+      const withOffset = new Date(Date.parse(first) + 330 * MINUTE).toISOString().replace('Z', '456789+05:30');
+      expect(seconds(body<{ Token: Entry }>(await patch(c, Token.Uuid, { expiresAt: withOffset })).Token.ExpiresAt), withOffset).to.eq(seconds(first));
       const res = await patch(c, Token.Uuid, { name: 'renamed', roles: ['viewer'], expiresAt: shorter });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
@@ -516,7 +527,7 @@ export function tokenRoutesSuite(): void {
       expect(updated).to.deep.include({ Uuid: Token.Uuid, Name: 'renamed', Roles: ['viewer'] });
       expect((await principalOf(Plaintext))?.ceiling?.roles, 'a cached validation sees it').to.deep.eq(['viewer']);
       expect(body<Entry[]>(await list(c)).map((e) => [e.Uuid, e.Name, e.Roles])).to.deep.eq([[Token.Uuid, 'renamed', ['viewer']]]);
-      expect(tokenEvents('token.update').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
+      expect(tokenEvents('token.update').map((e) => e.identity?.id)).to.deep.eq([u.ref.id, u.ref.id]);
 
       expectBadRequest(await patch(c, Token.Uuid, { roles: ['viewer', 'editor'] }), 'invalid_scope');
       expectBadRequest(await patch(c, Token.Uuid, { expiresAt: isoIn(2 * DAY) }), 'invalid_expiry');
@@ -526,7 +537,7 @@ export function tokenRoutesSuite(): void {
 
     it('PATCH changes the fields the body has and no other; an empty body changes nothing', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const c = await login(u);
       const { Token } = body<{ Token: Entry }>(await create(c, valid({ roles: ['editor'] })));
       expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { name: 'only a name' })).Token).to.deep.eq({ ...Token, Name: 'only a name' });
@@ -553,12 +564,14 @@ export function tokenRoutesSuite(): void {
         ['invalid_expiry', { expiresAt: 'next week' }],
         ['invalid_expiry', { expiresAt: Date.now() }],
         ['invalid_expiry', { expiresAt: '2026-02-30T00:00:00Z' }],
+        ...[...NOT_AN_INSTANT, '2999-02-29T00:00:00Z', '2999-06-30T23:60:00Z', '2999-06-30T10:00:00+05:60', '2999-06-30T10:00:00', '2999-06-30T10:00Z', '2999-06-30T10:00:00.1234567890Z'].map((expiresAt): [string, Record<string, unknown>] => ['invalid_expiry', { expiresAt }]),
         ['invalid_field', { kind: 'agent' }],
         ['invalid_field', { profile: 'admin' }],
         ['invalid_field', { scope: { agent: true } }],
         ['invalid_field', { Token: 'x' }],
         ['invalid_field', { name: 'ok', user_id: 9 }],
         ['invalid_field', { reauthPassword: 'x' }],
+        ['invalid_field', { change: {} }],
       ];
       for (const [error, payload] of rows) expectBadRequest(await patch(c, Token.Uuid, payload), error);
       expect(body<Entry[]>(await list(c))).to.deep.eq([Token]);

@@ -24,14 +24,13 @@ import { AuthnImpersonationService, FreshAuthCheck, SessionPrincipals } from '@s
 import { AuthnService, AuthnThrottle, ImpersonationGuard, MfaStep, PasswordCredentialStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { PasswordHasher } from '@spinajs/authn-local';
-import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import type { HttpPort, HttpRequest, HttpResponse, HttpRoutes } from '@spinajs/authn-testing';
 import { testHost } from '@spinajs/authz-testing';
 
 import { NO_PASSWORD, User } from '../../src/index.js';
 import { TestConfiguration } from '../common.test.js';
+import type { SessionCookies } from './authn-http-v3.js';
 import { PROBE_PATH, UsersHttpProbeController, resetProbeHits } from './AuthnProbeController.js';
 
 /**
@@ -267,18 +266,13 @@ function send(port: number, req: HttpRequest): Promise<HttpResponse> {
   });
 }
 
-function sessionCookie(): string {
-  const cfg = testHost.config();
-  return sessionCookieName(cfg.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {}, appEnvOf(cfg));
-}
-
 function handle(port: number): UsersHttpApp {
   const origin = `http://127.0.0.1:${port}`;
   return {
     origin,
     port,
     send: (req) => send(port, req),
-    httpPort: () => ({ send: (req) => send(port, req), origin, sessionCookie: sessionCookie(), socketAddress: '127.0.0.1', probePath: `/${PROBE_PATH}`, routes: ROUTES, volatileBodyFields: [] }),
+    httpPort: () => ({ send: (req) => send(port, req), origin, sessionCookie: DI.get<SessionCookies>('SessionCookies')!.name, socketAddress: '127.0.0.1', probePath: `/${PROBE_PATH}`, routes: ROUTES, volatileBodyFields: [] }),
   };
 }
 
@@ -398,11 +392,6 @@ export function registerRootRbac(): void {
   const listed = testHost.config().get<string[] | undefined>(['authz', 'models']);
   testHost.config().set(['authz', 'models'], [...(listed ?? []), 'UsersRootRbacModel']);
   rootUndo.push(() => (listed === undefined ? testHost.config().unset(['authz', 'models']) : testHost.config().set(['authz', 'models'], listed)));
-}
-
-/** The root RbacModel of registerRootRbac; undefined until the root domain builds it. */
-export function rootRbacModel(): RbacModel | undefined {
-  return rootModel;
 }
 
 async function asSystem(commands: AuthzCommand[], what: string): Promise<void> {

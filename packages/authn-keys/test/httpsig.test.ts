@@ -5,7 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { SignedRequest } from '@spinajs/authn/contracts';
 import { contentDigest, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
 import type { FakeClock, HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
-import { digestMatches, parseByteSequenceDictionary, parseSignatureInput } from '../src/httpsig/index.js';
+import { digestMatches } from '../src/httpsig/base.js';
+import { parseByteSequenceDictionary, parseSignatureInput } from '../src/httpsig/fields.js';
 import { signRaw } from '../src/jwk/index.js';
 import { keysApp } from './support/keys-app.js';
 import { HttpSignatureStrategy } from '../src/strategies/index.js';
@@ -58,6 +59,8 @@ async function world(clock?: FakeClock) {
 /** The strategy over the same keys and nonces, with other required components. */
 const withRequired = async ({ store, nonces }: KeysParts, requiredComponents: readonly string[]): Promise<HttpSignatureStrategy> => (await keysApp({ keys: { httpSignature: { requiredComponents } } }, { store, nonces })).resolve(HttpSignatureStrategy);
 
+type World = Awaited<ReturnType<typeof world>>;
+
 /** Re-signs a request whose Signature-Input text was edited, so only the edit can fail it. */
 function resign(req: SignedRequest, kp: KitKeyPair, input: string, components: readonly string[]): SignedRequest {
   const label = input.slice(0, input.indexOf('='));
@@ -89,6 +92,36 @@ describe('HttpSignatureStrategy', () => {
     assert.strictEqual((await w.strategy.verify(w.cred(withAlg(ed.kp, ed.kid, 'hmac-sha256')), w.ctx())).ok, false, 'an algorithm outside the subset');
   });
 
+  it('signs in the owner of the key through the login service, also for a GET without a body', async () => {
+    const w = await world();
+    const { kp, kid } = await w.add();
+    for (const request of [w.signed(kp, kid), w.signed(kp, kid, {}, { method: 'GET', targetUri: TARGET })]) {
+      const r = await w.p.service.authenticate(w.cred(request), w.ctx());
+      assert.ok(r.status === 'success', JSON.stringify(r));
+      assert.deepStrictEqual({ ...r.identity }, SVC);
+    }
+  });
+
+  const refused: readonly [string, (w: World, kp: KitKeyPair, kid: string) => SignedRequest][] = [
+    ['content-digest not covered', (w, kp, kid) => w.signed(kp, kid, { components: ['@method', '@target-uri'] })],
+    ['@method not covered', (w, kp, kid) => w.signed(kp, kid, { components: ['@target-uri', 'content-digest'] })],
+    ['@target-uri not covered', (w, kp, kid) => w.signed(kp, kid, { components: ['@method', 'content-digest'] })],
+    ['another body', (w, kp, kid) => ({ ...w.signed(kp, kid), body: Buffer.from('{"a":2}', 'utf8') })],
+    ['another target', (w, kp, kid) => ({ ...w.signed(kp, kid), targetUri: 'https://api.kit.test/v1/other?x=1' })],
+    ['expires more than 300 s ahead', (w, kp, kid) => w.signed(kp, kid, { expires: w.nowS() + 301 })],
+    ['no created', (w, kp, kid) => w.signed(kp, kid, { created: undefined })],
+    ['no expires', (w, kp, kid) => w.signed(kp, kid, { expires: undefined })],
+    ['no nonce', (w, kp, kid) => w.signed(kp, kid, { nonce: undefined })],
+    ['no keyid', (w, kp, kid) => w.signed(kp, kid, { keyid: null })],
+  ];
+  for (const [label, sign] of refused) {
+    it(`refuses a request: ${label}`, async () => {
+      const w = await world();
+      const { kp, kid } = await w.add();
+      assert.deepStrictEqual(await w.strategy.verify(w.cred(sign(w, kp, kid)), w.ctx()), { ok: false, reason: 'invalid_credentials' });
+    });
+  }
+
   it('acceptedAt: judges created and expires at that moment and claims no nonce, but reads the key at now', async () => {
     const w = await world();
     const { kp, kid } = await w.add();
@@ -96,7 +129,7 @@ describe('HttpSignatureStrategy', () => {
     const acceptedAt = w.clock.now();
     assert.ok((await w.strategy.verify(c, w.ctx())).ok);
 
-    w.clock.tick(400_000);
+    w.clock.advance(400_000);
     assert.strictEqual((await w.strategy.verify(c, w.ctx())).ok, false, 'past expires');
     for (let i = 0; i < 2; i++) assert.ok((await w.strategy.verify(c, w.ctx({ acceptedAt }))).ok, 'checked again');
     assert.strictEqual((await w.strategy.verify(c, w.ctx({ acceptedAt: new Date(acceptedAt.getTime() + 300_000) }))).ok, false, 'expired at acceptedAt');

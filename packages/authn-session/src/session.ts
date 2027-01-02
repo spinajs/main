@@ -107,7 +107,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
 
   /**
    * Update-only: writes Data, and for an active row the Expiration renewed from the STORED row, onto a row that
-   * still exists, is live and is stored in the caller's State (SR-07), never re-creates a deleted one; the row
+   * still exists, is live and is stored in the caller's State, never re-creates a deleted one; the row
    * keeps its own identity fields.
    */
   public touch(session: ISession, only?: string): Promise<boolean> {

@@ -1,5 +1,5 @@
 import type { KeyObject } from 'node:crypto';
-import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
 import type { PrincipalOfCall } from '../fakes/principals.js';
 import type { HttpPort, HttpRoutes } from './http.js';
 
@@ -18,9 +18,6 @@ export interface Harness {
   readonly spy?: VerifySpyPort;
   readonly mfa?: MfaPort;
   readonly mfaStorage?: MfaStoragePort;
-  readonly password?: PasswordService;
-  readonly passwordStore?: PasswordCredentialStore;
-  readonly hasher?: HasherPort;
   readonly outbox?: OutboxPort;
   readonly secrets?: SecretStore;
   readonly secretStorage?: SecretStoragePort;
@@ -36,17 +33,10 @@ export interface Harness {
   readonly impersonation?: ImpersonationPort;
   /** The ImpersonationGuard the lane uses (A09, A20). */
   readonly guard?: GuardPort;
-  /** Whatever enforces A25's target rule in the lane. */
-  readonly targetGuard?: GuardPort;
-  readonly roles?: RolesPort;
   /** A23 attribute cases. */
   readonly attributed?: AttributedPort;
   readonly principals?: PrincipalsPort;
-  readonly lifecycle?: LifecyclePort;
   readonly boot?: BootPort;
-  readonly actors?: ActorsPort;
-  readonly webauthn?: WebAuthnPort;
-  readonly registrar?: IdentityRegistrar;
   readonly http?: HttpPort;
   dispose?(): Promise<void>;
 }
@@ -65,12 +55,7 @@ export interface GuardPort {
   deny(code: 'forbidden' | 'protected_role' | 'escalation', target?: IdentityRef): Promise<void>;
 }
 
-export interface RolesPort {
-  /** The roles RoleSource gives every principal of `id`. */
-  grant(id: IdentityRef, roles: readonly { role: string; requirePassword: boolean }[]): Promise<void>;
-}
-
-/** The lane registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); FakeStrategy with a custom verify does it. */
+/** The lane registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); `FakeStrategy.attributed` does it. */
 export interface AttributedPort {
   credentials(mode: 'interactive' | 'per-request', id: IdentityRef): Promise<Credentials>;
 }
@@ -123,19 +108,11 @@ export interface MfaStoragePort {
   storedRecoveryCodes(id: IdentityRef): Promise<readonly string[]>;
 }
 
-export interface HasherPort {
-  hash(password: string): Promise<string>;
-  /** A hash under other parameters or another pepper; argon2 omitted: library defaults; pepper null: none. */
-  hashWith(password: string, opts: { argon2?: { memoryCost: number; timeCost: number; parallelism: number }; pepper?: { secret: string; version: number } | null }): Promise<string>;
-  /** Highest number of argon2 operations seen running at once since the harness was built. */
-  peakConcurrent(): number;
-}
-
 export interface OutboxPort {
   /** The raw secret of the newest mail of that purpose to that identity, or null. */
   secretFor(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'code'): Promise<string | null>;
-  /** How many mails of that purpose went to that identity; the account-exists mail holds no secret. */
-  sent(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'code' | 'account-exists'): Promise<number>;
+  /** How many mails of that purpose went to that identity. */
+  sent(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'code'): Promise<number>;
 }
 
 export interface SecretStoragePort {
@@ -175,15 +152,13 @@ export interface ExternalPort {
   credentialsFor(subject: ExternalSubject): Promise<Credentials>;
 }
 
-export type IdTokenTamper = 'none' | 'wrong-iss' | 'wrong-aud' | 'azp-mismatch' | 'wrong-nonce' | 'expired' | 'iat-future' | 'alg-none' | 'hmac-public-key' | 'at-hash-mismatch';
-
 export interface OidcPort {
   /** The :provider route segment. */
   readonly provider: string;
   /** The `provider` value the lane stores in IdentityLink rows for this provider (e.g. 'oidc:<name>'). */
   readonly linkProvider: string;
-  /** Plays the fake IdP for the authorization request at `location`: authenticates `subject`, signs the ID token with `tamper`, and returns the callback query (code, state). */
-  authorize(location: string, subject: ExternalSubject, tamper?: IdTokenTamper): Promise<Readonly<Record<string, string>>>;
+  /** Plays the fake IdP for the authorization request at `location`: authenticates `subject` and returns the callback query (code, state). */
+  authorize(location: string, subject: ExternalSubject): Promise<Readonly<Record<string, string>>>;
 }
 
 export interface ImpersonationPort {
@@ -197,11 +172,6 @@ export interface PrincipalsPort {
   calls(): readonly PrincipalOfCall[];
 }
 
-export interface LifecyclePort {
-  ban(id: IdentityRef): Promise<void>;
-  deactivate(id: IdentityRef): Promise<void>;
-}
-
 export interface BootSpec {
   readonly strategies: readonly { readonly name: string; readonly service: string; readonly instance?: AuthenticationStrategy; readonly listed: boolean }[];
 }
@@ -211,14 +181,4 @@ export type BootResult = { readonly ok: true; readonly service: AuthnService; di
 export interface BootPort {
   /** A fresh app boot: registers `instance` under `service` when given (else the lane's own class of that name) and lists `listed` ones in authn.strategies. */
   start(spec: BootSpec): Promise<BootResult>;
-}
-
-export interface ActorsPort {
-  admin(opts: { credentialsRight: boolean }): Promise<{ ref: IdentityRef; login: string; password: string }>;
-}
-
-/** The relying party the lane configured (authn.webauthn): the kit's SoftAuthenticator signs for `rpId` and `origin`, one of its origins. */
-export interface WebAuthnPort {
-  readonly rpId: string;
-  readonly origin: string;
 }

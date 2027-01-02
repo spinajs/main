@@ -62,14 +62,14 @@ Outside development and test, that factory refuses `'queue'` when `queue.routing
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.local.mail.delivery` | `string` | `'queue'` | `'queue'`, `'inline'` | How reset and invite mails are delivered. |
-| `queue.routing.AuthnMailJob` | routing option | `{ connection: 'authn-mail' }` | a connection name | Connection the job goes to. |
-| `queue.connections` (entry `authn-mail`) | connection | `BlackHoleQueueClient` | any queue client | Shipped so the app boots; it drops every job. Replace it with a real connection. |
+| `queue.routing.AuthnMailJob` | routing option | not set: the job goes to `queue.default` | `{ connection }`, a name of `queue.connections` | Connection the job goes to. |
 | `system.dirs.jobs` | `string[]` | the package's `lib/queue` | directory paths | Where a consumer finds `AuthnMailJob`. |
 
 ```ts
 // config/queue.ts in your app
 export default {
   queue: {
+    routing: { AuthnMailJob: { connection: 'authn-mail' } },
     connections: [
       { name: 'authn-mail', service: 'StompQueueClient', host: 'ws://mq.internal:61614/ws', defaultQueueChannel: '/queue/authn-mail' },
     ],
@@ -104,7 +104,7 @@ A custom dispatcher must keep the request as it is: it holds no secret, and must
 
 - **No secret waits anywhere.** The queue holds the identity and the purpose; the secret is issued when the job runs (SR-09). For the same reason the mail of [`inviteLink()`](06-reset-and-invite.md#invitelinkid-ctx--actor-mail-), whose secret exists already, skips the dispatcher and is sent in the call. `EmailService.sendDeferred()` refuses a mail with secrets for the same reason.
 - **A stale job is dropped**, not sent: past `requestedAt + ttlSeconds` its link could not be redeemed anyway.
-- **The shipped `authn-mail` connection is a black hole.** In development and test the mails vanish; set `authn.local.mail.delivery: 'inline'` there, or configure a real connection.
+- **Without a route or a default connection of your own, every queued mail is dropped.** `queue.default` of `@spinajs/queue` is a black hole. In development and test the mails vanish; set `authn.local.mail.delivery: 'inline'` there, or configure a real connection.
 - **`drain()`** of `LocalPasswordService` waits for the deferred lookups and the dispatcher. `DI.dispose()` calls it, for at most 10 seconds, so a server that stops this way sends the mails on their way. With `delivery: 'queue'` resolve `QueueService` at startup, before `PasswordService`: services are disposed in reverse order, and a queue that is first used by a mail closes before the last request reaches it. Call it yourself in tests and at the end of a command or script of your own that sends an invite or a reset: with `'inline'` a process that exits earlier loses the mail. `authn:password-expire` and `rbac:user-create` do this.
 
 ## Related

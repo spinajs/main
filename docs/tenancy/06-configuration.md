@@ -44,7 +44,7 @@ Each entry of `tenancy.tenants` becomes a `TenantRecord` through `tenantRecord`.
 | `tenancy.tenants[].state` | string | `'active'` | `'provisioning'`, `'active'`, `'suspended'`, `'deleting'`, `'deleted'` | Tenant state; only `'active'` is admitted |
 | `tenancy.tenants[].domains` | string[] | `[]` | non-empty strings | The tenant's own host names; lower-cased |
 | `tenancy.tenants[].placement` | object | none | `{ kind: 'schema', schema: string }`, both required | Where the tenant's data lives; stored, not read by this package |
-| `tenancy.tenants[].settings` | object | `{}` | any object | Free-form settings; stored, not read by this package |
+| `tenancy.tenants[].settings` | object | `{}` | any object | Free-form settings; this package reads only those at the paths of `tenancy.config.overridable` |
 
 ```ts
 tenancy: {

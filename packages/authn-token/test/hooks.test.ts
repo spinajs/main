@@ -1,36 +1,19 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import { expect } from 'chai';
-import { randomUUID } from 'node:crypto';
-import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
-import { Log, LogTarget } from '@spinajs/log';
-import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import type { AuthnContext, IdentityRef, TokenCreateOptions } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import { LogLevel } from '@spinajs/log-common';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db } from './v3/db.js';
+import { logged, useTokenApp } from './v3/app.js';
+import { DAY, addOwner, at, ctx, mint } from './v3/fixtures.js';
+import type { Minted } from './v3/fixtures.js';
 import { tokenServiceOver } from './v3/services.js';
 
-const DAY = 86_400_000;
 const CODE = 'not-today';
-const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'request' });
-const at = (ms: number): Date => new Date(Date.now() + ms);
-
-type Ok = Extract<TokenCreateResult, { ok: true }>;
-
-@NewInstance()
-@Injectable('TokenHooksRecorder')
-class RecordingTarget extends LogTarget<ICommonTargetOptions> {
-  readonly entries: ILogEntry[] = [];
-
-  public write(entry: ILogEntry): void {
-    this.entries.push(entry);
-  }
-}
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   return p.then(
@@ -47,35 +30,18 @@ describe('DbTokenService action hooks', function () {
   let events: RecordingEventListener;
   let tokens: DbTokenService;
 
-  before(async () => {
-    await bootV3Db();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  useTokenApp();
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
     hook = new ScriptedActionHook();
     events = new RecordingEventListener();
-    const hooks = await kitHooks([hook]);
-    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks });
+    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks: [hook] });
   });
 
-  async function owner(): Promise<IdentityRef> {
-    const ref = identities.add({ login: randomUUID() });
-    await insertUserRow(ref.id);
-    return ref;
-  }
-
+  const owner = (): Promise<IdentityRef> => addOwner(identities);
+  const pat = (o: IdentityRef, over?: Record<string, unknown>): Promise<Minted> => mint(tokens, o, over);
   const opts = (over: Record<string, unknown> = {}) => ({ name: 'pat', kind: 'pat', expiresAt: at(DAY), ...over }) as unknown as TokenCreateOptions;
-
-  async function pat(o: IdentityRef, over: Record<string, unknown> = {}): Promise<Ok> {
-    const r = await tokens.create(o, opts(over), ctx());
-    if (!r.ok) throw new Error(`not minted: ${JSON.stringify(r)}`);
-    return r;
-  }
 
   describe('create', () => {
     it('refused throws ActionRefused and stores no token', async () => {
@@ -140,11 +106,11 @@ describe('DbTokenService action hooks', function () {
   describe('hooks get copies', () => {
     it('a hook writing ctx.now or opts in place does not move the expiry check, and the stored record ignores output writes', async () => {
       const a = await owner();
-      hook.tamper('authn.token.create', (i) => {
-        i.ctx.now.setTime(0);
+      hook.tamper('authn.token.create', ({ ctx: given }) => {
+        (given as AuthnContext).now.setTime(0);
       });
-      hook.tamper('authn.token.create', (o) => {
-        o.token.name = 'evil';
+      hook.tamper('authn.token.create', ({ token }) => {
+        (token as { name: string }).name = 'evil';
       }, 'after');
       const t = await pat(a);
       expect(t.token.name).to.equal('pat');
@@ -156,8 +122,8 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const b = await owner();
       const t = await pat(a);
-      hook.tamper('authn.token.*', (i) => {
-        i.owner.id = b.id;
+      hook.tamper('authn.token.*', ({ owner: given }) => {
+        (given as { id: string }).id = b.id;
       });
       expect((await tokens.update(a, t.token.id, { name: 'renamed' }, ctx())).ok).to.equal(true);
       expect((await tokens.list(a))[0].name).to.equal('renamed');
@@ -170,8 +136,8 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const b = await owner();
       const t = await pat(a);
-      hook.tamper('authn.token.rotate', (i) => {
-        i.owner.id = b.id;
+      hook.tamper('authn.token.rotate', ({ owner: given }) => {
+        (given as { id: string }).id = b.id;
       });
       const r = await tokens.rotate(a, t.token.id, ctx());
       expect(r.ok).to.equal(true);
@@ -251,13 +217,9 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const t = await pat(a);
       hook.refuse('authn.token.selfRevoke', CODE);
-      const log = DI.resolve(Log, ['hooks']);
-      const recorder = log.addTarget({ name: 'Recorder', type: 'TokenHooksRecorder' }, { level: 'warn' }) as RecordingTarget;
-      const revoked = await tokens.revokeByPlaintext(t.plaintext, ctx());
-      await log.removeTarget('Recorder');
-      expect(revoked).to.equal(true);
+      expect(await tokens.revokeByPlaintext(t.plaintext, ctx())).to.equal(true);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(false);
-      expect(recorder.entries.length, 'the refusal is logged').to.be.greaterThan(0);
+      expect(logged(LogLevel.Warn), 'the refusal is logged').to.not.be.empty;
       expect(hook.callsOf('authn.token.selfRevoke').map((c) => c.phase)).to.deep.equal(['before', 'after']);
       expect(JSON.stringify(hook.calls)).to.not.contain(t.plaintext);
     });

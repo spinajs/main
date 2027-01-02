@@ -13,7 +13,7 @@ export class AuthnWebauthnChallenge extends ModelBase<AuthnWebauthnChallenge> {
   public purpose: string;
 
   /** `<type>:<id>`, or null for a login challenge. */
-  public identity?: string | null;
+  public identity: string | null;
 
   @DT()
   public expires_at: DateTime;

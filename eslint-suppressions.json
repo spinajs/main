@@ -4,18 +4,8 @@
       "count": 1
     }
   },
-  "packages/authn-http/src/v3/responses.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/authn-http/test/v3-app/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/behaviour/n8b-harness.ts": {
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -58,11 +48,6 @@
   },
   "packages/authn-http/test/v3/check-config-cli.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3/di-name-clash.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -169,11 +154,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/src/policy.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-local/src/service.ts": {
     "complexity": {
       "count": 1
@@ -190,11 +170,6 @@
     },
     "promise/param-names": {
       "count": 1
-    }
-  },
-  "packages/authn-local/test/kit-harness.ts": {
-    "@typescript-eslint/no-unsafe-function-type": {
-      "count": 3
     }
   },
   "packages/authn-local/test/reset.test.ts": {
@@ -244,14 +219,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/src/options/options.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/src/provider.ts": {
     "complexity": {
       "count": 1
@@ -273,36 +240,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/acceptance.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
-    }
-  },
-  "packages/authn-oidc/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
-    }
-  },
-  "packages/authn-oidc/test/config.test.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/test/contracts.test.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -313,42 +250,9 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/late-schema.test.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
-  "packages/authn-oidc/test/support/harness.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    }
-  },
-  "packages/authn-oidc/test/support/recording-log.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
-  "packages/authn-oidc/test/support/world.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authn-oidc/test/token.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-orm/src/mfa/db-mfa-store.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 2
-    }
-  },
-  "packages/authn-orm/test/boot-defaults.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authn-orm/test/mfa-enrolments.test.ts": {
@@ -369,27 +273,12 @@
       "count": 1
     }
   },
-  "packages/authn-session/src/session-codec.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 2
-    }
-  },
   "packages/authn-session/test/contracts.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 2
-    }
-  },
-  "packages/authn-session/test/issuer-hardening.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
-  "packages/authn-session/test/session-cookie.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "packages/authn-session/test/support.ts": {
+  "packages/authn-session/test/issuer-hardening.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -410,11 +299,6 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "packages/authn-testing/src/behaviour/A25-credential-admin.spec.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authn-testing/src/behaviour/runner.ts": {
@@ -448,15 +332,7 @@
       "count": 2
     }
   },
-  "packages/authn-testing/test/conformance-strategy.test.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/authn-testing/test/mutation.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "promise/param-names": {
       "count": 1
     }
@@ -471,35 +347,17 @@
   },
   "packages/authn-testing/test/runner.test.ts": {
     "@typescript-eslint/only-throw-error": {
-      "count": 2
-    }
-  },
-  "packages/authn-token/test/v3/cli.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 8
-    }
-  },
-  "packages/authn-token/test/v3/config-schema.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
-  "packages/authn-token/test/v3/conformance.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
   "packages/authn-token/test/v3/jwt-strategy.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
   "packages/authn-token/test/v3/k5-throttle.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/authn-token/test/v3/services.ts": {
@@ -509,7 +367,7 @@
   },
   "packages/authn-token/test/v3/token-strategy.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/authn-totp/src/store/memory.ts": {
@@ -7416,7 +7274,7 @@
   },
   "packages/users/test/acceptance.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/users/test/access-response.test.ts": {

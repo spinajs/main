@@ -2,12 +2,12 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration, mergeConfig } from '@spinajs/configuration';
 import { createTestApp } from '@spinajs/testing';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { BootPort, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
 
 import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionPrincipals } from '../../src/index.js';
-import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
+import type { ExternalSubject, IdentityRef } from '../../src/index.js';
 import { useTestLog } from '../audit/test-log.js';
 
 /** Config keys the harness applies; any other key makes the factory throw UnsupportedConfig. */
@@ -160,30 +160,13 @@ export function bind(child: IContainer, base: Class<unknown>, name: string, valu
   child.register(factory).as(base);
 }
 
-const attributedId = (c: Credentials): IdentityRef | undefined => (c as unknown as { id?: IdentityRef }).id;
-
-const attributedStrategy = (name: string, kind: string, interactive: boolean): FakeStrategy =>
-  new FakeStrategy({
-    name,
-    kinds: [kind],
-    interactive,
-    keys: (c, ctx) => [
-      { kind: 'account', value: `attr:${attributedId(c)?.id}` },
-      { kind: 'account-ip', value: `attr:${attributedId(c)?.id}|${ctx.ip ?? ''}` },
-    ],
-    verify: (c) => {
-      const id = attributedId(c);
-      return id ? { ok: true, identity: id, method: 'kit', attributes: KIT_ATTRIBUTES } : { ok: false, reason: 'invalid_credentials' };
-    },
-  });
-
 function kitStrategies(identities: FakeIdentityStore, passwords: MemoryPasswordCredentialStore, tokens: Map<string, IdentityRef>, subjects: Map<string, ExternalSubject>): StrategySpec[] {
   return [
     { name: 'local', service: 'KitPasswordStrategy', instance: FakeStrategy.password({ identities, passwords }), listed: true },
     { name: 'token', service: 'KitBearerStrategy', instance: FakeStrategy.bearer({ tokens }), listed: true },
     { name: 'fake-idp', service: 'KitExternalStrategy', instance: FakeStrategy.external({ provider: 'kit-idp', subjects }), listed: true },
-    { name: 'kit-attributed-login', service: 'KitAttributedLogin', instance: attributedStrategy('kit-attributed-login', 'kit-attributed-login', true), listed: true },
-    { name: 'kit-attributed-request', service: 'KitAttributedRequest', instance: attributedStrategy('kit-attributed-request', 'kit-attributed-request', false), listed: true },
+    { name: 'kit-attributed-login', service: 'KitAttributedLogin', instance: FakeStrategy.attributed('kit-attributed-login', true), listed: true },
+    { name: 'kit-attributed-request', service: 'KitAttributedRequest', instance: FakeStrategy.attributed('kit-attributed-request', false), listed: true },
   ];
 }
 
@@ -278,7 +261,6 @@ export function coreHarnessOf(parts: CoreParts): Harness {
     listeners: [parts.events, parts.second],
     spy: spyOf(parts.strategies),
     mfa: { step: parts.step, enrol: async (id) => parts.step.enrol(id), code: async (id) => parts.step.nextCode(id) },
-    passwordStore: parts.passwords,
     links: parts.links,
     accountLinks: {
       link: async (session, external, ctx) => (await parts.child.resolve(AccountLinkService)).link(session, external, ctx),

@@ -196,14 +196,30 @@ export interface IAutoinjectServiceOptions {
 
 const q = (v: unknown): string => JSON.stringify(v) ?? String(v);
 
+const choiceOf = (registered: readonly string[]): string => (registered.length === 0 ? '(registered: none)' : `(registered: ${registered.map(q).join(', ')}); set its service to one of these`);
+
+async function resolveEntry<T>(container: IContainer, type: Class<T>, service: string, entry: object, path: string): Promise<T> {
+  const listed = [...container.Registry.getTypesChain(type)].reverse().find((e) => e.type.name === service)?.type;
+  if (listed && !isFactory(listed)) {
+    const built = container.getImplementation(listed) ?? listed;
+    const check = optionsCheckOf(built);
+    if (check) return (await container.resolve(listed, [check(built, entry, path)])) as T;
+  }
+  return container.resolveNamed(type, service);
+}
+
 /**
  * Resolves the services named by the list at `path` in `container`: the entries,
  * each `{ [keyBy], service }`, in list order. An unset path gives an empty Map.
+ *
+ * A class with an `@OptionsSchema` is built with its entry, checked, coerced and defaulted, as constructor argument, so
+ * a `@NewInstance()` class can serve several entries. Any other class and a factory get nothing of the entry.
  *
  * Not for classes the Configuration itself resolves (sources, protocols): it awaits that Configuration.
  *
  * @throws ServiceNotFound when no registration of `type` is named as an entry's service
  * @throws InvalidOption when the value is not a list, a key is listed twice, or an instance's key differs from its entry's
+ * @throws InvalidConfiguration when an options schema refuses an entry
  */
 export async function resolveNamedServices<T>(container: IContainer, path: string, type: Class<T>, options: IAutoinjectServiceOptions): Promise<Map<string, T>> {
   const cfg = await resolveOwnConfiguration(container);
@@ -219,7 +235,7 @@ export async function resolveNamedServices<T>(container: IContainer, path: strin
 
   const registered = container.getRegisteredNames(type);
   const services = new Map<string, T>();
-  for (const entry of entries as Record<string, unknown>[]) {
+  for (const [index, entry] of (entries as Record<string, unknown>[]).entries()) {
     const key = entry?.[keyBy];
     const service = entry?.service;
     if (typeof key !== 'string' || typeof service !== 'string') {
@@ -230,10 +246,10 @@ export async function resolveNamedServices<T>(container: IContainer, path: strin
     }
 
     if (!registered.includes(service)) {
-      throw new ServiceNotFound(`${path} entry ${q(key)}: no ${type.name} is registered as service ${q(service)} (registered: ${registered.map(q).join(', ') || 'none'})`);
+      throw new ServiceNotFound(`${path} entry ${q(key)}: no ${type.name} is registered as service ${q(service)} ${choiceOf(registered)}`);
     }
 
-    const instance = await container.resolveNamed(type, service);
+    const instance = await resolveEntry(container, type, service, entry, `${path}.${index}`);
     const own = (instance as Record<string, unknown> | null)?.[keyBy];
     if (own !== key) {
       const has = typeof own === 'string' ? `${keyBy} ${q(own)}` : `no ${keyBy}`;

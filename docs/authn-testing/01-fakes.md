@@ -27,7 +27,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `MemoryTokenService` | `TokenService` | Tokens in memory with rotation and narrowing; takes its time from `ctx.now`; no owner status or role checks | none |
 | `FakeMfaStep` | `MfaStep` | Six-digit codes, each accepted once; optional recovery codes | `verifyCalls` |
 | `EnrolledMfaPolicy` | `MfaPolicy` | Requires every configured step the identity is enrolled in | none |
-| `FakeStrategy` | `AuthenticationStrategy` | A strategy from two functions, plus `password`, `bearer` and `external` presets | `verifyCalls`, `keyCalls` |
+| `FakeStrategy` | `AuthenticationStrategy` | A strategy from two functions, plus `password`, `bearer`, `external` and `attributed` presets | `verifyCalls`, `keyCalls` |
 | `RecordingThrottle` | `AuthnThrottle` | Allows everything except the refusals you script | `attempts`, `succeeds` |
 | `FakeBackoffThrottle` | `AuthnThrottle` | Per-key exponential backoff, never a lock, with an atomic `peek` | protected `rows` |
 | `RecordingEventListener` | `AuthnEventListener` | Keeps every published event, frozen | `all()`, `ofType()`, `clear()` |
@@ -40,11 +40,13 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 
 ### `FakeClock`
 
+Extends `ManualClock` of `@spinajs/util` and adds the faked `Date` and `ctx()`.
+
 | Member | Effect |
 | --- | --- |
 | `new FakeClock(start?)` | Starts at `start`, or at the current time truncated to whole seconds |
 | `now()` | The clock's time as a new `Date` |
-| `tick(ms)` | Moves forward by `ms`; throws for a negative or `NaN` value |
+| `advance(ms)` | Moves forward by `ms` |
 | `set(at)` | Jumps to `at` |
 | `install()` / `uninstall()` | Fakes the global `Date` through `@sinonjs/fake-timers`; `installed` tells whether it is on |
 | `ctx(over?)` | An `AuthnContext`: `now` from the clock, `ip` `'192.0.2.10'`, `userAgent` `'authn-testing'`, `purpose` `'login'`, then `over` |
@@ -101,13 +103,14 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 
 ### `FakeStrategy`
 
-`new FakeStrategy({ name, kinds, interactive, verify, keys, linking? })` builds a strategy from a `verify` and a `keys` function. Three presets cover the common cases:
+`new FakeStrategy({ name, kinds, interactive, verify, keys, linking? })` builds a strategy from a `verify` and a `keys` function. Four presets cover the common cases:
 
 | Preset | Kind | Interactive | Verifies | Throttle keys |
 | --- | --- | --- | --- | --- |
 | `FakeStrategy.password({ identities, passwords, name? })` | `password` | yes | Login and password against the two fakes; name `'local'` | `account` (lower-cased login), `account-ip` |
 | `FakeStrategy.bearer({ tokens, name?, attributes? })` | `bearer` | no | The token as a key of the `tokens` map; name `'token'` | `account` and `account-ip` from a hash prefix of the token, never the token |
 | `FakeStrategy.external({ provider, subjects, name?, linking? })` | `external` | yes | `payload.subject` against the `subjects` map; answers an `external` subject; name `'fake-idp'` | `account` `<provider>:<subject>` |
+| `FakeStrategy.attributed(kind, interactive)` | `kind` | as given | Nothing: answers the identity in `id` of the credentials, with `KIT_ATTRIBUTES`; name `kind`. For the `attributed` port of a harness | `account` `attr:<id>`, `account-ip` |
 
 An unexpected kind answers `unsupported_credentials`; a wrong secret answers `invalid_credentials`. `linkingFor()` answers the `linking` switches; `external` turns both on unless you pass `linking`.
 
@@ -185,16 +188,16 @@ Swap the fakes per test by making the factory answer with the current instance, 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the session issuer reads Date.now(), so ticking a clock that is not installed changes nothing
+// Don't: the session issuer reads Date.now(), so advancing a clock that is not installed changes nothing
 const clock = new FakeClock();
-clock.tick(31 * 60_000);
+clock.advance(31 * 60_000);
 assert.equal(await sessions.restore(session.id), null); // fails: the session is still live
 
 // Do
 const clock = new FakeClock();
 clock.install();
 try {
-  clock.tick(31 * 60_000);
+  clock.advance(31 * 60_000);
   assert.equal(await sessions.restore(session.id), null);
 } finally {
   clock.uninstall();
@@ -220,10 +223,10 @@ describe('session timeout', () => {
       const facts: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: clock.now() };
       const session = await sessions.issue({ type: 'user', id: 'u-1' }, facts);
 
-      clock.tick(29 * 60_000);
+      clock.advance(29 * 60_000);
       assert.ok(await sessions.restore(session.id), 'still live, and the restore extends it');
 
-      clock.tick(31 * 60_000);
+      clock.advance(31 * 60_000);
       assert.equal(await sessions.restore(session.id), null);
     } finally {
       clock.uninstall();

@@ -1,21 +1,19 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthenticationResult, Session } from '@spinajs/authn/contracts';
+import { AuthnService } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, CurrentSession, PendingSession, RequestContext } from '../../args/authn.js';
 import { AuthnMfaChallengeBody, AuthnMfaCodeBody, AuthnMfaStepUpBody, AuthnMfaVerifyBody } from '../../dto/mfa.js';
-import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
 import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
-import type { AuthnClientContext } from '../client.js';
-import { AcceptedResponse, NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf, pendingSteps, secondSteps, startedPrincipal } from '../routes.js';
+import { LoginAnswers, secondSteps } from '../login-answers.js';
+import { AcceptedResponse, NO_STORE, authnFailureResponse } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
@@ -37,11 +35,14 @@ const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Head
  */
 @BasePath('auth')
 export class AuthnMfaController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
+
+  @LazyInject(AuthnService)
+  protected Authn!: Promise<AuthnService>;
 
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
@@ -58,8 +59,8 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
   @Policy(PendingSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async verify(@Body({ required: true }) body: AuthnMfaVerifyBody, @ClientContext() client: AuthnClientContext) {
-    return this.complete(client, body.code, false, body.step);
+  public async verify(@Body({ required: true }) body: AuthnMfaVerifyBody, @PendingSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
+    return this.complete(session, ctx, body.code, false, body.step);
   }
 
   /**
@@ -74,8 +75,8 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
   @Policy(PendingSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async recovery(@Body({ required: true }) body: AuthnMfaCodeBody, @ClientContext() client: AuthnClientContext) {
-    return this.complete(client, body.code, true);
+  public async recovery(@Body({ required: true }) body: AuthnMfaCodeBody, @PendingSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
+    return this.complete(session, ctx, body.code, true);
   }
 
   /**
@@ -91,16 +92,12 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaStepUp', { answer: throttledLogin })
   @Policy(ActiveSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async stepUp(@Body({ required: true }) body: AuthnMfaStepUpBody, @ClientContext() client: AuthnClientContext) {
-    const session = client.session;
-    if (!session) throw unauthenticated('this route needs a session');
-    if (session.handle.state !== 'active') throw refused('mfa_pending', 'complete the pending second factor instead');
-
+  public async stepUp(@Body({ required: true }) body: AuthnMfaStepUpBody, @ActiveSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
     const step = body.step ?? (await this.enrolledSteps(session))[0];
     if (step === undefined) return authnFailureResponse();
 
-    const authn = await this.Container.resolve(AuthnService);
-    return this.answer(authn, await authn.stepUp(session.handle, step, body.code, contextOf(client, 'login', session.handle)), false);
+    const authn = await this.Authn;
+    return this.answer(authn, await authn.stepUp(session.handle, step, body.code, ctx), false);
   }
 
   /**
@@ -118,16 +115,14 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
   @Policy(OwnSessionOnly)
   @OnInvalidInput(accepted)
-  public async challenge(@Body() body: AuthnMfaChallengeBody, @ClientContext() client: AuthnClientContext) {
-    const session = client.session;
-    if (!session) throw unauthenticated('this route needs a session');
-    const steps = session.handle.state === 'pending' ? await pendingSteps(this.Container, session, this.MfaPolicyService) : await this.enrolledSteps(session);
+  public async challenge(@Body() body: AuthnMfaChallengeBody, @CurrentSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
+    const steps = session.handle.state === 'pending' ? await this.Answers.pendingSteps(session) : await this.enrolledSteps(session);
     const asked = (body as AuthnMfaChallengeBody | null)?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
-    const step = name === undefined ? undefined : (await (await mfaPolicyOf(this.Container, this.MfaPolicyService)).steps()).get(name);
+    const step = name === undefined ? undefined : (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).get(name);
     if (typeof step?.challenge === 'function') {
       try {
-        await step.challenge(session.identity, contextOf(client, 'login', session.handle));
+        await step.challenge(session.identity, ctx);
       } catch (err) {
         // The name only: an error can carry the address or the code.
         this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'An MFA challenge failed: ${errorName}');
@@ -136,33 +131,23 @@ export class AuthnMfaController extends BaseController {
     return accepted();
   }
 
-  protected pendingSession(client: AuthnClientContext) {
-    const session = client.session;
-    if (!session) throw unauthenticated('this route needs a pending session');
-    if (session.handle.state !== 'pending') throw refused('mfa_not_pending', 'this session needs no second factor');
-    return session;
-  }
-
   /** The step: `asked` when it is pending, else the first pending one; RECOVERY_STEP for a recovery code. */
-  protected async complete(client: AuthnClientContext, code: string, recovery: boolean, asked?: string) {
-    const session = this.pendingSession(client);
-
+  protected async complete(session: Session, ctx: AuthnContext, code: string, recovery: boolean, asked?: string) {
     let step = RECOVERY_STEP;
     if (!recovery) {
-      const steps = await pendingSteps(this.Container, session, this.MfaPolicyService);
+      const steps = await this.Answers.pendingSteps(session);
       const chosen = asked !== undefined && steps.includes(asked) ? asked : steps[0];
       if (chosen === undefined) return authnFailureResponse();
       step = chosen;
     }
 
-    // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
-    const authn = await this.Container.resolve(AuthnService);
-    return this.answer(authn, await authn.completeMfa(session.handle, step, code, contextOf(client, 'login', session.handle)), true);
+    const authn = await this.Authn;
+    return this.answer(authn, await authn.completeMfa(session.handle, step, code, ctx), true);
   }
 
   /** The steps an active session can step up with. */
   protected async enrolledSteps(session: Session): Promise<string[]> {
-    const policy = await mfaPolicyOf(this.Container, this.MfaPolicyService);
+    const policy = await mfaPolicyOf(this._container, this.MfaPolicyService);
     const names: string[] = [];
     for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) names.push(s.name);
     return secondSteps(session, names);
@@ -172,7 +157,7 @@ export class AuthnMfaController extends BaseController {
   protected async answer(authn: AuthnService, result: AuthenticationResult, started: boolean) {
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
     if (result.status !== 'success' || !result.session) return authnFailureResponse();
-    const principal = started ? await startedPrincipal(this.Container, this.Sessions, result.session, await authn.principalOf(result)) : await authn.principalOf(result);
-    return new Ok(await answerFor(this.Container, 'mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+    const principal = started ? await this.Answers.startedPrincipal(result.session, await authn.principalOf(result)) : await authn.principalOf(result);
+    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
   }
 }

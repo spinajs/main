@@ -1,10 +1,13 @@
 import { InvalidArgument } from '@spinajs/exceptions';
+import { deepFreeze, trimChar } from '@spinajs/util';
 import type { OidcClaimsMapping, OidcEndpoints, OidcPreset, OidcPresetId, OidcProviderSource } from './contracts.js';
-import { deepFreeze } from './support.js';
 
 const OIDC_SCOPES = ['openid', 'email', 'profile'];
 
 export const DEFAULT_CLAIMS: OidcClaimsMapping = deepFreeze({ subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: 'groups' });
+
+/** What a provider configured by its `issuer` alone starts from. */
+export const GENERIC_PRESET: Omit<OidcPreset, 'id'> = deepFreeze({ idToken: true, scopes: OIDC_SCOPES, claims: DEFAULT_CLAIMS, tokenEndpointAuth: 'client_secret_basic' });
 
 const GITHUB_HOST = 'github.com';
 
@@ -74,13 +77,6 @@ function githubEndpoints(host: string): OidcEndpoints {
 
 const fill = (template: string, values: Readonly<Record<string, string>>): string => template.replace(/\{(\w+)\}/g, (_, k: string) => values[k]);
 
-// A loop, not /\/+$/: that regex backtracks quadratically on a long run of slashes followed by another character.
-function trimTrailingSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s[end - 1] === '/') end--;
-  return s.slice(0, end);
-}
-
 /** The issuer a source resolves to; throws for GitHub, whose preset uses fixed endpoints and no discovery. Inputs are assumed checked by the config reader. */
 export function resolveIssuer(source: OidcProviderSource): string {
   switch (source.preset) {
@@ -91,7 +87,7 @@ export function resolveIssuer(source: OidcProviderSource): string {
     case 'entra':
       return fill(OIDC_PRESETS.entra.issuer!, { tenant: source.tenant.toLowerCase() });
     case 'keycloak':
-      return fill(OIDC_PRESETS.keycloak.issuer!, { baseUrl: trimTrailingSlashes(source.baseUrl), realm: source.realm });
+      return fill(OIDC_PRESETS.keycloak.issuer!, { baseUrl: trimChar(source.baseUrl, '/'), realm: source.realm });
     case 'auth0':
       return fill(OIDC_PRESETS.auth0.issuer!, { domain: source.domain });
     case 'okta':

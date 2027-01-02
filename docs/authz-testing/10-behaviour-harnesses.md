@@ -85,7 +85,7 @@ Inside `hostHarness`, write config only through `host.setConfig(path, value)`: t
 - Return the very `KitWorld` as `session.kit` and run its models, not copies: `calls` steps and scripted `do` steps read those instances.
 - `session.authz` needs `check`, `checkMany` and `explain`; other methods only when a step calls them.
 - A lane with its own query side (`list`, `sql`) implements `session.list(principal, permission, type)` returning the ids of the world rows the residual selects.
-- A harness for both this kit and `@spinajs/authn-testing` adapts authn's `FakeClock`: `{ now: () => c.now(), advance: (ms) => c.tick(ms) }`.
+- A harness for both this kit and `@spinajs/authn-testing` gives authn's `FakeClock` as the kit's `BehaviourClock`; no adapter is needed.
 
 ## Best practices
 

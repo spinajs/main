@@ -28,9 +28,9 @@ const DAY = 86_400_000;
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
-const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): HttpRequest => ({ ...ADMIN_ROUTES[route]!(target), ...(payload !== undefined ? { body: payload } : {}) });
+const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): HttpRequest => ({ ...ADMIN_ROUTES[route](target), ...(payload !== undefined ? { body: payload } : {}) });
 
-const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]!({ type: 'user', id }).path;
+const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]({ type: 'user', id }).path;
 
 /** The four routes in the shared app, which registers no CredentialAdminRule. */
 export function credentialAdminOffSuite(): void {
@@ -41,7 +41,7 @@ export function credentialAdminOffSuite(): void {
     const session = await loggedIn(await seedUser());
     for (const c of [anonymous, session]) {
       for (const route of ROUTE_NAMES) {
-        const { method, path } = ADMIN_ROUTES[route]!(target);
+        const { method, path } = ADMIN_ROUTES[route](target);
         const res = await c.send({ method, path, body: {} });
         expectNoRoute(res);
       }
@@ -53,7 +53,7 @@ export function credentialAdminOffSuite(): void {
     const session = await loggedIn(u);
     const mark = { attempts: throttle.attempts.length, events: events.all().length };
     for (const route of ROUTE_NAMES) {
-      const { method, path } = ADMIN_ROUTES[route]!(target);
+      const { method, path } = ADMIN_ROUTES[route](target);
       expect((await session.send({ method, path, body: { reauthPassword: u.password } })).status).to.eq(404);
     }
     expect(throttle.attempts.slice(mark.attempts)).to.deep.eq([]);
@@ -68,7 +68,7 @@ export function credentialAdminRoutesSuite(): void {
   let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A25', facet: 'A25/http', caseName: 'lane', clock: new FakeClock(), config });
+    h = await n8bHarness({ rule: 'A13', facet: 'A13/http', caseName: 'credential admin', clock: new FakeClock(), config });
     clearLog();
   };
 
@@ -92,7 +92,7 @@ export function credentialAdminRoutesSuite(): void {
 
   /** An admin with or without users:credentials, signed in now. */
   const admin = async (credentialsRight = true) => {
-    const a = await h.actors!.admin({ credentialsRight });
+    const a = await h.admin({ credentialsRight });
     return { ...a, c: await login(a) };
   };
 
@@ -138,7 +138,7 @@ export function credentialAdminRoutesSuite(): void {
   describe('allowed calls', () => {
     beforeEach(async () => {
       await open();
-      await h.targetGuard!.allowAll();
+      await h.targetGuard.allowAll();
     });
 
     it('a password reset leaves the old password unusable, ends every session of the target (its impersonations included) and every token, and mails the owner a reset', async () => {
@@ -172,7 +172,7 @@ export function credentialAdminRoutesSuite(): void {
 
       const secret = await h.outbox!.secretFor(bob.ref, 'reset');
       expect(secret, 'the owner got a reset mail').to.be.a('string');
-      const seen = [JSON.stringify(a.c.answers.map((r) => [r.body, r.headers, r.setCookie])), logLines().join('\n'), JSON.stringify(h.recorded), JSON.stringify(h.events!.all())].join('\n');
+      const seen = [JSON.stringify(a.c.answers.map((r) => [r.body, r.headers, r.setCookie])), logLines().join('\n'), JSON.stringify(h.recorded)].join('\n');
       expect(seen).to.not.include(secret!);
       // The owner's way back in.
       const next = 'Admin-Lane-Next-1';
@@ -208,7 +208,7 @@ export function credentialAdminRoutesSuite(): void {
       const a = await admin();
       for (const route of ROUTE_NAMES) expectRefused(await a.c.send(request(route, bob.ref, { reason: 'x' })), 400, 'invalid_field');
       expectFailureBody(await a.c.send(request('adminPasswordReset', bob.ref, { reauthPassword: 42 })));
-      const both = await a.c.send({ ...ADMIN_ROUTES.adminPasswordReset!({ type: 'user', id: 'not-a-uuid' }), path: pathOf('adminPasswordReset', 'not-a-uuid'), body: { sendReset: 'yes' } });
+      const both = await a.c.send({ ...ADMIN_ROUTES.adminPasswordReset({ type: 'user', id: 'not-a-uuid' }), path: pathOf('adminPasswordReset', 'not-a-uuid'), body: { sendReset: 'yes' } });
       expectRefused(both, 404, 'not_found');
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
@@ -290,12 +290,26 @@ export function credentialAdminRoutesSuite(): void {
       const a = await admin();
       for (const id of ['not-a-uuid', `${randomUUID()}x`, 'x'.repeat(65), ' ', randomUUID().toUpperCase()]) {
         for (const route of ROUTE_NAMES) {
-          const res = await a.c.send({ ...ADMIN_ROUTES[route]!({ type: 'user', id }), path: pathOf(route, id) });
+          const res = await a.c.send({ ...ADMIN_ROUTES[route]({ type: 'user', id }), path: pathOf(route, id) });
           expectRefused(res, 404, 'not_found');
           expect(res.headers['cache-control'], `${route} ${id}`).to.eq('no-store');
         }
       }
       expect(h.adminChecks).to.deep.eq([]);
+    });
+
+    it('a malformed uuid, a refused body or the MFA reset while TOTP is off costs a stale admin with a wrong password no attempt', async () => {
+      const a = await admin();
+      const wrong = { reauthPassword: 'Not-The-Pass-1' };
+      await later(301, async () => {
+        for (const route of ROUTE_NAMES) {
+          expectRefused(await a.c.send({ ...request(route, { type: 'user', id: 'x' }, wrong), path: pathOf(route, 'not-a-uuid') }), 404, 'not_found');
+          expectRefused(await a.c.send(request(route, a.ref, { ...wrong, unknown: 1 })), 400, 'invalid_field');
+        }
+        config().set('authn.mfa.encryptionKey', undefined);
+        expectNoRoute(await a.c.send(request('adminMfaReset', a.ref, wrong)));
+      });
+      expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
     });
 
     it('the four routes are mounted once', async () => {
@@ -312,7 +326,7 @@ export function credentialAdminRoutesSuite(): void {
     beforeEach(() => open({ authn: { local: { reset: { revokeTokens: false } } } }));
 
     it('a password reset keeps the tokens and still ends the sessions', async () => {
-      await h.targetGuard!.allowAll();
+      await h.targetGuard.allowAll();
       const bob = await user();
       const bobs = await login(bob);
       const token = await mint(bob.ref);
@@ -328,7 +342,7 @@ export function credentialAdminRoutesSuite(): void {
 
     it("SR-10 lower admin cannot reset a higher admin's password", async () => {
       const higher = await armed();
-      await h.targetGuard!.deny('escalation', higher.ref);
+      await h.targetGuard.deny('escalation', higher.ref);
       const lower = await admin();
       const res = await lower.c.send(request('adminPasswordReset', higher.ref));
       expectRefused(res, 403, 'escalation');
@@ -340,11 +354,11 @@ export function credentialAdminRoutesSuite(): void {
       it(`a guard answer of ${code} refuses every route with ${code === 'not_found' ? '404' : '403'} ${code} and no-store`, async () => {
         const bob = await armed();
         const a = await admin(code !== 'forbidden');
-        if (code === 'protected_role' || code === 'escalation') await h.targetGuard!.deny(code, bob.ref);
-        // The kit's target guard has no not_found: an id the guard does not know stands in for it.
+        if (code === 'protected_role' || code === 'escalation') await h.targetGuard.deny(code, bob.ref);
+        // The target guard has no not_found: an id the guard does not know stands in for it.
         const target = code === 'not_found' ? { type: 'user', id: randomUUID() } : bob.ref;
         if (code === 'not_found') {
-          const guard = h.targetGuard! as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
+          const guard = h.targetGuard as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
           const allowed = guard.allowed.bind(guard);
           guard.allowed = async (actor, t) => ((t as IdentityRef).id === target.id ? { ok: false, code: 'not_found' } : allowed(actor, t));
         }
@@ -361,7 +375,7 @@ export function credentialAdminRoutesSuite(): void {
     it('a caller without the right gets 403 forbidden, not 404, for an id the guard does not know', async () => {
       const a = await admin(false);
       const unknown = { type: 'user', id: randomUUID() };
-      const guard = h.targetGuard! as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
+      const guard = h.targetGuard as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
       guard.allowed = async () => ({ ok: false, code: 'not_found' });
       for (const route of ROUTE_NAMES) {
         const res = await a.c.send(request(route, unknown));
@@ -374,7 +388,7 @@ export function credentialAdminRoutesSuite(): void {
     it('a malformed guard answer refuses every route with 403 forbidden and changes nothing', async () => {
       const bob = await armed();
       const a = await admin();
-      const guard = h.targetGuard! as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
+      const guard = h.targetGuard as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
       for (const verdict of [undefined, null, { ok: 1 }, { ok: 'false' }, { ok: false }, { ok: false, code: 'toString' }]) {
         guard.allowed = async () => verdict;
         for (const route of ROUTE_NAMES) {
@@ -390,7 +404,7 @@ export function credentialAdminRoutesSuite(): void {
   describe('fresh authentication (A13)', () => {
     beforeEach(async () => {
       await open();
-      await h.targetGuard!.allowAll();
+      await h.targetGuard.allowAll();
     });
 
     it('a stale admin session without reauthPassword gets 403 fresh_auth_required on every route; the guard is not asked', async () => {
@@ -411,7 +425,7 @@ export function credentialAdminRoutesSuite(): void {
         expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
       });
       expect(h.adminChecks).to.deep.eq([]);
-      const reauth = h.events!.all().filter((e) => e.type === 'reauth');
+      const reauth = h.recorded.filter((e) => e.type === 'reauth');
       expect(reauth.filter((e) => e.outcome === 'success')).to.deep.eq([]);
       expect(reauth.map((e) => e.reason)).to.include('password_too_long');
       await bob.untouched();
@@ -420,13 +434,13 @@ export function credentialAdminRoutesSuite(): void {
     it('a throttled re-authentication answers the login failure body without Retry-After, also to the right password, and changes nothing', async () => {
       const bob = await armed();
       const a = await admin();
-      const blocks = () => h.events!.all().filter((e) => e.type === 'throttle.block').length;
+      const blocks = () => h.recorded.filter((e) => e.type === 'throttle.block').length;
       await later(331, async () => {
         for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
         expect(blocks(), 'the reauth throttle blocked').to.eq(1);
         for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: a.password })));
       });
-      expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
+      expect(h.recorded.filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
@@ -441,12 +455,7 @@ export function credentialAdminRoutesSuite(): void {
         expectRefused(await a.c.send(request('adminSessionsRevoke', bob.ref)), 403, 'fresh_auth_required');
       });
       expect(await principalId(bobs)).to.eq(null);
-      expect(
-        h
-          .events!.all()
-          .filter((e) => e.type === 'reauth')
-          .map((e) => e.outcome),
-      ).to.deep.eq(['success']);
+      expect(h.recorded.filter((e) => e.type === 'reauth').map((e) => e.outcome)).to.deep.eq(['success']);
       expect(logLines().join('\n')).to.not.include(a.password);
     });
   });
@@ -454,14 +463,14 @@ export function credentialAdminRoutesSuite(): void {
   describe('callers that may not administer credentials', () => {
     beforeEach(async () => {
       await open();
-      await h.targetGuard!.allowAll();
+      await h.targetGuard.allowAll();
     });
 
     it('anonymous callers and pending sessions answer 401 on every route; the guard is not asked', async () => {
       const bob = await armed();
       const anonymous = new Client();
       for (const route of ROUTE_NAMES) expectRefused(await anonymous.send(request(route, bob.ref)), 401, 'unauthenticated');
-      const a = await h.actors!.admin({ credentialsRight: true });
+      const a = await h.admin({ credentialsRight: true });
       await h.mfa!.enrol(a.ref);
       const pending = await login(a);
       for (const route of ROUTE_NAMES) expectRefused(await pending.send(request(route, bob.ref)), 401, 'unauthenticated');
@@ -471,7 +480,7 @@ export function credentialAdminRoutesSuite(): void {
 
     it("a token principal is refused 403 session_required on every route, even the admin's own token", async () => {
       const bob = await armed();
-      const a = await h.actors!.admin({ credentialsRight: true });
+      const a = await h.admin({ credentialsRight: true });
       const viaToken = new Client(null, { authorization: `Bearer ${await mint(a.ref)}` });
       for (const route of ROUTE_NAMES) expectRefused(await viaToken.send(request(route, bob.ref)), 403, 'session_required');
       expect(h.adminChecks).to.deep.eq([]);
@@ -482,7 +491,7 @@ export function credentialAdminRoutesSuite(): void {
       await h.guard!.allowAll();
       const bob = await armed();
       const carol = await user();
-      const a = await h.actors!.admin({ credentialsRight: true });
+      const a = await h.admin({ credentialsRight: true });
       await h.mfa!.enrol(a.ref);
       const c = await login(a);
       await later(30, async () => expect((await c.send(ROUTES.mfaVerify!(await h.mfa!.code(a.ref)))).status).to.eq(200));

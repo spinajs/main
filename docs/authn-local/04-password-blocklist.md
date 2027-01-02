@@ -6,8 +6,8 @@
 
 1. You write a class that extends `PasswordBlocklist` and register it under that token, for example with `@Injectable(PasswordBlocklist)`.
 2. You set `authn.local.policy.blocklist` to the class name.
-3. At boot, `LocalPasswordPolicy.resolve()` looks the name up among `DI.getRegisteredTypes(PasswordBlocklist)` by class `name`. No match throws `InvalidOption`.
-4. On the first `check()` that reaches the blocklist, the policy resolves the class with `DI.resolve()` and keeps the instance. A resolve that fails is retried on the next check.
+3. At boot, DI builds `LocalPasswordPolicy` with the `PasswordBlocklist` registered under that name (`@AutoinjectNamedService`), in the container of the policy or a parent of it. No match throws `InvalidOption`.
+4. The blocklist is resolved with the policy and kept. One that fails to resolve fails the boot, so connect to a remote service in `isBlocked()`, not in `resolve()`, when the app must start without it.
 5. `check()` calls `isBlocked(password, ctx)` after the length, rule and similarity checks. `ctx` is the `PasswordPolicyContext` the check got, if any. `true` adds the `blocklisted` violation.
 
 The blocklist runs for change, set and reset. It never runs at login, and `generate()` does not consult it.
@@ -53,7 +53,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Blocklist | `PasswordBlocklist`; the class is found by name at boot and resolved once, on first use, with the lifetime of its own decorators | `HibpPasswordBlocklist` outside development and test | your `PasswordBlocklist` | Extend `PasswordBlocklist`, implement `isBlocked(password, ctx?): Promise<boolean>`, register it under `PasswordBlocklist` before the boot resolves the policy, and name it in `authn.local.policy.blocklist`. Subclass `HibpPasswordBlocklist` to change its warning (`passUnchecked()`). |
+| Blocklist | `PasswordBlocklist`; found by name and resolved with the policy at boot, with the lifetime of its own decorators | `HibpPasswordBlocklist` outside development and test | your `PasswordBlocklist` | Extend `PasswordBlocklist`, implement `isBlocked(password, ctx?): Promise<boolean>`, register it under `PasswordBlocklist` before the boot resolves the policy, and name it in `authn.local.policy.blocklist`. Subclass `HibpPasswordBlocklist` to change its warning (`passUnchecked()`). |
 
 ### Blocklist: custom implementation
 
@@ -81,7 +81,7 @@ export class CommonPasswordBlocklist extends PasswordBlocklist {
 ## Important behaviour
 
 - **Lookup is by class name.** The config value must equal the class's `name` at run time.
-- **A wrong name fails the boot**, through `LocalPasswordPolicy.resolve()`, not the first password change.
+- **A wrong name fails the boot**, when `LocalPasswordPolicy` is resolved, not the first password change.
 - **An error from `isBlocked()` is not caught.** The password flow that called `check()` fails with it. `HibpPasswordBlocklist` never throws: it fails open.
 - **The breach check makes an outbound HTTPS call** on every change, set, reset and invite redeem outside development and test. A slow or unreachable endpoint adds up to `timeoutMs` to the request and then lets the password through.
 - **The password reaches your code in clear.** It is never trimmed or normalised.

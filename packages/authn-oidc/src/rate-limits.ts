@@ -3,12 +3,11 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { configuredRateLimit, Response } from '@spinajs/http';
 import type { RateLimit, ResponseFunction } from '@spinajs/http';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 
 import { failureResponse } from './failure.js';
 import { isNavigation } from './login.js';
 import { AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS } from './options/schema.js';
-import { OidcProviders } from './providers.js';
 
 export type AuthnOidcRateLimitName = keyof typeof AUTHN_OIDC_RATE_LIMITS;
 
@@ -22,18 +21,12 @@ export class OidcThrottledResponse extends Response {
   }
 
   /**
-   * The failure path and the env come from the validated OidcProviders the controller uses, else the configuration.
-   * Both are read from the root container, as the base Response reads http.AcceptHeaders: an answer given by a
-   * middleware has no container of its own.
+   * The failure path and the env come from the configuration of the root container, as the base Response reads
+   * http.AcceptHeaders: an answer given by a middleware has no container of its own.
    */
-  public answerFor(
-    req: { get(name: string): string | undefined },
-    providers: Pick<OidcProviders, 'options' | 'env'> | null | undefined = DI.get(OidcProviders),
-    config: Configuration | null | undefined = DI.get(Configuration),
-  ): Response {
-    const validated = providers?.options?.redirects.failure;
-    const failurePath = validated ?? config?.get<string>('authn.oidc.redirects.failure') ?? '/';
-    const env = validated !== undefined ? providers!.env : config ? appEnvOf(config) : undefined;
+  public answerFor(req: { get(name: string): string | undefined }, config: Configuration | null | undefined = DI.get(Configuration)): Response {
+    const failurePath = config?.get<string>('authn.oidc.redirects.failure') ?? '/';
+    const env = config ? authnAppEnv(config) : undefined;
     return failureResponse(isNavigation(req.get('sec-fetch-mode'), req.get('accept')), failurePath, env, this.retryAfterSeconds);
   }
 

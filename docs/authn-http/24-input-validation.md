@@ -1,7 +1,7 @@
 # Input validation
 
 Every route of the package takes its input through route arguments: a body DTO with an inline `@Schema`, `@Param` with
-a schema, `@Header`, and `@ClientContext()` for the caller. No handler reads `req.body` field by field. A body the
+a schema, `@Header`, and the [arguments for the caller](06-route-arguments.md). No handler reads `req.body` field by field. A body the
 schema refuses is answered by the route itself, with the answer it always gave for bad input: the uniform login failure
 on the credential routes, the route's own 400 code elsewhere.
 
@@ -40,6 +40,8 @@ Route-specific caps:
 | `proof` (key register) | closed `{ challengeId, signature }`: at most 600 and 128 characters |
 | `name` (key register) | at most 128 characters, no control characters |
 | `challengeId`, `signature` (key login) | at most 600 and 128 characters; `keyId` is a `kidField` |
+| `expiresAt` (token, key) | an `isoInstantField` that is written with a capital `T`, with seconds (`00` to `59`, at most 9 decimals) and with `Z` or an offset of at most `23:59` |
+| `confirmPassword` (password, registration) | equal to `password` |
 | `purpose` (key challenge) | `login` or `register`; `login` needs `kid` |
 | `name` (token) | at most 128 characters, at least one non-space character |
 | `roles` (token) | at most 64 names of at most 128 characters; on `PATCH` at least one |
@@ -93,11 +95,12 @@ A `reauthPassword` (and the `password` of a re-authentication, a role switch or 
 its schema: `FreshAuthCheck` refuses a longer one as a failed re-authentication and audits it as
 `password_too_long`. One that is no string answers the login failure body.
 
-## The caller: `@ClientContext()`
+## The caller: `@ClientContext()` and `@RequestContext()`
 
 `@ClientContext()` resolves to an `AuthnClientContext` `{ ip?, userAgent?, session?, principal? }`: the `ClientIp`
 (never Express's ip), the user agent, the restored session (pending included, so not authentication) and the
-principal. Use it, with the [other route arguments](06-route-arguments.md), instead of `@Req()`. `POST /auth/logout` is
+principal. `@RequestContext(purpose)` resolves to the `AuthnContext` a service of `@spinajs/authn` takes, built from the
+same values. Use them, with the [other route arguments](06-route-arguments.md), instead of `@Req()`. `POST /auth/logout` is
 the one handler that still takes `@Req()`: `AuthnLogoutExtension.afterLogout(session, req)` receives the request.
 
 ## The inline password leaves the request
@@ -139,10 +142,14 @@ The account keys stay in the services, which need the validated login.
 
 - A body is checked **before** fresh authentication, the key, token and passkey checks and the credential admin
   guard. A malformed body costs no re-authentication attempt; a stale session sending one gets its 400, not
-  `fresh_auth_required`.
+  `fresh_auth_required`. What only the registry of keys or the token service can judge comes after it: an `expiresAt`
+  that is past or too far ahead still costs the attempt.
+- On `POST /auth/password/reset` a `confirmPassword` that differs answers 400 `password_mismatch` also next to an unknown
+  field or a malformed `login`. It compares two fields of the body, so the answer is the same for every login. There and on
+  `POST /auth/register` the body is a refused one, so it counts in the [IP throttle](#the-ip-throttle-gate).
 - `@spinajs/http` extracts route arguments from the last parameter to the first. The token and credential admin
   handlers order their parameters so that the same field is refused first as before (the body before the token id,
-  the admin `:uuid` before the body).
+  the admin `:uuid` before the body). The check of a password runs after all of them (`Priority` -20).
 - A route parameter typed `string | undefined` reaches the route arguments as `Object`, whose values are parsed as JSON;
   declare such parameters `string`.
 

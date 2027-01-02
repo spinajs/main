@@ -68,7 +68,7 @@ http: {
 
 ### `SocketPrincipalSource`: a source of your own
 
-`authenticate(handshake)` returns a `Principal`, `null` when the handshake carries none of your credentials, or throws to refuse the connection. `revalidate(handshake, principal, check)` re-checks a live connection; the default authenticates the handshake again and compares `principalKey`s. Return the tri-state answer when your store can tell "revoked" from "unreachable".
+`authenticate(handshake)` returns a `Principal`, `null` when the handshake carries none of your credentials, or throws to refuse the connection. `revalidate(handshake, principal, check)` re-checks a live connection; the default calls `authenticate(handshake, check)` and compares `principalKey`s. A first handshake has no `check`, so a source can tell the two apart; a source that does not care takes one parameter. Return the tri-state answer when your store can tell "revoked" from "unreachable".
 
 ```ts sample
 import { Autoinject, Injectable } from '@spinajs/di';

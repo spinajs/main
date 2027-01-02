@@ -89,7 +89,7 @@ See [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md).
 | `secret_hash` | `varchar(64)` | Hex SHA-256 of `secret_enc`; `confirm` matches on it. |
 | `key_id` | `varchar(32)` | Id of the key that wrote `secret_enc`. |
 | `confirmed_at` | `datetime`, nullable | Set by `confirm`; `NULL` while enrolment is pending. |
-| `last_step` | `bigint`, nullable | The last accepted time step. PostgreSQL returns it as a string; `get` turns it into a number. |
+| `last_step` | `bigint`, nullable | The last accepted time step, a number on every driver. |
 | `created_at` | `datetime` | Time of the last `put` that wrote the row. |
 
 ### `authn_recovery_code`
@@ -153,7 +153,7 @@ The store keeps the cipher text and the key id it is given. A step makes both wi
 - `issue` deletes and inserts in one transaction, so a failure keeps the old set. Two parallel calls for one identity can leave both sets, because neither sees the rows the other has not committed; the next call removes both. On MySQL two calls at the same moment can also end in a deadlock: one throws `TransactionAborted` and stores nothing, so call it again.
 - Recovery codes are unsalted SHA-256, which is enough because each has 80 random bits.
 - On MySQL and MSSQL the default collations ignore case. `get` and `confirmedSteps` check identity and step exactly in Node, but the writes match by the collation; give the identity columns a binary collation there.
-- `get` throws `UnexpectedServerError` when `last_step` does not read as a safe integer.
+- `get` throws `OrmException` when `last_step` is beyond the safe integers.
 - `put` throws `UnexpectedServerError` when a parallel `remove` deletes the row 8 times in a row.
 
 ## Best practices

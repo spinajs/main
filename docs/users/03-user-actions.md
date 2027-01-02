@@ -224,7 +224,7 @@ export default {
 };
 ```
 
-`mail.delivery: 'inline'` is needed although this call mails nothing. The default is `'queue'`, and the queue connection that authn-local ships drops every mail. Outside development and test the `PasswordService` [refuses to start with it](../authn-local/13-mail-delivery.md#who-registers-the-dispatcher), so `create()` throws `InvalidOption` and writes nothing. An application whose `authn-mail` connection delivers keeps `'queue'`.
+`mail.delivery: 'inline'` is needed although this call mails nothing. The default is `'queue'`, and the default connection of `@spinajs/queue` drops every mail. Outside development and test the `PasswordService` [refuses to start with it](../authn-local/13-mail-delivery.md#who-registers-the-dispatcher), so `create()` throws `InvalidOption` and writes nothing. An application that routes `AuthnMailJob` to a connection that delivers keeps `'queue'`.
 
 ```ts sample
 import { create } from '@spinajs/users';

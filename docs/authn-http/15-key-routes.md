@@ -9,7 +9,7 @@
 1. `POST /auth/keys/challenge` with `{ "purpose": "register" }` from the user's own full session. The challenge is bound to the user.
 2. The client signs the challenge and sends `POST /user/keys` with the public JWK and `proof: { challengeId, signature }`.
 3. The body is checked against its DTO first, so a malformed one costs no re-authentication. `@Body({ sensitive })` takes `reauthPassword` out of the request.
-4. The handler runs [`assertFreshAuth()`](05-policies.md#fresh-authentication) through `freshAuthOrAnswer()`, then checks the JWK size and the expiry against now; then `KeyRegistry.register({ ...key, owner: { type: 'user', id } }, ctx)` verifies the key and the proof.
+4. [Fresh authentication](05-policies.md#fresh-authentication) is checked, then the JWK size and the expiry against now; then `KeyRegistry.register({ ...key, owner: { type: 'user', id } }, ctx)` verifies the key and the proof.
 5. The answer is the key entry.
 
 ### Log in with a key
@@ -56,7 +56,7 @@ Field rules for `POST /user/keys`:
 | `jwk` | An object of 1 to 8 members, each a string of at most 128 characters, a boolean, or a list of at most 8 strings of at most 32 characters (a WebCrypto export with `key_ops` and `ext` fits), and at most 512 characters as JSON; `KeyRegistry` requires an Ed25519 or P-256 public key. |
 | `kid` | 1-64 characters of `A-Z a-z 0-9 . _ -`; default: the RFC 7638 thumbprint. |
 | `name` | Non-empty, at most 128 characters, no control characters. |
-| `expiresAt` | ISO 8601 instant after now. |
+| `expiresAt` | ISO 8601 instant with seconds and a zone, after now. |
 | `scope` | Refused (400 `invalid_scope`): a user key takes no scope here. |
 | `proof` | `challengeId` (at most 600 characters) and `signature` (at most 128 characters) of a register challenge of this user. |
 

@@ -137,7 +137,7 @@ describe('active role', function () {
 
     it('a stale session without a password is refused 403 fresh_auth_required', async () => {
       const { c } = await withRoles();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root' });
       expect(res.status).to.eq(403);
       expect(res.body).to.have.property('error', 'fresh_auth_required');
@@ -147,7 +147,7 @@ describe('active role', function () {
 
     it('a stale session switches with the right password, counted in the reauth flow', async () => {
       const { u, c } = await withRoles();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(reauthAttempts()).to.have.length(1);
@@ -157,7 +157,7 @@ describe('active role', function () {
     it('a wrong password answers the login failure body, no Retry-After, counted in the reauth flow', async () => {
       const { c } = await withRoles();
       const before = c.cookie;
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
@@ -171,7 +171,7 @@ describe('active role', function () {
       const { u, c } = await withRoles();
       const before = c.cookie;
       throttle.refuse(30);
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: u.password });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
@@ -183,7 +183,7 @@ describe('active role', function () {
       const { c } = await withRoles();
       const before = c.cookie;
       const other = await seedUser();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: other.password });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
@@ -198,7 +198,7 @@ describe('active role', function () {
       const pending = new Client();
       await pending.post('/auth/login', { login: p.login, password: p.password });
       const mfa = await pending.post('/auth/mfa/verify', { code: 'nope' });
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const reauth = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
       for (const res of [login, mfa, reauth]) expect(JSON.stringify(res.body)).to.eq(JSON.stringify(AUTHN_FAILURE_BODY));
     });
@@ -207,7 +207,7 @@ describe('active role', function () {
       const u = await seedUser();
       await roles.grant(u.ref, [{ role: 'vague', requirePassword: undefined as unknown as boolean }]);
       const c = await loggedIn(u);
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'vague' });
       expect(res.status).to.eq(403);
       expect(res.body).to.have.property('error', 'fresh_auth_required');
@@ -215,7 +215,7 @@ describe('active role', function () {
 
     it('a role without requirePassword switches on a stale session with no password', async () => {
       const { c } = await withRoles();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(200);
     });
   });

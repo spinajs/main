@@ -1,17 +1,12 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
-import '@spinajs/authn-session/register-schema';
 import { AuthenticationFailed } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal } from '@spinajs/authn/contracts';
-import { appEnvOf, assertSessionCookieSecret, peekingSessions, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { AUTHENTICATION_FAILED, SocketPrincipalSource } from '@spinajs/http-socket';
-import type { ISocketHandshake, ISocketRevalidation, SocketRevalidationResult } from '@spinajs/http-socket';
+import type { ISocketHandshake, ISocketRevalidation } from '@spinajs/http-socket';
 
 import { SessionPrincipalResolver } from '../resolvers/session.js';
-import { logHash, unsignSessionCookie, warnNoLiveSession } from '../session-cookie.js';
+import { SessionCookies } from '../session-cookie.js';
 import { clientContext } from '../v3/context.js';
 
 /**
@@ -33,33 +28,24 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   @Autoinject(SessionPrincipalResolver)
   protected Resolver!: SessionPrincipalResolver;
 
-  // appEnvOf reads the Configuration's Env, where an app that names no environment counts as production; @Config cannot give that
-  @Autoinject(Configuration)
-  protected Configuration!: Configuration;
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
-  @Config('http.cookie.secret')
-  protected CookieSecret: string;
-
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
-
-  @Logger('authn-http')
-  protected Log!: Log;
-
-  public async authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
+  public async authenticate(handshake: ISocketHandshake, check?: ISocketRevalidation): Promise<Principal | null> {
     // inert until the 3.0 session layer is registered, as AuthnCredentialSource is without an AuthnService
     if (!this.Sessions) {
       return null;
     }
 
-    const rawId = this.sessionId(handshake);
+    const rawId = this.Cookies.fromHandshake(handshake);
     if (rawId === null) {
       return null;
     }
 
-    const session = await this.Sessions.restore(rawId);
+    // A re-check without client activity is no use of the session, so an idle socket still ends at the idle timeout.
+    const session = check && !check.active ? await this.Sessions.peek(rawId) : await this.Sessions.restore(rawId);
     if (!session) {
-      warnNoLiveSession(this.Log, rawId, handshake.address);
+      this.Cookies.warnNoLiveSession(rawId, handshake.address);
       return null;
     }
 
@@ -69,42 +55,6 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
     }
 
     return principal;
-  }
-
-  /**
-   * The inherited check. When `check.active` reports a command or an event since the last check ( or a recovery ), the
-   * session is restored as an http request restores it, which slides it, up to `http.socket.auth.revalidateMs` after the
-   * activity. Otherwise it is only read: sweeps are no user activity, so an idle socket still ends at the idle timeout.
-   * Only DefaultSessionIssuer honours `peekingSessions`.
-   */
-  public revalidate(handshake: ISocketHandshake, principal: Principal, check?: ISocketRevalidation): Promise<SocketRevalidationResult> {
-    if (check?.active) {
-      return super.revalidate(handshake, principal, check);
-    }
-
-    return peekingSessions(() => super.revalidate(handshake, principal, check));
-  }
-
-  /**
-   * The raw session id from the signed cookie; null when it is absent, unsigned, forged or empty. Both the raw form
-   * (`cs.sign`) and express's `s:` form are verified here with `http.cookie.secret`: the handshake carries raw cookie
-   * values, whatever cookie parser the app's http stack uses.
-   */
-  protected sessionId(handshake: ISocketHandshake): string | null {
-    const env = appEnvOf(this.Configuration);
-    const value = handshake.cookies[sessionCookieName(this.SessionCookie, env)];
-    if (typeof value !== 'string' || value === '') {
-      return null;
-    }
-
-    assertSessionCookieSecret(this.CookieSecret, env);
-    const id = unsignSessionCookie(value.startsWith('s:') ? value.slice(2) : value, this.CookieSecret);
-    if (id === false) {
-      this.Log.warn({ cookie: logHash(value), ip: handshake.address }, 'Rejected a socket session cookie with an invalid signature: cookie ${cookie}, ip ${ip}');
-      return null;
-    }
-
-    return id === '' ? null : id;
   }
 
   protected context(handshake: ISocketHandshake): AuthnContext {

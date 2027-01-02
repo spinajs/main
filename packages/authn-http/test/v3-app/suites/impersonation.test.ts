@@ -171,7 +171,7 @@ describe('impersonation', function () {
       const target = await seedUser();
       const c = await loggedInAal2(admin);
       resetRecorders();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id });
       expect(res.status).to.eq(403);
       expect(res.body).to.have.property('error', 'fresh_auth_required');
@@ -182,11 +182,42 @@ describe('impersonation', function () {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(reauthAttempts(), 'the route, then the service under requirePassword').to.have.length(2);
       expect(reauthAttempts().every((a) => a.ctx.purpose === 'reauth')).to.eq(true);
+    });
+
+    it('the whole request has one time: a gate lets the second check of the password through, and the audit keeps the order', async () => {
+      const admin = await seedUser();
+      const target = await seedUser();
+      const c = await loggedInAal2(admin);
+      resetRecorders();
+      // Every read of the clock is later than the one before.
+      let time = Date.now() + STALE_MS;
+      clock.uninstall();
+      const running = sinon.useFakeTimers({ now: time, toFake: ['Date'] });
+      Object.defineProperty(running, 'now', { get: () => (time += 10) });
+      // As the gates of DbAuthnThrottle, which refuse until the time of the attempt before.
+      let allowedAt = 0;
+      const gate = sinon.stub(throttle, 'attempt').callsFake(async (_keys, _flow, ctx) => {
+        if (ctx.now.getTime() < allowedAt) return { allowed: false, retryAfterSeconds: 1 };
+        allowedAt = ctx.now.getTime();
+        return { allowed: true };
+      });
+      try {
+        const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
+        expect(res.status, JSON.stringify(res.body)).to.eq(200);
+        expect(gate.callCount, 'the route, then the service').to.eq(2);
+      } finally {
+        gate.restore();
+        running.restore();
+      }
+      const at = (type: string) => events.ofType(type as 'reauth').map((e) => e.at.getTime());
+      expect(at('reauth')).to.have.length(2);
+      expect(at('impersonation.start')).to.have.length(1);
+      expect(Math.max(...at('reauth'))).to.be.at.most(at('impersonation.start')[0]);
     });
 
     it('a wrong password answers the login failure body with no Retry-After, counted once in the reauth flow', async () => {
@@ -195,7 +226,7 @@ describe('impersonation', function () {
       const c = await loggedInAal2(admin);
       const before = c.cookie;
       resetRecorders();
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: 'Wrong-Pass-9876' });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
@@ -210,7 +241,7 @@ describe('impersonation', function () {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
-      clock.tick(STALE_MS);
+      clock.advance(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: target.password });
       expect(res.status).to.eq(401);
     });
@@ -229,7 +260,7 @@ describe('impersonation', function () {
     expect(await probe(c)).to.have.property('principal', null);
   });
 
-  it('a per-request credential cannot impersonate: 403 session_required', async () => {
+  it('a per-request credential cannot impersonate: 403 session_required, after the 400 of a refused body', async () => {
     const admin = await seedUser();
     const target = await seedUser();
     const token = `spt_${randomUUID()}`;
@@ -237,6 +268,11 @@ describe('impersonation', function () {
     const res = await new Client().post('/auth/impersonate', { target: target.ref.id }, { Authorization: `Bearer ${token}` });
     expect(res.status).to.eq(403);
     expect(res.body).to.have.property('error', 'session_required');
+    const refusedBody = await new Client().post('/auth/impersonate', { target: 7 }, { Authorization: `Bearer ${token}` });
+    expect(refusedBody.status).to.eq(400);
+    expect(refusedBody.body).to.deep.include({ error: 'invalid_target' });
+    const unknownField = await new Client().post('/auth/impersonate', { target: target.ref.id, targetRef: 'x' }, { Authorization: `Bearer ${token}` });
+    expect([unknownField.status, (unknownField.body as { error?: unknown }).error]).to.deep.eq([400, 'invalid_field']);
   });
 
   it('A20 logout during impersonation ends it', async () => {
@@ -373,7 +409,7 @@ describe('impersonation with authn.impersonation.requirePassword false', functio
     const admin = await seedUser();
     const target = await seedUser();
     const c = await loggedInAal2(admin);
-    clock.tick(STALE_MS);
+    clock.advance(STALE_MS);
     const stale = await c.post('/auth/impersonate', { target: target.ref.id });
     expect(stale.status).to.eq(403);
     expect(stale.body).to.have.property('error', 'fresh_auth_required');

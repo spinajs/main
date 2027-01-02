@@ -1,18 +1,13 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
 import { errorClassOf } from '@spinajs/exceptions';
 import '@spinajs/authn-http/register-schema';
 import type { Session } from '@spinajs/authn/contracts';
-import { AuthnLogoutExtension, publicOriginOf } from '@spinajs/authn-http';
-import { isTrustedPeer, requestProxyTrust } from '@spinajs/http';
+import { AuthnLogoutExtension } from '@spinajs/authn-http';
 import type { Request } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
-import { checkedRequestOrigin } from './origin.js';
 import { OidcProviders } from './providers.js';
-
-export { OIDC_ID_TOKEN_KEY };
 
 /** `logout.postLogoutRedirectUri`, else `/` on the origin of the provider's `redirectUri`, else on `origin`. */
 function postLogoutRedirectOf(options: { readonly logout: { readonly postLogoutRedirectUri: string | null }; readonly redirectUri: string | null }, origin: string | undefined): string | undefined {
@@ -34,11 +29,8 @@ export class OidcLogoutExtension extends AuthnLogoutExtension {
   @Autoinject(OidcProviders)
   protected Providers: OidcProviders;
 
-  @Config('authn.http.publicOrigin')
-  protected PublicOrigin: string | null | undefined;
-
   public async afterLogout(session: Session, req: Request): Promise<{ readonly redirect?: string } | void> {
-    const redirect = await this.endSessionUrl(session, this.originOf(req));
+    const redirect = await this.endSessionUrl(session, this.Providers.originsOf(req).origin);
     return redirect === undefined ? undefined : { redirect };
   }
 
@@ -73,18 +65,5 @@ export class OidcLogoutExtension extends AuthnLogoutExtension {
     const idToken = session.get(OIDC_ID_TOKEN_KEY);
     if (idToken !== undefined) url.searchParams.set('id_token_hint', idToken);
     return url.toString();
-  }
-
-  /** `authn.http.publicOrigin` when set; else the request's origin, undefined when it is no valid origin. */
-  protected originOf(req: Request): string | undefined {
-    const configured = publicOriginOf(this.PublicOrigin);
-    if (configured !== undefined) return configured;
-
-    const socket = req.socket as { encrypted?: boolean; remoteAddress?: string };
-    const trust = requestProxyTrust(req);
-    return checkedRequestOrigin(
-      { encrypted: socket.encrypted === true, peer: socket.remoteAddress, host: req.get('host'), forwardedProto: req.get('x-forwarded-proto'), forwardedHost: req.get('x-forwarded-host') },
-      (peer) => isTrustedPeer(trust, peer),
-    );
   }
 }

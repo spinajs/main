@@ -75,10 +75,10 @@ describe('DefaultKeyRegistry key cache', () => {
     const key = await w.register();
     await w.byId(key.kid);
 
-    clock.tick(10 * SECOND - 1);
+    clock.advance(10 * SECOND - 1);
     assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the ttl');
 
-    clock.tick(1);
+    clock.advance(1);
     assert.strictEqual((await w.byId(key.kid)).reads, 1);
   });
 
@@ -87,9 +87,9 @@ describe('DefaultKeyRegistry key cache', () => {
     const key = await w.register();
     await w.byId(key.kid);
 
-    clock.tick(300 * SECOND - 1);
+    clock.advance(300 * SECOND - 1);
     assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the ttl');
-    clock.tick(1);
+    clock.advance(1);
     assert.strictEqual((await w.byId(key.kid)).reads, 1, 'read again at the ttl');
   });
 

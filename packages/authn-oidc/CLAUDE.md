@@ -9,8 +9,8 @@ path green and lets somebody sign in as another user.
 From `packages/authn-oidc`, one file or one test:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/flow.test.ts --grep "<name>" --bail`.
 
-- No test calls a real provider. `world()` (`test/support/world.ts`) gives the flow over `FakeIdp` and in-memory
-  stores; `FakeIdp` can tamper with a token, fail a URL or hold it. `test/core.test.ts` runs the real `AuthnService`.
+- No test calls a real provider. `world()` (`test/support/world.ts`) gives the flow over `FakeIdp`, the core's own
+  `DefaultAuthnService` and in-memory stores; `FakeIdp` can tamper with a token, fail a URL or hold it.
 - `test/acceptance.test.ts` runs on SQLite, then on Postgres at `127.0.0.1:15432` in a database it creates. Without
   that server the Postgres half is skipped; `N10_REQUIRE_PG=1` makes it a failure.
 - `test/contracts.test.ts` asserts phrases of the doc comments in `src/contracts.ts` and the list of runtime exports.
@@ -32,33 +32,31 @@ From `packages/authn-oidc`, one file or one test:
   shape tells an attacker which check failed. Test: "fails alike for an unknown provider". Two answers differ: 400
   `E_OIDC_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
-- **`gate()` repeats the linking decision of the core on purpose**: the core applies the global switches, `gate()` adds
-  the provider's own. Test: "per-provider linking switches against the core (D5)".
+- **The core alone decides about a link**: it needs the global switch and the provider's own, which `linkingFor()`
+  answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core (D5)".
 - **An error message names the check or the config key, never a token, a code or a secret.** Messages of
-  `options/options.ts` carry no configured value either.
-- **The env comes from `appEnvOf(config)`, not from `Configuration.Env`**, which falls back to development when none is
+  `OidcProviders` carry no configured value either.
+- **The env comes from `authnAppEnv(config)` of `@spinajs/authn/env`, not from `Configuration.Env`**, which falls back to development when none is
   set and would allow `http` in production. Test: `test/sr16-env.test.ts`.
 - **Back-channel logout has no rate limit and its hook cannot refuse**: a refused logout token leaves a session alive
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
-  the logout extension and the strategies are not registered. Test: `test/controller-scan-hooks.test.ts`.
+  the logout extension and the strategies are not registered. Test: `test/controller-scan.test.ts`.
 - **An app whose `AuthnService` cannot be built does not start**: no sign-in works without it. Test: "the
   controller does not boot where the AuthnService cannot be built".
 
 ## Where a change reaches further
 
-- A request header a flow reads goes into `FLOW_HEADERS` of `src/args.ts` with its length limit: `@FlowRequest()` builds
-  the whole `OidcRequest`, an action reads nothing of the request itself.
+- `@FlowRequest()` in `src/args.ts` builds the whole `OidcRequest`; an action reads nothing of the request itself.
 - `oidc:<name>` and the mapped subject are stored in `authn_identity`: another form signs nobody in until the links are
-  migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
+  migrated. `MAX_CLAIM_LENGTH` in `support.ts` is its column width.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
-- A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `buildProvider` in `options/options.ts`,
-  which copies each member by name, `test/support/oidc-config.ts`, docs page 02. A preset: also `presets.ts`, the schema
+- A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `optionsOf()` in `providers.ts`,
+  which copies each member by name, `test/config.test.ts`, docs page 02. A preset: also `presets.ts`, the schema
   branches, `test/fixtures/discovery`, docs page 03.
 - `src/contracts.ts` is in the API snapshot (`etc/authn-oidc.api.md`) and imports only `@spinajs/authn/contracts`.
 
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them: functions that take
-`http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in
-`rate-limits.ts`, the re-exports in `support.ts`.
+`jwks`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in `rate-limits.ts`.

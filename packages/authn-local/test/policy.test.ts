@@ -1,10 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
-import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { codePointLength, isLoginLength, LocalPasswordPolicy, PASSWORD_HARD_CAP, PasswordBlocklist } from '../src/policy.js';
+import { codePointLength, isLoginLength, LocalPasswordPolicy, PasswordBlocklist } from '../src/policy.js';
 import { localApp } from './support/local-app.js';
 
 const DIGIT_RULE = { type: 'string', pattern: '[0-9]' };
@@ -245,22 +247,23 @@ describe('LocalPasswordPolicy', function () {
   });
 
   describe('the blocklist by name', () => {
-    it('one that failed to resolve is retried on the next check', async () => {
-      class FlakyPolicy extends LocalPasswordPolicy {
-        public attempts = 0;
-        protected createBlocklist(type: Parameters<LocalPasswordPolicy['createBlocklist']>[0]) {
-          if (++this.attempts === 1) {
-            return Promise.reject(new Error('blocklist backend is down'));
-          }
-          return super.createBlocklist(type);
+    it('one that the app registers in its own container is found', async () => {
+      class AppBlocklist extends PasswordBlocklist {
+        public async isBlocked(password: string): Promise<boolean> {
+          return password === 'Blocked-123';
         }
       }
-
-      ListBlocklist.list = ['Blocked-123'];
-      const p = await (await localApp({ policy: { blocklist: ListBlocklist.name } })).app.resolve(FlakyPolicy);
-      expect(((await failure(() => p.check('Blocked-123'))) as Error).message).to.equal('blocklist backend is down');
+      const { app } = await localApp({ policy: { blocklist: AppBlocklist.name } }, (c) => c.register(AppBlocklist).as(PasswordBlocklist));
+      const p = await app.resolve(LocalPasswordPolicy);
       expect(await p.check('Blocked-123')).to.deep.equal(['blocklisted']);
-      expect(p.attempts).to.equal(2);
+      expect(await p.check('Allowed-123')).to.deep.equal([]);
+    });
+
+    it('a policy that the container did not build refuses to check without the blocklist that is named', async () => {
+      const { app } = await localApp({ policy: { blocklist: ListBlocklist.name } });
+      const error = await failure(() => bindConfigurationContainer(new LocalPasswordPolicy(), app.container).check('Password-123'));
+      expect(error).to.be.instanceOf(InvalidOperation);
+      expect((error as Error).message).to.contain(`authn.local.policy.blocklist names ${ListBlocklist.name}`);
     });
 
     it('an unknown name fails when the policy is resolved, also with no PasswordBlocklist registered at all', async () => {
@@ -270,7 +273,7 @@ describe('LocalPasswordPolicy', function () {
       try {
         const error = await failure(() => policy({ blocklist: ListBlocklist.name }));
         expect(error).to.be.instanceOf(InvalidOption);
-        expect((error as Error).message).to.contain('is not registered as a PasswordBlocklist');
+        expect((error as Error).message).to.contain('no PasswordBlocklist is registered under that name');
       } finally {
         DI.register(ListBlocklist).as(PasswordBlocklist);
       }

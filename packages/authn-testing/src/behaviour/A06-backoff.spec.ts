@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import type { ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { walkBackoff } from '../helpers/backoff.js';
 import { backoffDelayMs } from '@spinajs/util';
-import { ALICE, BOB, CAROL, IP_A, IP_B, WRONG, attackerIp, auth, expectAllowed, expectFail, expectFailure, expectMfaRequired, expectRefused, expectSuccess, expectThrottled, hasEvent, pw, pwKeys, seedUser, throttleParams } from './steps.js';
+import { LOGIN_ACCOUNT_1S, pendingLogin } from './setup.js';
+import { ALICE, BOB, CAROL, IP_A, IP_B, WRONG, attackerIp, auth, expectAllowed, expectFail, expectFailure, expectRefused, expectSuccess, expectThrottled, hasEvent, pw, pwKeys, seedUser, throttleParams } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule } from './types.js';
 
@@ -36,13 +37,13 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
       const { throttle, params: p } = h.throttle;
       const acct = p.login.account!;
       for (let i = 0; i < 10_000; i++) {
-        k.clock.tick(1000);
+        k.clock.advance(1000);
         await throttle.attempt(pwKeys(ALICE.login, attackerIp(i)), 'login', k.ctx());
       }
       const r = await throttle.attempt(pwKeys(ALICE.login, IP_A), 'login', k.ctx());
       if (!r.allowed) {
         assert.ok(r.retryAfterSeconds <= Math.ceil(acct.maxDelayMs / 1000), `the owner waits ${r.retryAfterSeconds} s`);
-        k.clock.tick(r.retryAfterSeconds * 1000);
+        k.clock.advance(r.retryAfterSeconds * 1000);
         expectAllowed(await throttle.attempt(pwKeys(ALICE.login, IP_A), 'login', k.ctx()), 'the owner after the wait');
       }
     },
@@ -115,7 +116,7 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
       const acct = p.login.account!;
       const keys = pwKeys('busy@example.test', IP_A);
       await walkBackoff({ throttle, flow: 'login', params: acct, clock: k.clock, attempts: acct.free + 2, keysFor: () => keys });
-      k.clock.tick(3600 * 1000);
+      k.clock.advance(3600 * 1000);
       expectAllowed(await throttle.attempt(keys, 'login', k.ctx()));
       expectRefused(await throttle.attempt(keys, 'login', k.ctx()), Math.ceil(backoffDelayMs(acct, acct.free + 3) / 1000));
     },
@@ -224,7 +225,7 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
     name: "A06 per-request failures from another ip never delay the credential's owner, and still back off the attacker",
     facet: 'A06/core',
     needs: ['service', 'seed', 'attributed'],
-    config: { authn: { throttle: { login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } },
+    config: LOGIN_ACCOUNT_1S,
     async run(h, k) {
       const at = (ip: string) => k.ctx({ purpose: 'request', ip });
       const alice = await seedUser(h, ALICE);
@@ -280,15 +281,12 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
     needs: ['service', 'seed', 'mfa'],
     async run(h, k) {
       const p = throttleParams(k.config);
-      const a = await seedUser(h, ALICE);
-      await h.mfa.enrol(a);
-      const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-      expectMfaRequired(r);
+      const { a, r } = await pendingLogin(h, k);
       for (let i = 0; i < p.mfa.account!.free; i++) {
         expectFail(await h.service.completeMfa(r.pending, h.mfa.step.name, '000000-wrong', k.ctx()), `wrong code ${i + 1}`);
       }
       expectThrottled(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()), 1);
-      k.clock.tick(1000);
+      k.clock.advance(1000);
       expectSuccess(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()));
     },
   }),

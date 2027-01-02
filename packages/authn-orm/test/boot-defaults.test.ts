@@ -1,8 +1,8 @@
 import { AuthnService, AuthnThrottle, IdentityStore, MemoryAuthnThrottle, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import { expect } from 'chai';
 import 'mocha';
 
@@ -20,36 +20,30 @@ class StandardAppConfiguration extends FrameworkConfiguration {
   }
 }
 
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = { [name]: () => value }[name];
-  child.register(factory).as(base);
-}
-
 describe('authn-orm with no throttle config (K6)', function () {
   this.timeout(60_000);
 
-  let child: IContainer | undefined;
-
-  // As an app's bootstrap does; the config loader then imports the packages' lib/config files.
+  let app: TestApp | undefined;
 
   afterEach(async () => {
-    await child?.dispose();
-    child = undefined;
+    await app?.dispose();
   });
 
   it('boots the core with both throttles registered and no throttle config of the app, on DbAuthnThrottle', async () => {
-    child = DI.RootContainer.child();
-    expect((child.getRegisteredTypes(Array.chainOf(AuthnThrottle)) ?? []).map((t) => (t as { name?: string }).name)).to.include.members(['MemoryAuthnThrottle', 'DbAuthnThrottle']);
-    child.register(StandardAppConfiguration).as(Configuration);
-    bind(child, IdentityStore, 'K6IdentityStore', new FakeIdentityStore());
-    bind(child, PrincipalFactory, 'K6PrincipalFactory', new RecordingPrincipalFactory());
-    bind(child, SessionIssuer, 'K6SessionIssuer', new MemorySessionIssuer());
+    app = await createTestApp({
+      scope: 'child',
+      configuration: StandardAppConfiguration,
+      register: (container) => {
+        container.register(FakeIdentityStore).as(IdentityStore);
+        container.register(RecordingPrincipalFactory).as(PrincipalFactory);
+        container.register(MemorySessionIssuer).as(SessionIssuer);
+      },
+    });
+    expect(app.container.getRegisteredTypes(Array.chainOf(AuthnThrottle))).to.include.members([MemoryAuthnThrottle, DbAuthnThrottle]);
+    expect(app.config.get('authn.throttle.service'), 'no package ships it').to.eq(undefined);
+    expect(app.config.get('authn.audit.listenerTimeoutMs'), 'the package configs are loaded').to.eq(2000);
 
-    const configuration = await child.resolve(Configuration);
-    expect(configuration.get('authn.throttle.service'), 'no package ships it').to.eq(undefined);
-    expect(configuration.get('authn.audit.listenerTimeoutMs'), 'the package configs are loaded').to.eq(2000);
-
-    const service = (await child.resolve(AuthnService)) as AuthnService;
+    const service = await app.resolve(AuthnService);
     const throttle = (service as unknown as { Throttle: unknown }).Throttle;
     expect(throttle).to.be.instanceOf(DbAuthnThrottle);
     expect(throttle).to.not.be.instanceOf(MemoryAuthnThrottle);

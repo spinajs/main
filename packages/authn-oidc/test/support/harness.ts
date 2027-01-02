@@ -1,153 +1,103 @@
-import { AUTHN_FAILURE_BODY, MemoryNonceStore } from '@spinajs/authn';
-import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
-import type { Credentials, ExternalSubject, Principal } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';
-import { createTestAuthn } from '@spinajs/authn-testing/core';
-import type { ICookie, Response } from '@spinajs/http';
+import { MemoryAuthnThrottle, MemoryNonceStore } from '@spinajs/authn';
+import { AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, NonceStore, PrincipalFactory } from '@spinajs/authn/contracts';
+import type { Credentials, ExternalSubject } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
+import { encodeFlow } from '../../src/flow/cookie.js';
 import { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProviders } from '../../src/providers.js';
-import { OidcLogin } from '../../src/login.js';
-import { encodeFlow } from '../../src/flow/cookie.js';
-import { oidcApp, provide } from './oidc-app.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
-import { locationOf } from './responses.js';
+import { MEMORY_SESSIONS, oidcServer } from './oidc-server.js';
+import { PROBE_PATH, ProbeController } from './probe-controller.js';
 
 export const KIT_PROVIDER = 'kit';
 export const KIT_STRATEGY = 'oidc:kit';
-const ORIGIN = 'https://app.example.test';
-const ENV = 'test';
-const SESSION_COOKIE = 'ssid';
-const PROBE = '/__authn-oidc-probe';
-const SUPPORTED = ['authn.linking.jit', 'authn.linking.byVerifiedEmail'];
+const LINKING = { jit: false, byVerifiedEmail: false };
 
 function leafKeys(o: unknown, prefix = ''): string[] {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return [prefix];
   return Object.entries(o).flatMap(([k, v]) => leafKeys(v, prefix ? `${prefix}.${k}` : k));
 }
 
-function cookieLine(c: ICookie): string {
-  const o = c.Options;
-  return [`${c.Name}=${c.Value}`, `Path=${o.path ?? '/'}`, ...(o.maxAge !== undefined ? [`Max-Age=${Math.floor(o.maxAge / 1000)}`] : []), ...(o.httpOnly ? ['HttpOnly'] : []), ...(o.secure ? ['Secure'] : []), ...(o.sameSite ? [`SameSite=${o.sameSite}`] : [])].join('; ');
-}
-
-const loginOf = (subject: ExternalSubject, tamper?: IdTokenTamper): FakeLogin => ({
+const loginOf = (subject: ExternalSubject): FakeLogin => ({
   claims: { sub: subject.subject, ...(subject.email !== undefined ? { email: subject.email, email_verified: subject.emailVerified === true } : {}) },
-  ...(tamper ? { tamper } : {}),
 });
 
 /**
- * The login service with one provider 'kit' over the fake IdP, and a minimal in-memory HTTP layer standing in for
- * authn-http: the OIDC routes over OidcLogin, a password login route and the probe. Both linking switches of the provider follow the global ones, so a case that turns the
- * global switch on gets the documented both-switches setup.
+ * The behaviour harness of the package: a server with the OIDC routes of `@spinajs/authn-http` and one provider 'kit' over
+ * the fake IdP.
  */
 export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
   const config: ConfigOverrides = ctx.config ?? {};
-  const unsupported = leafKeys(config).filter((k) => k !== '' && !SUPPORTED.includes(k) && !k.startsWith('authn.throttle.'));
+  const unsupported = leafKeys(config).filter((k) => k !== '' && !k.startsWith('authn.throttle.'));
   if (unsupported.length > 0) throw new UnsupportedConfig(unsupported);
-  const linking = { jit: config.authn?.linking?.jit ?? false, byVerifiedEmail: config.authn?.linking?.byVerifiedEmail ?? false };
 
   const idp = await FakeIdp.create();
-  const identities = new FakeIdentityStore({ jit: linking.jit });
-  const passwords = new MemoryPasswordCredentialStore();
+  const identities = new FakeIdentityStore();
   const links = new MemoryLinkStore();
-  const app = await oidcApp(ENV, { linking, session: { cookie: { name: SESSION_COOKIE } }, oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking } } } }, [
-    [OidcHttpClient, idp],
-    [NonceStore, new MemoryNonceStore()],
-    [IdentityStore, identities],
-    [IdentityLinkStore, links],
-  ]);
-  const strategy = (await app.resolve(OidcProviders)).strategy(KIT_PROVIDER);
-  const { service, sessions, events, dispose } = await createTestAuthn({
-    identities,
-    links,
-    strategies: [FakeStrategy.password({ identities, passwords }), strategy],
-    config: { authn: { linking, throttle: config.authn?.throttle } },
+  const events = new RecordingEventListener();
+  const server = await oidcServer({
+    config: {
+      authn: {
+        linking: LINKING,
+        session: MEMORY_SESSIONS,
+        strategies: [{ name: KIT_STRATEGY, service: KIT_STRATEGY }],
+        throttle: { service: 'TestThrottle', ...config.authn?.throttle },
+        oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking: LINKING } } },
+      },
+    },
+    services: [
+      [OidcHttpClient, idp],
+      // In memory: @spinajs/authn-orm adds a throttle over the database to the process as soon as one suite imports it.
+      [AuthnThrottle, new MemoryAuthnThrottle(), 'TestThrottle'],
+      [NonceStore, new MemoryNonceStore()],
+      [IdentityStore, identities],
+      [IdentityLinkStore, links],
+      [PrincipalFactory, new RecordingPrincipalFactory()],
+      [AuthnEventListener, events],
+    ],
+    controllers: [ProbeController],
   });
-  provide(app.container, AuthnService, service);
-  provide(app.container, SessionIssuer, sessions);
-  const login = await app.resolve(OidcLogin);
-
-  let hits = 0;
-  const answer = (r: Response): HttpResponse => {
-    const location = locationOf(r);
-    const body = r.data ?? undefined;
-    return {
-      status: r.statusCode,
-      headers: { ...(location ? { location } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      setCookie: r.cookies.map(cookieLine),
-      body,
-    };
-  };
-  const json = (status: number, body: unknown, setCookie: string[] = []): HttpResponse => ({ status, headers: { 'content-type': 'application/json' }, setCookie, body });
-
-  async function principalOf(raw: string | undefined): Promise<ProbeBody['principal']> {
-    const restored = raw ? await sessions.restore(raw) : null;
-    if (!restored || restored.handle.state !== 'active') return null;
-    const f = restored.facts;
-    return { type: restored.identity.type, id: restored.identity.id, authn: { method: f.method, strategy: f.strategy, assurance: f.assurance, mfa: [...f.mfa], authenticatedAt: f.authenticatedAt.toISOString(), ...(f.sessionHandle ? { sessionHandle: f.sessionHandle } : {}) } };
-  }
 
   async function send(req: HttpRequest): Promise<HttpResponse> {
-    const url = new URL(req.path, ORIGIN);
-    const cookies = req.cookies ?? {};
-    const query = Object.fromEntries([...new Set(url.searchParams.keys())].map((k) => {
-      const all = url.searchParams.getAll(k);
-      return [k, all.length === 1 ? all[0] : all];
-    }));
-    const restored = cookies[SESSION_COOKIE] ? await sessions.restore(cookies[SESSION_COOKIE]) : null;
-    const oidcReq = { origin: ORIGIN, cookies, navigation: false, ctx: { now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' }, session: restored?.handle ?? null };
-    const route = /^\/auth\/oidc\/([^/]+)(\/callback|\/reauth)?$/.exec(url.pathname);
-    if (req.method === 'GET' && route) {
-      if (route[2] === '/reauth') return answer(await login.beginReauth(route[1], query, oidcReq));
-      return answer(route[2] ? await login.callback(route[1], query, oidcReq) : await login.begin(route[1], query, oidcReq));
-    }
-    if (req.method === 'POST' && url.pathname === '/auth/login') {
-      const body = (req.body ?? {}) as { login?: unknown; password?: unknown };
-      const c: Credentials = { kind: 'password', login: String(body.login ?? ''), password: String(body.password ?? '') };
-      const r = await service.authenticate(c, { now: new Date(), purpose: 'login', ip: '192.0.2.10' });
-      if (r.status !== 'success' || !r.session) return json(401, AUTHN_FAILURE_BODY);
-      return json(200, { ok: true }, [`${SESSION_COOKIE}=${r.session.id}; Path=/; HttpOnly; SameSite=Strict`]);
-    }
-    if (url.pathname === PROBE) {
-      hits += 1;
-      const body: ProbeBody = { principal: await principalOf(cookies[SESSION_COOKIE]), clientIp: null, hits };
-      return json(200, body);
-    }
-    return json(404, { error: { code: 'E_NOT_FOUND' } });
+    const json: Record<string, string> = req.body === undefined ? {} : { 'content-type': 'application/json' };
+    const res = await server.request(req.path, { method: req.method, headers: { ...json, ...req.headers }, cookies: req.cookies, ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }) });
+    const headers: Record<string, string> = {};
+    res.headers.forEach((value, name) => {
+      if (name !== 'set-cookie') headers[name] = value;
+    });
+    const text = await res.text();
+    const body: unknown = text === '' ? undefined : /json/i.test(headers['content-type'] ?? '') ? JSON.parse(text) : text;
+    return { status: res.status, headers, setCookie: res.headers.getSetCookie(), body };
   }
 
-  async function credentialsFor(subject: ExternalSubject, tamper?: IdTokenTamper): Promise<Credentials> {
-    const { flow, location } = await strategy.provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/${KIT_PROVIDER}/callback`, mode: 'login', now: new Date() });
-    return { kind: 'external', provider: KIT_STRATEGY, payload: { flow: encodeFlow(flow), query: idp.authorize(location, loginOf(subject, tamper)) } };
+  const { provider } = (await server.app.resolve(OidcProviders)).strategy(KIT_PROVIDER);
+  async function credentialsFor(subject: ExternalSubject): Promise<Credentials> {
+    const { flow, location } = await provider.begin({ redirectUri: `${server.base}/auth/oidc/${KIT_PROVIDER}/callback`, mode: 'login', now: new Date() });
+    return { kind: 'external', provider: KIT_STRATEGY, payload: { flow: encodeFlow(flow), query: idp.authorize(location, loginOf(subject)) } };
   }
 
   return {
-    service,
+    service: await server.app.resolve(AuthnService),
     events,
     links,
-    seed: fakeSeedPort(identities, passwords),
-    external: { provider: KIT_STRATEGY, credentialsFor: (s) => credentialsFor(s) },
+    seed: fakeSeedPort(identities, new MemoryPasswordCredentialStore()),
+    external: { provider: KIT_STRATEGY, credentialsFor },
     oidc: {
       provider: KIT_PROVIDER,
       linkProvider: KIT_STRATEGY,
-      authorize: async (location, subject, tamper) => idp.authorize(location, loginOf(subject, tamper)),
+      authorize: async (location, subject) => idp.authorize(location, loginOf(subject)),
     },
     http: {
       send,
-      origin: ORIGIN,
-      sessionCookie: SESSION_COOKIE,
-      socketAddress: '192.0.2.10',
-      probePath: PROBE,
-      routes: { login: (l, p) => ({ method: 'POST', path: '/auth/login', body: { login: l, password: p } }) },
+      origin: server.base,
+      sessionCookie: 'ssid',
+      socketAddress: '127.0.0.1',
+      probePath: `/${PROBE_PATH}`,
+      routes: {},
     },
-    async dispose() {
-      await app.dispose();
-      await dispose();
-    },
+    dispose: () => server.app.dispose(),
   };
 }
-
-export type { Principal };

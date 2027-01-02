@@ -7,8 +7,8 @@ Test kit for SpinaJS authentication: fakes, conformance suites, behaviour fixtur
 ```ts
 import { runAuthnBehaviour, UnsupportedConfig } from '@spinajs/authn-testing';
 
-runAuthnBehaviour(['A02', 'A03', 'A04', 'A11', 'A30'], localHarness, {
-  claim: ['A02/local', 'A03/argon2', 'A04/local', 'A11/local', 'A30/local'],
+runAuthnBehaviour(['A02'], localHarness, {
+  claim: ['A02/local'],
 });
 ```
 
@@ -104,16 +104,14 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 |---|---|
 | N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core |
 | N2 | A07/store, A08/store, A09/store |
-| N3 | A02/local, A03/argon2, A04/local, A11/local, A30/local (A13/local first runs in N8b) |
+| N3 | A02/local |
 | N4 | A05/store, A06/store, A11/store, A19/store |
 | N5 | A10/step, A10/totp |
-| N6 | A14/token, A15/token, A16/jwt |
-| N7 | A17/keys, A17/jws, A17/core, A18/core |
-| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http |
-| N8b | A10/core, A10/http, A11/local, A11/http, A13/local, A13/http, A14/http, A17/core, A17/http, A25/http, A30/local, A30/http |
-| N10 | A02/external, A19/oidc, A27/oidc |
-| C1 | A08/lifecycle |
-| C3 | A26/http |
+| N6 | A14/token, A15/token |
+| N7 | A17/keys, A17/jws, A17/core |
+| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http |
+| N8b | A10/core, A10/http, A11/http, A13/http, A14/http, A17/core, A17/http, A30/http |
+| N10 | A02/external, A13/oidc |
 | audit-authn | A21/log |
 
 Some of these are not yet in the lane's plan list (see below). Ports per
@@ -126,19 +124,13 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 
 | Topic | Gap | Who |
 |---|---|---|
-| Plan lists | A08/http has no lane (add to N8a), A08/lifecycle none (C1); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a; A13/local missing from N3 | controller |
-| Pepper versions | "a hash under an older pepper version is rehashed" needs the older secret; the kit tests only unpeppered → peppered and other argon2 parameters | N3, N1: add `pepper.previous` or drop the clause |
-| A25 credential admin | who enforces `users:credentials` and the target rule; the kit uses `ActorsPort.admin({ credentialsRight })` and a separate `targetGuard` port | N8b, C3 |
+| Plan lists | A08/http has no lane (add to N8a); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a | controller |
 | A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
-| A18 | the kit signs with RFC 9421 label `sig1` and no `alg` parameter | N7 must accept it |
 | Time in stores | `SessionIssuer`, `SecretStore`, `MfaStep` and `AuthnThrottle.succeed` take no `ctx`: compute "now" in Node and pass it to SQL, never SQL `now()` | N2, N4 |
 | A13 inline re-auth | the re-auth field of `POST /user/tokens` is not frozen; supply `routes.tokenCreate({ reauthPassword })` | N8b |
-| A16 JIT | the kit sets only `authn.linking.jit` for JWT subjects; `authn.jwt.issuers` has no per-issuer switch | N6: confirm |
-| Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy, A16 only the JWT one | N1, N6: first-listed-wins or unique kinds |
+| Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy | N1, N6: first-listed-wins or unique kinds |
 | `impersonation.requireMfa` | no defined meaning; every A20 case pins it true and uses an aal2 admin session | N1, N8a |
-| A25 ports | needs `actors.admin`, `targetGuard`, `tokens` and `outbox` in the harness; who enforces the target rule is design §12 #5 | N8b |
-| B5 http paths | A27 and A30 http rows need route builders `passwordChange`, `passwordReset`, `login`, and an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
-| A27 JIT default | "unlinked subject fails with JIT off" sets no config (§22.5 default is off); a lane whose default is on fails it | N10 |
+| http paths | A30/http needs the route builders `passwordChange` and `login`; A13/oidc needs an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
 
 Per lane, today:
 
@@ -146,14 +138,14 @@ Per lane, today:
 |---|---|---|
 | N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23 | add A20 |
 | N2 | A07/A08/A09 store via `runSessionIssuerConformance` | none |
-| N3 | A02/local, A03, A04, A11/local, A30/local (service from the fakes above) | A13/local not in its list |
+| N3 | A02/local | none |
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |
 | N5 | A10/step, A10/totp | none |
-| N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |
-| N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
-| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
-| N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
-| N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
+| N6 | A14/token, A15/token, strategy conformance | two `bearer` strategies |
+| N7 | A17/keys, A17/jws, A17/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats |
+| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
+| N8b | A10, A11, A13, A14, A17 http/core facets, A30/http | none |
+| N10 | A02/external (service from `/core`), A13/oidc | none |
 
 All lanes: follow the time rules above; never `DI.clearCache()`; list
 per-request 401 body keys in `volatileBodyFields`; claim the facets you own.

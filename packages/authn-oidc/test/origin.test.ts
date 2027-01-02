@@ -1,113 +1,107 @@
 import 'mocha';
 import { expect } from 'chai';
-import { InvalidOption } from '@spinajs/exceptions';
-import { isTrustedPeer, parseTrustProxy } from '@spinajs/http';
+import { MemoryNonceStore, NonceStore } from '@spinajs/authn';
+import { parseTrustProxy } from '@spinajs/http';
+import type { Request } from '@spinajs/http';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { checkedRequestOrigin, requestOrigin } from '../src/origin.js';
+import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders } from '../src/providers.js';
-import { readOidcOptions } from './support/oidc-config.js';
-import { recordingLog } from './support/recording-log.js';
-import { fakeContainer } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { oidcApp, useNoAppEnv } from './support/oidc-app.js';
+import { useRecordedLog } from './support/recorded-log.js';
 
-const trusted = (setting: unknown) => {
-  const trust = parseTrustProxy(setting, 'http.trustProxy');
-  return (peer: string | undefined) => isTrustedPeer(trust, peer);
-};
-
-const facts = (over: Partial<Parameters<typeof requestOrigin>[0]> = {}) => ({ encrypted: false, peer: '10.0.0.5', host: 'app.example.test', forwardedProto: 'https', forwardedHost: 'public.example.test', ...over });
+/** The providers of an app in `env`, read at its boot. Without `env` the process names it. */
+async function providersIn(env: string | undefined, publicOrigin: string | null, providers: Record<string, unknown> = {}): Promise<OidcProviders> {
+  const app = await oidcApp(env, { http: { publicOrigin }, oidc: { providers } }, [
+    [OidcHttpClient, new FakeIdp()],
+    [NonceStore, new MemoryNonceStore()],
+  ]);
+  return app.resolve(OidcProviders);
+}
 
 describe('authn-oidc request origin', () => {
-  it('ignores forwarded headers without a trusted proxy', () => {
-    for (const setting of [undefined, null, false, 0, []] as const) {
-      expect(requestOrigin(facts(), trusted(setting)), String(setting)).to.eq('http://app.example.test');
-    }
-    expect(requestOrigin(facts({ encrypted: true }), trusted(null))).to.eq('https://app.example.test');
-  });
+  const log = useRecordedLog();
+  afterEach(disposeTestApps);
 
-  it('takes the first forwarded proto and host from a trusted peer', () => {
-    for (const setting of [true, 1, 2, '10.0.0.0/8', ['10.0.0.5'], 'uniquelocal', 'loopback, 10.0.0.0/8'] as const) {
-      expect(requestOrigin(facts({ forwardedProto: 'https, http', forwardedHost: 'public.example.test, inner' }), trusted(setting)), String(setting)).to.eq('https://public.example.test');
-    }
-  });
+  describe('originsOf', () => {
+    const requestOf = (headers: Record<string, string | undefined>, trust?: unknown): Request =>
+      ({
+        headers: { host: 'app.example.test', ...headers },
+        socket: { encrypted: true, remoteAddress: '10.0.0.5' },
+        storage: trust === undefined ? {} : { proxyTrust: parseTrustProxy(trust, 'http.trustProxy') },
+      }) as unknown as Request;
+    const FORWARDED = { 'x-forwarded-host': 'public.example.test' };
 
-  it('does not trust a peer outside the listed ranges, and reads IPv4-mapped peers', () => {
-    expect(requestOrigin(facts({ peer: '203.0.113.9' }), trusted('10.0.0.0/8'))).to.eq('http://app.example.test');
-    expect(requestOrigin(facts({ peer: '::ffff:10.0.0.5' }), trusted('10.0.0.0/8'))).to.eq('https://public.example.test');
-    expect(requestOrigin(facts({ peer: '::1' }), trusted('loopback'))).to.eq('https://public.example.test');
-  });
-
-  it('trusts a Unix socket peer, which has no address, by a hop count and never by a list', () => {
-    expect(requestOrigin(facts({ peer: undefined }), trusted(1))).to.eq('https://public.example.test');
-    expect(requestOrigin(facts({ peer: undefined }), trusted(0))).to.eq('http://app.example.test');
-    expect(requestOrigin(facts({ peer: undefined }), trusted('10.0.0.0/8'))).to.eq('http://app.example.test');
-  });
-
-  it('keeps only http or https as the scheme, and falls back to the Host header', () => {
-    expect(requestOrigin(facts({ forwardedProto: 'javascript' }), trusted(true))).to.eq('http://public.example.test');
-    expect(requestOrigin(facts({ forwardedHost: undefined }), trusted(true))).to.eq('https://app.example.test');
-    expect(requestOrigin(facts({ forwardedProto: 'HTTPS' }), trusted(true))).to.eq('https://public.example.test');
-  });
-
-  describe('checkedRequestOrigin', () => {
-    it('is the serialized origin of a well-formed Host or trusted X-Forwarded-Host', () => {
-      expect(checkedRequestOrigin(facts({ host: 'App.Example.Test:443' }), trusted(null))).to.eq('http://app.example.test:443');
-      expect(checkedRequestOrigin(facts({ encrypted: true, host: 'app.example.test:443' }), trusted(null))).to.eq('https://app.example.test');
-      expect(checkedRequestOrigin(facts(), trusted(true))).to.eq('https://public.example.test');
-      expect(checkedRequestOrigin(facts({ host: '[::1]:8080' }), trusted(null))).to.eq('http://[::1]:8080');
+    it('takes forwarded headers only through the proxy trust of the request', async () => {
+      const providers = await providersIn('production', null);
+      const originOf = (trust?: unknown) => providers.originsOf(requestOf(FORWARDED, trust)).origin;
+      expect(originOf()).to.eq('https://app.example.test');
+      expect(originOf('203.0.113.0/24')).to.eq('https://app.example.test');
+      expect(originOf('10.0.0.0/8')).to.eq('https://public.example.test');
     });
 
-    it('is undefined for a forged Host that is no authority: a path, credentials, a bad port, nothing', () => {
-      for (const host of ['evil.example/x', 'evil.example?x', 'evil.example#x', 'user@evil.example', 'evil.example\\x', '*.example', 'evil.example:99999', '[::1', '', undefined]) {
-        expect(checkedRequestOrigin(facts({ host }), trusted(null)), String(host)).to.eq(undefined);
+    it('has none for a Host, or a trusted X-Forwarded-Host, that is no origin', async () => {
+      const providers = await providersIn('production', null);
+      const originOf = (headers: Record<string, string | undefined>, trust?: unknown) => providers.originsOf(requestOf(headers, trust)).origin;
+      for (const host of ['evil.example/x', 'user@evil.example', 'evil.example:99999', '', undefined]) {
+        expect(originOf({ host }), String(host)).to.eq(undefined);
       }
+      expect(originOf({ 'x-forwarded-host': 'evil.example/x' }, '10.0.0.0/8')).to.eq(undefined);
+      expect(originOf({ 'x-forwarded-host': 'evil.example/x' })).to.eq('https://app.example.test');
     });
 
-    it('ignores X-Forwarded-Host from an untrusted peer, and refuses a junk one from a trusted peer', () => {
-      expect(checkedRequestOrigin(facts({ forwardedHost: 'evil.example/x' }), trusted(null)), 'untrusted: Host counts').to.eq('http://app.example.test');
-      expect(checkedRequestOrigin(facts({ peer: '203.0.113.9', forwardedHost: 'evil.example' }), trusted('10.0.0.0/8'))).to.eq('http://app.example.test');
-      expect(checkedRequestOrigin(facts({ forwardedHost: 'evil.example/x, inner' }), trusted(true))).to.eq(undefined);
-      expect(checkedRequestOrigin(facts({ forwardedHost: 'a@evil.example' }), trusted(true))).to.eq(undefined);
+    it('is authn.http.publicOrigin when set, next to the own origin of the request', async () => {
+      const providers = await providersIn('production', 'https://public.example.test');
+      expect(providers.originsOf(requestOf({ host: 'evil.example' }))).to.deep.eq({ origin: 'https://public.example.test', ownOrigin: 'https://evil.example' });
     });
 
-    it('is undefined when a header it reads is longer than 2048 characters, even one it would not use', () => {
-      expect(checkedRequestOrigin(facts({ host: `${'a'.repeat(2049)}.example` }), trusted(null))).to.eq(undefined);
-      expect(checkedRequestOrigin(facts({ forwardedHost: 'a'.repeat(2049) }), trusted(null))).to.eq(undefined);
-    });
-  });
+    const http = { ...requestOf({}), socket: {} } as unknown as Request;
+    for (const [from, publicOrigin] of [
+      ['configured', 'http://app.example.test'],
+      ['from the request', null],
+    ] as const) {
+      it(`warns once outside development and test for an http origin ${from}`, async () => {
+        const providers = await providersIn('production', publicOrigin);
+        providers.originsOf(http);
+        providers.originsOf(http);
+        expect(log()).to.have.length(1);
+        expect(log()[0]).to.contain('authn.http.publicOrigin').and.contain('http origin');
+      });
+    }
 
-  it('refuses a trust entry that is no address', () => {
-    expect(() => trusted('10.0.0.0/8, not-an-ip')).to.throw(InvalidOption);
-    expect(() => trusted(['10.0.0.0/abc'])).to.throw(InvalidOption);
+    it('says nothing about an http origin in development', async () => {
+      (await providersIn('development', 'http://app.example.test')).originsOf(http);
+      expect(log()).to.deep.eq([]);
+    });
   });
 
   describe('OidcProviders boot warning', () => {
-    class Probe extends OidcProviders {
-      public warnings(): string[] {
-        this.warnRequestOrigins();
-        return this.lines;
-      }
-      public readonly lines: string[] = [];
+    useNoAppEnv();
+
+    const generic = { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } };
+    const fixed = { ...generic, redirectUri: 'https://app.example.test/cb' };
+
+    for (const [when, env] of [
+      ['in production', 'production'],
+      ['where no env is named', undefined],
+    ] as const) {
+      it(`warns ${when} for each provider whose redirect URI comes from the request Host`, async () => {
+        await providersIn(env, null, { corp: generic, fixed });
+        expect(log()).to.have.length(1);
+        expect(log()[0]).to.contain('corp').and.contain('authn.http.publicOrigin').and.contain('redirectUri');
+      });
     }
-    const generic = (over: Record<string, unknown> = {}) => ({ issuer: 'https://idp.example.test/realms/corp', clientId: 'canvas', clientSecret: { secret: 'S'.repeat(32) }, ...over });
-    const providersWith = (env: string | undefined, publicOrigin: string | null, providers: Record<string, unknown>) => {
-      const p = bindConfigurationContainer(new Probe(), fakeContainer({ 'authn.http.publicOrigin': publicOrigin }));
-      Object.defineProperty(p, 'Log', { value: recordingLog(p.lines) });
-      p.env = env;
-      p.options = readOidcOptions({ providers }, env);
-      return p;
-    };
 
-    it('warns in production for each provider whose redirect URI comes from the request Host', () => {
-      const lines = providersWith(undefined, null, { corp: generic(), fixed: generic({ redirectUri: 'https://app.example.test/cb' }) }).warnings();
-      expect(lines).to.have.length(1);
-      expect(lines[0]).to.contain('corp').and.contain('authn.http.publicOrigin').and.contain('redirectUri');
-    });
-
-    it('says nothing with authn.http.publicOrigin, with every redirectUri set, or in development and test', () => {
-      expect(providersWith(undefined, 'https://app.example.test', { corp: generic() }).warnings()).to.deep.eq([]);
-      expect(providersWith('production', null, { corp: generic({ redirectUri: 'https://app.example.test/cb' }) }).warnings()).to.deep.eq([]);
-      expect(providersWith('test', null, { corp: generic() }).warnings()).to.deep.eq([]);
-    });
+    for (const [when, env, publicOrigin, provider] of [
+      ['with authn.http.publicOrigin', 'production', 'https://app.example.test', generic],
+      ['with every redirectUri set', 'production', null, fixed],
+      ['in test', 'test', null, generic],
+    ] as const) {
+      it(`says nothing ${when}`, async () => {
+        await providersIn(env, publicOrigin, { corp: provider });
+        expect(log()).to.deep.eq([]);
+      });
+    }
   });
 });

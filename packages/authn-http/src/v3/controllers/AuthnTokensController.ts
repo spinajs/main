@@ -1,12 +1,10 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import {
   invalidExpiry,
   invalidGrace,
@@ -18,17 +16,13 @@ import {
   invalidUpdateRoles,
   tokenEntry,
   tokenNotFound,
-  tokenRequestOf,
-  tokenUpdateOf,
 } from '../../token/fields.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, badRequest, refusedByHook } from '../responses.js';
-import { contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 const TOKEN_ID = TOKEN_ID_PARAM.$id;
@@ -50,8 +44,8 @@ const updateRefused: InputAnswer = (input, err, ctx) => (input.unknown.length > 
 @BasePath('user')
 @MountWhen(registered(TokenService))
 export class AuthnTokensController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(TokenService)
+  protected Tokens!: Promise<TokenService>;
 
   /**
    * List own tokens
@@ -61,9 +55,8 @@ export class AuthnTokensController extends BaseController {
    */
   @Get('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
-    const records = await (await this.service()).list(session.identity);
+  public async list(@ActiveSession() session: Session) {
+    const records = await (await this.Tokens).list(session.identity);
     const now = new Date();
     return new Ok(
       records.map((r) => tokenEntry(r, now)),
@@ -92,16 +85,10 @@ export class AuthnTokensController extends BaseController {
   @AuthnSessionRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
-  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, body.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
-    const parsed = tokenRequestOf(body);
-    if ('answer' in parsed) return parsed.answer;
-
+  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     let result: Awaited<ReturnType<TokenService['create']>>;
     try {
-      result = await (await this.service()).create(session.identity, parsed.opts, contextOf(client, 'request', session.handle));
+      result = await (await this.Tokens).create(session.identity, body.options(), ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.create');
     }
@@ -122,11 +109,10 @@ export class AuthnTokensController extends BaseController {
   @Del('tokens/:uuid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(tokenNotFound)
-  public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     let revoked: boolean;
     try {
-      revoked = await (await this.service()).revoke(session.identity, uuid, contextOf(client, 'request', session.handle));
+      revoked = await (await this.Tokens).revoke(session.identity, uuid, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.revoke');
     }
@@ -152,16 +138,12 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))
   // The body last: route args are extracted from the last parameter on, so the body is checked before the id, as before.
-  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
-    const input = body as AuthnTokenRotateBody | null;
-    const session = activeSessionOf(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, input?.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
-    const grace = input?.graceSeconds;
+  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
+    const grace = (body as AuthnTokenRotateBody | null)?.graceSeconds;
 
     let result: Awaited<ReturnType<TokenService['rotate']>>;
     try {
-      result = await (await this.service()).rotate(session.identity, uuid, contextOf(client, 'request', session.handle), grace === undefined ? undefined : { graceSeconds: grace });
+      result = await (await this.Tokens).rotate(session.identity, uuid, ctx, grace === undefined ? undefined : { graceSeconds: grace });
     } catch (err) {
       return refusedByHook(err, 'authn.token.rotate');
     }
@@ -185,24 +167,17 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, updateRefused))
   // The body last, so it is checked before the id, as before.
-  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext, @Body() body: AuthnTokenUpdateBody) {
-    const session = activeSessionOf(client);
-    const parsed = tokenUpdateOf(body);
-    if ('answer' in parsed) return parsed.answer;
+  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Body() body: AuthnTokenUpdateBody) {
+    const change = (body as AuthnTokenUpdateBody | null)?.change() ?? {};
 
     let result: Awaited<ReturnType<TokenService['update']>>;
     try {
-      result = await (await this.service()).update(session.identity, uuid, parsed.change, contextOf(client, 'request', session.handle));
+      result = await (await this.Tokens).update(session.identity, uuid, change, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.update');
     }
     if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) }, { Headers: [NO_STORE] });
     if (result.reason === 'not_found') return tokenNotFound();
     return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
-  }
-
-  protected async service(): Promise<TokenService> {
-    // Per call: apps that list no token strategy register no TokenService.
-    return await this.Container.resolve(TokenService);
   }
 }

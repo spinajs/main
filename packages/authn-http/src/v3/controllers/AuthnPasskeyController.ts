@@ -1,26 +1,24 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, MountWhen, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
-import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, SessionIssuer, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
-import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
+import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, PasskeyCeremony, PasskeyEntry, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { keyManager } from '../../keys/fields.js';
 import { refused } from '../../policies/v3/errors.js';
-import { assertRequiredMfa, freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { failedLogin, throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
-import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
+import { contextOf } from '../context.js';
+import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
+import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
 import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
-import { completeLogin, contextOf, secondSteps } from '../routes.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
@@ -52,11 +50,14 @@ const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found
 // Without such a strategy a passkey registered here could never log in.
 @MountWhen(async (container) => container.hasRegistered(PasskeyService) && (await container.resolve(AuthnService)).strategies().some((s) => s.kinds.includes('webauthn')))
 export class AuthnPasskeyController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(PasskeyService)
+  protected Passkeys!: Promise<PasskeyService>;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @LazyInject(AuthnThrottle)
+  protected Throttle!: Promise<AuthnThrottle>;
+
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
@@ -84,14 +85,14 @@ export class AuthnPasskeyController extends BaseController {
   @BotCheck('passkey_challenge')
   @OnInvalidInput(invalidPurpose)
   public async challenge(@Body() body: AuthnPasskeyChallengeBody, @ClientContext() client: AuthnClientContext) {
-    const passkeys = await this.passkeys();
+    const passkeys = await this.Passkeys;
     const mfa = (body as AuthnPasskeyChallengeBody | null)?.purpose === 'mfa' || client.session?.handle.state === 'pending';
     const session = mfa ? ownSession(client.session) : undefined;
     if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
     const ctx = contextOf(client, 'login', session?.handle);
     const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix));
     if (ip) {
-      const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
+      const gate = await (await this.Throttle).attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);
     }
     try {
@@ -123,7 +124,7 @@ export class AuthnPasskeyController extends BaseController {
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnPasskeyLoginBody, @ClientContext() client: AuthnClientContext) {
-    return completeLogin(this.Container, this.Sessions, this._cfg, client, { kind: 'webauthn', challengeId: body.challengeId, response: body.response });
+    return this.Answers.completeLogin(client, { kind: 'webauthn', challengeId: body.challengeId, response: body.response });
   }
 
   /**
@@ -136,14 +137,10 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Post('user/passkeys/options')
   @AuthnSessionRateLimit('passkeys')
-  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async options(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    await assertRequiredMfa(this.Container, session);
-    const fresh = await freshAuthOrAnswer(this.Container, client, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
-    return ceremonyAnswer(await (await this.passkeys()).registrationOptions(session.identity, contextOf(client, 'request', session.handle)));
+  public async options(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
+    return ceremonyAnswer(await (await this.Passkeys).registrationOptions(session.identity, ctx));
   }
 
   /**
@@ -161,17 +158,13 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Post('user/passkeys')
   @AuthnSessionRateLimit('passkeys')
-  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, challengeId: invalidResponse, response: invalidResponse, name: invalidName }, unknownField))
-  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    await assertRequiredMfa(this.Container, session);
-    const fresh = await freshAuthOrAnswer(this.Container, client, body.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
+  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const { challengeId, response, name } = body;
     let result: Awaited<ReturnType<PasskeyService['register']>>;
     try {
-      result = await (await this.passkeys()).register(session.identity, { challengeId, response, ...(name !== undefined ? { name } : {}) }, contextOf(client, 'request', session.handle));
+      result = await (await this.Passkeys).register(session.identity, { challengeId, response, ...(name !== undefined ? { name } : {}) }, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.passkey.register');
     }
@@ -189,9 +182,8 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Get('user/passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    return new Ok((await (await this.passkeys()).list(session.identity)).map(passkeyEntry), { Headers: [NO_STORE] });
+  public async list(@ActiveSession({ identity: 'user' }) session: Session) {
+    return new Ok((await (await this.Passkeys).list(session.identity)).map(passkeyEntry), { Headers: [NO_STORE] });
   }
 
   /**
@@ -204,22 +196,16 @@ export class AuthnPasskeyController extends BaseController {
    * @security cookieAuth
    */
   @Del('user/passkeys/:id')
-  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnInvalidInput(passkeyNotFound)
-  public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    await assertRequiredMfa(this.Container, session);
+  public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
     let removed: boolean;
     try {
-      removed = await (await this.passkeys()).remove(session.identity, id, contextOf(client, 'request', session.handle));
+      removed = await (await this.Passkeys).remove(session.identity, id, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.passkey.revoke');
     }
     if (!removed) return passkeyNotFound();
     return new Ok(null, { Headers: [NO_STORE] });
-  }
-
-  protected async passkeys(): Promise<PasskeyService> {
-    return await this.Container.resolve(PasskeyService);
   }
 }

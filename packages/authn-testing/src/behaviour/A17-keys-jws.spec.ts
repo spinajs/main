@@ -2,22 +2,22 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { IdentityRef, JwsClaims, JwsKey, JwsVerifyOptions, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistry } from '@spinajs/authn/contracts';
 import type { Harness, KitKeyPair } from '../harness/ports.js';
-import { b64urlDecode, generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
+import { generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
 import { backoffDelayMs } from '@spinajs/util';
-import { encodeB64url } from '@spinajs/util/crypto';
+import { decodeB64url, encodeB64url } from '@spinajs/util/crypto';
+import { SECOND } from './setup.js';
 import { ALICE, auth, expectFail, expectSuccess, probe, send, seedUser, sessionCookieOf } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
-const SECOND = 1000;
 const SERVICE_OWNER: KeyOwner = { type: 'service', id: 'kit-svc' };
 const ADMIN = { type: 'user', id: 'kit-admin' } as const;
 
-export type UserOwner = KeyOwner & { readonly type: 'user' };
+type UserOwner = KeyOwner & { readonly type: 'user' };
 
-export const userOwner = (a: IdentityRef): UserOwner => ({ type: 'user', id: a.id });
+const userOwner = (a: IdentityRef): UserOwner => ({ type: 'user', id: a.id });
 
-export const nowSeconds = (k: CaseKit): number => Math.floor(k.clock.now().getTime() / SECOND);
+const nowSeconds = (k: CaseKit): number => Math.floor(k.clock.now().getTime() / SECOND);
 
 const registered = (r: KeyRegisterResult): KeyRecord => {
   assert.ok(r.ok, `registration ${JSON.stringify(r)}`);
@@ -30,7 +30,7 @@ const reg = (keys: KeyRegistry, k: CaseKit, kp: KitKeyPair, over: { owner?: KeyO
 type WithKeyProofs = Harness & Required<Pick<Harness, 'keys' | 'keyProofs'>>;
 
 /** The user path: a register challenge, the key's signature over it, then the registration. */
-export async function registerUserKey(h: WithKeyProofs, k: CaseKit, kp: KitKeyPair, owner: UserOwner, over: { expiresAt?: Date; signature?: string; signWith?: KitKeyPair; purpose?: 'register' | 'login'; challenge?: KeyChallenge } = {}): Promise<KeyRegisterResult> {
+async function registerUserKey(h: WithKeyProofs, k: CaseKit, kp: KitKeyPair, owner: UserOwner, over: { expiresAt?: Date; signature?: string; signWith?: KitKeyPair; purpose?: 'register' | 'login'; challenge?: KeyChallenge } = {}): Promise<KeyRegisterResult> {
   let challenge = over.challenge;
   if (!challenge) {
     const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
@@ -60,12 +60,10 @@ const KEY_ROWS: readonly { readonly label: string; readonly jwk: () => unknown; 
   { label: 'secp256k1', jwk: () => publicJwkOf(generateKeyPairSync('ec', { namedCurve: 'secp256k1' })) },
 ];
 
-const PROOF_ROWS: readonly { readonly label: string; readonly ok: boolean; readonly over?: (kp: KitKeyPair, other: KitKeyPair) => Parameters<typeof registerUserKey>[4] }[] = [
-  { label: 'valid', ok: true },
-  { label: 'signed by another key', ok: false, over: (_kp, other) => ({ signWith: other }) },
-  { label: 'login signature', ok: false, over: () => ({ purpose: 'login' }) },
-  { label: 'challenge used twice', ok: false },
-  { label: 'garbage signature', ok: false, over: () => ({ signature: 'AAAA' }) },
+const PROOF_ROWS: readonly { readonly label: string; readonly over: () => Parameters<typeof registerUserKey>[4] }[] = [
+  { label: 'signed by another key', over: () => ({ signWith: generateKeyPair('EdDSA') }) },
+  { label: 'login signature', over: () => ({ purpose: 'login' }) },
+  { label: 'garbage signature', over: () => ({ signature: 'AAAA' }) },
 ];
 
 interface JwsFixture {
@@ -101,9 +99,15 @@ const baseOptions = (f: Pick<JwsFixture, 'key' | 't'>, over: Partial<JwsVerifyOp
   ...over,
 });
 
+const bytesOf = (part: string): Buffer => {
+  const bytes = decodeB64url(part);
+  assert.ok(bytes, `a token part is unpadded base64url: ${part}`);
+  return bytes;
+};
+
 const flipBit = (token: string): string => {
   const [h, p, s] = token.split('.');
-  const sig = b64urlDecode(s);
+  const sig = bytesOf(s);
   sig[0] ^= 1;
   return `${h}.${p}.${encodeB64url(sig)}`;
 };
@@ -181,10 +185,10 @@ function assertionFor(h: AssertionHarness, k: CaseKit, kp: KitKeyPair, kid: stri
 }
 
 /** A seeded user with a key (Ed25519 by default) registered through the proof path. */
-export async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date; alg?: KeyAlgorithm } = {}) {
+async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date } = {}) {
   const a = await seedUser(h, ALICE);
   const owner = userOwner(a);
-  const kp = generateKeyPair(over.alg ?? 'EdDSA');
+  const kp = generateKeyPair('EdDSA');
   const key = registered(await registerUserKey(h, k, kp, owner, over.expiresAt ? { expiresAt: over.expiresAt } : {}));
   return { a, owner, kp, kid: key.kid };
 }
@@ -264,26 +268,24 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
       needs: ['keys', 'keyProofs', 'seed'],
       async run(h, k) {
         const owner = userOwner(await seedUser(h, ALICE));
-        const kp = generateKeyPair('EdDSA');
-        const other = generateKeyPair('EdDSA');
-        const first = await registerUserKey(h, k, kp, owner, row.over?.(kp, other));
-        if (row.ok) {
-          assert.ok(first.ok, `registration ${JSON.stringify(first)}`);
-          return;
-        }
-        if (row.label === 'challenge used twice') {
-          assert.ok(first.ok, 'the first use of the challenge');
-          const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
-          assert.ok(ch.ok);
-          assert.ok((await registerUserKey(h, k, other, owner, { challenge: ch.challenge })).ok, 'the first use of a second challenge');
-          const again = await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, { challenge: ch.challenge });
-          assert.deepStrictEqual({ ...again }, { ok: false, code: 'invalid_proof' });
-          return;
-        }
-        assert.deepStrictEqual({ ...first }, { ok: false, code: 'invalid_proof' });
+        const r = await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, row.over());
+        assert.deepStrictEqual({ ...r }, { ok: false, code: 'invalid_proof' });
       },
     }),
   ),
+  defineCase({
+    name: "A17 a register challenge proves one key of its user, once",
+    facet: 'A17/keys',
+    needs: ['keys', 'keyProofs', 'seed'],
+    async run(h, k) {
+      const owner = userOwner(await seedUser(h, ALICE));
+      const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
+      assert.ok(ch.ok);
+      registered(await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, { challenge: ch.challenge }));
+      const again = await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, { challenge: ch.challenge });
+      assert.deepStrictEqual({ ...again }, { ok: false, code: 'invalid_proof' });
+    },
+  }),
   defineCase({
     name: 'A17 revoke is owner-bound and recorded',
     facet: 'A17/keys',
@@ -329,9 +331,9 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
       const t1 = await signer.sign(claims, { typ: BASE_TYP });
       const t2 = await signer.sign(claims, { typ: BASE_TYP });
       const [header, payload] = t1.split('.');
-      assert.deepStrictEqual(Object.keys(JSON.parse(b64urlDecode(header).toString('utf8'))), ['alg', 'kid', 'typ']);
+      assert.deepStrictEqual(Object.keys(JSON.parse(bytesOf(header).toString('utf8'))), ['alg', 'kid', 'typ']);
       assert.ok(k0.alg !== 'EdDSA' || t1 === t2, 'EdDSA signatures are deterministic');
-      assert.deepStrictEqual(Object.keys(JSON.parse(b64urlDecode(payload).toString('utf8'))), Object.keys(claims));
+      assert.deepStrictEqual(Object.keys(JSON.parse(bytesOf(payload).toString('utf8'))), Object.keys(claims));
       const res = await verifier.verify(t1, baseOptions({ key: k0, t: k.clock.now() }));
       assert.strictEqual(res.ok, true, `verification ${JSON.stringify(res)}`);
     },
@@ -376,9 +378,9 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
     needs: [...ASSERTION_NEEDS, 'fakeDate'],
     async run(h, k) {
       const { owner, kp, kid } = await userKey(h, k, { expiresAt: new Date(k.clock.now().getTime() + 60 * SECOND) });
-      k.clock.tick(59 * SECOND);
+      k.clock.advance(59 * SECOND);
       expectSuccess(await auth(h, k, { kind: 'jws-assertion', jws: assertionFor(h, k, kp, kid, owner, 120) }, { purpose: 'request' }), 'the key before its expiry');
-      k.clock.tick(2 * SECOND);
+      k.clock.advance(2 * SECOND);
       expectFail(await auth(h, k, { kind: 'jws-assertion', jws: assertionFor(h, k, kp, kid, owner, 120) }, { purpose: 'request' }));
     },
   }),

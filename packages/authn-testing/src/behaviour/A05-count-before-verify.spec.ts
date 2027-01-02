@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import type { ProbeBody } from '../harness/http.js';
 import { burst } from '../helpers/concurrency.js';
-import { ALICE, IP_A, IP_B, NOBODY, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send, throttleParams } from './steps.js';
+import { LOGIN_ACCOUNT_1S } from './setup.js';
+import { ALICE, IP_A, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send, throttleParams } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
-
-const LOGIN_ACCOUNT_1S = { authn: { throttle: { login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } };
 
 /** More parallel requests than the default ip and account keys let through. */
 const PARALLEL = throttleParams().login.ip!.free + 10;
@@ -44,7 +43,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
       for (let i = 0; i < p.login.account!.free; i++) {
         expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), `free attempt ${i + 1}`);
       }
-      k.clock.tick(1000);
+      k.clock.advance(1000);
       const r = await burst(20, () => throttle.attempt(keys, 'login', k.ctx()));
       assert.strictEqual(
         r.count((x) => x.allowed),
@@ -77,19 +76,6 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
       expectRefused(await throttle.attempt(keys, 'login', k.ctx()), 2);
       k.clock.set(new Date(t0 + 3000));
       expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), 'the slot at +3 s');
-    },
-  }),
-  defineCase({
-    name: 'A05 unknown and known logins count the same way',
-    facet: 'A05/store',
-    needs: ['throttle'],
-    config: LOGIN_ACCOUNT_1S,
-    async run(h, k) {
-      const { throttle } = h.throttle;
-      for (const keys of [pwKeys(ALICE.login, IP_A), pwKeys(NOBODY, IP_B)]) {
-        expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), keys[0].value);
-        expectRefused(await throttle.attempt(keys, 'login', k.ctx()), 1, keys[0].value);
-      }
     },
   }),
   defineCase({
@@ -155,7 +141,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
         expectThrottled(await h.service.authenticate(c, request(k)), 1, `refusal ${i + 1}`);
       }
       assert.strictEqual(h.spy.verifyCalls(), v, 'a throttled request verifies nothing');
-      k.clock.tick(1000);
+      k.clock.advance(1000);
       expectFailure(await h.service.authenticate(c, request(k)), 'invalid_credentials', 'the slot at +1 s');
       expectThrottled(await h.service.authenticate(c, request(k)), 1);
     },

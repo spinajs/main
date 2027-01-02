@@ -8,18 +8,13 @@ import { decodeFlow, encodeFlow, flowCookieName, sessionBindingOf } from '../src
 import type { OidcFlow } from '../src/flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from '../src/id-token-key.js';
 import { ENV, ORIGIN, world } from './support/world.js';
-import type { WorldOptions } from './support/world.js';
+import type { World, WorldOptions } from './support/world.js';
 import { locationOf, pageOf } from './support/responses.js';
-
-type World = Awaited<ReturnType<typeof world>>;
 
 const FLOW = flowCookieName(ENV);
 const STALE_SECONDS = 400;
 
-async function sessionOf(w: World, id: IdentityRef, opts: { ageSeconds?: number; pending?: boolean; assurance?: 'aal1' | 'aal2' } = {}): Promise<SessionHandle> {
-  const facts = { method: 'password', strategy: 'local', assurance: opts.assurance ?? ('aal1' as const), mfa: opts.assurance === 'aal2' ? ['totp'] : [], authenticatedAt: new Date(Date.now() - (opts.ageSeconds ?? STALE_SECONDS) * 1000) };
-  return w.sessions.issue(id, facts, opts.pending ? { pending: { steps: ['totp'] } } : undefined);
-}
+const sessionOf = (w: World, id: IdentityRef, o: Parameters<World['passwordSession']>[1] = {}) => w.passwordSession(id, { ageSeconds: STALE_SECONDS, ...o });
 
 interface RoundOptions {
   /** The session the callback arrives with; default the one that started the flow. */
@@ -127,7 +122,7 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
       expect([...now.facts.mfa]).to.deep.eq(['totp']);
       expect(now.data.get('ActiveRole')).to.eq('editor');
       expect(w.events.all().some((e) => e.type === 'reauth' && e.outcome === 'success')).to.eq(true);
-      expect(w.hook.calls, 'a re-authentication is no login').to.have.length(0);
+      expect(w.identified(), 'a re-authentication is no login').to.have.length(0);
     });
 
     it('lands on the success page without a returnTo, and a browser gets the same-site refresh page', async () => {

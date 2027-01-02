@@ -4,7 +4,7 @@ import { bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IMiddlewareDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
 import { MemoryThrottleStore } from '@spinajs/throttle';
 import { DataValidator } from '@spinajs/validation';
@@ -88,27 +88,21 @@ describe('the shipped rate limits of the OIDC routes', () => {
       expect(refused).to.be.instanceOf(OidcThrottledResponse);
       const retryAfter = (refused as OidcThrottledResponse).retryAfterSeconds;
       expect(retryAfter).to.be.within(1, 60);
-      const answer = (refused as OidcThrottledResponse).answerFor(request({ accept: 'application/json' }), undefined, undefined);
+      const answer = (refused as OidcThrottledResponse).answerFor(request({ accept: 'application/json' }));
       expect(answer).to.deep.eq(failureResponse(false, '/', undefined, retryAfter));
       expect([answer.statusCode, answer.data, headerOf(answer, 'Retry-After')]).to.deep.eq([401, AUTHN_FAILURE_BODY, String(retryAfter)]);
       expect(set, 'nothing set by the limiter').to.deep.eq([]);
     });
 
-    it('takes the failure page and the env from the validated OidcProviders options', () => {
-      const providers = { options: { providers: new Map(), redirects: { success: '/', failure: '/validated-failure' } }, env: 'test' } as never;
-      const answer = new OidcThrottledResponse(7).answerFor(request({ 'sec-fetch-mode': 'navigate' }), providers, { get: () => '/not-this' } as never);
-      expect(answer).to.deep.eq(failureResponse(true, '/validated-failure', 'test', 7));
-    });
-
-    it('without OidcProviders, sends a browser navigation to the configured failure page, as any OIDC failure', async () => {
+    it('sends a browser navigation to the configured failure page, as any OIDC failure', async () => {
       const { config } = await createTestApp({
         scope: 'child',
         bootstrap: false,
         schemas: [AUTHN_OIDC_CONFIGURATION_SCHEMA],
         config: { authn: { oidc: { redirects: { failure: '/signin-failed' } } } },
       });
-      const answer = new OidcThrottledResponse(42).answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined, config);
-      expect(answer).to.deep.eq(failureResponse(true, '/signin-failed', appEnvOf(config), 42));
+      const answer = new OidcThrottledResponse(42).answerFor(request({ 'sec-fetch-mode': 'navigate' }), config);
+      expect(answer).to.deep.eq(failureResponse(true, '/signin-failed', authnAppEnv(config), 42));
       expect([answer.statusCode, locationOf(answer), headerOf(answer, 'Retry-After')]).to.deep.eq([303, '/signin-failed', '42']);
     });
   });

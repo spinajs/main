@@ -67,12 +67,12 @@ for (const kind of DB_KINDS) {
 
     it('confirm sets confirmedAt; after remove, put starts the step over', async () => {
       await store.put(ALICE, 'totp', CIPHER, 'kid-a');
-      clock.tick(30_250);
+      clock.advance(30_250);
       expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(true);
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
       expect(await store.get(ALICE, 'totp')).to.deep.include({ confirmedAt: new Date(T0.getTime() + 30_250), lastStep: 1000, createdAt: T0 });
 
-      clock.tick(60_000);
+      clock.advance(60_000);
       await store.remove(ALICE, 'totp');
       expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
 
@@ -85,7 +85,7 @@ for (const kind of DB_KINDS) {
       expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: CIPHER, keyId: 'kid-a', confirmedAt: null, lastStep: null, createdAt: T0 });
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
 
-      clock.tick(60_000);
+      clock.advance(60_000);
       expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
 
       expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: 'v1.other', keyId: 'kid-b', confirmedAt: null, lastStep: null, createdAt: new Date(T0.getTime() + 60_000) });
@@ -98,7 +98,7 @@ for (const kind of DB_KINDS) {
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
       const before = await store.get(ALICE, 'totp');
 
-      clock.tick(60_000);
+      clock.advance(60_000);
       expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(false);
 
       expect(await store.get(ALICE, 'totp')).to.deep.eq(before);
@@ -137,7 +137,7 @@ for (const kind of DB_KINDS) {
       expect(await store.confirm(ALICE, 'totp', 'v1.other')).to.eq(false);
       expect((await store.get(ALICE, 'totp'))?.confirmedAt).to.eq(null);
       expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(true);
-      clock.tick(1000);
+      clock.advance(1000);
       expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(false);
       expect((await store.get(ALICE, 'totp'))?.confirmedAt).to.deep.eq(T0);
       expect(await store.confirm(BOB, 'totp', CIPHER)).to.eq(false);

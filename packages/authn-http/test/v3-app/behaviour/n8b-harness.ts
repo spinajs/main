@@ -7,8 +7,9 @@ import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Princi
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
-import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { Harness, HarnessContext, HttpRoutes } from '@spinajs/authn-testing';
+import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
+import type { Harness, HarnessContext, HttpRequest, HttpRoutes } from '@spinajs/authn-testing';
+import { instantFromDb } from '@spinajs/orm';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
@@ -16,7 +17,7 @@ import type { TotpService } from '@spinajs/authn-totp/service';
 import { bind } from '../app.js';
 import type { AppFakes } from '../app.js';
 import { STRATEGIES, harnessWith, insertUserRow, tokenDb } from './harness.js';
-import type { CaseExtension, StrategyEntry } from './harness.js';
+import type { AppHarness, CaseExtension, StrategyEntry } from './harness.js';
 
 /**
  * The harness of harness.ts with the REAL strategy packages behind the 3.0 routes, on the same sqlite database. Fakes
@@ -59,12 +60,12 @@ const KEY_ROUTES: Partial<HttpRoutes> = {
 
 const adminPath = (target: IdentityRef, action: string): string => `/authn/admin/users/${encodeURIComponent(target.id)}/${action}`;
 
-export const ADMIN_ROUTES: Partial<HttpRoutes> = {
-  adminPasswordReset: (target) => ({ method: 'POST', path: adminPath(target, 'password-reset') }),
-  adminMfaReset: (target) => ({ method: 'POST', path: adminPath(target, 'mfa-reset') }),
-  adminSessionsRevoke: (target) => ({ method: 'DELETE', path: adminPath(target, 'sessions') }),
-  adminTokensRevoke: (target) => ({ method: 'DELETE', path: adminPath(target, 'tokens') }),
-};
+export const ADMIN_ROUTES = {
+  adminPasswordReset: (target: IdentityRef) => ({ method: 'POST', path: adminPath(target, 'password-reset') }),
+  adminMfaReset: (target: IdentityRef) => ({ method: 'POST', path: adminPath(target, 'mfa-reset') }),
+  adminSessionsRevoke: (target: IdentityRef) => ({ method: 'DELETE', path: adminPath(target, 'sessions') }),
+  adminTokensRevoke: (target: IdentityRef) => ({ method: 'DELETE', path: adminPath(target, 'tokens') }),
+} satisfies Record<string, (target: IdentityRef) => HttpRequest>;
 
 export const MFA_STEPS = [{ name: 'totp', service: 'TotpMfaStep' }];
 
@@ -95,7 +96,6 @@ async function strategyPackages() {
   const local = await import('@spinajs/authn-local');
   await ormFile('migrations/AuthnInitial_2026_10_02_00_00_00.js');
   await ormFile('secrets/db-secret-store.js');
-  const { readInstant } = await ormFile<{ readInstant(v: string | null | undefined): Date | undefined }>('models/time.js');
   const totp = await import('@spinajs/authn-totp/service');
   const { TotpMfaStep } = await totpFile<{ TotpMfaStep: Class<TotpStepLike> }>('step/totp-step.js');
   const { DbMfaStore: MfaRows } = await ormFile<{ DbMfaStore: new () => DbMfaStore }>('mfa/db-mfa-store.js');
@@ -110,7 +110,7 @@ async function strategyPackages() {
   const keys = await import('@spinajs/authn-keys');
   // JwsAssertionStrategy claims its jtis in the NonceStore, which only authn-orm registers; its root is not loaded here.
   await ormFile('nonces/nonce-store.js');
-  return { local, readInstant, TotpService: totp.TotpService as new (...args: never[]) => TotpService, TotpMfaStep, MfaRows, RecoveryCodeRows, TokenProfilePolicy, keys };
+  return { local, TotpService: totp.TotpService as new (...args: never[]) => TotpService, TotpMfaStep, MfaRows, RecoveryCodeRows, TokenProfilePolicy, keys };
 }
 
 type Packages = Awaited<ReturnType<typeof strategyPackages>>;
@@ -161,11 +161,11 @@ function laneRecoveryCodes(db: DbRecoveryCodeStore, isDown: () => boolean): unkn
 }
 
 /** authn_secret as the kit's secretStorage port reads it; its identity column is `<type>:<id>`, the id may hold more colons. */
-async function secretRows(p: Packages) {
+async function secretRows() {
   const rows = (await tokenDb().select().from('authn_secret').orderBy('id')) as Record<string, string | null>[];
   return rows.map((r) => {
     const at = r.identity!.indexOf(':');
-    return { identity: { type: r.identity!.slice(0, at), id: r.identity!.slice(at + 1) }, purpose: r.purpose!, hash: r.secret_hash!, expiresAt: p.readInstant(r.expires_at)!, usedAt: p.readInstant(r.used_at) ?? null };
+    return { identity: { type: r.identity!.slice(0, at), id: r.identity!.slice(at + 1) }, purpose: r.purpose!, hash: r.secret_hash!, expiresAt: instantFromDb(r.expires_at)!.toJSDate(), usedAt: instantFromDb(r.used_at)?.toJSDate() ?? null };
   });
 }
 
@@ -184,10 +184,8 @@ async function passwordPorts(p: Packages, fakes: AppFakes, mailer: LaneMailer, s
     },
     // It counts the fake strategies only; none of them takes passwords here.
     spy: undefined,
-    password: service,
-    passwordStore: fakes.passwords,
     secrets: await DI.resolve(SecretStore),
-    secretStorage: { rows: () => secretRows(p) },
+    secretStorage: { rows: secretRows },
     outbox: {
       async secretFor(id, purpose) {
         await service.drain();
@@ -229,15 +227,19 @@ export interface LaneControls {
   readonly TotpService: new (...args: never[]) => TotpService;
   /** The calls of the credential admin rule. */
   readonly adminChecks: { actor: Principal; target: IdentityRef; action: CredentialAdminAction }[];
+  /** Allows or denies credential admin actions on a target. */
+  readonly targetGuard: FakeImpersonationGuard;
+  /** A user with or without users:credentials. */
+  admin(opts: { credentialsRight: boolean }): Promise<{ ref: IdentityRef; login: string; password: string }>;
   /** The code checks of the TOTP and recovery code stores throw from now on, as with a broken database. */
   failMfaStore(): void;
   /** Lets every owner pin a token to `profiles`; none at the start, as authn-token's default. */
   offerTokenProfiles(profiles: readonly string[]): void;
 }
 
-export type LaneHarness = Harness & LaneControls;
+export type LaneHarness = AppHarness & LaneControls;
 
-async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<LaneControls>> {
+async function openCase(_ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<LaneControls>> {
   const p = await strategyPackages();
   const mailer = new LaneMailer();
   const recorded: AuthnEvent[] = [];
@@ -256,7 +258,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
     }
   }
 
-  /** Stands in for users' AuthzCredentialAdminRule: `forbidden` while impersonating or without users:credentials, then the targetGuard port decides. */
+  /** Stands in for users' AuthzCredentialAdminRule: `forbidden` while impersonating or without users:credentials, then the target guard decides. */
   class LaneCredentialAdminRule extends CredentialAdminRule {
     public async allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict> {
       adminChecks.push({ actor, target, action });
@@ -268,8 +270,6 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   return {
     register(c) {
       bind(c, p.local.PasswordMailer, 'N8bPasswordMailer', () => mailer);
-      // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
-      if (ctx.rule === 'A36') c.register(MemorySecretStore).as(SecretStore);
       bind(c, MfaSecretStore, 'N8bMfaSecretStore', () => laneMfaStore(new p.MfaRows(), () => mfaStoreDown));
       bind(c, RecoveryCodeStore, 'N8bRecoveryCodeStore', () => laneRecoveryCodes(new p.RecoveryCodeRows(), () => mfaStoreDown));
       bind(c, p.TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
@@ -289,18 +289,14 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
         keys: await DI.resolve(KeyRegistry),
         keyProofs: { sign: async (challenge, purpose, key) => p.keys.signChallenge(challenge, purpose, KEYS_AUDIENCE, key.privateKey, key.alg) },
         assertion: { audience: KEYS_AUDIENCE, issuerOf: p.keys.assertionIssuer },
-        // Only for A25, so the event counts of the other rules stay as claimed.
-        ...(ctx.rule === 'A25' ? { events: { all: () => [...recorded], clear: () => void (recorded.length = 0) } } : {}),
         targetGuard,
-        actors: {
-          async admin({ credentialsRight }) {
-            admins++;
-            const login = `lane-admin-${admins}@example.test`;
-            const secret = `Lane-Admin-Pass-${admins}`;
-            const ref = await password.seed!.user({ login, password: secret });
-            if (credentialsRight) credentialAdmins.add(ref.id);
-            return { ref, login, password: secret };
-          },
+        async admin({ credentialsRight }) {
+          admins++;
+          const login = `lane-admin-${admins}@example.test`;
+          const secret = `Lane-Admin-Pass-${admins}`;
+          const ref = await password.seed!.user({ login, password: secret });
+          if (credentialsRight) credentialAdmins.add(ref.id);
+          return { ref, login, password: secret };
         },
         recorded,
         TotpService: p.TotpService,
@@ -322,8 +318,8 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
 
 export const n8bHarness = harnessWith<LaneControls>({
   strategies: N8B_STRATEGIES,
-  supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds', 'authn.mfa.totp'],
-  routes: { ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES, ...ADMIN_ROUTES },
+  supportedConfig: ['authn.local.reset.revokeTokens', 'authn.mfa.totp'],
+  routes: { ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES },
   config: { 'authn.mfa.steps': MFA_STEPS, 'authn.mfa.encryptionKey': { secret: randomBytes(32).toString('hex') }, 'authn.keys.assertion.audience': KEYS_AUDIENCE },
   open: openCase,
 });

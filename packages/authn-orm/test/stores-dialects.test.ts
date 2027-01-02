@@ -1,4 +1,4 @@
-/** Compiles the claim, compare-and-set and purge queries of the task 3 stores for MySQL and MSSQL: no server needed. */
+/** Compiles the claim, compare-and-set and purge queries of the secret, nonce, MFA and link stores for MySQL and MSSQL: no server needed. */
 import { FakeClock } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
@@ -6,7 +6,8 @@ import '@spinajs/log';
 import { QueryContext } from '@spinajs/orm';
 import { mapMsSqlError } from '@spinajs/orm-mssql';
 import { mapMySqlError } from '@spinajs/orm-mysql';
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
 import { createHash } from 'node:crypto';
@@ -15,6 +16,9 @@ import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbRecoveryCodeStore, DbS
 import { sql } from './support/fake-drivers.js';
 import { bootFakeOrm } from './support/fake-orm.js';
 import type { FakeOrm } from './support/fake-orm.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 const ALICE: IdentityRef = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
 const NOW = new Date('2026-06-01T10:00:00.000Z');
@@ -27,7 +31,7 @@ const DIALECTS = [
     now: NOW_TEXT,
     later: '2026-06-01 10:01:00.000',
     duplicate: () => mapMySqlError(Object.assign(new Error("Duplicate entry 'x' for key 'PRIMARY'"), { code: 'ER_DUP_ENTRY', errno: 1062 }), { Name: 'mysql' }, 'INSERT', []),
-    secretSelect: 'SELECT `id`,`identity`,`purpose`,`expires_at` FROM `authn_secret` WHERE `secret_hash` IN (?,?) AND `identity` = ? AND `purpose` = ? AND `used_at` IS NULL',
+    secretSelect: 'SELECT `id`,`identity`,`purpose` FROM `authn_secret` WHERE `secret_hash` IN (?,?) AND `identity` = ? AND `purpose` = ? AND `used_at` IS NULL',
     secretClaim: 'UPDATE `authn_secret` SET `used_at` = ? WHERE `id` = ? AND `used_at` IS NULL AND `expires_at` > ?',
     secretPurge: 'SELECT `id` FROM `authn_secret` WHERE ( `used_at` IS NOT NULL OR `expires_at` <= ? ) ORDER BY `id` ASC LIMIT ?',
     nonceTakeover: 'UPDATE `authn_nonce` SET `expires_at` = ? WHERE `k` = ? AND `expires_at` <= ?',
@@ -44,7 +48,7 @@ const DIALECTS = [
     now: '2026-06-01T10:00:00.000Z',
     later: '2026-06-01T10:01:00.000Z',
     duplicate: () => mapMsSqlError(Object.assign(new Error('Cannot insert duplicate key row.'), { name: 'RequestError', number: 2601 }), { Name: 'mssql' }, 'INSERT', []),
-    secretSelect: 'SELECT [id],[identity],[purpose],[expires_at] FROM [authn_secret] WHERE [secret_hash] IN (?,?) AND [identity] = ? AND [purpose] = ? AND [used_at] IS NULL',
+    secretSelect: 'SELECT [id],[identity],[purpose] FROM [authn_secret] WHERE [secret_hash] IN (?,?) AND [identity] = ? AND [purpose] = ? AND [used_at] IS NULL',
     secretClaim: 'UPDATE [authn_secret] SET [used_at] = ? WHERE [id] = ? AND [used_at] IS NULL AND [expires_at] > ?',
     secretPurge: 'SELECT [id] FROM [authn_secret] WHERE ( [used_at] IS NOT NULL OR [expires_at] <= ? ) ORDER BY [id] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',
     nonceTakeover: 'UPDATE [authn_nonce] SET [expires_at] = ? WHERE [k] = ? AND [expires_at] <= ?',
@@ -59,7 +63,7 @@ const DIALECTS = [
 ] as const;
 
 for (const d of DIALECTS) {
-  describe(`task 3 store SQL on ${d.name} (compiled, no server)`, function () {
+  describe(`store SQL on ${d.name} (compiled, no server)`, function () {
     this.timeout(30000);
 
     let orm: FakeOrm;
@@ -77,11 +81,11 @@ for (const d of DIALECTS) {
       orm.driver.respond = () => [];
     });
 
-    it('DbSecretStore.redeem reads the expiry and claims with a guarded update', async () => {
+    it('DbSecretStore.redeem leaves the expiry to the guarded update that claims the row', async () => {
       const driver = orm.driver;
       driver.respond = (_stmt, context) => {
         if (context === QueryContext.Update) return { RowsAffected: 1 };
-        return [{ id: 'row-1', identity: `user:${ALICE.id}`, purpose: 'reset', expires_at: '2026-06-01 10:01:00.000' }];
+        return [{ id: 'row-1', identity: `user:${ALICE.id}`, purpose: 'reset' }];
       };
       const store = new DbSecretStore();
       const clock = new FakeClock(NOW);
@@ -218,7 +222,7 @@ for (const d of DIALECTS) {
       const driver = orm.driver;
       driver.respond = (_stmt, context) => {
         if (context === QueryContext.Update) return { RowsAffected: 1 };
-        return [{ id: 'row-1', identity: `USER:${ALICE.id.toUpperCase()}`, purpose: 'RESET', expires_at: '2026-06-01 10:01:00.000' }];
+        return [{ id: 'row-1', identity: `USER:${ALICE.id.toUpperCase()}`, purpose: 'RESET' }];
       };
       const clock = new FakeClock(NOW);
       clock.install();
@@ -307,44 +311,7 @@ for (const d of DIALECTS) {
       orm.driver.respond = () => {
         throw d.duplicate();
       };
-      let err: unknown;
-      try {
-        await new DbIdentityLinkStore().link(ALICE, { provider: 'p', subject: 's' });
-      } catch (e) {
-        err = e;
-      }
-      expect(err).to.be.instanceOf(ResourceDuplicated);
+      await expect(new DbIdentityLinkStore().link(ALICE, { provider: 'p', subject: 's' })).to.be.rejectedWith(ResourceDuplicated);
     });
   });
 }
-
-describe('task 3 store times on mssql (compiled, no server)', function () {
-  this.timeout(30000);
-
-  let orm: FakeOrm;
-
-  before(async () => {
-    orm = await bootFakeOrm('mssql');
-  });
-
-  after(async () => {
-    await orm?.dispose();
-  });
-
-  it('DbSecretStore.redeem reads an expiry stamped in another offset as its instant', async () => {
-    const driver = orm.driver;
-    driver.respond = (_stmt, context) => {
-      if (context === QueryContext.Update) return { RowsAffected: 1 };
-      // 09:30Z: expired at NOW, though its wall clock reads after NOW
-      return [{ id: 'row-1', identity: `user:${ALICE.id}`, purpose: 'reset', expires_at: '2026-06-01T11:30:00.0000000+02:00' }];
-    };
-    const clock = new FakeClock(NOW);
-    clock.install();
-    try {
-      expect(await new DbSecretStore().redeem(ALICE, 'reset', 'raw-secret')).to.eq(false);
-    } finally {
-      clock.uninstall();
-    }
-    expect(driver.executed.map((e) => e.context)).to.deep.eq([QueryContext.Select]);
-  });
-});

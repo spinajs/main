@@ -135,7 +135,7 @@ function usersHostHarness(): BehaviourHarness {
             res = await send(h, ROUTES.mfaVerify!(step.nextCode(actor.ref)), jar);
             expectOk(res, `MFA of ${actor.login}`);
           }
-          // The session is fresh, so the password sent here is not checked; A26/http covers a stale switch.
+          // The session is fresh, so the password sent here is not checked; ordered-active-role.test.ts covers a stale switch.
           if (f.kind === 'roleSwitch') res = await send(h, ROUTES.activeRoleSet!(f.role, actor.password), jar);
           if (f.kind === 'impersonation') res = await send(h, ROUTES.impersonateStart!({ type: 'user', id: account(f.target).ref.id }, actor.password), jar);
 

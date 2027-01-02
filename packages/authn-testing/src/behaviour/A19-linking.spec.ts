@@ -1,33 +1,9 @@
 import assert from 'node:assert/strict';
 import type { ExternalSubject } from '@spinajs/authn/contracts';
-import type { ProbeBody } from '../harness/http.js';
-import type { CookieJar } from '../helpers/cookies.js';
-import { ALICE, BOB, auth, expectFailure, expectSuccess, factsAal1, probe, pw, seedUser, send } from './steps.js';
+import { FRESH_AUTH_300, activeLogin, sessionOf } from './setup.js';
+import { ALICE, BOB, auth, expectFailure, expectSuccess, factsAal1, pw, seedUser } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
-
-const FRESH_300 = { authn: { freshAuth: { maxAgeSeconds: 300 } } };
-
-type OidcHarness = HarnessWith<'oidc' | 'http'>;
-
-/** ALICE's active session from a password login. */
-async function aliceSession(h: HarnessWith<'service' | 'seed'>, k: CaseKit) {
-  const a = await seedUser(h, ALICE);
-  const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-  expectSuccess(r);
-  assert.ok(r.session, 'an interactive login issues a session');
-  return { a, session: r.session };
-}
-
-async function begin(h: OidcHarness, jar: CookieJar): Promise<string> {
-  const res = await send(h, { method: 'GET', path: `/auth/oidc/${h.oidc.provider}` }, jar);
-  assert.ok(res.status >= 300 && res.status < 400, `the authorization redirect answered ${res.status}`);
-  const location = res.headers['location'];
-  assert.ok(location, 'the redirect has a location');
-  return location;
-}
-
-const callback = (h: OidcHarness, query: Readonly<Record<string, string>>, jar: CookieJar) => send(h, { method: 'GET', path: `/auth/oidc/${h.oidc.provider}/callback?${new URLSearchParams(query)}` }, jar);
+import type { AuthnRule } from './types.js';
 
 const FRESHNESS_ROWS = [
   { label: 'fresh', ok: true, staleSeconds: 0, pending: false },
@@ -103,7 +79,7 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
       name: `A19 linking needs the identity's own fresh session: ${row.label}`,
       facet: 'A19/core',
       needs: ['accountLinks', 'links', 'service', 'seed', 'sessions', 'fakeDate'],
-      config: FRESH_300,
+      config: FRESH_AUTH_300,
       async run(h, k) {
         let a;
         let session;
@@ -111,9 +87,9 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
           a = await seedUser(h, ALICE);
           session = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
         } else {
-          ({ a, session } = await aliceSession(h, k));
+          ({ a, session } = await activeLogin(h, k));
         }
-        k.clock.tick(row.staleSeconds * 1000);
+        k.clock.advance(row.staleSeconds * 1000);
         const r = await h.accountLinks.link(session, { provider: 'kit-g', subject: 'g-new' }, k.ctx({ purpose: 'link', session }));
         assert.strictEqual(r.ok, row.ok);
         const stored = await h.links.find('kit-g', 'g-new');
@@ -132,7 +108,7 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
     async run(h, k) {
       const b = await seedUser(h, BOB);
       await h.links.link(b, { provider: 'kit-g', subject: 'taken' });
-      const { session } = await aliceSession(h, k);
+      const { session } = await activeLogin(h, k);
       const r = await h.accountLinks.link(session, { provider: 'kit-g', subject: 'taken' }, k.ctx({ purpose: 'link', session }));
       assert.strictEqual(r.ok, false);
       assert.deepStrictEqual((await h.links.find('kit-g', 'taken'))?.identity, b, 'the subject stays with its owner');
@@ -151,9 +127,8 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
           links.push(await h.links.link(a, s));
         }
         const r = await auth(h, k, row.password ? pw(ALICE.login, ALICE.password) : await h.external.credentialsFor(subjects[0]));
-        expectSuccess(r);
-        assert.ok(r.session, 'an interactive login issues a session');
-        const out = await h.accountLinks.unlink(r.session, links[0].id, k.ctx({ purpose: 'link', session: r.session }));
+        const session = sessionOf(r);
+        const out = await h.accountLinks.unlink(session, links[0].id, k.ctx({ purpose: 'link', session }));
         assert.strictEqual(out.ok, row.ok);
         const left = await h.links.find(subjects[0].provider, subjects[0].subject);
         if (row.ok) {
@@ -184,26 +159,18 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
     }),
   ),
   defineCase({
-    name: 'A19 a linked OIDC subject logs in and an unlinked one does not',
-    facet: 'A19/oidc',
-    needs: ['oidc', 'http', 'links', 'seed'],
+    name: 'A19 an unknown external subject gets an identity and a link with jit on',
+    facet: 'A19/core',
+    needs: ['service', 'external', 'links'],
+    config: { authn: { linking: { jit: true } } },
     async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      await h.links.link(a, { provider: h.oidc.linkProvider, subject: 'kit-oidc-1' });
-
-      const jar = k.jar();
-      const loc = await begin(h, jar);
-      const q = await h.oidc.authorize(loc, { provider: h.oidc.linkProvider, subject: 'kit-oidc-1' });
-      const res = await callback(h, q, jar);
-      assert.ok(res.status < 400, `the linked callback answered ${res.status}`);
-      assert.ok(jar.get(h.http.sessionCookie), 'a session cookie is set');
-      const principal = ((await send(h, probe(h, 'GET'), jar)).body as ProbeBody).principal;
-      assert.strictEqual(principal?.id, a.id);
-
-      const other = k.jar();
-      const otherLoc = await begin(h, other);
-      const oq = await h.oidc.authorize(otherLoc, { provider: h.oidc.linkProvider, subject: 'kit-oidc-other' });
-      assert.strictEqual((await callback(h, oq, other)).status, 401);
+      const subject: ExternalSubject = { provider: h.external.provider, subject: 'kit-jit' };
+      const first = await auth(h, k, await h.external.credentialsFor(subject));
+      expectSuccess(first);
+      assert.deepStrictEqual((await h.links.find(subject.provider, subject.subject))?.identity, first.identity);
+      const second = await auth(h, k, await h.external.credentialsFor(subject));
+      expectSuccess(second);
+      assert.deepStrictEqual(second.identity, first.identity, 'the next login finds the same identity');
     },
   }),
 ]);

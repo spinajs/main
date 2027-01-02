@@ -14,7 +14,7 @@ A tenant registry answers which tenants exist: it looks a tenant up by id, slug 
 | `state` | `TenantState` | `'provisioning'`, `'active'`, `'suspended'`, `'deleting'` or `'deleted'` (`TENANT_STATES`) |
 | `domains` | `readonly string[]` | The tenant's own host names, lower case |
 | `placement` | `TenantPlacement`, optional | `{ kind: 'schema', schema }`: where the tenant's data lives; this package stores it and does not read it |
-| `settings` | `Readonly<Record<string, unknown>>` | Free-form settings; this package stores them and does not read them |
+| `settings` | `Readonly<Record<string, unknown>>` | Free-form settings; this package reads only those at the paths of `tenancy.config.overridable`, see [Configuration overrides per tenant](08-configuration-overrides.md) |
 
 `tenantRecord(input)` builds a complete, frozen record from `{ id, ... }`:
 

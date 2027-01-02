@@ -14,7 +14,7 @@ Building blocks the behaviour rules use, exported for your own tests: kit users 
 | `ORIGIN_EVIL`, `ORIGIN_PARTNER` | `https://evil.example.net`, `https://partner.example.org` |
 | `KIT_ATTRIBUTES` | `{ profile: 'kit-p' }`, the attributes the `attributed` port's strategies return |
 
-Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of rule A04.
+Every kit password is 14 or 15 characters long, inside the 8 to 128 characters a login accepts.
 
 ## Building blocks
 
@@ -24,7 +24,6 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 | `pwKeys(login, ip)` | The `account`, `account-ip` and `ip` throttle keys of a password login |
 | `auth(h, k, credentials, over?)` | `h.service.authenticate(credentials, k.ctx(over))` |
 | `seedUser(h, user, status?)` | Seeds a `KitUser` through the `seed` port |
-| `storedHash(h, id)` | The hash the `passwordStore` port holds for `id`, or `null` |
 | `factsAal1(k)` | Password `aal1` facts with `authenticatedAt` from the case clock |
 | `hasEvent(events, type, outcome?)` | Whether the events port holds such an event |
 | `throttleParams(config?)` | `authn.throttle` overrides merged over the defaults of `authn.throttle` per flow and key; without overrides, those defaults |
@@ -71,12 +70,11 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 | `walkBackoff(options)` | Makes `attempts` counted attempts on a throttle along the schedule, moving a `FakeClock`; between them it probes early attempts, asserts they are refused, and relies on them not being counted |
 | `generateKeyPair(alg)` | An Ed25519 (`'EdDSA'`) or P-256 key pair as `KitKeyPair`, `kid` the RFC 7638 thumbprint |
 | `jwkOf(key)` | The public key of a `KitKeyPair` as a JWK Set lists it: with `kid`, `alg` and `use` |
-| `thumbprint(jwk)`, `b64urlDecode`, `sha256b64` | Encoding and hashing helpers |
+| `thumbprint(jwk)` | The RFC 7638 thumbprint of a key |
 | `signCompactJws(header, payload, key)` | A compact JWS; `key` may be `'none'` (empty signature) or `{ hmacKey }` (HS256) for negative tests |
-| `compactJws([h, p, s])` | Joins three parts, for malformed tokens |
 | `signHttpRequest(req, key, kid, params)` | An RFC 9421 signed request with `content-digest`, `signature-input` and `signature` (label `sig1`, no `alg` parameter) |
 | `contentDigest(body)`, `signatureBase(req, components, params)` | The pieces of an HTTP signature |
-| `totp(secret, at, options?)`, `totpFromProvisioning(uri, at)`, `parseOtpauth(uri)`, `base32Decode(s)` | RFC 6238 codes from a base32 secret or an `otpauth://` URI |
+| `totp(secret, at, options?)`, `totpFromProvisioning(uri, at)`, `parseOtpauth(uri)` | RFC 6238 codes from a base32 secret or an `otpauth://` URI |
 | `idBits(id)` | Estimated entropy: UUID v4 122 bits, other UUIDs 0, hex 4 bits a character, base64url 6 bits a character |
 | `startJwksServer(keys)` | A JWKS at `http://127.0.0.1:<port>/jwks.json`; `hits()`, `setKeys()`, `close()` |
 
@@ -87,6 +85,7 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 - `signHttpRequest` writes `nonce` and `keyid` unescaped; they must not hold quotes or backslashes.
 - `startJwksServer` counts every `GET`, whatever its path, and answers 404 on other paths.
 - The JWS and HTTP signature helpers write ES256 signatures as 64-byte `ieee-p1363`, as JOSE expects.
+- For base64url and base32, use `encodeB64url`, `decodeB64url` and `base32Decode` of `@spinajs/util/crypto`.
 
 ## Best practices
 

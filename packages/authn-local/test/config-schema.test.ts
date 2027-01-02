@@ -89,9 +89,8 @@ describe('authn.local through the schema', function () {
       });
     }
 
-    it('ships AuthnMailJob on its own queue connection and lists the job directory', () => {
-      expect(authnLocal.queue.routing.AuthnMailJob).to.deep.eq({ connection: 'authn-mail' });
-      expect(authnLocal.queue.connections.map((c) => c.name)).to.include('authn-mail');
+    it('ships no queue route or connection and lists the job directory', () => {
+      expect(authnLocal).to.not.have.property('queue');
       expect(authnLocal.system.dirs.jobs.every((d) => /queue$/.test(d))).to.eq(true);
     });
 
@@ -110,6 +109,7 @@ describe('authn.local through the schema', function () {
         [{ hasher: { maxQueue: -1 } }, 'authn.local.hasher.maxQueue'],
         [{ hasher: { maxQueue: 1.5 } }, 'authn.local.hasher.maxQueue'],
         [{ hasher: { cost: 4 } }, 'authn.local.hasher.cost'],
+        [{ hasher: { service: 'Argon2PasswordHasher' } }, 'authn.local.hasher.service'],
         [{ pepper: { secret: 'x', version: 0 } }, 'authn.local.pepper.version'],
         [{ pepper: { secret: 'x', version: 1_000_000_000 } }, 'authn.local.pepper.version'],
         [{ pepper: { secret: 'x', version: 1, previous: [{ secret: 'y', version: 1_000_000_000 }] } }, 'authn.local.pepper.previous.0.version'],
@@ -141,7 +141,7 @@ describe('authn.local through the schema', function () {
 
     it('refuses argon2 cost keys under hasher (H30), a maxConcurrent that is no number and short lengths', async () => {
       for (const key of ['memoryCost', 'timeCost', 'parallelism', 'hashLength', 'saltLength', 'type']) {
-        expect(await bad({ hasher: { service: 'Argon2PasswordHasher', [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
+        expect(await bad({ hasher: { [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
       }
       for (const maxConcurrent of ['eight', { n: 8 }]) expect(await bad({ hasher: { maxConcurrent } }), JSON.stringify(maxConcurrent)).to.include('authn.local.hasher.maxConcurrent');
       expect(await bad({ policy: { minLength: 0 } })).to.include('authn.local.policy.minLength');
@@ -205,11 +205,9 @@ describe('authn.local through the schema', function () {
       expect(await policy.check('abcdefghi1')).to.deep.eq([]);
     });
 
-    it('LocalPasswordPolicy still refuses a rule that does not compile and a blocklist that is not registered', async () => {
+    it('LocalPasswordPolicy still refuses a rule that does not compile', async () => {
       const compile = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { rule: { type: 'no-such-type' } } } } } });
       expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), compile.container).resolve()).to.throw(/does not compile/);
-      const blocklist = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { blocklist: 'NoSuchBlocklist' } } } } });
-      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), blocklist.container).resolve()).to.throw(/not registered as a PasswordBlocklist/);
     });
 
     it('LocalPasswordPolicy generates within the policy bounds and refuses a generator outside them', async () => {

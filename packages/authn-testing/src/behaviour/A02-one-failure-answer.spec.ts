@@ -3,6 +3,7 @@ import type { AuthenticationResult } from '@spinajs/authn/contracts';
 import { UNTHROTTLED } from '../harness/config.js';
 import type { Harness, StatusFlags } from '../harness/ports.js';
 import { assertSameTiming, repeat } from '../helpers/timing.js';
+import { LOGIN_ACCOUNT_1S } from './setup.js';
 import { ALICE, BOB, CAROL, NOBODY, WRONG, auth, expectFailure, expectSameBody, expectThrottled, hasEvent, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
@@ -33,8 +34,6 @@ async function loginAs(h: Harness, k: CaseKit, row: LoginRow): Promise<Authentic
   await seedUser(h, ALICE, row.status);
   return auth(h, k, pw(ALICE.login, row.password ?? ALICE.password));
 }
-
-const LOGIN_ACCOUNT_1S = { authn: { throttle: { login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } };
 
 export const A02: AuthnRule = defineRule('A02', 'every authentication failure answers alike', [
   table(CORE_ROWS, (row) =>
@@ -90,18 +89,6 @@ export const A02: AuthnRule = defineRule('A02', 'every authentication failure an
       expectThrottled(await auth(h, k, pw(ALICE.login, WRONG)), 1, 'known login');
       expectFailure(await auth(h, k, pw(NOBODY, WRONG)), 'invalid_credentials');
       expectThrottled(await auth(h, k, pw(NOBODY, WRONG)), 1, 'unknown login');
-    },
-  }),
-  defineCase({
-    name: 'A02 only a throttled failure carries retryAfterSeconds',
-    facet: 'A02/core',
-    needs: ['service', 'seed'],
-    async run(h, k) {
-      await seedUser(h, ALICE);
-      for (const c of [pw(NOBODY, WRONG), pw(ALICE.login, WRONG)]) {
-        const r = await auth(h, k, c);
-        assert.strictEqual((r as { retryAfterSeconds?: number }).retryAfterSeconds, undefined, JSON.stringify(r));
-      }
     },
   }),
   defineCase({

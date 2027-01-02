@@ -1,10 +1,8 @@
-import { isValidDate } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { identityKey, parseIdentityKey, readInstant } from '@spinajs/authn-orm';
+import { identityKey, parseIdentityKey } from '@spinajs/authn-orm';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { ColumnName } from '@spinajs/orm';
 import { DateTime } from 'luxon';
@@ -20,36 +18,17 @@ import { CHALLENGE_ID_MAX, checkedChallenge, checkedCounter, checkedCredential, 
 const PURGE_EVERY = 64;
 const PURGE_BATCH = 500;
 
-function utc(at: Date, what: string): DateTime {
-  if (!isValidDate(at)) throw new InvalidArgument(`${what} must be a valid date`);
-  return DateTime.fromMillis(at.getTime(), { zone: 'utc' });
-}
-
-function counterOf(value: unknown): number {
-  const n = typeof value === 'number' ? value : Number(String(value));
-  if (!Number.isSafeInteger(n) || n < 0) throw new UnexpectedServerError(`DbWebAuthnCredentialStore: counter ${String(value)} is not a counter`);
-  return n;
-}
-
-function transportsOf(value: string | null | undefined): readonly string[] | undefined {
-  if (value === null || value === undefined || value === '') return undefined;
-  const list: unknown = JSON.parse(value);
-  return Array.isArray(list) ? Object.freeze(list.filter((t): t is string => typeof t === 'string')) : undefined;
-}
-
 function credentialOf(r: CredentialRow): WebAuthnCredential {
-  const transports = transportsOf(r.transports);
-  const lastUsedAt = readInstant(r.last_used_at);
   return Object.freeze({
     credentialId: r.credential_id,
     identity: parseIdentityKey(r.identity),
     publicKey: new Uint8Array(Buffer.from(r.public_key, 'base64url')),
-    counter: counterOf(r.counter),
-    ...(transports ? { transports } : {}),
+    counter: r.counter,
+    ...(r.transports ? { transports: Object.freeze(r.transports) } : {}),
     ...(r.aaguid ? { aaguid: r.aaguid } : {}),
-    ...(r.name !== null && r.name !== undefined ? { name: r.name } : {}),
-    createdAt: readInstant(r.created_at) ?? new Date(NaN),
-    ...(lastUsedAt && Number.isFinite(lastUsedAt.getTime()) ? { lastUsedAt } : {}),
+    ...(r.name !== null ? { name: r.name } : {}),
+    createdAt: r.created_at.toJSDate(),
+    ...(r.last_used_at ? { lastUsedAt: r.last_used_at.toJSDate() } : {}),
   });
 }
 
@@ -77,10 +56,10 @@ export class DbWebAuthnCredentialStore extends WebAuthnCredentialStore {
         identity,
         public_key: Buffer.from(row.publicKey).toString('base64url'),
         counter: row.counter,
-        transports: row.transports ? JSON.stringify(row.transports) : null,
+        transports: row.transports ?? null,
         aaguid: row.aaguid ?? null,
         name: row.name ?? null,
-        created_at: utc(row.createdAt, 'createdAt'),
+        created_at: DateTime.fromJSDate(row.createdAt),
       });
     } catch (err) {
       if (err instanceof UniqueViolation) throw new WebAuthnCredentialExists('the WebAuthn credential is registered already');
@@ -105,8 +84,7 @@ export class DbWebAuthnCredentialStore extends WebAuthnCredentialStore {
     checkedCredentialId(credentialId);
     checkedCounter(expected, 'expected');
     checkedCounter(next, 'next');
-    const when = utc(at, 'DbWebAuthnCredentialStore.advance: at');
-    return (await AuthnWebauthnCredential.update({ counter: next, last_used_at: when }).where('id_hash', sha256(credentialId)).where('counter', expected)).RowsAffected === 1;
+    return (await AuthnWebauthnCredential.update({ counter: next, last_used_at: DateTime.fromJSDate(at) }).where('id_hash', sha256(credentialId)).where('counter', expected)).RowsAffected === 1;
   }
 
   async remove(id: IdentityRef, credentialId: string): Promise<boolean> {
@@ -138,24 +116,22 @@ export class DbWebAuthnChallengeStore extends WebAuthnChallengeStore {
       challenge: row.challenge,
       purpose: row.purpose,
       identity: row.identity ? identityKey(row.identity) : null,
-      expires_at: utc(row.expiresAt, 'expiresAt'),
+      expires_at: DateTime.fromJSDate(row.expiresAt),
     });
   }
 
   async take(id: string, now: Date): Promise<WebAuthnChallenge | null> {
     if (typeof id !== 'string' || id === '' || id.length > CHALLENGE_ID_MAX) return null;
-    const nowMs = utc(now, 'DbWebAuthnChallengeStore.take: now').toMillis();
     const rows = await AuthnWebauthnChallenge.query().columns(['id', 'challenge', 'purpose', 'identity', 'expires_at']).where('id', id);
     const r = rows.find((x) => x.id === id);
     if (!r || (await AuthnWebauthnChallenge.destroy().where('id', id)).RowsAffected !== 1) return null;
-    const expiresAt = readInstant(r.expires_at);
-    if (!expiresAt || expiresAt.getTime() <= nowMs) return null;
-    return { id: r.id, challenge: r.challenge, purpose: r.purpose as WebAuthnCeremony, ...(r.identity ? { identity: parseIdentityKey(r.identity) } : {}), expiresAt };
+    const expiresAt = r.expires_at.toJSDate();
+    return expiresAt.getTime() > now.getTime() ? { id: r.id, challenge: r.challenge, purpose: r.purpose as WebAuthnCeremony, ...(r.identity ? { identity: parseIdentityKey(r.identity) } : {}), expiresAt } : null;
   }
 
   /** Deletes up to one batch of expired challenges; returns how many went. */
   async purge(now: Date = new Date()): Promise<number> {
-    const t = utc(now, 'DbWebAuthnChallengeStore.purge: now');
+    const t = DateTime.fromJSDate(now);
     // MSSQL pages with OFFSET … FETCH, which needs an ORDER BY.
     const ids = (await AuthnWebauthnChallenge.query().columns(['id']).where('expires_at', '<=', t).orderBy('id').take(PURGE_BATCH)).map((r) => r.id);
     if (ids.length === 0) return 0;

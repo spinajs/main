@@ -21,7 +21,7 @@ Import the package in the app entry, **before** anything resolves `Controllers` 
 | [Principal resolvers](03-principal-resolvers.md) | Turn credentials or a session into a principal, in order; add your own. |
 | [CSRF origin guard](04-csrf-origin-guard.md) | `CsrfOriginGuard`: the `@spinajs/http` CSRF guard plus the session cookie: refuses cross-origin unsafe requests from browsers on every route, and boots only with a CSRF defence for a `SameSite=None` session cookie. |
 | [Policies](05-policies.md) | `Authenticated`, `FreshAuth`, `FreshMfa`, `MfaSatisfied`, `NoSession` and the other route guards. |
-| [Route arguments](06-route-arguments.md) | `@Identity()`, `@AuthnSession()`, `@SessionId()`, `@FromSession(key)` and `@ClientContext()`. |
+| [Route arguments](06-route-arguments.md) | `@Identity()`, `@AuthnSession()`, `@SessionId()`, `@FromSession(key)`, `@ClientContext()`, `@RequestContext()` and the arguments that refuse. |
 | [Input validation](24-input-validation.md) | The DTO of every route, the answer each gives a body its schema refuses, and the IP throttle gate before validation. |
 | [Route groups](07-route-groups.md) | Every route the package mounts, the service that switches each group on, the shared answers, and the OpenAPI schemas (`AUTHN_HTTP_SCHEMAS`). |
 | [Login, logout and MFA routes](08-login-logout-and-mfa-routes.md) | `POST /auth/login`, `POST /auth/logout` (its `Clear-Site-Data` and `AuthnLogoutExtension` redirects), `GET /auth`, `POST /auth/mfa/verify`, `POST /auth/mfa/recovery`, `POST /auth/mfa/step-up`, `POST /auth/mfa/challenge`, `POST /auth/reauth`. |
@@ -38,7 +38,7 @@ Import the package in the app entry, **before** anything resolves `Controllers` 
 | [JWKS route](20-jwks-route.md) | Publish the public keys of the registered `JwsSigner`. |
 | [Key routes](15-key-routes.md) | Register and revoke public keys, issue challenges, log in with a key. |
 | [Credential admin routes](16-credential-admin-routes.md) | Reset another user's password or TOTP, end their sessions, revoke their tokens. |
-| [Answers and response extensions](17-answers-and-response-extensions.md) | The principal summary, `AuthnResponseExtension`, the shared 401 body and the session cookie helpers. |
+| [Answers and response extensions](17-answers-and-response-extensions.md) | The principal summary, `AuthnResponseExtension`, the shared 401 body and `SessionCookies`, which writes and reads the session cookie. |
 | [Socket sessions](18-socket-sessions.md) | `@spinajs/authn-http/socket`: the session cookie as an `http-socket` principal source. |
 | [`authn:check-config` command](19-check-config-command.md) | Reports what the `authn.*` configuration gets wrong. |
 | [Rate limits](25-rate-limits.md) | The `@RateLimit` every anonymous route ships with, on by default: the numbers, the `authn.http.rateLimit.*` keys and the throttled answers. |
@@ -79,7 +79,7 @@ The route answers 401 to an anonymous caller and to a session still waiting for 
 - [`@spinajs/authn-token`](../authn-token/README.md): API tokens and JWT bearers; its `TokenService` switches the token routes on.
 - [`@spinajs/authn-keys`](../authn-keys/README.md): key assertions, HTTP signatures and challenge login; its `KeyRegistry` switches the key routes on.
 - [`@spinajs/authn-totp`](../authn-totp/README.md): the TOTP step and `TotpService`, the `MfaEnrolmentService` behind the MFA enrolment routes. This package does not depend on it.
-- [`@spinajs/authn-oidc`](../authn-oidc/README.md): OIDC login routes built on this package's 401 body and cookie helpers.
+- [`@spinajs/authn-oidc`](../authn-oidc/README.md): OIDC login routes built on this package's 401 body and session cookie.
 - [`@spinajs/authz-http`](../authz-http/README.md): turns `req.storage.AuthnPrincipal` into the authorization principal.
 - [`@spinajs/users`](../users/README.md): the identity store, `RoleSource`, `ImpersonationGuard`, the `CredentialAdminRule` (`AuthzCredentialAdminRule`) and the `Access` answer extension.
 - [`@spinajs/http`](../http/README.md): server middlewares, policies, route arguments and responses this package builds on.

@@ -1,37 +1,18 @@
 import assert from 'node:assert/strict';
-import type { AuthenticationResult, IdentityRef } from '@spinajs/authn/contracts';
-import type { HttpRequest, HttpRoutes, ProbeBody } from '../harness/http.js';
-import type { Harness } from '../harness/ports.js';
-import type { CookieJar } from '../helpers/cookies.js';
-import { ALICE, BOB, auth, expectFail, expectFailOrReject, expectMfaRequired, expectSuccess, factsAal1, hasEvent, in4xx, probe, pw, routes, seedUser, send } from './steps.js';
+import type { HttpRequest, HttpRoutes } from '../harness/http.js';
+import { activeLogin, httpLogin, is2xx, pendingLogin, probePrincipal } from './setup.js';
+import { ALICE, BOB, expectFail, expectFailOrReject, expectSuccess, factsAal1, hasEvent, in4xx, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit } from './types.js';
-
-type Pending = Extract<AuthenticationResult, { status: 'mfa_required' }>;
-type WithMfa = Harness & Required<Pick<Harness, 'service' | 'seed' | 'mfa'>>;
-type WithHttp = Harness & Required<Pick<Harness, 'http' | 'seed' | 'mfa'>>;
-
-/** ALICE enrolled and logged in: a pending session. */
-async function pendingLogin(h: WithMfa, k: CaseKit): Promise<{ a: IdentityRef; r: Pending }> {
-  const a = await seedUser(h, ALICE);
-  await h.mfa.enrol(a);
-  const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-  expectMfaRequired(r);
-  return { a, r };
-}
+import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 /** ALICE enrolled and logged in over HTTP: a jar holding the pending session cookie. */
-async function pendingJar(h: WithHttp, k: CaseKit) {
+async function pendingJar(h: HarnessWith<'http' | 'seed' | 'mfa'>, k: CaseKit) {
   const a = await seedUser(h, ALICE);
   await h.mfa.enrol(a);
   const jar = k.jar();
-  const res = await send(h, routes(h).login(ALICE.login, ALICE.password), jar);
-  assert.strictEqual(res.status, 200, `pending login answered ${res.status}`);
-  assert.ok(jar.get(h.http.sessionCookie), 'the pending login sets the session cookie');
+  await httpLogin(h, jar);
   return { a, jar };
 }
-
-const probePrincipal = async (h: WithHttp, jar: CookieJar) => ((await send(h, probe(h, 'GET'), jar)).body as ProbeBody).principal;
 
 interface RouteRow {
   readonly label: 'sessionsList' | 'tokenList' | 'activeRoleSet';
@@ -91,12 +72,9 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
     facet: 'A09/core',
     needs: ['service', 'seed', 'mfa'],
     async run(h, k) {
-      const b = await seedUser(h, BOB);
-      const r = await auth(h, k, pw(BOB.login, BOB.password));
-      expectSuccess(r);
-      assert.ok(r.session, 'an interactive login issues a session');
-      await h.mfa.enrol(b);
-      await expectFailOrReject(h.service.completeMfa(r.session, h.mfa.step.name, await h.mfa.code(b), k.ctx()));
+      const { a, session } = await activeLogin(h, k);
+      await h.mfa.enrol(a);
+      await expectFailOrReject(h.service.completeMfa(session, h.mfa.step.name, await h.mfa.code(a), k.ctx()));
     },
   }),
   defineCase({
@@ -117,9 +95,9 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
       const a = await seedUser(h, ALICE);
       const pd = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
       assert.strictEqual(pd.state, 'pending');
-      k.clock.tick(299_000);
+      k.clock.advance(299_000);
       assert.ok(await h.sessions.restore(pd.id), 'alive at +299 s');
-      k.clock.tick(2_000);
+      k.clock.advance(2_000);
       assert.strictEqual(await h.sessions.restore(pd.id), null, 'gone at +301 s');
     },
   }),
@@ -132,10 +110,10 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
       const a = await seedUser(h, ALICE);
       const pd = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
       for (const step of [100, 100, 90]) {
-        k.clock.tick(step * 1000);
+        k.clock.advance(step * 1000);
         assert.ok(await h.sessions.restore(pd.id), `alive after +${step} s`);
       }
-      k.clock.tick(11_000);
+      k.clock.advance(11_000);
       assert.strictEqual(await h.sessions.restore(pd.id), null, 'gone at +301 s despite use');
     },
   }),
@@ -218,7 +196,7 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
       assert.ok((login.body as { MfaRequired?: unknown }).MfaRequired, 'MfaRequired in the login answer');
       assert.ok(jar.get(h.http.sessionCookie), 'the session cookie is set');
       const enrol = await send(h, routes(h).mfaEnrol(), jar);
-      assert.ok(enrol.status >= 200 && enrol.status < 300, `enrolment answered ${enrol.status}`);
+      assert.ok(is2xx(enrol.status), `enrolment answered ${enrol.status}`);
       assert.ok(in4xx((await send(h, routes(h).sessionsList(), jar)).status), 'sessionsList is refused');
       assert.strictEqual(await probePrincipal(h, jar), null);
     },

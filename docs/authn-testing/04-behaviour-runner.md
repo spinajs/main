@@ -7,12 +7,11 @@
 1. `runAuthnBehaviour` validates `ids`, `claim` and `facets` synchronously, through `planCases`. An unknown rule id, a duplicate id, or a claim or facet outside the requested rules throws at registration, before mocha runs anything.
 2. It registers one `describe` (title `'authn behaviour'` by default), one nested `describe` per rule (`<id> <rule title>`) and one `it` per case. `facets` limits the cases to those facets.
 3. For each case, `executeCase` sets the case timeout and starts a fresh `FakeClock`, installed on `Date` unless `fakeDate: false`. A kit clock left installed by an abandoned case is uninstalled first.
-4. It runs the case's `prepare` step when it has one (for example starting a JWKS server), then computes the case config.
-5. It calls your factory with a `HarnessContext`: `rule`, `facet`, `caseName`, `clock` and `config`.
-6. It checks the case's `needs` against the harness. A need is missing when the port is absent, the clock is not installed (`fakeDate`), the MFA step lacks recovery methods (`mfa.recovery`) or a route builder is absent (`http.routes.<name>`). A factory that throws `UnsupportedConfig(keys)` counts as missing `config:<key>`.
-7. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
-8. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `prepared`, `jar()`).
-9. On every exit path it calls `harness.dispose()` and the prepared resource's `close()`, each bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
+4. It calls your factory with a `HarnessContext`: `rule`, `facet`, `caseName`, `clock` and `config`.
+5. It checks the case's `needs` against the harness. A need is missing when the port is absent, the clock is not installed (`fakeDate`), the MFA step lacks recovery methods (`mfa.recovery`) or a route builder is absent (`http.routes.<name>`). A factory that throws `UnsupportedConfig(keys)` counts as missing `config:<key>`.
+6. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
+7. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `jar()`).
+8. On every exit path it calls `harness.dispose()`, bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
 
 ```mermaid
 sequenceDiagram
@@ -23,7 +22,7 @@ sequenceDiagram
   participant C as Case
   R->>M: describe / it per case
   M->>R: run case
-  R->>R: start FakeClock, prepare, config
+  R->>R: start FakeClock
   R->>F: factory(HarnessContext)
   F-->>R: Harness (or UnsupportedConfig)
   R->>R: check needs: pending, or fail when claimed
@@ -61,9 +60,6 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `spy` | `VerifySpyPort` | Count `verify` calls over all strategies |
 | `mfa` | `MfaPort` | The `MfaStep`, enrol an identity, get a valid code, read recovery codes |
 | `mfaStorage` | `MfaStoragePort` | The stored MFA secret and recovery codes as kept at rest |
-| `password` | `PasswordService` | Check, set, change and reset passwords |
-| `passwordStore` | `PasswordCredentialStore` | Read the stored hash |
-| `hasher` | `HasherPort` | Hash with the app's or other argon2 parameters and pepper; peak concurrent hashes |
 | `outbox` | `OutboxPort` | The raw secret of the newest reset or invite mail |
 | `secrets` | `SecretStore` | Issue and redeem single-use secrets |
 | `secretStorage` | `SecretStoragePort` | The stored secret rows |
@@ -75,21 +71,17 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `links` | `IdentityLinkStore` | External identity links |
 | `accountLinks` | `AccountLinkPort` | Link and unlink an external subject from a session |
 | `external` | `ExternalPort` | Credentials for an external subject |
-| `oidc` | `OidcPort` | Play the fake identity provider, with ID token tampering |
+| `oidc` | `OidcPort` | Play the fake identity provider |
 | `impersonation` | `ImpersonationPort` | Start and stop impersonation; the principal of a session |
 | `guard` | `GuardPort` | Allow or deny impersonation. |
-| `targetGuard` | `GuardPort` | Allow or deny credential admin actions on a target (A25) |
-| `roles` | `RolesPort` | Grant roles the role source gives a principal |
 | `attributed` | `AttributedPort` | Credentials of strategies that return `KIT_ATTRIBUTES` |
 | `principals` | `PrincipalsPort` | Calls made to the `PrincipalFactory` |
-| `lifecycle` | `LifecyclePort` | Ban or deactivate an identity |
 | `boot` | `BootPort` | Boot an app with the given strategies |
-| `actors` | `ActorsPort` | Create an admin with or without the `users:credentials` right |
 | `http` | `HttpPort` | Send HTTP requests to the app; see [HTTP port](06-http-port.md) |
 
 ### Facets, claims and pending cases
 
-Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
+Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `external`, `step`, `totp`, `token`, `keys`, `jws`, `oidc`, `flow` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.
@@ -117,12 +109,7 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | Key | Type | Meaning in the kit |
 | --- | --- | --- |
 | `env` | `'development' \| 'test' \| 'production' \| 'staging'` | App environment of the case |
-| `authn.local.hasher.maxConcurrent` | `number` | Parallel argon2 operations |
-| `authn.local.hasher.maxQueue` | `number` | Operations that may wait for a slot before the hasher is busy |
-| `authn.local.pepper` | `{ secret: string \| null; version: number }` | Password pepper; the secret is the value itself |
-| `authn.local.policy` | `{ minLength, maxLength, rule, blocklist }` | `blocklist` means a blocklist hook that refuses exactly these strings |
-| `authn.local.reset` | `{ ttlSeconds, revokeTokens }` | Reset secret lifetime; whether a reset revokes tokens |
-| `authn.local.invite.ttlSeconds` | `number` | Invite secret lifetime |
+| `authn.local.reset.revokeTokens` | `boolean` | Whether a reset revokes the tokens |
 | `authn.session.expiration` | `{ ttl, maxLifetime }` | Sliding expiration capped at `maxLifetime`, both in minutes |
 | `authn.session.pendingTtlSeconds` | `number` | Pending session lifetime |
 | `authn.mfa.policy.force` | `boolean` | Every password login needs an MFA step |
@@ -130,7 +117,6 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.throttle` | `Partial<ThrottleParams>` | Merged over the defaults per flow and key |
 | `authn.freshAuth.maxAgeSeconds` | `number` | Fresh authentication window |
 | `authn.token` | `{ maxTtlDays, agentMaxTtlMinutes }` | Token lifetimes |
-| `authn.jwt.issuers` | `JwtIssuerOverride[]` | JWT issuers; each has its own `linking.jit` switch, off when left out |
 | `authn.keys.assertion` | `{ maxLifetimeSeconds, skewSeconds }` | Client assertion limits |
 | `authn.linking` | `{ jit, byVerifiedEmail }` | Applies globally and to the provider under test |
 | `authn.impersonation` | `{ requirePassword, requireMfa, maxMinutes, clockSkewSeconds }` | Impersonation limits |
@@ -166,6 +152,7 @@ Pool idle timers that read `Date.now()` stop aging while the clock is frozen. `S
 | Harness | none; your `HarnessFactory` | none | the fakes, your real services | Return the ports you implement |
 | Rule registry | `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`) | the rules of `RULE_IDS` | none | Read-only; `runAuthnBehaviour` and `planCases` run only these rules |
 | Single case run | `executeCase`, `settleCase` | none | none | Run one `PlannedCase` inside your own `it` or outside mocha |
+| Mutation check | `bites` | none | none | Prove that a case fails on a broken copy of your class |
 
 ### Build the service port from the fakes
 
@@ -240,12 +227,14 @@ Cases needing ports it lacks (`attributed`, `http`, `external`) or config it doe
 
 ### Run one case yourself
 
-`planCases(ids, options)` returns the `PlannedCase` list `runAuthnBehaviour` would register. `settleCase(planned, factory, options)` runs one outside mocha and resolves `{ status: 'passed' | 'pending' | 'failed', title, error? }`. Use it to prove a rule catches a bug: the case passes on your implementation and fails on a deliberately broken copy.
+`planCases(ids, options)` returns the `PlannedCase` list `runAuthnBehaviour` would register. `settleCase(planned, factory, options)` runs one outside mocha and resolves `{ status: 'passed' | 'pending' | 'failed', title, error? }`.
+
+### Prove that a case catches a bug
+
+`bites(name, good, mutant)` runs the case with the title `name` twice: it must pass on the harness factory `good` and fail on an assertion with `mutant`, a harness over a deliberately broken copy of your class.
 
 ```ts
-const [planned] = planCases(['A05']).filter((p) => p.kase.name === 'A05 a throttled login verifies nothing');
-assert.equal((await settleCase(planned, harness)).status, 'passed');
-assert.equal((await settleCase(planned, brokenHarness)).status, 'failed');
+it('a service that verifies before it counts fails the burst case', () => bites('A05 a parallel burst of logins verifies only free attempts', harness, brokenHarness));
 ```
 
 ## Important behaviour

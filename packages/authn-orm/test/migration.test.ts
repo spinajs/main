@@ -6,10 +6,11 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { OrmDriver, QueryContext, instantFromDb } from '@spinajs/orm';
 
-import { AuthnInitial_2026_10_02_00_00_00, readInstant } from '../src/index.js';
-import { bootDb, createPgDatabase, DB_KINDS, DbKind, dropPgDatabase, rawQuery, requirePostgres, TestDb } from './support/db.js';
+import { AuthnInitial_2026_10_02_00_00_00 } from '../src/index.js';
+import { bootDb, createDatabase, DB_KINDS, rawQuery } from './support/db.js';
+import type { Database, DbKind, TestDb } from './support/db.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -82,9 +83,12 @@ const PRIMARY_KEYS: Record<string, string[]> = {
   authn_nonce: ['k'],
 };
 
+const POSTGRES_TYPES: Record<ColumnKind, string> = { string: 'varchar', text: 'text', int: 'int4', bigint: 'int8', boolean: 'bool', datetime: 'timestamptz' };
+
 const NATIVE_TYPES: Record<DbKind, Record<ColumnKind, string>> = {
   sqlite: { string: 'TEXT', text: 'TEXT', int: 'INTEGER', bigint: 'INTEGER', boolean: 'BOOLEAN', datetime: 'TEXT' },
-  postgres: { string: 'varchar', text: 'text', int: 'int4', bigint: 'int8', boolean: 'bool', datetime: 'timestamptz' },
+  pglite: POSTGRES_TYPES,
+  postgres: POSTGRES_TYPES,
 };
 
 const NOW = new Date('2026-10-02T12:00:00.000Z');
@@ -160,6 +164,12 @@ async function createReleasedAuditTable(driver: OrmDriver): Promise<void> {
   await driver.index().table('authn_audit').name('authn_audit_identity').columns(['identity', 'at']);
 }
 
+/** A database that two apps can open, one after the other. */
+function sqliteFile(): Database {
+  const file = join(tmpdir(), `authn-orm-released-${randomBytes(4).toString('hex')}.sqlite`);
+  return { config: { Name: 'default', Driver: 'orm-driver-sqlite', Filename: file }, dispose: () => rm(file, { force: true }) };
+}
+
 /** Stands for the checksum 3.x stored: any value other than the checksum of the 4.x class. */
 const RELEASED_CHECKSUM = 'f'.repeat(64);
 
@@ -200,7 +210,7 @@ for (const kind of DB_KINDS) {
         const info = await db.driver.schema().tableInfo(table);
         expect(info.map((c) => c.Name)).to.deep.eq(columns.map((c) => c[0]));
 
-        const lengths = db.kind === 'postgres' ? await varcharLengths(db, table) : undefined;
+        const lengths = db.kind !== 'sqlite' ? await varcharLengths(db, table) : undefined;
 
         for (const [name, type, length, nullable] of columns) {
           const column = info.find((c) => c.Name === name)!;
@@ -274,7 +284,7 @@ for (const kind of DB_KINDS) {
       for (const [i, at] of instants.entries()) {
         await insert(db.driver, 'authn_nonce', { k: `utc-${i}`, expires_at: at });
         const r = await row(db.driver, 'authn_nonce', { k: `utc-${i}` });
-        expect(readInstant(r.expires_at)?.toISOString(), `instant ${i}`).to.eq(at.toISOString());
+        expect(instantFromDb(r.expires_at)?.toMillis(), `instant ${i}`).to.eq(at.getTime());
       }
     });
 
@@ -292,7 +302,7 @@ for (const kind of DB_KINDS) {
           const k = `gap-${zone}`;
           await insert(db.driver, 'authn_nonce', { k, expires_at: at });
           const r = await row(db.driver, 'authn_nonce', { k });
-          expect(readInstant(r.expires_at)?.toISOString(), zone).to.eq(at.toISOString());
+          expect(instantFromDb(r.expires_at)?.toMillis(), zone).to.eq(at.getTime());
         }
       } finally {
         // Deleting TZ alone keeps Node in the last zone; setting it back first resets it.
@@ -319,16 +329,11 @@ for (const kind of DB_KINDS) {
   describe(`${MIGRATION} on a database that 3.x left with authn_audit rows (${kind})`, function () {
     this.timeout(60000);
 
-    let database: string;
+    let database: Database;
     let db: TestDb;
 
     before(async function () {
-      if (kind === 'postgres') {
-        await requirePostgres(this);
-        database = await createPgDatabase('released');
-      } else {
-        database = join(tmpdir(), `authn-orm-released-${randomBytes(4).toString('hex')}.sqlite`);
-      }
+      database = kind === 'sqlite' ? sqliteFile() : await createDatabase(this, kind, 'released');
 
       // What a 3.x app left: the migration recorded as applied, with the checksum of its 3.x source, and its seven
       // tables, authn_audit with rows.
@@ -338,20 +343,16 @@ for (const kind of DB_KINDS) {
         await createReleasedAuditTable(released.driver);
         await insert(released.driver, 'authn_audit', { id: 'a1', at: NOW, type: 'login', outcome: 'success', identity: 'user:u1', ip: '10.0.0.1' });
         await insert(released.driver, 'authn_audit', { id: 'a2', at: NOW, type: 'login', outcome: 'failure', reason: 'bad_credentials' });
+        // Before the first app goes: PGlite drops its data once no connection is left.
+        db = await bootDb(this, kind, 'upgraded', { database });
       } finally {
         await released.dispose();
       }
-
-      db = await bootDb(this, kind, 'upgraded', { database });
     });
 
     after(async () => {
       await db?.dispose();
-      if (kind === 'postgres') {
-        if (database) await dropPgDatabase(database);
-      } else if (database) {
-        await rm(database, { force: true });
-      }
+      await database?.dispose();
     });
 
     it('boots without running the migration again, reports its changed source, and leaves authn_audit, its rows and its indexes in place', async () => {

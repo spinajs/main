@@ -1,19 +1,17 @@
 import { randomInt } from 'node:crypto';
-import AjvModule from 'ajv';
+import { Ajv } from 'ajv';
 import type { ValidateFunction } from 'ajv';
-import { Class, DI, Injectable, SyncService } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { Injectable, SyncService } from '@spinajs/di';
+import type { ResolvesAsync } from '@spinajs/di';
+import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { PasswordPolicy, PasswordPolicyContext, PasswordViolation } from '@spinajs/authn/contracts';
 
 /** Bounds every password must stay within, whatever the policy says (A04). */
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
-
-/** Above this many code points `check` answers `too_long` without running the rule or the blocklist on the input. */
-export { PASSWORD_HARD_CAP };
 
 /**
  * How many draws `generate()` makes before declaring the pool and the rule incompatible. A uniform draw can miss a class the rule
@@ -24,9 +22,6 @@ const GENERATE_ATTEMPTS = 10;
 /** Shorter identifiers would match inside too many unrelated passwords. */
 const MIN_IDENTIFIER_LENGTH = 3;
 const MAX_IDENTIFIER_EDITS = 2;
-
-// ajv is CommonJS; depending on the build its default import is the class itself or an object holding it in `default`.
-const Ajv = ((AjvModule as unknown as { default?: unknown }).default ?? AjvModule) as new (opts?: object) => { compile(schema: object): ValidateFunction };
 
 /** Optional hook (e.g. a k-anonymity breach check), named by `authn.local.policy.blocklist`. */
 export abstract class PasswordBlocklist {
@@ -48,12 +43,7 @@ interface PolicySettings {
 }
 
 export function codePointLength(password: string): number {
-  let n = 0;
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  for (const _ of password) {
-    n++;
-  }
-  return n;
+  return Array.from(password).length;
 }
 
 /** Lower-cased login, email and name, plus the local part of each that is an address. */
@@ -119,6 +109,8 @@ export function isLoginLength(password: string): boolean {
 /** `check`, `policy` and the generator behind `PasswordService` (A04, SR-14). Passwords are never trimmed or normalised. */
 @Injectable()
 export class LocalPasswordPolicy extends SyncService {
+  declare public readonly [ResolvesAsync]: true;
+
   @Config('authn.local.policy.minLength')
   protected MinLength: number;
 
@@ -137,18 +129,17 @@ export class LocalPasswordPolicy extends SyncService {
   @Config('authn.local.policy.similarity')
   protected Similarity: boolean;
 
-  // A name read here and resolved below rather than @AutoinjectService, which logs a warning on every boot for the default null.
   @Config('authn.local.policy.blocklist')
   protected BlocklistName: string | null;
 
-  private _settings?: PolicySettings;
-  private _blocklistType?: Class<PasswordBlocklist> | null;
-  private _blocklist?: Promise<PasswordBlocklist>;
+  @AutoinjectNamedService('authn.local.policy.blocklist', PasswordBlocklist, { optional: true })
+  protected Blocklist: PasswordBlocklist | undefined;
 
-  /** Compiles the rule and finds the blocklist, so a bad config fails at boot when resolved by DI. */
+  private _settings?: PolicySettings;
+
+  /** Compiles the rule, so a bad one fails at boot when resolved by DI. */
   public resolve(): void {
     void this.settings;
-    void this.blocklistType;
     super.resolve();
   }
 
@@ -161,8 +152,10 @@ export class LocalPasswordPolicy extends SyncService {
     if (ctx && this.Similarity && isSimilarToIdentifier(password, ctx)) {
       violations.push('similar_to_identifier');
     }
-    const blocklist = await this.blocklist();
-    if (blocklist && (await blocklist.isBlocked(password, ctx))) {
+    if (this.BlocklistName && !this.Blocklist) {
+      throw new InvalidOperation(`authn.local.policy.blocklist names ${this.BlocklistName}, but this policy was not built by the container and has no blocklist`);
+    }
+    if (await this.Blocklist?.isBlocked(password, ctx)) {
       violations.push('blocklisted');
     }
     return violations;
@@ -221,36 +214,6 @@ export class LocalPasswordPolicy extends SyncService {
     }
 
     return violations;
-  }
-
-  protected async blocklist(): Promise<PasswordBlocklist | null> {
-    const type = this.blocklistType;
-    return type
-      ? (this._blocklist ??= this.createBlocklist(type).catch((err) => {
-          this._blocklist = undefined;
-          throw err;
-        }))
-      : null;
-  }
-
-  protected createBlocklist(type: Class<PasswordBlocklist>): Promise<PasswordBlocklist> {
-    return Promise.resolve(DI.resolve(type));
-  }
-
-  protected get blocklistType(): Class<PasswordBlocklist> | null {
-    if (this._blocklistType === undefined) {
-      const name = this.BlocklistName;
-      if (name === null || name === undefined || name === '') {
-        this._blocklistType = null;
-      } else {
-        const type = (DI.getRegisteredTypes(PasswordBlocklist) ?? []).find((t) => t.name === name);
-        if (!type) {
-          throw new InvalidOption(`authn.local.policy.blocklist names ${String(name)}, which is not registered as a PasswordBlocklist`);
-        }
-        this._blocklistType = type as Class<PasswordBlocklist>;
-      }
-    }
-    return this._blocklistType;
   }
 
   protected get settings(): PolicySettings {

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import type { SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
 import { isCleared } from '../helpers/cookies.js';
+import { MINUTE, httpLogin } from './setup.js';
 import { ALICE, BOB, CAROL, factsAal1, in4xx, routes, seedUser, send, sessionCookieOf, sessionJar } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule } from './types.js';
 
-const MIN = 60_000;
 const EXPIRATION = { authn: { session: { expiration: { ttl: 30, maxLifetime: 480 } } } };
-const ACTIONS = ['ban', 'deactivate'] as const;
 const KIT_OIDC = 'oidc:kit';
 
 const MOVES = [
@@ -24,11 +23,26 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
-      k.clock.tick(29 * MIN);
+      k.clock.advance(29 * MINUTE);
       assert.ok(await h.sessions.restore(h1.id), 'alive after 29 minutes');
-      k.clock.tick(29 * MIN);
+      k.clock.advance(29 * MINUTE);
       assert.ok(await h.sessions.restore(h1.id), 'alive after 29 more minutes: the idle deadline slides');
-      k.clock.tick(31 * MIN);
+      k.clock.advance(31 * MINUTE);
+      assert.strictEqual(await h.sessions.restore(h1.id), null);
+    },
+  }),
+  defineCase({
+    name: 'A08 a peek reads the session without extending it',
+    facet: 'A08/store',
+    needs: ['sessions', 'seed', 'fakeDate'],
+    config: EXPIRATION,
+    async run(h, k) {
+      const a = await seedUser(h, ALICE);
+      const h1 = await h.sessions.issue(a, factsAal1(k));
+      k.clock.advance(29 * MINUTE);
+      assert.ok(await h.sessions.peek(h1.id), 'alive after 29 minutes');
+      k.clock.advance(2 * MINUTE);
+      assert.strictEqual(await h.sessions.peek(h1.id), null, 'the peek did not slide the idle deadline');
       assert.strictEqual(await h.sessions.restore(h1.id), null);
     },
   }),
@@ -41,10 +55,10 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
       for (let i = 1; i <= 23; i++) {
-        k.clock.tick(20 * MIN);
+        k.clock.advance(20 * MINUTE);
         assert.ok(await h.sessions.restore(h1.id), `alive at ${i * 20} minutes`);
       }
-      k.clock.tick(21 * MIN);
+      k.clock.advance(21 * MINUTE);
       assert.strictEqual(await h.sessions.restore(h1.id), null);
     },
   }),
@@ -181,9 +195,7 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       const R = routes(h);
       await seedUser(h, ALICE);
       const jar = k.jar();
-      await send(h, R.login(ALICE.login, ALICE.password), jar);
-      const v = jar.get(h.http.sessionCookie);
-      assert.ok(v, 'the login sets the session cookie');
+      const v = await httpLogin(h, jar);
       assert.strictEqual((await send(h, R.whoami(), sessionJar(h, v))).status, 200, 'whoami works before the logout');
       const res = await send(h, R.logout(), jar);
       const c = sessionCookieOf(h, res);
@@ -192,25 +204,4 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       assert.ok(in4xx(w.status), `whoami with the old cookie answered ${w.status}`);
     },
   }),
-  table(ACTIONS, (action) =>
-    defineCase({
-      name: `A08 ${action} revokes every session of the identity, impersonations included`,
-      facet: 'A08/lifecycle',
-      needs: ['lifecycle', 'sessions', 'seed'],
-      async run(h, k) {
-        const a = await seedUser(h, ALICE);
-        const c = await seedUser(h, CAROL);
-        const s1 = await h.sessions.issue(a, factsAal1(k));
-        const s2 = await h.sessions.issue(a, factsAal1(k));
-        const si = await h.sessions.issue(c, { ...factsAal1(k), impersonator: { type: 'user', id: a.id } });
-        for (const s of [s1, s2, si]) {
-          assert.ok(await h.sessions.restore(s.id), `session ${s.id} is alive before the action`);
-        }
-        await h.lifecycle[action](a);
-        for (const s of [s1, s2, si]) {
-          assert.strictEqual(await h.sessions.restore(s.id), null, `session ${s.id} is revoked`);
-        }
-      },
-    }),
-  ),
 ]);

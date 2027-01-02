@@ -24,10 +24,16 @@
       "path": "../authn/tsconfig.json"
     },
     {
+      "path": "../authn-testing/tsconfig.json"
+    },
+    {
       "path": "../exceptions/tsconfig.json"
     },
     {
       "path": "../log-common/tsconfig.json"
+    },
+    {
+      "path": "../log/tsconfig.json"
     },
     {
       "path": "../util/tsconfig.json"

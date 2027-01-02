@@ -2,7 +2,7 @@
 // and only the strategy packages named on the command line loaded. No database: the probes stop at the
 // authentication policies and the field checks. Prints one JSON line.
 //
-//   node route-groups-app.cjs <packages, comma separated> <groups probed with a session, comma separated> <controller cache dir>
+//   node route-groups-app.cjs <packages, comma separated> <groups probed with a session, comma separated> <controller cache dir> [password blocklist]
 //
 // A .cjs file so it runs as a plain script whatever the package type; it loads the build with `import()`.
 
@@ -10,7 +10,7 @@ const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const http = require('node:http');
 
-const [packagesArg = '', probedArg = '', cacheDir] = process.argv.slice(2);
+const [packagesArg = '', probedArg = '', cacheDir, blocklist] = process.argv.slice(2);
 if (!cacheDir) throw new Error('no controller cache dir given');
 const PACKAGES = packagesArg.split(',').filter(Boolean);
 const PROBED = probedArg.split(',').filter(Boolean);
@@ -139,6 +139,7 @@ async function main() {
           throttle: { service: 'RouteGroupsThrottle' },
           freshAuth: { maxAgeSeconds: 1 },
           ...(PACKAGES.includes('totp') ? { mfa: { steps: [{ name: 'totp', service: 'TotpMfaStep' }], encryptionKey: { secret: 'ab'.repeat(32) } } } : {}),
+          ...(blocklist ? { local: { policy: { blocklist } } } : {}),
           // Without an audience the key routes do not mount.
           ...(PACKAGES.includes('keys') ? { keys: { assertion: { audience: 'https://route-groups.example.test' } } } : {}),
         },
@@ -181,7 +182,7 @@ async function main() {
       await load('@spinajs/authn-totp/service');
       // TotpMfaStep needs its stores for login's enrolment check; nobody is enrolled here.
       bind(contracts.MfaSecretStore, 'RouteGroupsMfaStore', { get: async () => null });
-      bind(contracts.RecoveryCodeStore, 'RouteGroupsRecoveryCodes', {});
+      bind(contracts.RecoveryCodeStore, 'RouteGroupsRecoveryCodes', new kit.MemoryRecoveryCodeStore());
     } else throw new Error(`unknown package ${p}`);
   }
 

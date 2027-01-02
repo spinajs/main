@@ -17,15 +17,16 @@ import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/htt
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
-import type { AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
-import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import type { AuthnContext, AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
+import { DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
 import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
 
 import * as barrel from '../../src/index.js';
 import * as v3 from '../../src/v3/index.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
-import { AuthnIdentityArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnIdentityArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnReauthPasswordBody } from '../../src/dto/reauth.js';
+import { SessionCookies } from '../../src/session-cookie.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
@@ -208,14 +209,14 @@ describe('3.0 authn policies and route args', function () {
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) await b.bootstrap();
 
-    const config = await DI.resolve(Configuration);
+    await DI.resolve(Configuration);
     await DI.resolve(fsService);
     await migrateTestDatabase();
 
     s = await buildSuite();
     authnInChild = buildAuthnMiddlewareIn(s.child);
     usePolicyContainer(s.child);
-    cookieName = sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}), appEnvOf(config));
+    cookieName = (await DI.resolve(SessionCookies)).name;
     await startServer();
   });
 
@@ -707,6 +708,101 @@ describe('3.0 authn policies and route args', function () {
       expect(await extract(new AuthnSessionDataArg(), await requestOf('none'), { key: 'cart' })).to.eq(undefined);
     });
 
+    it('@CurrentSession(), @PendingSession() and @ActiveSession(): the session in that state, or the refusal', async () => {
+      const refusals: Record<string, string> = {};
+      for (const kind of ['none', 'pending', 'session', 'token'] as const) {
+        const req = await requestOf(kind);
+        for (const state of ['any', 'pending', 'active'] as const) {
+          const run = extract(new AuthnRequiredSessionArg(), req, { state }).then((given) => expect(given, `${state} of ${kind}`).to.eq(req.storage.AuthnSession));
+          refusals[`${state} of ${kind}`] = await outcome(run as Promise<unknown> as Promise<void>);
+        }
+      }
+      expect(refusals).to.deep.eq({
+        'any of none': '401 unauthenticated',
+        'pending of none': '401 unauthenticated',
+        'active of none': '403 session_required',
+        'any of pending': 'pass',
+        'pending of pending': 'pass',
+        'active of pending': '403 session_required',
+        'any of session': 'pass',
+        'pending of session': '403 mfa_not_pending',
+        'active of session': 'pass',
+        'any of token': '401 unauthenticated',
+        'pending of token': '401 unauthenticated',
+        'active of token': '403 session_required',
+      });
+    });
+
+    it("@ActiveSession({ identity: 'user' }): refuses the session of anything but a user", async () => {
+      const req = await requestOf('session');
+      const ofUser = extract(new AuthnRequiredSessionArg(), req, { state: 'active', identity: 'user' });
+      expect(await ofUser).to.eq(req.storage.AuthnSession);
+      const agent = { ...req, storage: { AuthnSession: { ...req.storage.AuthnSession, identity: { type: 'agent', id: 'agent-1' } } } } as unknown as Request;
+      expect(await outcome(extract(new AuthnRequiredSessionArg(), agent, { state: 'active', identity: 'user' }) as Promise<void>)).to.eq('403 session_required');
+    });
+
+    it('@AuthnPrincipal(): the authenticated principal, or 401', async () => {
+      const req = await requestOf('token');
+      expect(await extract(new AuthnPrincipalArg(), req)).to.eq(req.storage.AuthnPrincipal);
+      for (const kind of ['none', 'pending'] as const) expect(await outcome(extract(new AuthnPrincipalArg(), await requestOf(kind)) as Promise<void>), kind).to.eq('401 unauthenticated');
+    });
+
+    it('@RequestContext(purpose): ClientIp, user agent, time and session handle, pending included; no handle with session: false', async () => {
+      const pending = await requestOf('pending');
+      const handle = pending.storage.AuthnSession!.handle;
+      // Express derives ip from X-Forwarded-For on its own terms.
+      const req = { ...pending, ip: '198.51.100.9', headers: { 'user-agent': 'mocha' }, storage: { ...pending.storage, ClientIp: '192.0.2.10' } } as unknown as Request;
+      const before = Date.now();
+      const { now, ...given } = (await extract(new AuthnRequestContextArg(), req, { purpose: 'reauth' })) as AuthnContext;
+      expect(given).to.deep.eq({ ip: '192.0.2.10', userAgent: 'mocha', purpose: 'reauth', session: handle });
+      expect(now.getTime()).to.be.within(before, Date.now());
+      expect(await extract(new AuthnRequestContextArg(), req, { purpose: 'request', session: false })).to.have.all.keys('ip', 'userAgent', 'purpose', 'now');
+      expect(await extract(new AuthnRequestContextArg(), await requestOf('none'), { purpose: 'login' })).to.not.have.property('session');
+    });
+
+    describe('@FreshCredentials() and @ReauthCredentials()', () => {
+      const STALE = { authenticatedAt: secondsAgo(400) };
+      const context = (): AuthnContext => ({ purpose: 'request', now: new Date(), ip: '192.0.2.77' });
+      const passwordOf = (reauthPassword?: string) => Object.assign(Object.create(AuthnReauthPasswordBody.prototype) as AuthnReauthPasswordBody, { reauthPassword });
+      const attempts = () => s.throttle.attempts.filter((a) => a.flow === 'reauth').length;
+
+      const credentials = (req: Request, body: unknown, verify: boolean) => {
+        const arg = Object.assign(new AuthnReauthCredentialsArg(), { Container: s.child });
+        const param = { Options: { field: 'reauthPassword', verify } } as unknown as IRouteParameter;
+        const route = { Parameters: new Map([[2, { Type: 'AuthnRequestContextArg' }]]) } as unknown as IRoute;
+        return arg.extract({ Payload: {} }, ['an id', body, context()], param, req, {} as express.Response, route).then((result) => result.Args as unknown);
+      };
+      const refusal = (run: Promise<unknown>) => outcome(run as Promise<void>);
+
+      it('a recent login gives no credentials and verifies nothing', async () => {
+        const req = await requestOf('session');
+        expect(await credentials(req, passwordOf('wrong-password-1'), true)).to.eq(undefined);
+        expect(attempts()).to.eq(0);
+      });
+
+      it('a stale login needs the password of the body DTO, verified once', async () => {
+        const req = await requestOf('session', { facts: STALE });
+        expect(await refusal(credentials(req, null, true))).to.eq('403 fresh_auth_required');
+        expect(await refusal(credentials(req, { reauthPassword: ALICE_PASSWORD }, true)), 'an object that is no DTO').to.eq('403 fresh_auth_required');
+        expect(attempts()).to.eq(0);
+        expect(await refusal(credentials(req, passwordOf('wrong-password-1'), true))).to.eq('401 E_AUTH_FAILED');
+        expect(attempts()).to.eq(1);
+        expect(await credentials(req, passwordOf(ALICE_PASSWORD), true)).to.include({ kind: 'password', password: ALICE_PASSWORD });
+        expect(attempts()).to.eq(2);
+        expect(s.throttle.attempts.at(-1)?.ctx, 'the context of the action').to.include({ purpose: 'reauth', ip: '192.0.2.77' });
+      });
+
+      it('unverified: gives the credentials to the service, and refuses only a password that can never verify', async () => {
+        const req = await requestOf('session', { facts: STALE });
+        expect(await credentials(req, passwordOf('wrong-password-1'), false)).to.include({ kind: 'password', password: 'wrong-password-1' });
+        expect(await credentials(req, passwordOf(), false)).to.eq(undefined);
+        const pending = await requestOf('pending');
+        expect(await credentials(pending, passwordOf(ALICE_PASSWORD), false), 'a pending session').to.eq(undefined);
+        for (const r of [req, pending]) expect(await refusal(credentials(r, passwordOf('x'.repeat(1025)), false))).to.eq('401 E_AUTH_FAILED');
+        expect(attempts()).to.eq(0);
+      });
+    });
+
     it('FromSession needs a non-empty key', () => {
       expect(() => v3.FromSession('')).to.throw(/key/);
       expect(() => v3.FromSession(42 as unknown as string)).to.throw(/key/);
@@ -732,15 +828,6 @@ describe('3.0 authn policies and route args', function () {
       expect(none.status).to.eq(401);
       expect(none.body.error).to.eq('unauthenticated');
       expect((await get('authenticated', { Cookie: cookieOf((await session({}, true)).id) })).status).to.eq(401);
-    });
-
-    it('an application route sets the session cookie with authnSessionCookie and clears it with authnClearedSessionCookie', async () => {
-      const config = await DI.resolve(Configuration);
-      const h = await session();
-      const set = barrel.authnSessionCookie(config, h);
-      expect([set.Name, set.Value, set.Options?.maxAge]).to.deep.eq([cookieName, h.id, undefined]);
-      const cleared = barrel.authnClearedSessionCookie(config);
-      expect([cleared.Name, cleared.Value, cleared.Options?.maxAge]).to.deep.eq([cookieName, '', 0]);
     });
 
     it('FreshAuth: a stale session with the right reauthPassword passes; a wrong or throttled one is 401 A02 with no Retry-After', async () => {

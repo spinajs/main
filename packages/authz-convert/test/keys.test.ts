@@ -203,7 +203,6 @@ describe('convertKeys', () => {
         authn: {
           strategies: [{ name: 'local', service: 'LocalPasswordStrategy' }],
           local: {
-            hasher: { service: 'Argon2PasswordHasher' },
             generator: { length: 16, characters: ['abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789', 'abc'] },
             policy: { rule: { pattern: '^(?=.*\\d).{8,}$', type: 'string' }, description: 'At least 8' },
             expiration: { enabled: true, maxAgeDays: 31 },

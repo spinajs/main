@@ -132,7 +132,7 @@ describe('TotpService action hooks', () => {
     const { provisioning } = await enrolled(s);
     const before = await row();
     hook.refuse('authn.mfa.disable', CODE);
-    clock.tick(30_000);
+    clock.advance(30_000);
     await assert.rejects(service.disable(s, totpFromProvisioning(provisioning, clock.now()), ctx()), ActionRefused);
     assert.strictEqual(await row(), before);
     assert.ok(audited('mfa.disable', `hook:${CODE}`));
@@ -159,7 +159,7 @@ describe('TotpService action hooks', () => {
       if (i.target) i.target.id = 'someone-else';
       if (i.actor) i.actor.id = 'someone-else';
     });
-    clock.tick(30_000);
+    clock.advance(30_000);
     await service.disable(s, '000000', clock.ctx({ purpose: 'request', ip: '192.0.2.10' }));
     assert.ok(!throttle.keys.some((k) => k.includes('203.0.113.9')), JSON.stringify(throttle.keys));
     assert.deepStrictEqual(await service.adminReset(ADMIN, alice, ctx()), { reset: true });

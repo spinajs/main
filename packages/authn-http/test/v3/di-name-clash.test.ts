@@ -83,13 +83,13 @@ const esm = (names: Names) => `
   ${body(names)}
 `;
 
-function run(inputType: 'module' | 'commonjs', source: string): Facts {
+function run<T = Facts>(inputType: 'module' | 'commonjs', source: string): T {
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   const r = spawnSync(process.execPath, [`--input-type=${inputType}`, '-e', source], { cwd: PKG_ROOT, encoding: 'utf8', env });
   expect(r.status, r.stderr).to.eq(0);
   const lines = r.stdout.trim().split(/\r?\n/);
-  return JSON.parse(lines[lines.length - 1]);
+  return JSON.parse(lines[lines.length - 1]) as T;
 }
 
 const CASES = [
@@ -106,6 +106,17 @@ const CASES = [
     sessionExpirations: ['AbsoluteExpiration', 'IdleCappedExpiration', 'SlidingCappedExpiration', 'SlidingExpiration'],
   },
 ] as const;
+
+it('loading @spinajs/authn-http alone registers the session issuer its middleware injects', function () {
+  this.timeout(120000);
+  const source = `
+    await import('@spinajs/authn-http');
+    const { DI } = await import('@spinajs/di');
+    const { SessionIssuer } = await import('@spinajs/authn/contracts');
+    console.log(JSON.stringify((DI.getRegisteredTypes(SessionIssuer) ?? []).map((type) => type.name)));
+  `;
+  expect(run<string[]>('module', source)).to.deep.eq(['DefaultSessionIssuer']);
+});
 
 describe('authn-session registers only its own DI classes (N8c-D1)', function () {
   this.timeout(120000);

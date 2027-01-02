@@ -14,9 +14,9 @@ From this directory, no server needed (in-memory sqlite):
 - `authenticator()` in `test/support/fixtures.ts` signs like a real key, with the same bytes on every run.
   `{ uv: false }` is a key without PIN, `counter` sets where it starts.
 - `store.test.ts` runs each case on the memory and the sqlite store: put a store rule there, not in a test of one.
-- `webauthnApp()` in `test/support/app.ts` starts an app on the memory stores and takes the fakes of a test.
-- The routes run only in authn-http: the whole `test/v3-app/behaviour/behaviour.test.ts`, with memory stores. A new class
-  that keeps a store goes into `uncache` in `webauthn-harness.ts` beside it, or its cases share one store.
+- `webauthnApp()` in `test/support/app.ts` starts an app on the memory stores and takes the fakes of a test, `bootDb()` in
+  `test/support/db.ts` one on the ORM stores.
+- The routes run only in authn-http (`test/v3-app/behaviour/behaviour.test.ts`, titles "passkey ..."), with memory stores.
 
 ## Invariants
 
@@ -42,7 +42,7 @@ From this directory, no server needed (in-memory sqlite):
   messages of `@simplewebauthn/server` quote the challenge: do not log them as they are.
 - **The ORM stores load only from `/db`.** The root entry takes `/identity` of authn-orm: its main entry registers a
   migration, tables and default services. No test pins this here.
-- **The purge query needs its `orderBy`:** SQL Server pages only with one. Postgres returns `counter` as a string.
+- **The purge query needs its `orderBy`:** SQL Server pages only with one.
 
 ## Where a change reaches further
 
@@ -52,8 +52,3 @@ From this directory, no server needed (in-memory sqlite):
 - **The JSON the step takes in `verify`:** `POST /auth/mfa/verify` in authn-http carries it as `code`.
 - **A column:** a new migration, the model, `COLUMNS` in `src/store/orm.ts` and `docs/authn-webauthn/05-stores.md`.
 - **A new method on a store contract** breaks stores of applications. Give it a default.
-
-## Old patterns
-
-They break the rules of `using-orm` and `shared-helpers`. Do not copy or extend them: `counterOf` and `transportsOf` in
-`store/orm.ts`.

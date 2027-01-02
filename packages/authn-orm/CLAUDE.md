@@ -12,9 +12,10 @@ From `packages/authn-orm`, one file, one name:
 npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/mfa-store.test.ts --grep "sqlite" --bail
 ```
 
-- Suites run per database through `bootDb(this, kind, …)` (`test/support/db.ts`): SQLite in memory, and a throwaway
-  database on the Postgres at `127.0.0.1:15432` (`ORM_TEST_POSTGRES_PORT`). Without that server the Postgres half is
-  **skipped, not failed**, in CI too. Set `N4_REQUIRE_PG=1` before you say Postgres passes.
+- Suites run per database through `bootDb(this, kind, …)` (`test/support/db.ts`): SQLite in memory, PGlite, and a throwaway
+  database on the Postgres at `127.0.0.1:15432` (`ORM_TEST_POSTGRES_PORT`). Without that server its third is **skipped,
+  not failed**, in CI too. PGlite runs the SQL of Postgres but has one session: a race is proven only on the server. Set
+  `N4_REQUIRE_PG=1` before you say that Postgres passes.
 - MySQL and SQL Server exist only as compiled SQL (`test/support/fake-orm.ts`, the `*-dialects` tests).
 - `throttle-conformance.test.ts` makes 10,000 attempts; leave it out while iterating.
 
@@ -22,7 +23,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 - **One conditional statement decides.** Single use, expiry and backoff are won by an insert that hits `UniqueViolation`
   or an `UPDATE … WHERE <old state>` and the affected row count. A read before it may only refuse early. Pinned by the
-  "exactly one of 20 parallel" tests.
+  "exactly one of 20 parallel" tests, and for nonces by the conformance suite.
 - **The throttle's rows are those of `DbThrottleStore`** (`packages/throttle/CLAUDE.md`). Here are only the flow rules, the
   ids `authn.<flow>|kind|value` and the idle time of `authn.throttle`.
 - **Time comes from Node** (`ctx.now`, or `Date` at call time) through `checkedMs` and `instant`, never SQL `now()`.
@@ -44,22 +45,22 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   the last registration wins, so the import would replace its store without a message. An application with its own secret
   and recovery code stores would then lose only the second one without the same question there. The import always filled
   the other contracts, so do not copy this into another store.
-- **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
+- **Ship no config file.** It loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
 
 ## Where a change reaches further
 
-- A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
+- A column or table: a new migration, `migration.test.ts` and `docs/authn-orm/07-…`.
 - `DbMfaStore` is the `MfaSecretStore` of `TotpMfaStep` (authn-totp), `DbRecoveryCodeStore` the `RecoveryCodeStore` of
   `TotpMfaStep` and `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own
   (`mfa-store-registration.test.ts`).
-- `identityKey`: authn-totp and authn-webauthn import it. `readInstant` and `parseIdentityKey`: authn-webauthn.
+- `identityKey`: authn-totp and authn-webauthn import it. `parseIdentityKey`: authn-webauthn.
 - Throttle and nonce behaviour: the conformance suites in `authn-testing` run against the memory stores as well.
 - A new subpath: `exports` and `typesVersions` in `package.json`.
 
 ## Old patterns
 
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: the constructor
-argument and `store()` of `DbMfaEnrolments` and `DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`);
-new re-exports of names from `authn` (the ones in `nonces/nonce-store.ts` and `throttle/index.ts` are documented and
-stay).
+argument and `store()` of `DbMfaEnrolments` and `DbMfaEnrolmentMarks`; `columnValues`, and `lastStepOf` in
+`mfa/db-mfa-store.ts` (the models say which columns are nullable); the throttle types of `authn` that
+`throttle/index.ts` exports again.

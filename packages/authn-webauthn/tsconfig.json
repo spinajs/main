@@ -37,6 +37,18 @@
     },
     {
       "path": "../authn-testing/tsconfig.json"
+    },
+    {
+      "path": "../log/tsconfig.json"
+    },
+    {
+      "path": "../orm-sqlite/tsconfig.json"
+    },
+    {
+      "path": "../testing/tsconfig.json"
+    },
+    {
+      "path": "../testing-orm/tsconfig.json"
     }
   ]
 }

@@ -16,15 +16,14 @@ import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaStep, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
 import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import type {} from '@spinajs/authn/hooks';
-import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import { getOwnPath, isPlainObject } from '@spinajs/util';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
 import type { HttpPort, HttpRequest, HttpResponse, SetCookie } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from '../../src/rate-limit-config.js';
+import { SessionCookies } from '../../src/session-cookie.js';
 // Registers the authn layer on the root container.
 import '../../src/v3/register.js';
 import { dropOwnCompiledDirs } from '../token-db-common.js';
@@ -252,10 +251,7 @@ export const stopApp = disposeTestApps;
 
 export const config = (): Configuration => DI.get(Configuration)!;
 
-export function cookieName(): string {
-  const c = config();
-  return sessionCookieName(c.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {}, appEnvOf(c));
-}
+export const cookieName = (): string => DI.get(SessionCookies)!.name;
 
 export const logLines = (): string[] => (DI.get(MemoryTarget) as MemoryTarget | undefined)?.getRecords().map((r) => JSON.stringify(r)) ?? [];
 

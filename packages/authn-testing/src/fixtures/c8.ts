@@ -4,9 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { JwsErrorCode } from '@spinajs/authn/contracts';
 
-export type C8ErrorCode = JwsErrorCode;
-
-const CODES: Record<C8ErrorCode, true> = {
+const CODES: Record<JwsErrorCode, true> = {
   malformed: true,
   bad_header: true,
   unknown_key: true,
@@ -17,7 +15,7 @@ const CODES: Record<C8ErrorCode, true> = {
   expired: true,
   not_yet_valid: true,
 };
-export const C8_ERROR_CODES = Object.keys(CODES) as C8ErrorCode[];
+export const C8_ERROR_CODES = Object.keys(CODES) as JwsErrorCode[];
 
 export interface C8Jwk {
   readonly kty: 'OKP';
@@ -44,7 +42,7 @@ export interface C8ValidTicket {
 export interface C8InvalidTicket {
   readonly name: string;
   readonly now: number;
-  readonly error: C8ErrorCode;
+  readonly error: JwsErrorCode;
   readonly token: string;
 }
 

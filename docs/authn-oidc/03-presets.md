@@ -5,7 +5,7 @@ A preset fills in the issuer (or the fixed endpoints), the scopes, the claims ma
 ## How it works
 
 1. You set `preset` on a provider instead of `issuer`. The schema checks that the preset's required keys are there and that no other source key is.
-2. `buildOidcOptions()` takes the preset from `OIDC_PRESETS[preset]`.
+2. `OidcProviders` takes the preset from `OIDC_PRESETS[preset]`.
 3. `resolveIssuer(source)` fills the preset's issuer template, such as `https://login.microsoftonline.com/{tenant}/v2.0`, from your keys. Discovery then finds the endpoints. For `github`, `resolveEndpoints(source)` builds the fixed endpoints instead.
 4. Your `claims` are merged over the preset's mapping member by member. Your `scopes` and `tokenEndpointAuth` replace the preset's when set.
 
@@ -22,7 +22,7 @@ A preset fills in the issuer (or the fixed endpoints), the scopes, the claims ma
 | `okta` | `domain` (required), `authorizationServer` (default `'default'`) | `https://<domain>/oauth2/<authorizationServer>`; with `authorizationServer: null`, `https://<domain>` | `openid email profile` | none | `client_secret_basic` |
 | `github` | `host` (default `github.com`) | none: plain OAuth2, no discovery, no ID token | `read:user user:email` | `subject: 'id'`; `emailVerified` and `groups` not mapped | `client_secret_post` |
 
-The default mapping, used by a generic `issuer` provider and as the base of every OIDC preset: `subject: 'sub'`, `email: 'email'`, `emailVerified: 'email_verified'`, `name: 'name'`, `groups: 'groups'` (`DEFAULT_CLAIMS`).
+The default mapping, used by a generic `issuer` provider and as the base of every OIDC preset: `subject: 'sub'`, `email: 'email'`, `emailVerified: 'email_verified'`, `name: 'name'`, `groups: 'groups'` (`DEFAULT_CLAIMS`). The default scopes are `openid`, `email` and `profile`. Both stand in `GENERIC_PRESET`.
 
 GitHub endpoints:
 

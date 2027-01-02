@@ -18,8 +18,9 @@ The models use these `@spinajs/orm` decorators:
 | `@Connection('default')` | every model | connection name | The model runs on the `default` connection. |
 | `@Model('<table>')` | every model | table name | Binds the model to its `authn_*` table. |
 | `@Primary({ generated: 'assigned' })` | key properties | `generated: 'assigned'` | String keys the store assigns (a random UUID, a hash or a name); the database generates none. `AuthnMfa` has two, a composite key. |
-| `@DT()` | datetime properties | | Hydrates the column as a luxon `DateTime`. A nullable datetime is declared optional (`used_at?: DateTime`), because `@DT()` rejects a `DateTime \| null` property. |
+| `@DT()` | datetime properties | `nullable: true` on a nullable column | Hydrates the column as a luxon `DateTime`; a nullable one is typed `DateTime \| null`. |
 | `@Bool()` | `AuthnIdentity.email_verified` | | Hydrates the column as a `boolean`. |
+| `@Int64('number')` | `AuthnMfa.last_step` | `'number'` | Hydrates the `bigint` column as a `number` on every driver; a value beyond the safe integers throws. |
 
 ## Models
 
@@ -66,7 +67,7 @@ No longer used: nothing reads or writes it. A later release drops it.
 | `purpose` | `varchar(32)`; `string` | Purpose name. |
 | `secret_hash` | `varchar(64)`, unique (`authn_secret_hash`); `string` | Hex SHA-256 of a random secret, or of identity, purpose and value for a chosen one: see [What is hashed](02-secret-store.md#what-is-hashed). |
 | `expires_at` | `datetime`; `DateTime` | End of validity. |
-| `used_at` | `datetime`, nullable; `DateTime` (optional) | Time of the redeem. |
+| `used_at` | `datetime`, nullable; `DateTime \| null` | Time of the redeem. |
 | `created_at` | `datetime`; `DateTime` | Time of the issue. |
 
 Index `authn_secret_owner`: `(identity, purpose)`.
@@ -84,7 +85,7 @@ Index `authn_secret_owner`: `(identity, purpose)`.
 | `email_verified` | `boolean`, default `0`; `boolean` | Provider's verified flag. |
 | `attributes` | `text`, nullable; `string \| null` | Not written by the store (`NULL`). |
 | `linked_at` | `datetime`; `DateTime` | Time of the link. |
-| `last_used_at` | `datetime`, nullable; `DateTime` (optional) | Set by `touch`. |
+| `last_used_at` | `datetime`, nullable; `DateTime \| null` | Set by `touch`. |
 
 Unique index `authn_identity_subject`: `(provider, subject)`. Index `authn_identity_owner`: `(identity_type, identity_id)`.
 
@@ -104,8 +105,8 @@ Unique index `authn_identity_subject`: `(provider, subject)`. Index `authn_ident
 | `secret_enc` | `text`; `string` | Cipher text, `v1.<iv>.<tag>.<ct>`. |
 | `secret_hash` | `varchar(64)`; `string` | Hex SHA-256 of `secret_enc`, which `confirm` compares instead of the `text` column. |
 | `key_id` | `varchar(32)`; `string` | Id of the encrypting key. |
-| `confirmed_at` | `datetime`, nullable; `DateTime` (optional) | Set by `confirm`. |
-| `last_step` | `bigint`, nullable; `number \| string \| null` | Last accepted time step; PostgreSQL returns it as a string. |
+| `confirmed_at` | `datetime`, nullable; `DateTime \| null` | Set by `confirm`. |
+| `last_step` | `bigint`, nullable; `number \| null` | Last accepted time step. |
 | `created_at` | `datetime`; `DateTime` | Time of the last `put`. |
 
 ### `authn_recovery_code`
@@ -115,7 +116,7 @@ Unique index `authn_identity_subject`: `(provider, subject)`. Index `authn_ident
 | `id` | `varchar(36)`, primary key; `string` | Random UUID. |
 | `identity` | `varchar(100)`; `string` | `<type>:<id>` of the owner. |
 | `code_hash` | `varchar(64)`; `string` | Hex SHA-256 of the raw code. |
-| `used_at` | `datetime`, nullable; `DateTime` (optional) | Time of the redeem. |
+| `used_at` | `datetime`, nullable; `DateTime \| null` | Time of the redeem. |
 
 Index `authn_recovery_code_owner`: `identity`.
 
@@ -125,15 +126,16 @@ Index `authn_recovery_code_owner`: `identity`.
 | --- | --- | --- | --- |
 | `AuthnInitial_2026_10_02_00_00_00` | `default` | Creates the six tables and their indexes. | Drops the six tables in reverse order. |
 
+The migration carries nothing over from `users_metadata` of 2.x: TOTP enrolments, pending password resets and pending invites of 2.x do not survive the upgrade.
+
 `@spinajs/authn-keys` ships no migration or model for `authn_nonce`: its strategies claim through `DbNonceStore` into the table this migration creates.
 
-## Identity keys and time helpers
+## Identity keys
 
 | Export | Meaning |
 | --- | --- |
 | `identityKey(ref, maxLength = 100)` | `<type>:<id>`, the value of every `identity` and `actor` column. A type that is empty or contains `:`, or a key longer than `maxLength`, throws `InvalidArgument`; it never truncates. |
 | `parseIdentityKey(key)` | Splits at the first `:` into an `IdentityRef`; the id may contain more `:`. A key without a type throws `InvalidArgument`. |
-| `readInstant(value)` | A `Date` from a `DateTime`, a `Date` or text (SQL format, else ISO-8601; text without an offset is UTC). `null` and `undefined` give `undefined`. |
 
 `identityKey` and `parseIdentityKey` are also at `@spinajs/authn-orm/identity`, which loads no store, model or migration; `@spinajs/authn-totp` imports `identityKey` from there.
 

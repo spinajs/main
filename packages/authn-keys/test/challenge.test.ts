@@ -70,10 +70,10 @@ describe('KeyChallengeStrategy', () => {
     try {
       const a = await w.add();
       const ch = await w.challenge(a.kid);
-      w.clock.tick(119_999);
+      w.clock.advance(119_999);
       const early = await w.challenge(a.kid);
       assert.ok((await w.strategy.verify(w.login(a.kid, early, a.kp), w.ctx())).ok, 'a fresh challenge');
-      w.clock.tick(1);
+      w.clock.advance(1);
       assert.strictEqual((await w.strategy.verify(w.login(a.kid, ch, a.kp), w.ctx())).ok, false, 'expired challenge');
     } finally {
       w.clock.uninstall();
