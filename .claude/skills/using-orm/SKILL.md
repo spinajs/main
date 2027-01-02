@@ -42,4 +42,6 @@ Tests use an in-memory SQLite or PGlite connection: `docs/testing-orm/01-test-da
   update by the affected rows of an upsert: MySQL counts an updated row as 2.
 - Inside a transaction, await everything in the callback and send messages from `afterCommit()`. Nested transactions may
   run in `Promise.all`, but must not wait for other work of the outer one.
+- A datetime column where NULL has a meaning ("never expires") gets `@DateTime({ nullable: true, unreadable: 'invalid' })`.
+  Without it a stored value that is no date reads as `null` too.
 - Scopes are missing on queries inside `populate()` and join callbacks; repeat the condition there.
