@@ -13,7 +13,7 @@ import { AuthnMailRequests } from '../../src/mail/requests.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { LocalPasswordResetService } from '../../src/password-reset.js';
 import { RecordingBackoffThrottle, RecordingMailer } from '../support/fakes.js';
-import { LOGIN, ctx, setup } from './support.js';
+import { LOGIN, ctx, setup } from '../support/setup.js';
 
 type Started = Awaited<ReturnType<typeof setup>>;
 

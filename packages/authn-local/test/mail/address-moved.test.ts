@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 import type { AuthnMailPurpose } from '../../src/mail/contracts.js';
 import { EMAIL_CODE_PURPOSE } from '../../src/email-code/codes.js';
-import { LOGIN, setup } from './support.js';
+import { LOGIN, setup } from '../support/setup.js';
 
 const NEW = 'moved@example.com';
 

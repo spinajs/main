@@ -6,8 +6,8 @@ import { disposeTestApps } from '@spinajs/testing';
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { ctx, setup } from './mail/support.js';
-import { RecordingDispatcher, RecordingVerifier } from './support/fakes.js';
+import { ctx, setup } from './support/setup.js';
+import { RecordingVerifier } from './support/fakes.js';
 
 const LONG_LOGIN = `${'a'.repeat(PASSWORD_HARD_CAP - 7)}@ex.com`.padEnd(PASSWORD_HARD_CAP + 1, 'm');
 const PASSWORD = 'Correct-Horse-9';
@@ -23,7 +23,7 @@ describe('authn-local input caps (VAL V9)', function () {
 
   describe('the services that mail', () => {
     async function withLongLogin() {
-      const x = await setup({}, RecordingDispatcher);
+      const x = await setup();
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
       x.identities.setStatus(long, { addressVerified: true });
       return { ...x, long };
@@ -44,7 +44,7 @@ describe('authn-local input caps (VAL V9)', function () {
     });
 
     it('redeemVerification answers invalid for a well-formed secret longer than the cap, audited as malformed', async () => {
-      const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, RecordingDispatcher);
+      const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } });
       const idPart = Buffer.from(JSON.stringify([x.alice.type, x.alice.id])).toString('base64url');
       const secret = `${idPart}.${'s'.repeat(PASSWORD_HARD_CAP)}`;
 
@@ -67,7 +67,7 @@ describe('authn-local input caps (VAL V9)', function () {
 
   describe('EmailCodeStrategy', () => {
     it('refuses a login longer than the cap even with its code', async () => {
-      const x = await setup({}, RecordingDispatcher);
+      const x = await setup();
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
       x.identities.setStatus(long, { addressVerified: true });
       const code = await (await x.app.resolve(EmailCodes)).issue(long, 600);

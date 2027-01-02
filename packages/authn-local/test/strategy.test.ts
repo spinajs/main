@@ -3,18 +3,17 @@ import { expect } from 'chai';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { GatedHasher, RecordingBackoffThrottle, WatchedPasswordStore } from './support/fakes.js';
-import { startLocal } from './support/local-app.js';
+import { GatedHasher } from './support/fakes.js';
+import { LOGIN, NEW, OLD, facts, setup as start } from './support/setup.js';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
-const LOGIN = 'alice@example.com';
 const PASSWORD = 'Correct-Horse-9';
 const PEPPER = { secret: 'strategy-pepper-0123456789', version: 3 };
 const CTX: AuthnContext = { now: new Date('2026-10-03T12:00:00Z'), purpose: 'login', ip: '203.0.113.7' };
@@ -27,14 +26,8 @@ class StoreDownError extends Error {
 }
 
 async function setup(local: Record<string, unknown> = {}) {
-  const identities = new FakeIdentityStore();
-  const passwords = new WatchedPasswordStore();
-  const { app, hasher, warnings } = await startLocal({ identities, passwords, local });
-  const strategy = await app.resolve(LocalPasswordStrategy);
-  const alice = identities.add({ login: LOGIN, email: LOGIN });
-  await passwords.set(alice, await hasher.hash(PASSWORD));
-  passwords.forget();
-  return { identities, passwords, hasher, warnings, strategy, alice };
+  const x = await start({ password: PASSWORD, local });
+  return { ...x, strategy: await x.app.resolve(LocalPasswordStrategy) };
 }
 
 async function runs(hasher: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
@@ -211,29 +204,10 @@ describe('LocalPasswordStrategy', function () {
   });
 
   describe('rehash racing a credential change (A30)', () => {
-    const OLD = 'Old-Password-1';
-    const NEW = 'New-Password-2';
-
-    const FACTS: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: CTX.now };
-
     async function raceSetup() {
-      const identities = new FakeIdentityStore();
-      const passwords = new WatchedPasswordStore();
-      const sessions = new MemorySessionIssuer();
-      const secrets = new MemorySecretStore();
-      const { app, service, resets, warnings, ...built } = await startLocal({
-        identities,
-        passwords,
-        sessions,
-        secrets,
-        throttle: new RecordingBackoffThrottle(),
-        register: (c) => c.register(GatedHasher).as(PasswordHasher),
-      });
-      const hasher = built.hasher as GatedHasher;
-      const strategy = await app.resolve(LocalPasswordStrategy);
-      const alice = identities.add({ login: LOGIN });
-      await passwords.set(alice, await hasher.hashWith(OLD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 } }));
-      return { hasher, strategy, service, resets, passwords, sessions, secrets, warnings, alice };
+      const x = await start({ register: (c) => c.register(GatedHasher).as(PasswordHasher) });
+      await x.passwords.set(x.alice, await x.hasher.hashWith(OLD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 } }));
+      return { ...x, hasher: x.hasher as GatedHasher, strategy: await x.app.resolve(LocalPasswordStrategy) };
     }
 
     type RaceSetup = Awaited<ReturnType<typeof raceSetup>>;
@@ -260,7 +234,7 @@ describe('LocalPasswordStrategy', function () {
       [
         'a change',
         async (x) => {
-          const session = await x.sessions.issue(x.alice, FACTS);
+          const session = await x.sessions.issue(x.alice, facts());
           expect((await x.service.change(x.alice, OLD, NEW, session, CTX)).status).to.equal('changed');
         },
       ],

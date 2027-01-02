@@ -2,54 +2,28 @@
 import 'mocha';
 import { expect } from 'chai';
 import { ActionRefused } from '@spinajs/hooks';
-import type { AuthnContext, AuthnFacts, PrincipalRef } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import type { PrincipalRef } from '@spinajs/authn/contracts';
+import { ScriptedActionHook } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
-import { RecordingBackoffThrottle, RecordingMailer, RecordingVerifier, WatchedPasswordStore, rejection } from './support/fakes.js';
-import { startLocal } from './support/local-app.js';
+import { RecordingVerifier, rejection } from './support/fakes.js';
+import { LOGIN, NEW, OLD, ctx, facts, setup as start } from './support/setup.js';
 
-const LOGIN = 'alice@example.com';
-const OLD = 'Old-Password-1';
-const NEW = 'New-Password-2';
 const CODE = 'not-today';
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), purpose: 'request', ip: '198.51.100.4', userAgent: 'mocha', ...over });
-const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 
 async function setup() {
-  const identities = new FakeIdentityStore();
-  const passwords = new WatchedPasswordStore();
-  const sessions = new MemorySessionIssuer();
-  const events = new RecordingEventListener();
-  const secrets = new MemorySecretStore();
-  const mailer = new RecordingMailer();
-  const verifier = new RecordingVerifier();
   const hook = new ScriptedActionHook();
-  const throttle = new RecordingBackoffThrottle();
-  const started = await startLocal({
-    identities,
-    passwords,
-    sessions,
-    throttle,
-    secrets,
-    mailer,
-    verifier,
-    events,
-    hook,
-  });
-  const { service, hasher } = started;
-  const alice = identities.add({ login: LOGIN, email: LOGIN });
-  await passwords.set(alice, await hasher.hash(OLD));
-  passwords.forget();
-  const session = await sessions.issue(alice, facts());
-  const audited = (type: string, reason: string) => events.all().some((e) => e.type === type && e.outcome === 'failure' && e.reason === reason);
+  const verifier = new RecordingVerifier();
+  const x = await start({ hook, verifier, password: OLD });
+  const session = await x.sessions.issue(x.alice, facts());
+  const audited = (type: string, reason: string) => x.events.all().some((e) => e.type === type && e.outcome === 'failure' && e.reason === reason);
   const mailsOf = async (purpose: string) => {
-    await started.mails.drain();
-    return mailer.mails.filter((m) => m.purpose === purpose);
+    await x.mails.drain();
+    return x.mailer.mails.filter((m) => m.purpose === purpose);
   };
-  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, resets: started.resets, verification: started.verification, alice, session, audited, mailsOf, throttle, hasher };
+  return { ...x, hook, verifier, session, audited, mailsOf };
 }
 
 /** Requests a reset for alice and returns the secret its mail holds. */

@@ -2,19 +2,18 @@ import 'mocha';
 import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { LOGIN, RESET_URL, ctx, setup } from './mail/support.js';
-import { RecordingDispatcher } from './support/fakes.js';
+import { LOGIN, RESET_URL, ctx, setup } from './support/setup.js';
 
 describe('LocalPasswordResetService.notifyAccountExists (FEAT-4)', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
   it('dispatches one account-exists request that holds no secret', async () => {
-    const x = await setup({}, RecordingDispatcher);
+    const x = await setup();
     await x.resets.notifyAccountExists(x.alice, ctx());
 
-    expect(x.dispatcher!.requests).to.have.length(1);
-    const [request] = x.dispatcher!.requests;
+    expect(x.dispatcher.requests).to.have.length(1);
+    const [request] = x.dispatcher.requests;
     expect(request).to.include({ purpose: 'account-exists' });
     expect(request.identity).to.deep.equal(x.alice);
     expect(Object.keys(request).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
@@ -22,7 +21,7 @@ describe('LocalPasswordResetService.notifyAccountExists (FEAT-4)', function () {
   });
 
   it('delivering it sends one mail to the stored address with no secret and the reset page as the link', async () => {
-    const x = await setup({}, RecordingDispatcher);
+    const x = await setup();
     await x.resets.notifyAccountExists(x.alice, ctx());
     await x.mails.drain();
 
@@ -35,21 +34,21 @@ describe('LocalPasswordResetService.notifyAccountExists (FEAT-4)', function () {
   });
 
   it('mails nobody for an identity that cannot sign in', async () => {
-    const x = await setup({}, RecordingDispatcher);
+    const x = await setup();
     x.identities.setStatus(x.alice, { banned: true });
     await x.resets.notifyAccountExists(x.alice, ctx());
     await x.mails.drain();
 
-    expect(x.dispatcher!.requests).to.have.length(0);
+    expect(x.dispatcher.requests).to.have.length(0);
     expect(x.mailer.mails).to.have.length(0);
   });
 
   it('sends nothing, and does not fail, without a mailer', async () => {
-    const x = await setup({ mailer: null }, RecordingDispatcher);
+    const x = await setup({ mailer: null });
     await x.resets.notifyAccountExists(x.alice, ctx());
     await x.mails.drain();
 
-    expect(x.dispatcher!.requests).to.have.length(0);
+    expect(x.dispatcher.requests).to.have.length(0);
   });
 
   it('a request older than its lifetime is dropped at delivery', async () => {

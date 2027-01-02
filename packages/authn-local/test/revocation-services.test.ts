@@ -11,8 +11,7 @@ import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordResetService } from '../src/password-reset.js';
 import { LocalPasswordService } from '../src/service.js';
-import { RecordingTokenService } from './recording-token-service.js';
-import { RecordingBackoffThrottle } from './support/fakes.js';
+import { RecordingBackoffThrottle, RecordingTokenService } from './support/fakes.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -135,6 +134,6 @@ describe('the password services in a process that cannot end sessions or tokens'
     expect(await (await child.resolve(PasswordService)).set(x.id, NEW, ctx())).to.deep.equal({ status: 'set' });
     expect(await sessions.restore(ended.id)).to.equal(null);
     expect(await parentSessions.restore(kept.id)).to.not.equal(null);
-    expect([tokens.calls.length, parentTokens.calls.length]).to.deep.equal([1, 0]);
+    expect([tokens.revocations.length, parentTokens.revocations.length]).to.deep.equal([1, 0]);
   });
 });
