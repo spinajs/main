@@ -60,6 +60,22 @@ class StubTokenService extends TokenService {
   public async validate(): Promise<never> {
     throw new Error('not used');
   }
+
+  public async touch(): Promise<never> {
+    throw new Error('not used');
+  }
+
+  public async revokeById(): Promise<never> {
+    throw new Error('not used');
+  }
+
+  public async revokeTenant(): Promise<never> {
+    throw new Error('not used');
+  }
+
+  public async deleteExpired(): Promise<never> {
+    throw new Error('not used');
+  }
 }
 
 /** Allows `FREE` attempts per flow and key, then refuses; the backoff itself is the throttle's own business. */

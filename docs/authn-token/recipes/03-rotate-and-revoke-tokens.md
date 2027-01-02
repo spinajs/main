@@ -109,7 +109,7 @@ Details: [Issuing and revoking tokens](../01-token-service.md#rotate-rotateowner
 ## Variations
 
 - **Rotate over HTTP.** The owner can call `POST /user/tokens/:uuid/rotate` with `{ "graceSeconds": 86400 }` from a fresh browser session, and anyone holding a secret can call `POST /auth/tokens/revoke`. See [`@spinajs/authn-http`](../../authn-http/README.md).
-- **An operator revoke by id.** `DbTokenService.revokeById(id, ctx, { actor })` revokes a token whoever owns it; `npx spinajs authn:token-delete <uuid>` runs it. It is not part of the `TokenService` contract.
+- **An operator revoke by id.** `TokenService.revokeById(id, ctx, { actor })` revokes a token whoever owns it; `npx spinajs authn:token-delete <uuid>` runs it.
 - **Alert on a self-revocation.** An `AuthnEventListener` that sees `token.revoke` with `reason: 'self'` knows a secret leaked; tell the owner. See [React to authentication events](../../authn/recipes/06-react-to-authentication-events.md).
 - **No rotation during a freeze.** A before hook on `authn.token.rotate` can refuse it; see the [action hooks example](../10-action-hooks.md#example-no-token-rotation-during-a-deploy-freeze). A revoke by plaintext cannot be refused.
 

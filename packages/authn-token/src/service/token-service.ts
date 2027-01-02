@@ -504,10 +504,6 @@ export class DbTokenService extends TokenService {
     return { ok: true, token: this.recordOf(token, owner) };
   }
 
-  /**
-   * Revokes a token whoever owns it, for operator tools such as `authn:token-delete`. Not part of the TokenService
-   * contract, which only revokes on behalf of an owner.
-   */
   public async revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
     const now = this.nowOf(ctx);
     const [ok] = _try_check_arg(_is_string(_non_empty()))(id, 'id');
@@ -533,10 +529,7 @@ export class DbTokenService extends TokenService {
     return true;
   }
 
-  /**
-   * Housekeeping: deletes tokens that expired at or before `now`, revoked ones and rows without an expiry, which never
-   * validate (SR-08); returns how many.
-   */
+  /** A row without an expiry never validates, so it goes too. */
   public async deleteExpired(now: Date): Promise<number> {
     const at = instant(now);
     if (!Number.isFinite(at)) {
@@ -600,10 +593,6 @@ export class DbTokenService extends TokenService {
     return count;
   }
 
-  /**
-   * Revokes every live token bound to tenant `tenant`, for the deletion of a tenant; answers how many. Not part of the
-   * TokenService contract. Tokens bound across all tenants ('*') are not revoked by tenant.
-   */
   public async revokeTenant(tenant: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
     if (tenant === '*' || !isTokenTenant(tenant)) {
       throw new InvalidArgument(`authn-token: ${JSON.stringify(tenant)} is not a tenant id; the tokens bound across all tenants are not revoked by tenant`);
@@ -756,10 +745,6 @@ export class DbTokenService extends TokenService {
     };
   }
 
-  /**
-   * Stamps LastUsedAt and LastUsedIp unless the stored stamp is younger than `intervalSeconds`; true when it wrote.
-   * Not part of the TokenService contract: TokenStrategy calls it after a successful validate.
-   */
   public async touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean> {
     const now = this.nowOf(ctx);
     const [validInterval] = _try_check_arg(_is_number(_finite(), _gte(0)))(intervalSeconds, 'intervalSeconds');

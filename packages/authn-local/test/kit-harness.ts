@@ -239,6 +239,22 @@ class HarnessTokenService extends TokenService {
     throw new Error('HarnessTokenService.revokeByPlaintext is not used');
   }
 
+  public async touch(): Promise<never> {
+    throw new Error('HarnessTokenService.touch is not used');
+  }
+
+  public async revokeById(): Promise<never> {
+    throw new Error('HarnessTokenService.revokeById is not used');
+  }
+
+  public async revokeTenant(): Promise<never> {
+    throw new Error('HarnessTokenService.revokeTenant is not used');
+  }
+
+  public async deleteExpired(): Promise<never> {
+    throw new Error('HarnessTokenService.deleteExpired is not used');
+  }
+
   public async revoke(owner: IdentityRef, id: string): Promise<boolean> {
     const t = this.tokens.find((x) => !x.revoked && x.record.id === id && sameRef(x.record.owner, owner));
     if (t) {
