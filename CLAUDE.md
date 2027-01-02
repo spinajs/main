@@ -28,8 +28,7 @@ Take the simplest solution that covers the real case.
 - Reviewers answer "who hits this today, what can be deleted, is there a simpler way?" before they check correctness. No
   answer to the first: the verdict is drop, also when a plan names the change. Passing tests do not justify the code.
 - One class, one job. A bus, throttle, cache, transport, connection or retry exists once, in its own package: a feature
-  package uses it and adds no contract of its own over it. Two packages have their own: propose one shared abstraction
-  with a design.
+  package uses it and adds no contract of its own over it. It is in two packages: propose one abstraction with a design.
 - Audits and reviews report every break of the main rule or of a skill's rules as a finding, also when nothing fails.
   "A matter of taste" and "the reason is in a comment" do not reject one. The owner decides.
 
@@ -41,9 +40,8 @@ not a target: a small fix stays small.
 
 ## Package guides
 
-To edit a package, read its own `CLAUDE.md`; when it has none, its `docs/<package>/`. To change the docs site, read
-`docs-platform/site/CLAUDE.md`. To use a feature from another package, read the skill first. These are all of them, in
-`.claude/skills/`:
+To edit a package, read its own `CLAUDE.md`, or `docs/<package>/` when it has none; for the docs site
+`docs-platform/site/CLAUDE.md`. To use a feature of another package, read the skill first. All skills, in `.claude/skills/`:
 
 - `using-di`: a replaceable service, plugin list, choice by name, instance per scope, startup or shutdown work, or before
   writing a registry, factory map, module-level state or a function that calls `DI.get()`.
