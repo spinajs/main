@@ -88,24 +88,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `boot` | `BootPort` | Boot an app with given strategies, env and secrets; run the config check |
 | `actors` | `ActorsPort` | Create an admin with or without the `users:credentials` right |
 | `http` | `HttpPort` | Send HTTP requests to the app; see [HTTP port](06-http-port.md) |
-| `hooks` | `HooksPort` | Add action hooks for the rest of the case (A37); see below |
 | `flowHooks` | `FlowHooksPort` | Script one hook on every action to refuse, fail or change the input; read the phases it ran (A38); see below |
-
-### The `hooks` port
-
-The hooks runner of `@spinajs/hooks` reads its hooks once, when it boots, so a case cannot register one later. A lane registers one `KitActionHooks` as an `ActionHook` before its `Hooks` resolves and hands it out as the `hooks` port; `h.hooks.add(...hooks)` makes the lane's actions run those hooks for the rest of the case, matched by their own patterns and ordered by their own `order`, as if they had been registered at boot. Clear it between cases with `clear()` when the lane reuses one app.
-
-To the runner the port is one hook. It runs every added `before` hook past a refusal or an error and then rethrows the first. An action that cannot be refused then runs its later hooks, as it would for hooks registered one by one. For any other action the runner would stop at the first refusal; the port does not.
-
-```ts
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import { KitActionHooks } from '@spinajs/authn-testing';
-
-const hooks = new KitActionHooks();
-child.register(DefaultHooks).as(Hooks);
-child.register(() => hooks).as(ActionHook);
-// ...resolve AuthnService, then return { ...ports, hooks } from the harness factory
-```
 
 ### The `flowHooks` port
 
@@ -252,7 +235,7 @@ Pool idle timers that read `Date.now()` stop aging while the clock is frozen. `S
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Harness | none; your `HarnessFactory` | none | the fakes, your real services | Return the ports you implement |
-| Rule registry | `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`) | the rules A01 to A38 | none | Read-only; `runAuthnBehaviour` and `planCases` run only these rules |
+| Rule registry | `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`) | the rules of `RULE_IDS` | none | Read-only; `runAuthnBehaviour` and `planCases` run only these rules |
 | Single case run | `executeCase`, `settleCase` | none | none | Run one `PlannedCase` inside your own `it` or outside mocha |
 
 ### Build the service port from the fakes

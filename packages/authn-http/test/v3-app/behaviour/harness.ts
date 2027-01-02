@@ -9,8 +9,7 @@ import { AuthnImpersonationService, MemoryAuthnThrottle } from '@spinajs/authn';
 import { AuthenticationStrategy, AuthnService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionProvider } from '@spinajs/authn-session';
-import { ActionHook } from '@spinajs/hooks';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { configurationOf, createTestApp } from '@spinajs/testing';
 import { getOwnPath } from '@spinajs/util';
@@ -272,7 +271,6 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
   const leaves = checkSupported(ctx.config, [...SUPPORTED_CONFIG, ...(extension.supportedConfig ?? [])]);
   const fakes = freshFakes();
   // The hooks runner reads its hooks once, so a case adds its own through this one.
-  const kitHooks = new KitActionHooks();
   await loadTokenModules();
   const added = await extension.open(ctx, fakes);
   const savedAppEnv = process.env.APP_ENV;
@@ -292,7 +290,6 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       register(c) {
         bind(c, AuthenticationStrategy, 'V3KitAttributedLogin', () => fakes.attributedLogin);
         bind(c, AuthenticationStrategy, 'V3KitAttributedRequest', () => fakes.attributedRequest);
-        bind(c, ActionHook, 'V3KitActionHooks', () => kitHooks);
         c.register(SqliteOrmDriver).as('orm-driver-sqlite');
         added.register(c);
       },
@@ -356,7 +353,6 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       tokens,
       boot: bootPort(),
       http,
-      hooks: kitHooks,
       dispose: release,
       ...(await added.ports()),
     };

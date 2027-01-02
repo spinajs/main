@@ -3,7 +3,7 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration, mergeConfig } from '@spinajs/configuration';
 import { createTestApp } from '@spinajs/testing';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
 
@@ -325,8 +325,8 @@ const spyOf = (strategies: readonly StrategySpec[]) => ({
   verifyCalls: () => strategies.reduce((n, s) => n + ((s.instance as { verifyCalls?: unknown[] } | undefined)?.verifyCalls?.length ?? 0), 0),
 });
 
-/** Every port the core service has today; `hooks` when the parts were built with that KitActionHooks. */
-export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness {
+/** Every port the core service has today. */
+export function coreHarnessOf(parts: CoreParts): Harness {
   return {
     service: parts.service,
     seed: fakeSeedPort(parts.identities, parts.passwords),
@@ -359,13 +359,11 @@ export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness
     attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) },
     principals: { calls: () => parts.principals.calls },
     boot: bootPort(),
-    ...(hooks ? { hooks } : {}),
     dispose: parts.dispose,
   };
 }
 
 /** The lane's harness factory for runAuthnBehaviour. */
 export async function coreHarness(ctx: HarnessContext): Promise<Harness> {
-  const hooks = new KitActionHooks();
-  return coreHarnessOf(await buildCore(ctx.config, { hooks: [hooks] }), hooks);
+  return coreHarnessOf(await buildCore(ctx.config));
 }
