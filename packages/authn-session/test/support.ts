@@ -3,22 +3,20 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
 import { SessionExpirationProvider, SessionProvider } from '../src/contracts.js';
 import { AbsoluteExpiration, MemorySessionStore, SlidingCappedExpiration, SlidingExpiration } from '../src/index.js';
-import shipped from '../src/config/session.js';
 import { DateTime } from 'luxon';
 
 let overrides: Record<string, unknown> = {};
 let registered = false;
 
-/** Config for authn-session tests: the shipped config plus per-test overrides, with a silent logger. */
+/** Config for authn-session tests: the schema defaults plus per-test overrides, with a silent logger. */
 export class SessionTestConfiguration extends FrameworkConfiguration {
-  // The shipped session config comes from onLoad(); the file sources would load every installed @spinajs package's.
+  // The file sources would load the config of every installed @spinajs package.
   protected loadSources(): void {
     this.Sources = [];
   }
 
   protected onLoad(): IConfigLike {
     const config: IConfigLike = {
-      ...structuredClone(shipped),
       logger: {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],

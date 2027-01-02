@@ -2,13 +2,15 @@ import 'mocha';
 import { expect } from 'chai';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type * as express from 'express';
 import { DI } from '@spinajs/di';
 import { AccessPushTransport } from '@spinajs/authz';
 import { AuthnEventListener, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
-import { testHost } from '@spinajs/authz-testing';
+import { testHost, userPrincipal } from '@spinajs/authz-testing';
+import { SseStream } from '@spinajs/http';
 
-import { AccessController, SSE_RETRY_MS, SseAccessPushTransport } from '../src/index.js';
+import { AccessController, SseAccessPushTransport } from '../src/index.js';
 import { SseSessionEndListener } from '../src/authn/index.js';
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
@@ -129,7 +131,7 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     expect(transport.name).to.eq('sse');
   });
 
-  it('answers an uncompressed, unbuffered text/event-stream that starts with a retry line', async () => {
+  it('answers an uncompressed, unbuffered text/event-stream', async () => {
     const s = await openStream(app, { 'x-user': 'alice', 'accept-encoding': 'gzip, deflate, br' });
     try {
       expect(s.res.statusCode).to.eq(200);
@@ -138,7 +140,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
       expect(s.res.headers['x-accel-buffering']).to.eq('no');
       expect(s.res.headers['content-encoding']).to.eq(undefined);
       expect(s.res.headers['x-access-epoch']).to.match(/^[0-9a-f]{16}$/);
-      expect(await s.frame()).to.eq(`retry: ${SSE_RETRY_MS}`);
     } finally {
       s.close();
     }
@@ -148,9 +149,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     const alice = await openStream(app, { 'x-user': 'alice' });
     const bob = await openStream(app, { 'x-user': 'bob' });
     try {
-      await alice.frame();
-      await bob.frame();
-
       await transport.push(['user:alice'], { objects: [{ type: 'doc', id: '1' }] });
       await transport.push(['user:carol'], { objects: [{ type: 'doc', id: '2' }] });
       await transport.push('*', {});
@@ -165,25 +163,20 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     }
   });
 
-  it('sends a heartbeat comment', async () => {
-    transport.heartbeatMs = 50;
-    const s = await openStream(app, { 'x-user': 'alice' });
-    try {
-      await s.frame();
-      expect(await s.frame()).to.eq(': heartbeat');
-    } finally {
-      s.close();
-      transport.heartbeatMs = 25_000;
-    }
-  });
-
   it('forgets a stream once the client goes away', async () => {
     const s = await openStream(app, { 'x-user': 'dave' });
-    await s.frame();
     expect(transport.count('user:dave')).to.eq(1);
 
     s.close();
     await until(() => transport.count('user:dave') === 0);
+  });
+
+  it('keeps no entry for a client that left while its stream opened', () => {
+    const stream = new SseStream({ writableEnded: true } as express.Response, 0);
+    stream.close();
+
+    transport.add(stream, userPrincipal('dora'));
+    expect(transport.count('user:dora')).to.eq(0);
   });
 
   it('answers 401 for the anonymous principal: the stream needs an authenticated one, as the socket transport does', async () => {
@@ -198,7 +191,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     try {
       for (let i = 0; i < 3; i++) {
         opened.push(await openStream(app, { 'x-user': 'erin' }));
-        await opened[i].frame();
       }
       await ended(opened[0]);
       expect(transport.count('user:erin')).to.eq(2);
@@ -206,7 +198,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
 
       const other = await openStream(app, { 'x-user': 'frank' });
       opened.push(other);
-      await other.frame();
       expect(transport.count('user:erin'), "another principal's stream closes none of erin's").to.eq(2);
     } finally {
       for (const s of opened) s.close();
@@ -224,8 +215,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     const other = await openStream(app, { 'x-user': 'hank', 'x-session': 'h1' });
     const token = await openStream(app, { 'x-user': 'gina' });
     try {
-      for (const s of [h1, h2, other, token]) await s.frame();
-
       await sink.on({ ...event('logout', 'gina', 'h1'), outcome: 'failure' });
       await sink.on(event('login', 'gina', 'h1'));
       expect(transport.count('user:gina'), 'a failed logout or a login ends nothing').to.eq(3);
@@ -252,8 +241,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     const h2 = await openStream(app, { 'x-user': 'ivy', 'x-session': 'h2' });
     const h3 = await openStream(app, { 'x-user': 'ivy', 'x-session': 'h3' });
     try {
-      for (const s of [h1, h2, h3]) await s.frame();
-
       await sink.on({ type: 'session.revoke', at: new Date(), outcome: 'success', identity: { type: 'user', id: 'ivy' }, data: { count: 2 } });
       await Promise.all([ended(h1), ended(h3)]);
       expect(transport.count('user:ivy')).to.eq(1);
@@ -276,8 +263,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     const stale = await openStream(app, { 'x-user': 'jill', 'x-session': 'h0' });
     const other = await openStream(app, { 'x-user': 'jill', 'x-session': 'h9' });
     try {
-      for (const s of [stale, other]) await s.frame();
-
       await sink.on({ type: 'logout', at: new Date(), outcome: 'success', identity: { type: 'user', id: 'jill' }, session: 'h0r' });
       await ended(stale);
       expect(transport.count('user:jill')).to.eq(1);
@@ -299,8 +284,6 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     const own = await openStream(app, { 'x-user': 'kate', 'x-session': 'k1' });
     const opened = [before, own];
     try {
-      for (const s of opened) await s.frame();
-
       // ImpersonationService.start revokes a0 and publishes the impersonation session's handle.
       ListOnlySessions.live = { kate: ['k1', 'imp'], liam: [] };
       await sink.on({ type: 'impersonation.start', at: new Date(), outcome: 'success', identity: target, actor, session: 'imp' });
@@ -309,13 +292,11 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
 
       const imp = await openStream(app, { 'x-user': 'kate', 'x-session': 'imp' });
       opened.push(imp);
-      await imp.frame();
 
       // stop revokes imp and publishes the impersonator's new session a1.
       ListOnlySessions.live = { kate: ['k1'], liam: ['a1'] };
       const after = await openStream(app, { 'x-user': 'liam', 'x-session': 'a1' });
       opened.push(after);
-      await after.frame();
       await sink.on({ type: 'impersonation.end', at: new Date(), outcome: 'success', identity: target, actor, session: 'a1' });
       await ended(imp);
       expect(transport.count('user:kate')).to.eq(1);
@@ -340,21 +321,9 @@ describe('GET /user/access/events (SSE, design §10.4)', function () {
     }
   });
 
-  it('dispose() ends the open streams and stops listening for the server shutdown', async () => {
-    const s = await openStream(app, { 'x-user': 'alice' });
-    await s.frame();
-    const listeners = DI.RootContainer.listenerCount('http.server.closing');
-
-    await transport.dispose();
-    await ended(s);
-    expect(transport.count()).to.eq(0);
-    expect(DI.RootContainer.listenerCount('http.server.closing')).to.eq(listeners - 1);
-  });
-
   // Last: it stops the app.
   it('ends the open streams when the http server stops', async () => {
     const s = await openStream(app, { 'x-user': 'alice' });
-    await s.frame();
     const ended = new Promise<void>((resolve) => s.res.once('end', () => resolve()));
 
     const started = Date.now();

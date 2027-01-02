@@ -7,12 +7,12 @@
 Opening a stream:
 
 1. `AccessController.events()` runs behind `IsAuthenticated`: the anonymous principal and a request without a principal get 401.
-2. It reads the caller with `@CurrentPrincipal()` (not `@Req()`) and returns an `AccessEventStream` response, which hands the Express response to `SseAccessPushTransport.open(req, res, principal)`.
-3. `open()` answers 200 with `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache, no-transform` (the compression middleware skips it) and `X-Accel-Buffering: no` (nginx does not buffer it), flushes the headers and writes `retry: 5000`.
-4. It closes the oldest streams of the same principal past `authz.http.events.maxStreamsPerPrincipal`.
+2. It reads the caller with `@CurrentPrincipal()` and returns an [`SseResponse`](../http/30-server-sent-events.md) of `@spinajs/http`, which hands its `SseStream` to `SseAccessPushTransport.add(stream, principal)`.
+3. The response answers 200 with the [headers of every event stream](../http/30-server-sent-events.md#how-it-works): neither the compression middleware nor nginx buffers it.
+4. `add()` closes the oldest streams of the same principal past `authz.http.events.maxStreamsPerPrincipal`.
 5. The stream listens under the principal's key and the keys of its companions (`pushKeys(principal)`), and remembers the principal's session handle when a session signed it in.
-6. A heartbeat comment (`: heartbeat`) goes out every 25 seconds, below the 30-second idle timeout of common proxies.
-7. When the client goes away (`res` `close`), the stream is forgotten.
+6. A heartbeat comment (`: ping`) goes out every 15 seconds, below the 30-second idle timeout of common proxies.
+7. When the stream closes, on either side, the transport forgets it.
 
 Pushing a change:
 
@@ -34,7 +34,7 @@ Ending streams with the session:
 3. When a `SessionIssuer` is registered, it also lists the identity's live sessions and ends every other session stream whose handle is no longer listed. This catches a revoke that names no session (revoke all, revoke the others) and a handle that went stale through a rotation or role switch.
 4. `impersonation.start`, `impersonation.end` and `impersonation.expire` re-check the impersonated identity's and the actor's streams against the `SessionIssuer` only, because their `session` is not always the ended one.
 
-When the HTTP server stops (`http.server.closing`), the transport ends every stream and its socket, so open streams do not hold the shutdown.
+When the HTTP server stops, `@spinajs/http` closes every stream and its connection, so open streams do not hold the shutdown.
 
 ```mermaid
 sequenceDiagram
@@ -44,8 +44,8 @@ sequenceDiagram
   participant R as AccessChangeRouter (authz)
   participant S as SseSessionEndListener
   B->>AC: GET /user/access/events
-  AC->>T: open(req, res, principal)
-  T-->>B: 200 text/event-stream, retry: 5000
+  AC-->>B: 200 text/event-stream
+  AC->>T: add(stream, principal)
   R->>T: push(['user:alice'], { objects })
   T-->>B: event: authz.changed
   S->>T: sessionEnded(identity, session) on logout
@@ -72,7 +72,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SseAccessPushTransport` | `AccessPushTransport` list, `@Injectable(AccessPushTransport)`, `@Singleton`, `name` `'sse'` | `SseAccessPushTransport` | the socket transport of `@spinajs/http-socket` | Register another `AccessPushTransport` for a new channel; `count(principalKey?)` and `closeAll()` help in tests and shutdown hooks. |
+| `SseAccessPushTransport` | `AccessPushTransport` list, `@Injectable(AccessPushTransport)`, `@Singleton`, `name` `'sse'` | `SseAccessPushTransport` | the socket transport of `@spinajs/http-socket` | Register another `AccessPushTransport` for a new channel; `count(principalKey?)` helps in tests. |
 | `SseSessionEndListener` | `AuthnEventListener` list, `@Injectable(AuthnEventListener)`, in `@spinajs/authz-http/authn` | `SseSessionEndListener` | | Not meant to be replaced. Import `@spinajs/authz-http/authn` yourself when the bootstrappers do not run before authn builds its audit. |
 | `SessionIssuer` (`@spinajs/authn`) | resolved per session end, only when registered | the one your authn setup registers | | Without one, only streams whose handle the event names end. |
 
@@ -82,13 +82,12 @@ export default {
 - **Push is per node.** Each node pushes to its own streams. With the in-process bus, only clients connected to the node that made the change hear of it; use `QueueChangeBus` on several nodes.
 - **Session ends are seen only on the node that handled them.** A stream on another node, or of a session that expires without an event, lasts until the client reconnects; the reconnect then gets 401.
 - **A stream hears its companions.** A link principal's stream also gets the changes of the signed-in user behind the link.
-- **`http` has no SSE of its own.** The route sends no body through http's response pipeline; the transport writes to the Express response directly.
 
 ## Best practices
 
 - Open one stream per tab at most; the cap closes the oldest when a user opens more.
 - On `authz.changed` without `objects`, drop every cached answer; with `objects`, drop only theirs.
-- Reconnect with the browser's `EventSource` defaults; the server's `retry: 5000` sets the delay.
+- Reconnect with the browser's `EventSource` defaults; the server sends no `retry` line.
 
 ## Examples
 

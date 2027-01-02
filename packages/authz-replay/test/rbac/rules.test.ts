@@ -40,7 +40,7 @@ for (const dialect of DIALECTS) {
         const record = await recordOf(ir, 'ann', 'project:edit', 'a1', true);
         clock.tick(4 * WINDOW);
         await inTx((tx) => rules.put({ id: 'late', kind: 'restrict', scope: { type: 'project', id: 'a1' }, allow: [] }, user('root'), tx));
-        await inTx((tx) => rules.remove('view-only', tx));
+        await inTx((tx) => rules.delete('view-only', tx));
         const report = await replayDecision(record, deps());
         expect(report).to.deep.include({ replay: 'faithful', evidence: 'outcome', outcome: { recorded: 'allow', replayed: 'allow' } });
         expect(report.reads.filter((r) => r.kind === 'rule').map((r) => [r.key, r.origin])).to.have.deep.members([

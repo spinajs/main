@@ -132,7 +132,6 @@ export type AuthzCommandResult = {
     readonly id?: string;
     readonly token?: string;
     readonly affected: number;
-    readonly consistency?: string;
     readonly notes?: readonly string[];
 } | {
     readonly ok: false;
@@ -156,8 +155,6 @@ export interface AuthzAdminOptions {
     readonly reason?: string;
     readonly idempotencyKey?: string;
     readonly dryRun?: boolean;
-    /** Ok results carry `consistency`, the token a later check passes to read this batch's writes; needs a backend that reports its version. */
-    readonly consistency?: boolean;
 }
 /**
  * Root singleton; per-domain variants via (await AuthzDomains.service(name)).admin().
@@ -346,18 +343,6 @@ const CHANGE_KINDS = Object.freeze([
 ] as const);
 ```
 
-## src/contracts/consistency.ts
-
-```ts
-/** The opaque consistency token of store generation `generation` (`DecisionRequest.consistency.atLeast`). */
-export declare function consistencyToken(generation: number): string;
-/** The generation a consistency token names; undefined for a string that is not such a token. */
-export declare function tokenGeneration(token: string): number | undefined;
-
-// values
-const PREFIX = "spina:g:";
-```
-
 ## src/contracts/data.ts
 
 ```ts
@@ -539,13 +524,6 @@ export interface DecisionRequest {
     readonly explain?: boolean;
     /** Skip the decision caches and the models' assignment caches for this call; the answer is still stored. */
     readonly fresh?: boolean;
-    /**
-     * Answer from data at least as new as the write that returned `atLeast` (an AuthzAdmin result's `consistency`): the
-     * decision caches are skipped for anything stored before the engine knew of that write. Models that cannot use it ignore it.
-     */
-    readonly consistency?: {
-        readonly atLeast: string;
-    };
 }
 export interface FieldSet {
     readonly read?: readonly string[];
@@ -723,6 +701,8 @@ export type ResourceFilter = {
 export declare const TRUE: ResourceFilter;
 export declare const FALSE: ResourceFilter;
 export declare function simplify(f: ResourceFilter): ResourceFilter;
+/** The first of each group of equal parts, in order. The hash only narrows the search, `sameNode` decides; without a hash a part equals itself only. */
+export declare function distinct(parts: readonly ResourceFilter[], hashOf?: (f: ResourceFilter) => number | null): ResourceFilter[];
 export declare function and(...f: ResourceFilter[]): ResourceFilter;
 export declare function or(...f: ResourceFilter[]): ResourceFilter;
 export declare function not(f: ResourceFilter): ResourceFilter;
@@ -730,13 +710,6 @@ export declare function bindRefs(f: ResourceFilter, scope: {
     principal: Principal;
     env: Readonly<Record<string, unknown>>;
 }): ResourceFilter;
-export declare const filterHashTesting: {
-    hash: (f: ResourceFilter) => number | null;
-    reset(options?: {
-        seed?: number;
-        hash?: (f: ResourceFilter) => number | null;
-    }): void;
-};
 
 // values
 const CORE_FILTER_OPS = Object.freeze([
@@ -756,16 +729,9 @@ const FALSE = Object.freeze({
     op: "false"
 });
 const SIMPLIFIED = new WeakSet<object>();
-const MISSING = Symbol("missing");
-const filterHashTesting = {
-    hash: (f: ResourceFilter): number | null => {
-    },
-    reset(options: {
-        seed?: number;
-        hash?: (f: ResourceFilter) => number | null;
-    } = {}): void {
-    }
-};
+const HASHES = new WeakMap<object, number | null>();
+const SEED = globalThis.crypto?.getRandomValues ? globalThis.crypto.getRandomValues(new Uint32Array(1))[0] : Math.floor(Math.random() * 2 ** 32);
+const BASIS = (2166136261 ^ SEED) >>> 0;
 ```
 
 ## src/contracts/index.ts
@@ -791,7 +757,6 @@ export * from "./changelog.js";
 export * from "./tap.js";
 export * from "./decision-log.js";
 export * from "./replay.js";
-export * from "./consistency.js";
 ```
 
 ## src/contracts/link.ts
@@ -874,11 +839,6 @@ export declare abstract class AuthorizationModel {
     listSupport?(permission: PermissionDef, type: ResourceType, ctx?: ListSupportContext): ListSupport;
     /** The list plan; called only when listSupport answered true. */
     listPlan?(req: ListPlanRequest, ctx: EvaluationContext): Promise<ModelListPlan>;
-    /**
-     * Whether every list plan of `permission` on `type` rests only on stored state whose changes this model announces on the
-     * ChangeBus, and on time only through `validUntil`: no env, actor or session fact. Absent means no.
-     */
-    listPlanCacheable?(permission: PermissionDef, type: ResourceType): boolean;
     invalidate?(tags: readonly string[]): void;
     version?(): string;
     dispose?(): Promise<void>;
@@ -1005,27 +965,10 @@ export type ModelListPlan = {
     readonly deny: readonly PlanTerm[];
     readonly validUntil?: Date;
 };
-/**
- * How an access plan may be kept beyond the request that asked for it: rows it filtered stay right for the principal it
- * was planned for until a change bumps one of `tags`, and for at most `ttlMs`.
- */
-export interface AccessPlanCache {
-    /** The domain, the principal's whole state, the permission, the type and the models' versions (with the store generation): two plans with one key are one plan. */
-    readonly key: string;
-    /** Decision tags (`*`, `model:`, `subject:`, `link:`, `scope:`) of a type-level decision of the principal. */
-    readonly tags: readonly string[];
-    /** The domain's decision TTL, capped by `validUntil` and the nested checks' `validUntil`; above 0. */
-    readonly ttlMs: number;
-}
-/**
- * The combined plan the engine returns. `permit: 'all'` means no permit filter. `cache` is set only when a model planned
- * it, every model that did says its plans rest on announced state (`listPlanCacheable`), the call had no env, the
- * permission is not `fresh`, no model failed and every nested check it rested on could be cached.
- */
+/** The combined plan the engine returns. `permit: 'all'` means no permit filter. */
 export type AccessPlan = {
     readonly kind: "none";
     readonly reason: DenyReason;
-    readonly cache?: AccessPlanCache;
 } | {
     readonly kind: "filter";
     readonly permit: "all" | readonly PlanTerm[];
@@ -1033,7 +976,6 @@ export type AccessPlan = {
     /** Ceiling resources: the row must be one of them or descend from one. */
     readonly within?: readonly ResourceRef[];
     readonly validUntil?: Date;
-    readonly cache?: AccessPlanCache;
 };
 /** Why a model cannot plan a permission on a type, or true. */
 export type ListSupport = true | {
@@ -1061,6 +1003,25 @@ export interface ListPlanRequest {
 ```ts
 export { SYSTEM, UNATTENDED, principalKey, ceilingHash } from "@spinajs/principal";
 export type { PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling, ResourceType, ResourceRef, IAuthnPrincipalStorage } from "@spinajs/principal";
+```
+
+## src/contracts/ref-value.ts
+
+```ts
+import type { Value } from "./filter.js";
+/** A ref names no value, or one that a comparison cannot hold. */
+export declare const MISSING: unique symbol;
+type Literal = Exclude<Value, null | {
+    readonly ref: string;
+}>;
+/** The value at `path`: own properties only, each read once. A getter that throws is a missing value. */
+export declare function readOwn(from: unknown, path: readonly string[]): unknown;
+/** A scalar as it is, a Date as ISO text, a list of strings and finite numbers as a frozen copy; anything else is missing. */
+export declare function literalOf(v: unknown): Literal | typeof MISSING;
+export {};
+
+// values
+const MISSING = Symbol("missing");
 ```
 
 ## src/contracts/replay.ts
@@ -1130,7 +1091,7 @@ export interface ReplayOptions {
     signal?: AbortSignal;
 }
 /** A replay was refused: `authz.replay.concurrency` replays run in this process already. */
-export declare class ReplayBusy extends Error {
+export declare class DecisionReplayBusy extends Error {
     readonly concurrency: number;
     constructor(concurrency: number);
 }
@@ -1144,7 +1105,7 @@ export declare class ReplayInTransaction extends AuthzConfigError {
  * apart, so `DbDecisionReplay` refuses to run inside one open on the authz connection with `ReplayInTransaction`.
  */
 export declare abstract class DecisionReplay {
-    /** undefined when no record has that id. @throws ReplayBusy when the process runs as many replays as it allows */
+    /** undefined when no record has that id. @throws DecisionReplayBusy when the process runs as many replays as it allows */
     abstract replay(decisionId: string, options?: ReplayOptions): Promise<ReplayReport | undefined>;
 }
 ```
@@ -1248,6 +1209,8 @@ export declare abstract class AuthzDomains {
     abstract create(name: string, parent?: string): IContainer;
     abstract container(name: string): IContainer;
     abstract service(name: string): Promise<AuthzService>;
+    /** The AuthzService of a domain once it has booted, else undefined. Never boots one; `service()` does. */
+    abstract resolved(name: string): AuthzService | undefined;
     abstract names(): readonly string[];
     /** The domain a container belongs to; undefined for a container that is not a domain. */
     abstract describe(container: IContainer): DomainIdentity | undefined;
@@ -1375,6 +1338,8 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
+    /** When a second factor was last verified: an MFA step, or a passkey login that verified the user. Absent when none was, also at aal2 (an external provider, a session stored before this field). */
+    readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;
     /** Hashed session id, never the raw one. */

@@ -37,6 +37,7 @@ SELECT * FROM [shop].[dbo].[orders] WHERE [Status] = @p0 ORDER BY [PaidAt] ASC O
 | `whereIn('Id', [])` / `whereNotIn('Id', [])` | shared `SqlInStatement` | `1 = 0` / `1 = 1` |
 | `where(true)` / `where(false)` | shared | `1 = 1` / `1 = 0`; T-SQL has no boolean literal |
 | `where(Wrapper.Text('Id'), '=', '1')`, `whereIn(Wrapper.Text('Id'), ...)` | `MsSqlTextWrapper` | `CAST([Id] AS NVARCHAR(4000)) = ?` |
+| `where(Wrapper.Number('Value'), '>', 9)` | `MsSqlNumberWrapper` | `TRY_CAST([Value] AS DECIMAL(38,10)) > ?` |
 | `where(Wrapper.DateTime('At'), '<', value)` | `MsSqlDateTimeWrapper` | `CAST([At] AS DATETIMEOFFSET) < ?` |
 | `where(Wrapper.Date('At'), '=', '2026-10-17')` | `MsSqlDateWrapper` | `CAST(SWITCHOFFSET(CAST([At] AS DATETIMEOFFSET), '+00:00') AS DATE) = ?`: the UTC date, whatever offset the value was stored with |
 | `whereColumn('ParentRef', '=', outer(Wrapper.Text('Id')))` in a `whereExist()` sub-query | shared `SqlColumnCompareStatement` | `[c].[ParentRef] = CAST([p].[Id] AS NVARCHAR(4000))`, each side qualified by its own query's alias |
@@ -66,6 +67,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; on
 | Where conditions, `LikeLiteral` | `WhereStatement`, new instance | `MsSqlWhereStatement` | `SqlWhereStatement` (does not escape `[`) | Extend `MsSqlWhereStatement` (exported from `@spinajs/orm-mssql`), override `escapeLike(text)` calling `super.escapeLike(text)`, or `build()`; register `.as(WhereStatement)`. Keep the `(column, operator, value, builder)` constructor, which the builder calls. |
 | Aggregates | `ColumnMethodStatement`, new instance | `MsSqlColumnMethodStatement` | `SqlColumnMethodStatement` (an integer `AVG` for an integer column) | Extend `SqlColumnMethodStatement`, override `argument(column)`. |
 | Text cast | `TextWrapper`, new instance | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` (`TEXT`) | Extend `SqlTextWrapper`, override `textType()`. |
+| Number cast | `NumberWrapper`, new instance | `MsSqlNumberWrapper` (`TRY_CAST(... AS DECIMAL(38,10))`) | `SqlNumberWrapper` (`CAST`, which fails on text that is no number) | Extend `SqlNumberWrapper`, override `cast(column)`. |
 | Date casts | `DateWrapper`, `DateTimeWrapper`, new instances | `MsSqlDateWrapper`, `MsSqlDateTimeWrapper` | `SqlDateWrapper` (`DATE()`), `SqlDateTimeWrapper` (`DATETIME()`), not T-SQL | Extend `SqlDateWrapper` or `SqlDateTimeWrapper`, override `wrap()`; see the [sample](../orm-sql/03-statements.md#services-and-extension-points). |
 | `driver.clock()` | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | | Extend `MsSqlClockQueryCompiler`, override `now()`, `ago()` or `epochMillis()`, register it `.as(ClockQueryCompiler)` in `resolve()`. |
 | Cast, substring and comparison fragments | `SqlExpressions` | `MsSqlSqlExpressions`: `castText()` as `CAST(x AS NVARCHAR(n))` (`MAX` without a length), `datetimeText()` as `CONVERT(varchar(23), x, 121)`, `contains()` as `CHARINDEX`, `equalsExactly()` with a `BIN2` collation and a length check, `concat()` as `CONCAT`; `rowLock()` is empty, because the lock is a table hint | | Extend `MsSqlSqlExpressions`, register `.as(SqlExpressions)`. The full table is in [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
@@ -156,6 +158,7 @@ export class OdbcDatesMsSqlDriver extends MsSqlOrmDriver {
 - **Long `whereIn()` lists use `OPENJSON`.** More than 200 strings or numbers compile to `[col] IN (SELECT [value] FROM OPENJSON(?))` with the list as one JSON parameter, which needs database compatibility level 130 or later. `OPENJSON` returns `nvarchar`, so SQL Server converts per row instead of seeking an index. After value conversion, a list holding any other value (a `null`, a boolean, `NaN`) stays `IN (?, ...)`.
 - **The threshold is 200, not the shared 1000**, so two long lists and the rest of the query stay under SQL Server's 2100 parameters. A single query with more bindings than that is refused by the server; only multi-row inserts are split by `MaxBindings`.
 - **`Wrapper.Text()` casts to `NVARCHAR(4000)`.** A value longer than 4000 characters is cut by the cast.
+- **`Wrapper.Number()` keeps 10 digits after the point.** Text that is no decimal number, one with an exponent included, reads as `NULL` and matches no comparison.
 
 ### Recursive queries
 

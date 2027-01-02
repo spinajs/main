@@ -12,9 +12,10 @@ Keep `--no-config`: `.mocharc.json` names the whole `test/` glob, and mocha adds
 
 ## Invariants
 
-- **There are three kinds of Ajv instance.** `DataValidator` has the coercing `Validator` and a lazy `StrictValidator`;
-  `ManifestValidator` (`manifest-source.ts`) builds its own for route arguments. Add a format in `addSpinajsFormats()`
-  and a keyword in `addSafeKeywords()`, which all of them call. Call `addKeywordPluginsOnUse()` last.
+- **There are four kinds of Ajv instance.** `DataValidator` has the coercing `Validator`, a lazy `StrictValidator` and one
+  for schemas made at run time, replaced after 2000 because Ajv frees no compiled schema. `ManifestValidator`
+  (`manifest-source.ts`) builds its own for route arguments. Add a format in `addSpinajsFormats()` and a keyword in
+  `addSafeKeywords()`, which all of them call. Call `addKeywordPluginsOnUse()` last.
 - **An error never carries the request value.** Errors go into http answers and logs. Every path out of the package goes
   through `sanitizeError()`; a keyword whose `params` or message can hold data belongs in `VALUE_BEARING_KEYWORDS`.
   `$data` and `verbose` stay on, whatever the configuration says: the sanitiser and the shipped schemas need them.

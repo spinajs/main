@@ -5,7 +5,10 @@ import type { SessionHandle } from './session.js';
 
 /** TotpMfaStep in authn-totp; later WebAuthn, email code. */
 export abstract class MfaStep {
-  /** e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. */
+  /**
+   * e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. A step that checks the same factor as a
+   * strategy is named as that strategy's `method`: the factor of a login is not accepted as its second factor.
+   */
   abstract readonly name: string;
   /** True when the step keeps secrets (e.g. TOTP seeds); boot then requires `authn.mfa.encryptionKey.secret` outside development and test (A24). */
   readonly storesSecrets: boolean = false;
@@ -26,9 +29,9 @@ export abstract class MfaStep {
    */
   abstract disable(id: IdentityRef): Promise<void>;
   /**
-   * Steps that deliver a code out of band (email) send it here, for a pending session of `id` (POST /auth/mfa/challenge).
-   * Steps without it need no challenge. A step may resolve with what its own client needs (WebAuthn's assertion options,
-   * served by the passkey routes); the route ignores it.
+   * Steps that deliver a code out of band (email) send it here, for a session of `id`: a pending login or a step-up
+   * (POST /auth/mfa/challenge). Steps without it need no challenge. A step may resolve with what its own client needs
+   * (WebAuthn's assertion options, served by the passkey routes); the route ignores it.
    */
   challenge?(id: IdentityRef, ctx: AuthnContext): Promise<unknown>;
 }

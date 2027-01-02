@@ -64,6 +64,14 @@ Several resolvers can be registered; `Configuration.activeBranches()` lists thei
 
 `Configuration.isBranched(path)` answers whether any branch sets something under the root of `path`, or a provider lists that root. A `@Config` property is a getter that calls `get` on every read, so it follows the unit of work. These read once and keep the value of the unit of work they ran in: `@AutoinjectService`, `@AutoinjectNamedService(s)`, `resolveNamedService(s)`, reads in a constructor or in `resolve()`, and any value a service keeps in a field. Code that copies a value this way asks `isBranched(path)` and reads it again per unit of work, or refuses a branched path.
 
+A value that serves every unit of work, such as one a shared service builds on first use, must be the shared one. One property: `@Config('limits', { branches: false })`. A whole piece of work:
+
+```ts
+const limits = configuration.withoutBranches(() => buildLimits(configuration.get('limits')));
+```
+
+Every read inside `fn` answers the shared value: of `get`, of `@Config` and of any other service, after an `await` too, and in every container. `activeBranches()` answers `[]` there and no resolver or provider is called, also when `fn` enters another region or tenant. Work that `fn` starts and does not await, such as a timer, keeps reading the shared values. Nothing else of the unit of work changes: its request store, its tenant and its transaction stay.
+
 ## Checking values without writing them
 
 ```ts

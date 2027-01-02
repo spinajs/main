@@ -14,7 +14,8 @@ The CLI resolves only the command it runs, and the commands resolve their servic
    - without it: the first line of standard input, with only the line ending removed. On a terminal it first prompts on standard error; the typed text is visible.
 3. `PasswordService.set(id, password, cliContext(), { actor: CLI_ACTOR })`, both from `@spinajs/authn/contracts`: the context carries `userAgent: 'spinajs-cli'`, and the actor is `{ type: 'system', id: 'cli' }`. Every session of the identity ends and, under `authn.local.reset.revokeTokens`, every token. This needs `@spinajs/authn-session` with its session store and, when installed, `@spinajs/authn-token` imported by a module in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). Without one of them the command fails, names the missing import and leaves the stored password unchanged.
 4. A policy violation logs the violations and throws `InvalidArgument`: the command exits non-zero and the stored password is unchanged. The password is never echoed.
-5. On success it logs `Password set for <type> <id>`. With `--generate` it also writes the password once to standard output, never to the logger.
+5. A `before` [action hook](16-action-hooks.md) on `authn.password.set` that refuses, or fails, does the same with its code: `password refused: <code>`. A generated password is not printed.
+6. On success it logs `Password set for <type> <id>`. With `--generate` it also writes the password once to standard output, never to the logger.
 
 The password is never a command-line argument, which would stay in the shell history. A second argument fails the command.
 
@@ -25,7 +26,7 @@ The password is never a command-line argument, which would stay in the shell his
 3. Logs one of:
    - `Password expiry is disabled (authn.local.expiration.enabled)`;
    - `No PasswordAgeSource is registered; nothing was expired`;
-   - `Passwords expired: <n>, already expired: <n>, failed: <n>`.
+   - `Passwords expired: <n>, already expired: <n>, failed: <n>`, as an error when `failed` is above 0. The command then exits with code 1, after it tried every password; the next run tries the failed ones again.
 
 The job ends the sessions of each identity, so it needs `@spinajs/authn-session` imported the same way; without it every expiry counts as failed and the passwords stay.
 
@@ -53,7 +54,7 @@ The command classes (`SetUserPassword`, `ExpirePasswords`) are not exported from
 - **Passwords are never trimmed.** Only the trailing `\n` or `\r\n` is removed from the input line; spaces stay.
 - **A generated password is shown once,** on standard output only. Log targets never receive it.
 - **`authn:password` ends the user's sessions.** It goes through `set()`, which is not a voluntary change.
-- **Failures exit non-zero.** An unknown login and a policy violation throw `InvalidArgument`.
+- **Failures exit non-zero.** `authn:password`: an unknown login, a policy violation and a refusal by an action hook throw `InvalidArgument`. `authn:password-expire`: at least one password that could not be expired gives exit code 1. A disabled expiry and a missing `PasswordAgeSource` exit with 0.
 
 ## Best practices
 

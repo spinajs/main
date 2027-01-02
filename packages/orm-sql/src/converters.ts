@@ -230,7 +230,12 @@ export class SqlDatetimeValueConverter extends DatetimeValueConverter {
       return value;
     }
 
-    return instantFromDb(value, options?.unit ?? 'seconds');
+    const dt = instantFromDb(value, options?.unit ?? 'seconds');
+    if (dt === null && options?.unreadable === 'invalid' && value !== null && value !== undefined) {
+      return DateTime.invalid('unreadable');
+    }
+
+    return dt;
   }
 
   private dehydrated(dt: DateTime, format: IDehydrateOptions['dateTimeFormat']): string | number | null {

@@ -261,12 +261,14 @@ top-level.
 - A condition in `ON` does not remove rows of the joined side of a `RIGHT` or `FULL OUTER` join. A middleware that must confine those reads `join.method` and throws.
 - The ORM makes one `RIGHT` join itself, with `join.relation` set to a many-to-many relation: the target of `whereExist(relation, callback)`. The `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
 - The target of a many-to-many `populate()` is an `INNER` join, so a condition in `ON` removes the member from the list; the owner stays.
+- A many-to-many `populate()` inside a query selects from the junction table, while the builder's model is the target. A middleware that adds a column condition in `beforeQueryExecution` names the table in `forQueries({ tables: [...] })`, so that it is not asked for this select, and confines the target in `onJoin`. With `models` alone its condition reaches the junction table.
+- That select asks no middleware of the junction model. Where the junction rows must be filtered, use the static populate (`Board.populate('tags', id)`) or the list's own (`board.tags.populate()`), which build a query of the junction model.
 - On a recursive query (`withRecursive()`) a join reaches only the recursive member of the CTE, so `join.query` is that member's select, not the builder you hold.
 - A select written into a schema statement (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`, and no query middleware sees it. A view body and an event action are stored and run later; the filter of a table clone runs once, inside the `INSERT ... SELECT` that copies the rows, unconfined like the rest of that schema statement.
 
 ## Best practices
 
-- Constrain in `afterQueryCreation`, inspect or amend the payload in `beforeQueryExecution` with `getColumnValues()` / `forceColumn()`.
+- Add a condition that needs nothing of the finished query in `afterQueryCreation`. Use `beforeQueryExecution` for one that depends on the table, the caller's conditions or something async, and to inspect or amend the payload with `getColumnValues()` / `forceColumn()`.
 - Set `order` on every middleware that depends on another one, eg. translate after scoping.
 
 ## Patterns and antipatterns

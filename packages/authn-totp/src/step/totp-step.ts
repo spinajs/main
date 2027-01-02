@@ -5,8 +5,8 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { mfaKeyRingFrom } from '../cipher/key-ring.js';
-import type { MfaEncryptionKeyOptions, MfaKeyRing } from '../cipher/key-ring.js';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import type { CipherKeyOptions, CipherKeyRing } from '@spinajs/util/crypto';
 import { MfaSecretStore } from '../store/store.js';
 import type { MfaRecord } from '../store/store.js';
 import { identityKey } from '@spinajs/authn-orm/identity';
@@ -20,14 +20,14 @@ const SECRET_BYTES = 20;
 /** Left out, a dependency comes from DI; `identities: null` means none. */
 export interface TotpMfaStepDeps {
   readonly store?: MfaSecretStore;
-  readonly keys?: MfaKeyRing;
+  readonly keys?: CipherKeyRing;
   readonly options?: TotpOptions;
   readonly identities?: IdentityStore | null;
 }
 
 interface Resolved {
   readonly store: MfaSecretStore;
-  readonly keys: MfaKeyRing;
+  readonly keys: CipherKeyRing;
   readonly options: TotpOptions;
   readonly identities: IdentityStore | null;
 }
@@ -47,7 +47,7 @@ export class TotpMfaStep extends MfaStep {
   protected TotpConfig: TotpOptions;
 
   @Config('authn.mfa.encryptionKey')
-  protected EncryptionKey: MfaEncryptionKeyOptions | undefined;
+  protected EncryptionKey: CipherKeyOptions | undefined;
 
   @Autoinject(MfaSecretStore, { optional: true })
   protected MfaSecretStore: MfaSecretStore | undefined;
@@ -76,10 +76,10 @@ export class TotpMfaStep extends MfaStep {
     identityKey(id);
     const { store, keys, options } = await this.deps();
     const secret = new OTPAuth.Secret({ size: SECRET_BYTES }).base32;
-    const { secretEnc, keyId } = keys.encrypt(id, this.name, secret);
+    const { enc, keyId } = keys.encrypt(this.cipherContext(id), secret);
     const totp = this.totp(secret, options, await this.label(id));
     // Only the conditional put protects a confirmation that completes meanwhile; this check just fails early.
-    if ((await store.get(id, this.name))?.confirmedAt || !(await store.put(id, this.name, secretEnc, keyId))) {
+    if ((await store.get(id, this.name))?.confirmedAt || !(await store.put(id, this.name, enc, keyId))) {
       throw new TotpAlreadyEnrolled('TOTP is already enrolled for this identity; disable it first');
     }
     return { provisioning: totp.toString() };
@@ -174,7 +174,7 @@ export class TotpMfaStep extends MfaStep {
     }
     let secret: string;
     try {
-      secret = keys.decrypt(id, this.name, row.secretEnc, row.keyId);
+      secret = keys.decrypt(this.cipherContext(id), row.secretEnc, row.keyId);
     } catch {
       // A wrong key or a damaged row is a server fault, never a wrong code.
       throw new UnexpectedServerError(`TotpMfaStep: the stored TOTP secret does not decrypt (key id ${JSON.stringify(row.keyId)})`);
@@ -183,6 +183,11 @@ export class TotpMfaStep extends MfaStep {
     const timestamp = Date.now();
     const delta = totp.validate({ token, timestamp, window: options.window });
     return delta === null ? null : OTPAuth.TOTP.counter({ period: options.period, timestamp }) + delta;
+  }
+
+  /** Stored rows are bound to this text. The step name has no "|", so it names exactly one identity and step. */
+  private cipherContext(id: IdentityRef): string {
+    return `${identityKey(id)}|${this.name}`;
   }
 
   /** Exactly `digits` ASCII digits once whitespace is gone, so a recovery code never reaches the store. */
@@ -212,7 +217,7 @@ export class TotpMfaStep extends MfaStep {
     if (!store) {
       throw new InvalidOperation('TotpMfaStep: no MfaSecretStore is registered; import "@spinajs/authn-totp/db" (DbMfaSecretStore) or register another MfaSecretStore');
     }
-    const keys = this.given.keys ?? mfaKeyRingFrom(this.EncryptionKey);
+    const keys = this.given.keys ?? cipherKeyRingFrom(this.EncryptionKey, 'authn.mfa.encryptionKey');
     const options = this.given.options ?? this.TotpConfig;
     const identities = this.given.identities !== undefined ? this.given.identities : (this.IdentityStore ?? null);
     this.resolved = { store, keys, options, identities };

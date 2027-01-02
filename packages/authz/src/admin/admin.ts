@@ -1,12 +1,12 @@
 import { Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import { errorMessage } from '@spinajs/exceptions';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
 import { deepFreeze, quote as q, isObjectLike, tryStringify } from '@spinajs/util';
 import { describeError } from '../describe.js';
 
 import { AdminGuard, AuthzAdmin, AuthzAdminFailure, AuthzEventSink, AuthzWriteHandler } from '../contracts/admin.js';
-import { consistencyToken } from '../contracts/consistency.js';
 import type { AuthzAdminOptions, AuthzAdminQuery, AuthzCommand, AuthzCommandFields, AuthzCommandOf, AuthzCommandResult, AuthzCommandRow, AuthzEvent, AuthzTx } from '../contracts/admin.js';
 import { AuthzConfigError } from '../contracts/errors.js';
 import { isPermission } from '../contracts/permission.js';
@@ -24,11 +24,10 @@ import { AuthzAdminBackend } from './backend.js';
 import { mapPermission } from './config.js';
 import type { AdminConfig, AdminPermissionMap } from './config.js';
 import type { AdminCallContext } from './context.js';
-import { checkListSupport } from './list-guard.js';
+import { ListSupportGuard } from './list-guard.js';
 import { requirePermitted } from './permit.js';
 import { PolicyWriteRefused, checkPolicyWrites } from './policy-guard.js';
 import type { PolicyWriteNote, PolicyWriteVerdict } from './policy-guard.js';
-import { bindContext, keptFailure, wasListChecked } from './refusals.js';
 import { AuthzAdminReader } from './ports.js';
 import { idempotencyKeyField, isValidField, reasonField } from '../schemas/fields.js';
 // The default AuthzEventSink registration.
@@ -36,6 +35,8 @@ import './sink.js';
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 const SECRET_KEY = /token|secret|password/i;
+/** The kinds a ListSupportGuard judges, and the field its refusal names. */
+const LIST_CHECKED: Readonly<Record<string, string>> = Object.freeze({ 'policy.put': 'policy', 'rule.put': 'rule' });
 
 type Applied = { readonly id?: string; readonly token?: string; readonly affected: number; readonly tags: readonly string[]; readonly events: readonly AuthzEvent[]; readonly row?: unknown };
 type Checked = { readonly handler: AuthzWriteHandler; readonly permission: Permission; readonly resource: ResourceRef };
@@ -266,7 +267,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
       if (stored !== undefined) return { results: structuredClone(stored.results), rows: structuredClone(stored.rows), replayed: true, dryRun: false };
     }
 
-    // Phase A, outside the transaction: validate and the permission check, then the authz.admin.command hooks (ListSupportHook among them).
+    // Phase A, outside the transaction: validate and the permission check, the authz.admin.command hooks, the list check.
     const handlers = await this.handlers(env.where);
     const checked: Checked[] = [];
     for (const [i, c] of list.entries()) {
@@ -276,25 +277,26 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
         // The command a hook leaves meets validate() and the permission check again; the guard sees the changed one too.
         if (env.hooks.has('authz.admin.command')) {
           const seen = tryStringify(command);
-          bindContext(command, ctx);
           await mapRefusal('authz.admin.command', () =>
             env.hooks.run(
               'authz.admin.command',
               { actor, command },
               async (merged) => {
+                // deepFreeze does not stop a hook from changing a Date in place, so identity alone proves nothing; the
+                // fingerprint shows that change.
+                if (merged.command !== command || seen === undefined || tryStringify(merged.command) !== seen) {
+                  command = frozenCommand(merged.command, i);
+                  verdict = await this.check(env, handlers, actor, command, ctx);
+                }
+                await this.checkListSupport(env, command, ctx);
                 // The output is a copy: an after hook can change a Date in place, and phase B applies only `command`.
-                // ListSupportHook always runs, so a command no hook changed is not checked twice. deepFreeze does not stop
-                // a hook from changing a Date in place, so identity alone proves nothing; the fingerprint shows that change.
-                if (merged.command === command && seen !== undefined && tryStringify(merged.command) === seen) return { command: frozenCommand(command, i) };
-                command = frozenCommand(merged.command, i);
-                verdict = await this.check(env, handlers, actor, command, ctx);
-                // A hook that ran after ListSupportHook replaced the command it judged.
-                if (!wasListChecked(merged.command)) await checkListSupport(command, ctx);
                 return { command: frozenCommand(command, i) };
               },
               { mutable: ['command'] },
             ),
           );
+        } else {
+          await this.checkListSupport(env, command, ctx);
         }
         list.splice(i, 1, command);
         checked.push(verdict);
@@ -343,9 +345,8 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
             throw e;
           }
         }
-        const version = await env.backend.bumpVersion(env.domain, tx);
-        const consistency = options.consistency && typeof version === 'number' ? consistencyToken(version) : undefined;
-        const results = applied.map((a, i) => okResult(list[i].kind, a, consistency, notesFor(verdict.notes, i)));
+        await env.backend.bumpVersion(env.domain, tx);
+        const results = applied.map((a, i) => okResult(list[i].kind, a, notesFor(verdict.notes, i)));
         const rows = applied.map((a) => (a.row === undefined ? null : redact(a.row)));
         if (key !== undefined && (await env.backend.remember(env.domain, actorKey, key, { results: results.map(withoutToken), rows }, new Date(now.getTime() + IDEMPOTENCY_TTL_MS), tx)) === 'exists') {
           state.raced = true;
@@ -387,6 +388,21 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
     const permission = mapPermission(env.cfg.permissions, kind, resource.type, wanted.permission);
     await this.permit(env, actor, permission, resource);
     return { handler, permission, resource };
+  }
+
+  /** After the hooks, so the guards judge the command that would be applied. */
+  private async checkListSupport(env: Env, c: AuthzCommand, ctx: AdminCallContext): Promise<void> {
+    const field = LIST_CHECKED[c.kind];
+    if (field === undefined) return;
+    for (const guard of await resolveChain(this.container, ListSupportGuard)) {
+      if (!isObjectLike(guard) || typeof guard.checkCommand !== 'function') throw new AuthzConfigError(`${env.where}: ${className(guard)} is not a ListSupportGuard`);
+      try {
+        await guard.checkCommand(c, ctx);
+      } catch (e) {
+        if (e instanceof AuthzAdminFailure || e instanceof AuthzConfigError) throw e;
+        throw new AuthzAdminFailure('not_list_filterable', errorMessage(e), field, { cause: e });
+      }
+    }
   }
 
   /** Bus, sinks and audit; the batch is committed, so their failures are logged, never thrown. */
@@ -498,19 +514,17 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
   }
 }
 
-function readOptions(opts: unknown): { readonly reason?: string; readonly idempotencyKey?: string; readonly dryRun: boolean; readonly consistency: boolean } {
-  if (opts === undefined || opts === null) return Object.freeze({ dryRun: false, consistency: false });
+function readOptions(opts: unknown): { readonly reason?: string; readonly idempotencyKey?: string; readonly dryRun: boolean } {
+  if (opts === undefined || opts === null) return Object.freeze({ dryRun: false });
   if (!isObjectLike(opts)) throw new AuthzAdminFailure('invalid_batch', `options must be an object, got ${q(opts)}`);
-  const { reason, idempotencyKey, dryRun, consistency } = opts;
+  const { reason, idempotencyKey, dryRun } = opts;
   if (reason !== undefined && !isValidField(reasonField, reason)) throw new AuthzAdminFailure('invalid_batch', `reason must be a string of at most ${reasonField.maxLength} characters`, 'reason');
   if (idempotencyKey !== undefined && !isValidField(idempotencyKeyField, idempotencyKey)) throw new AuthzAdminFailure('invalid_batch', `idempotencyKey must be a non-empty string of at most ${idempotencyKeyField.maxLength} characters`, 'idempotencyKey');
   if (dryRun !== undefined && typeof dryRun !== 'boolean') throw new AuthzAdminFailure('invalid_batch', 'dryRun must be a boolean', 'dryRun');
-  if (consistency !== undefined && typeof consistency !== 'boolean') throw new AuthzAdminFailure('invalid_batch', 'consistency must be a boolean', 'consistency');
   return Object.freeze({
     ...(reason === undefined ? {} : { reason }),
     ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     dryRun: dryRun === true,
-    consistency: consistency === true,
   });
 }
 
@@ -543,7 +557,8 @@ function assertActor(actor: unknown, where: string, what: string): asserts actor
 
 // The first-party models' kinds stay known without their reader, so a missing reader answers not_found, not invalid_query.
 const FIRST_PARTY_QUERY_KINDS: ReadonlySet<string> = new Set(['assignments', 'links', 'rules', 'policies', 'attributes', 'holders']);
-const DEFAULT_PAGE = Object.freeze({ limit: 50, offset: 0 });
+/** The page `AuthzAdmin.list` reads when a query names none. */
+export const ADMIN_DEFAULT_PAGE = Object.freeze({ limit: 50, offset: 0 });
 
 function copyOf(v: unknown): unknown {
   try {
@@ -574,12 +589,12 @@ function readQuery(query: unknown, readers: ReadonlyMap<string, unknown>): Authz
     if (!isPermission(query.permission)) bad(`permission must be a permission name, got ${q(query.permission)}`, 'permission');
     if (query.expandSets !== undefined && typeof query.expandSets !== 'boolean') bad(`expandSets must be a boolean, got ${q(query.expandSets)}`, 'expandSets');
   }
-  let page: { limit: number; offset: number; after?: string } = { ...DEFAULT_PAGE };
+  let page: { limit: number; offset: number; after?: string } = { ...ADMIN_DEFAULT_PAGE };
   if (query.page !== undefined) {
     const p = query.page;
     if (!isObjectLike(p)) return bad(`page must be { limit, offset }, got ${q(p)}`, 'page');
-    const limit = p.limit ?? DEFAULT_PAGE.limit;
-    const offset = p.offset ?? DEFAULT_PAGE.offset;
+    const limit = p.limit ?? ADMIN_DEFAULT_PAGE.limit;
+    const offset = p.offset ?? ADMIN_DEFAULT_PAGE.offset;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) bad(`page.limit must be an integer >= 1, got ${q(limit)}`, 'page.limit');
     if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) bad(`page.offset must be an integer >= 0, got ${q(offset)}`, 'page.offset');
     const after = p.after;
@@ -595,7 +610,7 @@ async function mapRefusal<T>(action: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ActionRefused && e.action === action) throw keptFailure(e) ?? new AuthzAdminFailure(`hook:${e.code}`, e.message);
+    if (e instanceof ActionRefused && e.action === action) throw new AuthzAdminFailure(`hook:${e.code}`, e.message);
     if (e instanceof ActionHookFailed && e.action === action) throw new AuthzAdminFailure('hook_error', `an action hook failed on ${e.action}`);
     throw e;
   }
@@ -631,8 +646,8 @@ function frozenBatch(commands: readonly AuthzCommand[]): readonly AuthzCommand[]
 /** A note without an index is about the batch and goes to its first result. */
 const notesFor = (notes: readonly PolicyWriteNote[], index: number): string[] => notes.filter((n) => (n.index ?? 0) === index).map((n) => n.text);
 
-function okResult(kind: AuthzCommand['kind'], a: Applied, consistency: string | undefined, notes: readonly string[]): OkResult {
-  return { ok: true, kind, ...(a.id === undefined ? {} : { id: a.id }), ...(a.token === undefined ? {} : { token: a.token }), affected: a.affected, ...(consistency === undefined ? {} : { consistency }), ...(notes.length === 0 ? {} : { notes }) };
+function okResult(kind: AuthzCommand['kind'], a: Applied, notes: readonly string[]): OkResult {
+  return { ok: true, kind, ...(a.id === undefined ? {} : { id: a.id }), ...(a.token === undefined ? {} : { token: a.token }), affected: a.affected, ...(notes.length === 0 ? {} : { notes }) };
 }
 
 function withoutToken(r: OkResult): OkResult {

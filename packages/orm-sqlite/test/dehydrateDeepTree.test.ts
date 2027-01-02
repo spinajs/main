@@ -98,6 +98,22 @@ describe('sqlite dehydrateWithRelations() of a deep relation tree', function () 
     });
   });
 
+  it('adds the properties _alsoOutput names, on a nested row too, unless the omit list names them', () => {
+    const root = new UowNode({ Id: 1, Name: 'root', parent_id: 0 });
+    const child = Object.assign(new UowNode({ Id: 2, Name: 'a', parent_id: 1 }), { extra: { read: true }, other: 1 });
+    child._alsoOutput = ['extra'];
+    root.Children.push(child);
+
+    expect(child.dehydrate()).to.deep.equal({ Id: 2, Name: 'a', parent_id: 1, extra: { read: true } });
+    expect(child.dehydrate({ omit: ['extra'] })).to.deep.equal({ Id: 2, Name: 'a', parent_id: 1 });
+    expect(root.dehydrateWithRelations()).to.deep.equal({
+      Id: 1,
+      Name: 'root',
+      parent_id: 0,
+      Children: [{ Id: 2, Name: 'a', parent_id: 1, extra: { read: true }, Children: [] }],
+    });
+  });
+
   it('dehydrates a node whose class overrides dehydrateWithRelations() through its own method', () => {
     const data = chain(3000, (i) => (i === 2000 ? new MarkedNode({ Id: i + 1, Name: `n${i}`, parent_id: i }) : new UowNode({ Id: i + 1, Name: `n${i}`, parent_id: i }))).dehydrateWithRelations() as unknown as INodeData;
 

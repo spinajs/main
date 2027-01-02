@@ -33,7 +33,7 @@
 | `validateAsync(data)`, `validateAsync(schema, data)` | `Promise<void>` | Like `validate()`, and awaits an asynchronous [Standard Schema](03-schema-decorator.md#standard-schema) such as a zod async `refine`. `@spinajs/http` uses it for route arguments. Rejects on failure. |
 | `extractSchema(target)` | `ISchemaObject` or `undefined` | The `@Schema` metadata of an instance or a class constructor; for `@Schema('<id>')` it is the id string. |
 
-The schema registry methods (`addSchema`, `removeSchema`, `hasSchema`, `getSchema`, `validateSchema`) are on [Runtime schemas](04-runtime-schemas.md).
+The schema registry methods (`addSchema`, `removeSchema`, `hasSchema`, `getSchema`, `validateSchema`) and `tryValidateRuntimeSchema`, for a schema that your code builds per call, are on [Runtime schemas](04-runtime-schemas.md).
 
 ## Configuration
 
@@ -54,7 +54,7 @@ Consumers in the monorepo resolve it by type: `BaseController._validator` and `R
 - **A value Ajv recurses on without end fails at the root.** A recursive union such as `type T = number | T[]` under `coerceTypes: 'array'` wraps a string into an array of itself until the stack runs out. `tryValidate()` and `validate()` report that as `{ keyword: 'maxDepth', instancePath: '', message: 'the value is nested too deeply to validate' }`; any other error still throws. The recursion still costs its time on each such call.
 - **Comparing a value does not call its methods.** `const`, `enum`, `uniqueItems` and `uniqueItemProperties` compare a plain object by its own keys, so a body such as `{ "valueOf": 1 }` fails the rule (or passes it) like any other object; Ajv's built-in comparison would call that `valueOf` and throw a `TypeError`. A value nested more than about 101 000 levels deep, or a cyclic one built in code, fails with `maxDepth` instead.
 - **A broken schema throws, also from `tryValidate()`.** Ajv compiles the schema on first use. An unknown keyword or format (Ajv strict mode), an unresolvable `$ref`, or a class with `@Schema('<id>')` whose id is not registered throws an `Error` from both methods. Check schemas that arrive at runtime with [`validateSchema()`](04-runtime-schemas.md#validateschemaschema-check-a-schema-before-you-store-it) first.
-- **An inline schema with `$id` registers itself.** Ajv adds the first schema object it compiles under its `$id`. A different object reusing that `$id` (eg. built fresh on every call) is validated as a copy without the `$id`, so it does not throw, but the copy is cached per object: build such a schema once and reuse it, or register it with `addSchema()` and validate by id.
+- **An inline schema with `$id` registers itself.** Ajv adds the first schema object it compiles under its `$id`. A different object reusing that `$id` (eg. built fresh on every call) is validated as a copy without the `$id`, so it does not throw, but the copy is cached per object: build such a schema once and reuse it, register it with `addSchema()` and validate by id, or pass it to [`tryValidateRuntimeSchema()`](04-runtime-schemas.md#tryvalidateruntimeschemaschema-data-validate-without-registering).
 - **Strict on missing input.** An unknown schema id passed as a string, or an undecorated object, is a failure (`empty_schema`), never a silent pass.
 - **A class works as the schema in the two-argument form.** `tryValidate(SignUpDto, data)` reads the `@Schema` metadata from the class prototype. The one-argument form validates the value you pass, so give it an instance. `validator.extractSchema(SignUpDto)` returns the schema directly.
 

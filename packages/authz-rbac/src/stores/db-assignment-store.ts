@@ -4,7 +4,6 @@ import type { Assignment, AssignmentSubject } from '../contracts.js';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm, UniqueViolation, captureBatch } from '@spinajs/orm';
-import type { IWhereBuilder } from '@spinajs/orm';
 import { chunk } from '@spinajs/util';
 import type { DateTime } from 'luxon';
 import { randomUUID } from 'node:crypto';
@@ -16,36 +15,17 @@ import { DELETE_CHUNK } from './capture-limit.js';
 import { ASSIGNMENT_COLUMN_WIDTHS, SUBJECT_KEY_MAX_LENGTH, scopeToColumns, subjectKeyOf, subjectToColumns } from './columns.js';
 import { recordDriver, requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive } from './queries.js';
-import type { ListWindow } from './queries.js';
+import { readList, requireScopeNode, whereLive } from './queries.js';
 import { AssignmentRecord, VersionRecord, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { AssignmentFields } from './records.js';
-import { normaliseTags, parseTags } from './tags.js';
+import { normaliseTags } from './tags.js';
 import { bumpVersion } from './version.js';
-
-/** Rows of one scope, optionally narrowed to a subject and a role (`assignment.revokeWhere`). */
-export interface AssignmentFilter {
-  readonly scope: ResourceRef;
-  readonly subject?: AssignmentSubject;
-  readonly role?: string;
-}
-
-/** `AuthzAdmin.list({ kind: 'assignments' })` without the kind. */
-export interface AssignmentListQuery {
-  readonly scope?: ResourceRef;
-  readonly subject?: AssignmentSubject;
-  readonly role?: string;
-  readonly includeExpired?: boolean;
-  readonly page?: { readonly limit: number; readonly offset: number; readonly after?: string };
-}
 
 /** The columns `authz_assignment_uq` keys a grant by. */
 export type AssignmentKey = Pick<AssignmentFields, 'subject_type' | 'subject_id' | 'subject_role' | 'role' | 'scope_type' | 'scope_id'>;
 
-/** The most rows one `list` call returns, with or without a page. */
+/** The most rows one page of `find` returns. */
 export const ASSIGNMENT_LIST_MAX_LIMIT = 1000;
-
-const TAG_RETRIES = 5;
 
 /**
  * `AssignmentStore` over `authz_assignment`, on the `authz` connection. Writes run on the `AuthzTx`
@@ -143,30 +123,6 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
     await this.logChanges([{ kind: 'assignment', op: 'remove', key: id, payload: rowToAssignment(row), actor: principalKey(actor) }]);
   }
 
-  /** Replaces the tags (`assignment.setTags`); returns the updated assignment. */
-  async setTags(id: string, tags: readonly string[], tx: AuthzTx): Promise<Assignment> {
-    const where = `${this.name}.setTags`;
-    requireTransaction(AssignmentRecord, tx, where);
-    const text = normaliseTags(tags);
-    const row = await requireRow(id);
-    await AssignmentRecord.update({ tags: text }).where('id', id);
-    await bumpVersion(tx, this.domain(), where);
-    return this.logPut(row, { tags: text });
-  }
-
-  /** Adds tags (`assignment.addTags`); returns the updated assignment. */
-  async addTags(id: string, tags: readonly string[], tx: AuthzTx): Promise<Assignment> {
-    normaliseTags(tags);
-    return this.changeTags(id, tx, `${this.name}.addTags`, (current) => [...current, ...tags]);
-  }
-
-  /** Removes tags (`assignment.removeTags`); returns the updated assignment. */
-  async removeTags(id: string, tags: readonly string[], tx: AuthzTx): Promise<Assignment> {
-    normaliseTags(tags);
-    const gone = new Set(tags);
-    return this.changeTags(id, tx, `${this.name}.removeTags`, (current) => current.filter((t) => !gone.has(t)));
-  }
-
   /** `AdminAssignmentStore.update`: the tags and/or expiry given, in one write and one bump. */
   async update(id: string, patch: { readonly tags?: readonly string[]; readonly expiresAt?: Date | null }, actor: PrincipalRef, tx: AuthzTx): Promise<Assignment> {
     const where = `${this.name}.update`;
@@ -179,24 +135,6 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
     if (Object.keys(change).length > 0) await AssignmentRecord.update(recordValues<AssignmentRecord>(change)).where('id', id);
     await bumpVersion(tx, this.domain(), where);
     return this.logPut(row, change, actor);
-  }
-
-  /** Sets or clears (`null`) the expiry (`assignment.setExpiry`); returns the updated assignment. */
-  async setExpiry(id: string, expiresAt: Date | null, tx: AuthzTx): Promise<Assignment> {
-    const where = `${this.name}.setExpiry`;
-    requireTransaction(AssignmentRecord, tx, where);
-    const row = await requireRow(id);
-    const expires_at = toDateTime(expiresAt);
-    await AssignmentRecord.update(recordValues<AssignmentRecord>({ expires_at })).where('id', id);
-    await bumpVersion(tx, this.domain(), where);
-    return this.logPut(row, { expires_at });
-  }
-
-  /** Deletes the rows at `scope` matching `subject` and `role`, expired ones too (`assignment.revokeWhere`); returns them. */
-  async revokeWhere(filter: AssignmentFilter, tx: AuthzTx): Promise<readonly Assignment[]> {
-    const where = `${this.name}.revokeWhere`;
-    requireTransaction(AssignmentRecord, tx, where);
-    return this.deleteWhere(tx, where, (query) => whereFilter(query, filter));
   }
 
   /** Deletes every row of `subjects` at any scope, expired ones too (a revoked share link); returns them. */
@@ -217,35 +155,33 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
     requireTransaction(AssignmentRecord, tx, where);
 
     const columns = scopeToColumns(scope);
-    return this.deleteWhere(tx, where, (query) =>
-      query.where(function () {
-        this.where(columns);
-        this.orWhere(function () {
-          this.where('subject_type', columns.scope_type).where('subject_id', columns.scope_id).where('subject_role', '!=', '');
-        });
-      }),
-    );
+    const rows = await withExpirySet(AssignmentRecord.query()).where(function () {
+      this.where(columns);
+      this.orWhere(function () {
+        this.where('subject_type', columns.scope_type).where('subject_id', columns.scope_id).where('subject_role', '!=', '');
+      });
+    });
+    return this.deleteRows(tx, where, rows);
   }
 
   /**
-   * Filtered page for `AuthzAdmin.list` (kind `assignments`), oldest first; `total` counts the unpaged
-   * result. At most {@link ASSIGNMENT_LIST_MAX_LIMIT} rows, with or without a page; a negative or
-   * fractional `limit` or `offset` is `invalid_page`.
-   * `page.after` (the `next` of an earlier page) continues behind that row instead of skipping `offset`
-   * rows; a cursor this list did not issue, or one with an `offset`, is `invalid_page`. `next` is set
-   * when more rows follow and the page has no `offset`.
-   */
-  async list(q: AssignmentListQuery, at: Date): Promise<ListResult<Assignment>> {
-    return this.select(q, at, pageWindow(q.page, this.maxListLimit, `${this.name}.list`));
-  }
-
-  /**
-   * `AdminAssignmentStore.find` with `q.at` as now. With a page, as {@link list}; without one, every
-   * match in one query: AuthzAdmin's guard reads that as the full set (escalation, self-lockout).
+   * The matches with `q.at` as now, oldest first. Without a page, every match in one query: AuthzAdmin's
+   * guard reads that as the full set (escalation, self-lockout). With one, at most
+   * {@link ASSIGNMENT_LIST_MAX_LIMIT} rows and the `total` of the unpaged result; a negative or fractional
+   * `limit` or `offset` is `invalid_page`.
    */
   async find(q: AssignmentQuery, page?: Page): Promise<ListResult<Assignment>> {
-    const { at, ...filter } = q;
-    return this.select(filter, at, page ? pageWindow(page, this.maxListLimit, `${this.name}.find`) : undefined);
+    const filtered = () => {
+      const query = AssignmentRecord.query();
+      if (q.scope) query.where(scopeToColumns(q.scope));
+      if (q.subject) query.where(subjectToColumns(q.subject));
+      if (q.role !== undefined) query.where('role', q.role);
+      if (!q.includeExpired) whereLive(query, q.at);
+      return query;
+    };
+
+    const { rows, ...rest } = await readList(filtered, [['created_at', 'asc'], ['id', 'asc']], page, this.maxListLimit, `${this.name}.find`);
+    return { items: rows.map(rowToAssignment), ...rest };
   }
 
   /** Rows of these subject keys; `at` undefined keeps expired rows. */
@@ -257,57 +193,9 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
     return query;
   }
 
-  /** The filtered rows, oldest first; `window` undefined reads every match in one query. */
-  private async select(q: Omit<AssignmentListQuery, 'page'>, at: Date, window: ListWindow | undefined): Promise<ListResult<Assignment>> {
-    const filtered = () => {
-      const query = AssignmentRecord.query();
-      whereFilter(query, q);
-      if (!q.includeExpired) whereLive(query, at);
-      return query;
-    };
-
-    if (!window) {
-      const items = (await withExpirySet(filtered()).orderBy('created_at').orderBy('id')).map(rowToAssignment);
-      return { items, total: items.length };
-    }
-
-    const total = await filtered().selectCount();
-    if (window.limit === 0) return { items: [], total };
-
-    const { rows, next } = trimWindow(await applyWindow(withExpirySet(filtered()).orderBy('created_at').orderBy('id'), window), window);
-
-    return { items: rows.map(rowToAssignment), total, ...(next === undefined ? {} : { next }) };
-  }
-
   protected async existingRow(key: AssignmentKey): Promise<AssignmentRecord | undefined> {
     const [row] = await withExpirySet(AssignmentRecord.query().where(key));
     return row;
-  }
-
-  /** Read-modify-write guarded by the old tags, so a concurrent change is retried instead of lost. */
-  private async changeTags(id: string, tx: AuthzTx, where: string, change: (current: string[]) => string[]): Promise<Assignment> {
-    requireTransaction(AssignmentRecord, tx, where);
-
-    for (let attempt = 1; ; attempt++) {
-      const row = await requireRow(id);
-      const tags = normaliseTags(change(parseTags(row.tags)));
-      const { RowsAffected } = await AssignmentRecord.update({ tags }).where('id', id).where('tags', row.tags);
-
-      if (RowsAffected > 0) {
-        await bumpVersion(tx, this.domain(), where);
-        return this.logPut(row, { tags });
-      }
-
-      if (attempt >= TAG_RETRIES) {
-        throw new AuthzAdminFailure('conflict', `${where}: the tags of assignment ${id} kept changing concurrently`);
-      }
-    }
-  }
-
-  private async deleteWhere(tx: AuthzTx, where: string, filter: (query: IWhereBuilder<unknown>) => void): Promise<readonly Assignment[]> {
-    const query = withExpirySet(AssignmentRecord.query());
-    filter(query);
-    return this.deleteRows(tx, where, await query);
   }
 
   private async deleteRows(tx: AuthzTx, where: string, rows: readonly AssignmentRecord[]): Promise<readonly Assignment[]> {
@@ -320,17 +208,11 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
     return gone;
   }
 
-  private async logPut(row: AssignmentRecord, change: Partial<Pick<AssignmentFields, 'tags' | 'expires_at'>>, actor?: PrincipalRef): Promise<Assignment> {
+  private async logPut(row: AssignmentRecord, change: Partial<Pick<AssignmentFields, 'tags' | 'expires_at'>>, actor: PrincipalRef): Promise<Assignment> {
     const assignment = rowToAssignment({ ...row, ...change, ...('expires_at' in change ? { expires_at_set: change.expires_at != null } : {}) });
-    await this.logChanges([{ kind: 'assignment', op: 'put', key: assignment.id, payload: assignment, before: rowToAssignment(row), ...(actor ? { actor: principalKey(actor) } : {}) }]);
+    await this.logChanges([{ kind: 'assignment', op: 'put', key: assignment.id, payload: assignment, before: rowToAssignment(row), actor: principalKey(actor) }]);
     return assignment;
   }
-}
-
-function whereFilter(query: IWhereBuilder<unknown>, filter: { scope?: ResourceRef; subject?: AssignmentSubject; role?: string }): void {
-  if (filter.scope) query.where(scopeToColumns(filter.scope));
-  if (filter.subject) query.where(subjectToColumns(filter.subject));
-  if (filter.role !== undefined) query.where('role', filter.role);
 }
 
 async function rowById(id: string): Promise<AssignmentRecord | undefined> {

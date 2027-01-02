@@ -103,13 +103,14 @@ omitted when no package has a template.
 
 ## Route pagination
 
-A route whose reply is the `@spinajs/http` `Page<T>` or `CursorPage<T>` (see [Paginated replies](../http/10-responses.md#paginated-replies)) carries `pagination`. Every other route has no such key, so a manifest of an app without paginated routes is byte for byte what it was before the field existed, hash included. `manifestVersion` stays 2.
+A route whose reply is the `@spinajs/http` `Page<T>` or `CursorPage<T>` (see [Paginated replies](../http/10-responses.md#paginated-replies)), or that is marked `@Paged()` and answers an array of rows (see [List replies](../http/10-responses.md#list-replies)), carries `pagination`. Every other route has no such key, so a manifest of an app without paginated routes is byte for byte what it was before the field existed, hash included. `manifestVersion` stays 2.
 
 ```ts
 interface PaginationParam { arg: string; path: string[] }
 
 interface RoutePagination {
-  kind: 'offset' | 'cursor';     // Page<T> or CursorPage<T>
+  kind: 'offset' | 'cursor';     // Page<T> or CursorPage<T>; the `by` of @Paged()
+  wire?: 'headers';              // @Paged() only: the body is the array of rows
   item: TypeRef;                 // one item, `UserDto`, with its schema
   param?: PaginationParam;       // page, or cursor / after
   size?: PaginationParam;        // pageSize, perPage or limit
@@ -122,9 +123,11 @@ interface RoutePagination {
 
 The reply schema is unchanged by the field: `returnType` still names the derived page schema (`Page_UserDto`). `item` adds a reference to the item schema, so a client can type `items` without unwrapping the page schema. An anonymous item gets a schema of its own, `<Controller>_<handler>_Item`.
 
-A route a controller inherits records its pagination as the subclass sees it, as `returnType` does: a generic `BaseCrud<T>` whose `list` returns `Page<T>` records `item: ArticleDto` on `ArticlesController extends BaseCrud<ArticleDto>`. A subclass that redeclares the route with its own verb decorator takes the pagination of its own return type, or none.
+`wire: 'headers'` says that the body is the plain array and the paging data is in `X-Total-Count` and `Link`; `returnType` names the array. Without `wire` the page is the body. A `@Paged()` route that also exports, `PagedOk<UserDto[]> | ExportResponse`, is recorded as the list: a file goes only to a client that asks for it in `Accept`. One that answers no array, or another union, is not marked. `@Paged()` options the build cannot read, such as a function call (`CMP001`), count as an offset list. An offset list without a `page` parameter, such as one paged by `offset`, has no `param` and no `HTTP007`.
 
-`generate:openapi` and `generate:client` ignore the field. `manifest:diff` reports a route that loses it, changes `kind`, loses `param` or moves `firstPage` as breaking (see [Pagination](diff-and-ci.md#pagination)).
+A route a controller inherits records its pagination as the subclass sees it, as `returnType` does: a generic `BaseCrud<T>` whose `list` returns `Page<T>` records `item: ArticleDto` on `ArticlesController extends BaseCrud<ArticleDto>`. A subclass that redeclares the route with its own verb decorator takes the pagination of its own return type, or none; one that adds `@Paged()` without a verb decorator gets the headers at run time, but no `pagination`.
+
+`generate:openapi` documents the [paging headers](../openapi/02-how-the-manifest-maps.md#paged-lists-and-exports) of a `wire: 'headers'` route and ignores the rest; `generate:client` writes [infinite hooks](../client/hooks.md#infinite-queries) from it. `manifest:diff` reports a route that loses it, changes `kind`, loses `param` or moves `firstPage` as breaking (see [Pagination](diff-and-ci.md#pagination)).
 
 ## Middlewares and idempotency
 

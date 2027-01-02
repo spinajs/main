@@ -86,7 +86,7 @@ It has no `RETURNING`: generated keys come from `LAST_INSERT_ID()`, and some ins
 | `driver.clock().now()` | `UTC_TIMESTAMP(3)`; `NOW(3)` when `TimeZone` is `SYSTEM` or an offset such as `+02:00` |
 | Set membership, `whereInSet()` | `FIND_IN_SET` |
 | Bound values per statement, `MaxBindings` | `65535`; a larger insert is split into several statements. `max_allowed_packet` limits a statement too |
-| Errors | `UniqueViolation`, `ConstraintViolation` or `DataException` by `errno` and SQLSTATE, else `OrmException` |
+| Errors | `UniqueViolation`, `ConstraintViolation`, `DataException` or `LockTimeout` by `errno` and SQLSTATE, else `OrmException` |
 | Scheduled events | Supported; the server runs them only when `event_scheduler` is `ON` |
 | Views | `OR REPLACE`, `ALGORITHM`, `SQL SECURITY`, every `CHECK OPTION`; no `IF NOT EXISTS`, no `TEMPORARY` |
 

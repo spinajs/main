@@ -16,7 +16,10 @@ import { IAggregateMeasure, IAggregateRequest } from './interfaces.js';
 export class PaginationDTO {
   // Optional: neither field is `required` in the schema above, so a client may
   // send `{ page: 2 }` (or nothing at all) and the field stays undefined.
+  // The compiler reads `@minimum`, not `@Schema`: pages start at 0 for a generated client.
+  /** @minimum 0 */
   public limit?: number;
+  /** @minimum 0 */
   public page?: number;
 
   constructor(data: Partial<PaginationDTO>) {
@@ -61,6 +64,11 @@ export class KeysetPaginationDTO {
   }
 }
 
+export const MAX_SEARCH_LENGTH = 200;
+
+/** Schema of a list's search text: `@Query(SEARCH_QUERY) search?: string`. */
+export const SEARCH_QUERY = { type: 'string', maxLength: MAX_SEARCH_LENGTH };
+
 /** `?sorting={"by":[{"column":"dueDate","order":"DESC"}]}`: earlier entries win. An object, so the query parameter is one JSON value. */
 @Schema({
   type: 'object',
@@ -104,30 +112,7 @@ export class AggregateDTO implements IAggregateRequest {
   }
 }
 
-/** One page of a list: declare a subclass per model with `@Schema(listResponseSchema(...))` and name it in `@returns`. */
-export class ListResponseDTO<T> {
-  public rows: T[];
-  /** Rows matching the filter, before paging. */
-  public total: number;
-  public aggregates?: Record<string, unknown>[];
-
-  constructor(data: Partial<ListResponseDTO<T>>) {
-    Object.assign(this, data);
-  }
-}
-
-/** JSON schema of a list answer whose rows match `row` (a schema object or `{ $ref }`). */
-export function listResponseSchema(id: string, row: object, options: { aggregates?: boolean } = {}) {
-  return {
-    $id: id,
-    type: 'object',
-    required: ['rows', 'total'],
-    properties: {
-      rows: { type: 'array', items: row },
-      total: { type: 'integer', minimum: 0 },
-      ...(options.aggregates !== false && {
-        aggregates: { type: 'array', items: { type: 'object', additionalProperties: true } },
-      }),
-    },
-  };
+/** JSON schema of a list reply: an array of `row` (a schema object or `{ $ref }`). */
+export function listRowsSchema(id: string, row: object) {
+  return { $id: id, type: 'array', items: row };
 }

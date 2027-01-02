@@ -1,7 +1,8 @@
 import { GLOBAL } from '@spinajs/authz';
 import type { Condition, ConditionOp, ConditionOperand, ParsedCondition, Permission, PermissionRegistry, ResourceType } from '@spinajs/authz';
-import { storedPolicyName } from '@spinajs/authz-ir';
+import { stableStringify, storedPolicyName } from '@spinajs/authz-ir';
 import type { CaveatDef, CaveatParamType, FragmentBinding, IRFragment, OpaqueRef, Rewrite, TypeDef } from '@spinajs/authz-ir';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { PolicyIndex } from './model/policies.js';
 import type { LoadedPolicy } from './model/policies.js';
@@ -34,7 +35,10 @@ const safe = (s: string): string => s.replace(/[^A-Za-z0-9_]/g, '_');
 /** The relation that holds a permission's permit or deny policies on its resource type (`abac_permit_<P>`). */
 export const abacRelation = (side: 'permit' | 'deny', permission: Permission): string => `abac_${side}_${safe(permission)}`;
 
-/** The caveat a policy with targets or a `when` compiles to; ids that differ only in characters `safe` replaces share it. */
+/**
+ * The caveat a policy with targets or a `when` compiles to. Ids that differ only in characters `safe` replaces share
+ * the name: the first policy holds it, one with another condition gets `abacid_<sha256 of its id>`.
+ */
 export const abacCaveatName = (policyId: string): string => `abac_${safe(policyId)}`;
 
 /**
@@ -132,9 +136,12 @@ function policyCaveat(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaqu
   }
   const principalTypes = p.policy.principalTypes === undefined ? undefined : [...p.policy.principalTypes].sort();
   if (conditions.length === 0 && principalTypes === undefined) return EVERYONE;
-  const name = abacCaveatName(p.policy.id);
+  let name = abacCaveatName(p.policy.id);
   const expr: Condition = conditions.length === 0 ? { all: [] } : conditions.length === 1 ? conditions[0] : { all: conditions };
-  caveats[name] = { params, expr, ...(principalTypes === undefined ? {} : { principalTypes }) };
+  const def: CaveatDef = { params, expr, ...(principalTypes === undefined ? {} : { principalTypes }) };
+  // A policy compiles once per permission and type, so an equal definition under the name is the usual case.
+  if (Object.hasOwn(caveats, name) && stableStringify(caveats[name]) !== stableStringify(def)) name = `abacid_${sha256(p.policy.id)}`;
+  caveats[name] = def;
   return { caveat: name, of: EVERYONE };
 }
 

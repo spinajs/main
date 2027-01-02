@@ -7,7 +7,7 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 1. Importing the package registers `FilterQueryExtension` and `AggregateQueryExtension` under `SelectQueryExtension`. `Orm.resolve()` installs their `filter()` and `aggregate()` on `SelectQueryBuilder`; every select builder of every model has them from then on.
 2. `extension.ts` augments `@spinajs/orm` types:
    - `IModelDescriptor.FilterableColumns?: Map<string, IColumnFilter<unknown>>`
-   - `IModelDescriptor.GroupableColumns`, `AggregatableColumns`, `IncludableRelations`: the allow-lists of `@Groupable`, `@Aggregatable` and `@Includable` (the `@Sortable` list is `IModelDescriptor.Sortable`, from `@spinajs/orm`)
+   - `IModelDescriptor.GroupableColumns`, `AggregatableColumns`, `IncludableRelations`, `SearchableColumns`: the allow-lists of `@Groupable`, `@Aggregatable`, `@Includable` and `@Searchable` (the `@Sortable` list is `IModelDescriptor.Sortable`, from `@spinajs/orm`)
    - `ISelectQueryBuilder.filter(filter?, logicalOperator?, filters?): this`
    - `ISelectQueryBuilder.aggregate(spec, columns?): this`
    - `ModelBase.filterSchema()`, `ModelBase.filterColumns()`, `ModelBase.filter(filterRequest?)`, `ModelBase.sortableColumns()`, `ModelBase.aggregateColumns()`, `ModelBase.aggregateSchema()`, `ModelBase.includableRelations()`
@@ -16,7 +16,7 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 | Static | Returns |
 | --- | --- |
 | `filterColumns()` | `[{ column, operators, query }]` for every filterable column; `[]` when none. |
-| `filterSchema()` | JSON schema of an `IFilterRequest` over those columns; `{}` when none. It nests groups as deep as the model's `@FilterGroupDepth` allows, one level without it; `filterSchemaFor(columns, model?, maxDepth = 1)` builds the same schema from a column list. |
+| `filterSchema()` | JSON schema of an `IFilterRequest` over those columns; `{}` when none. It nests groups as deep as the model's `@FilterGroupDepth` allows, one level without it; `filterSchemaFor(columns, model?, maxDepth = 1, open = false)` builds the same schema from a column list. `filterSchema(true)`, or `open`, also admits conditions on other columns, for the [columns that other packages add](07-custom-filter-columns.md#columns-added-by-other-packages); only `filter()` checks those. |
 | `filter(request?)` | `Promise` of the rows: a new select builder with `filter(request.filters, request.op)` applied, awaited. |
 | `sortableColumns()` | The `@Sortable` columns; with none, the filterable columns of the model's own table. See [Pagination and ordering](05-pagination-and-order.md#multi-column-sorting). |
 | `aggregateColumns()` | `{ groupable, aggregatable }`: the `@Groupable` columns and the functions of each `@Aggregatable` column. |

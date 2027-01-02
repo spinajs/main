@@ -90,18 +90,20 @@ export class TestDb {
 
   private constructor(readonly orm: Orm, readonly dialects: readonly Dialect[]) {}
 
+  /** Throws instead of answering false with `ORM_TEST_POSTGRES_REQUIRED=1`. */
   static postgresReachable(): Promise<boolean> {
-    return TestDb.reachable(POSTGRES.Host, POSTGRES.Port);
+    return TestDb.reachable(POSTGRES, 'ORM_TEST_POSTGRES_REQUIRED');
   }
 
+  /** Throws instead of answering false with `ORM_TEST_REQUIRE_MYSQL=1`. */
   static mysqlReachable(): Promise<boolean> {
-    return TestDb.reachable(MYSQL.Host, MYSQL.Port);
+    return TestDb.reachable(MYSQL, 'ORM_TEST_REQUIRE_MYSQL');
   }
 
-  private static async reachable(host: string, port: number): Promise<boolean> {
+  private static async reachable(server: { Host: string; Port: number }, required: string): Promise<boolean> {
     const net = await import('node:net');
-    return new Promise((resolve) => {
-      const s = net.createConnection({ host, port });
+    const answers = await new Promise<boolean>((resolve) => {
+      const s = net.createConnection({ host: server.Host, port: server.Port });
       const done = (ok: boolean) => {
         s.destroy();
         resolve(ok);
@@ -110,6 +112,8 @@ export class TestDb {
       s.once('connect', () => done(true));
       s.once('error', () => done(false));
     });
+    if (!answers && process.env[required] === '1') throw new Error(`${server.Host}:${server.Port} is unreachable and ${required}=1`);
+    return answers;
   }
 
   /**
@@ -117,6 +121,9 @@ export class TestDb {
    * `mysql`), 'mysql-b' is a second database on the MySQL server, both connections one `SharedServer`.
    */
   static async open(opts: { postgres?: boolean; other?: boolean; pglite?: boolean; mysql?: boolean; mysqlShared?: boolean } = {}): Promise<TestDb> {
+    // Before installHost(): uninstallHost() takes back what a driver registers on import after it, and an import runs once.
+    if (opts.pglite) await import('@spinajs/orm-pglite');
+    if (opts.mysql) await import('@spinajs/orm-mysql');
     let ownsInstall = false;
     try {
       testHost.config();
@@ -131,10 +138,7 @@ export class TestDb {
     // that name on the search path makes the joined and the unqualified spelling one table.
     const database = opts.postgres ? await createPostgresDatabase() : undefined;
     if (database !== undefined) connections.push({ Driver: 'orm-driver-postgres', Name: 'postgres', ...POSTGRES, Database: database, Options: { Schema: database } });
-    if (opts.pglite) {
-      await import('@spinajs/orm-pglite');
-      connections.push({ Driver: 'orm-driver-pglite', Name: 'pglite', Filename: ':memory:' });
-    }
+    if (opts.pglite) connections.push({ Driver: 'orm-driver-pglite', Name: 'pglite', Filename: ':memory:' });
     const mysqlDatabase = opts.mysql ? `authz_orm_${randomBytes(4).toString('hex')}` : undefined;
     const mysqlDatabases = mysqlDatabase === undefined ? [] : opts.mysqlShared ? [mysqlDatabase, `${mysqlDatabase}_b`] : [mysqlDatabase];
     // The session collation of the server's default: mysql2's default (utf8mb4_unicode_ci) makes `.within()`'s

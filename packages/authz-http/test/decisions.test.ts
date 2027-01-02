@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AuthzConfigError, DecisionAudit, DecisionReplay, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
+import { AuthzConfigError, DecisionAudit, DecisionReplay, DecisionReplayBusy, ReplayInTransaction } from '@spinajs/authz';
 import type { DecisionRequest, ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
@@ -202,7 +202,7 @@ describe('GET /authz/decisions/:id/explain', function () {
 
   it('answers 429 with Retry-After: 5 while the replays of the process are busy', async () => {
     running = await boot(ENABLED);
-    answer = async () => Promise.reject(new ReplayBusy(2));
+    answer = async () => Promise.reject(new DecisionReplayBusy(2));
     const res = await get(URL, 'bob');
     expect(res.status).to.eq(429);
     expect(res.get('Retry-After')).to.eq('5');

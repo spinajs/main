@@ -242,6 +242,24 @@ describe('$domain in step expectations', () => {
   });
 });
 
+describe('StepContext.vars', () => {
+  it('carries a value to a later step of the case and not to the next case, also when both get one session', async () => {
+    const seen: unknown[] = [];
+    const step: Case['steps'][number] = {
+      do: (ctx) => {
+        seen.push(ctx.vars.get('kept'));
+        ctx.vars.set('kept', true);
+      },
+    };
+    const session: HarnessSession = { authz: stubAuthz, kit: instantiateWorld(world), dispose: async () => undefined };
+    const cases = ['first', 'second'].map((name): Case => ({ name, world, steps: [step, step] }));
+    const rec = register('B01', { facets: ['engine'], setup: async () => session }, { fixtures: [fixture('B01', [{ name: 'core', facets: ['engine'], lanes: [], cases }])] });
+
+    assert.deepEqual(Object.values(await state(rec)), ['passed', 'passed']);
+    assert.deepEqual(seen, [undefined, true, undefined, true]);
+  });
+});
+
 describe('mergeFixtures', () => {
   const declared = fixture('B07', [
     { name: 'core', facets: ['engine'], lanes: [], cases: [ok] },

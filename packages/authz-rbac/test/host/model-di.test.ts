@@ -1,13 +1,13 @@
 import * as chai from 'chai';
 import 'mocha';
-import { AuthorizationModel, AuthzClock, PermissionRegistryImpl, resolveListedModels } from '@spinajs/authz';
+import { AuthorizationModel, AuthzClock, MemoryAuthzAdminBackend, PermissionRegistryImpl, resolveListedModels } from '@spinajs/authz';
 import { ManualClock, fakeModelInitContext, testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import '@spinajs/log';
 
-import { MemoryAdminAssignmentStore, MemoryLinkStore, RbacModel, RbacOptions } from '../../src/index.js';
+import { AdminLinkStore, AssignmentStore, MemoryAdminAssignmentStore, MemoryLinkStore, RbacModel, RbacOptions } from '../../src/index.js';
 import type { RbacExtension, RegisterRbacOptions } from '../../src/index.js';
 
 const expect = chai.expect;
@@ -57,6 +57,14 @@ describe('RbacModel under authz.models', () => {
     const clock = new ManualClock(new Date('2026-10-01T00:00:00.000Z'));
     container.register(testHost.instance(clock)).as(AuthzClock);
     expect((await listed()).currentTime()).to.deep.equal(clock.now());
+  });
+
+  it('the documented in-memory stores create a share link', async () => {
+    await listed();
+    const links = await container.resolve(AdminLinkStore);
+    const { link } = await new MemoryAuthzAdminBackend().transaction('root', (tx) => links.create({ scope: { type: 'project', id: 'p1' }, attributes: {} }, { role: 'viewer' }, { type: 'user', id: 'root' }, tx));
+    const held = await (await container.resolve(AssignmentStore)).forSubjects([{ type: 'link', id: link.id }], new Date());
+    expect(held.map((a) => a.role)).to.deep.equal(['viewer']);
   });
 
   it('takes the options of a registered RbacOptions', async () => {

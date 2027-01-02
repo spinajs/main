@@ -32,7 +32,7 @@ Subjects `system:*` and `unattended:*` are refused: those principals cannot hold
 | `authz:assign`, `authz:revoke` | The RBAC write handlers (loaded by the command), a registered `AdminAssignmentStore` and an `AuthzAdmin` backend. |
 | `authz:check-config --explain-role` | `RbacService` registered in the root container (`'RbacModel'` in `authz.models`); otherwise "the RBAC model ... is not registered". |
 | `authz:check-config --unattended` | The `authz_audit` table of `DbDecisionAudit` (authz-orm), read on the `authz` connection. |
-| `authz:membership-*` | `AdminAssignmentStore` and `AdminMembershipStore`, from the root container or by the names `authz.rbac.stores.assignments` and `.membership` give; and `authz.rbac.maxSetDepth`. |
+| `authz:membership-*` | `AdminAssignmentStore` and `AdminMembershipStore` in the root container, where the boot registers the stores that `authz.rbac.stores.assignments` and `.membership` name; and `authz.rbac.maxSetDepth`. |
 
 ## Important behaviour
 

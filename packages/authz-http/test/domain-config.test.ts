@@ -20,6 +20,9 @@ class ForeignDomains extends AuthzDomains {
   service(): Promise<AuthzService> {
     throw new Error('not used');
   }
+  resolved(): undefined {
+    throw new Error('not used');
+  }
   names(): readonly string[] {
     return ['root'];
   }

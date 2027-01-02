@@ -33,7 +33,7 @@ const EXPIRE: ActionName = 'authn.password.expire';
  * - On a redeem, an identity still marked `user:invite:pending` becomes active, loses the marker and `UserChanged` and
  *   `UserActivated` are emitted (no mail: the owner is on the page that did it), also when a reset link completed the
  *   invite. An invite redeem, or one that activated the account, sets `EmailVerifiedAt` unless set, while the account
- *   still has the address the secret was mailed to.
+ *   still has the address the secret was mailed to, or an administrator vouched for with an invitation link.
  * - A password set by any of them, and an expiry by an administrator, ends a pending email change (`user:email:pending`):
  *   whoever asked for it may have held a stolen session. An `aged` expiry keeps it.
  *

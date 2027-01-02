@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { DecisionReplay, ReplayBusy, ReplayInTransaction, resourceKey } from '@spinajs/authz';
+import { DecisionReplay, DecisionReplayBusy, ReplayInTransaction, resourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ReplayTreeNode, ReplayVerdict } from '@spinajs/authz';
 import { AuthzCliBase } from '@spinajs/authz/cli';
 import { Argument, Command, Option, SystemTask } from '@spinajs/cli';
@@ -92,7 +92,7 @@ export class AuthzReplayCommand extends AuthzCliBase {
         return await replay.replay(id, options);
       } catch (e) {
         if (e instanceof ReplayInTransaction) throw new Error(`authz:replay: refused: ${e.message}`, { cause: e });
-        if (!(e instanceof ReplayBusy)) throw e;
+        if (!(e instanceof DecisionReplayBusy)) throw e;
         if (wait === undefined) {
           const ms = this.BusyWaitMs ?? 2 * replayLimits(AUTHZ_REPLAY_DOMAIN, this.Container).timeoutMs;
           wait = { until: Date.now() + ms, ms };

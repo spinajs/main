@@ -4,7 +4,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Parameter, Route, RouteArgs } from '@spinajs/http';
 import type { IRoute, IRouteCall, IRouteParameter, Req, Request } from '@spinajs/http';
-import { isPlainObject } from '@spinajs/util';
+import { isPlainObject, quote } from '@spinajs/util';
 import type * as express from 'express';
 
 import { BATCH_ENVELOPE_SCHEMA } from '../dto/batch.js';
@@ -15,8 +15,6 @@ import { decodeCommands } from './decode.js';
 
 type Decorator = ReturnType<typeof Req>;
 type Schema = { readonly properties?: Readonly<Record<string, { readonly type?: unknown }>> };
-
-const q = (v: unknown): string => JSON.stringify(v);
 
 /** A query string value as the type its schema property names: the query string itself has none, and the admin schemas are validated without coercion. */
 function typedQuery(schema: Schema | undefined, query: Readonly<Record<string, unknown>>): Record<string, unknown> {
@@ -74,7 +72,7 @@ export class AuthzAdminBatchArg extends RouteArgs {
     const schemas = this.Registry.commands();
     const commands = body.commands as { kind: string }[];
     commands.forEach((command, i) => {
-      if (!Object.hasOwn(schemas, command.kind)) throw new AuthzAdminFailure('invalid_batch', `command ${i} has kind ${q(command.kind)}, which no AuthzCommandSchemaSource describes`, `commands.${i}.kind`);
+      if (!Object.hasOwn(schemas, command.kind)) throw new AuthzAdminFailure('invalid_batch', `command ${i} has kind ${quote(command.kind)}, which no AuthzCommandSchemaSource describes`, `commands.${i}.kind`);
       const [ok, failures] = this.Validator.tryValidate(this.strict(command.kind, schemas[command.kind]), command);
       if (!ok) throw inputFailure('invalid_batch', failures, ['commands', String(i)]);
     });

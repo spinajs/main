@@ -67,6 +67,13 @@ export class StandardModelDehydrator extends ModelDehydrator {
       readColumns(model, obj, options);
     }
 
+    for (const name of model._alsoOutput ?? []) {
+      const v: unknown = Reflect.get(model, name);
+      if (!options?.omit?.includes(name) && !skipsValue(v, options)) {
+        Reflect.set(obj, name, v);
+      }
+    }
+
     return obj;
   }
 }
