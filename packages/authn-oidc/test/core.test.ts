@@ -19,6 +19,7 @@ import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcLogin } from '../src/login.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { locationOf } from './support/responses.js';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -194,9 +195,9 @@ describe('authn-oidc under the core service', function () {
     await c.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
     const login = await c.child.resolve(OidcLogin);
     const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
-    const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-1', groups: ['eng'] } });
+    const query = c.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-1', groups: ['eng'] } });
     const done = await login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
-    expect(done.status).to.eq(303);
+    expect(done.statusCode).to.eq(303);
     expect(calls).to.have.length(1);
     expect(calls[0][0]).to.deep.eq(alice);
     expect(calls[0][1]).to.deep.include({ provider: 'oidc:corp', subject: 'kc-1' });
@@ -220,8 +221,8 @@ describe('authn-oidc under the core service', function () {
     const login = await c.child.resolve(OidcLogin);
     const req = (cookies: Record<string, string> = {}) => ({ origin: ORIGIN, cookies, navigation: false, ctx: ctx(), session });
     const begun = await login.beginLink('corp', req());
-    expect(begun.status).to.eq(302);
-    const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-9' } });
+    expect(begun.statusCode).to.eq(302);
+    const query = c.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-9' } });
     const done = await login.callback('corp', query, req({ 'spinajs-oidc': begun.cookies[0].Value }));
     return { alice, done, login, req };
   }
@@ -229,15 +230,15 @@ describe('authn-oidc under the core service', function () {
   it("links and refuses to unlink the last credential through the core's AccountLinkService", async () => {
     const c = await open({ jit: false, byVerifiedEmail: false });
     const { alice, done, login, req } = await linkAs(c);
-    expect(done.status).to.eq(303);
+    expect(done.statusCode).to.eq(303);
     expect((await c.links.find('oidc:corp', 'kc-9'))?.identity).to.deep.eq(alice);
-    expect((await login.unlink('corp', {}, req())).status).to.eq(403);
+    expect((await login.unlink('corp', {}, req())).statusCode).to.eq(403);
     expect(await c.links.find('oidc:corp', 'kc-9')).to.not.eq(null);
   });
 
   it('a rule of the app on authn.link refuses the link', async () => {
     const c = await open({ jit: false, byVerifiedEmail: false }, {}, () => [refusingHook('authn.link', 'app_rule')]);
-    expect((await linkAs(c)).done.status).to.eq(401);
+    expect((await linkAs(c)).done.statusCode).to.eq(401);
     expect(await c.links.find('oidc:corp', 'kc-9')).to.eq(null);
   });
 });

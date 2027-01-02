@@ -311,6 +311,7 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
         expect(JSON.parse(res.body), host).to.deep.eq({ error: { code: 'E_OIDC_ORIGIN' } });
         expect(res.body, host).to.not.include('evil');
       }
+      expect((await rawGet('/auth/oidc/corp', { host: 'evil.example/x', accept: 'text/html' })).status, 'a browser').to.eq(400);
     });
 
     it('ignores X-Forwarded-Host and -Proto from an untrusted peer: the redirect URI is on Host', async () => {
@@ -447,7 +448,16 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
         const odd = await post('/auth/oidc/co%24rp/backchannel-logout', 'logout_token=a.b.c', FORM);
         expect(odd.status).to.eq(400);
         expect(await odd.json()).to.deep.eq({ error: 'invalid_request' });
+        const page = await fetch(`${base}/auth/oidc/corp/backchannel-logout`, { method: 'POST', headers: { 'content-type': FORM, accept: 'text/html, */*; q=.2' }, body: 'logout_token=a.b.c' });
+        expect([page.status, await page.json()], 'JSON whatever Accept says').to.deep.eq([400, { error: 'invalid_request' }]);
       });
+    });
+
+    it('the link routes answer 404 for an unknown provider, to a browser form too', async () => {
+      for (const accept of ['application/json', 'text/html']) {
+        const res = await fetch(`${base}/auth/oidc/nope/link`, { method: 'POST', redirect: 'manual', headers: { accept } });
+        expect([res.status, res.headers.get('cache-control')], accept).to.deep.eq([404, 'no-store']);
+      }
     });
 
     it('the link routes need the session authn-http restores (N8a): without it they refuse', async () => {

@@ -67,7 +67,7 @@ The userinfo `sub` must then equal the ID token's.
 | JIT needs both switches on. | `OidcStrategy.gate()`, `DefaultAuthnService` |
 | Every failure answers like a wrong password (401 `E_AUTH_FAILED`, or 303 to `redirects.failure` with no reason). | `OidcLogin.failure()` |
 | The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `buildOidcOptions()` |
-| Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcResponse`, `OidcLogin` |
+| Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcLogin` |
 
 ### Route inputs
 

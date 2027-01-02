@@ -5,9 +5,8 @@ import { configuredRateLimit, Response } from '@spinajs/http';
 import type { RateLimit, ResponseFunction } from '@spinajs/http';
 import { appEnvOf } from '@spinajs/authn-session';
 
-import { isNavigation, oidcFailure } from './login.js';
-import type { OidcAnswer } from './login.js';
-import { OidcResponse } from './oidc-response.js';
+import { failureResponse } from './failure.js';
+import { isNavigation } from './login.js';
 import { AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS } from './options/schema.js';
 import { OidcProviders } from './providers.js';
 
@@ -31,15 +30,15 @@ export class OidcThrottledResponse extends Response {
     req: { get(name: string): string | undefined },
     providers: Pick<OidcProviders, 'options' | 'env'> | null | undefined = DI.get(OidcProviders),
     config: Configuration | null | undefined = DI.get(Configuration),
-  ): OidcAnswer {
+  ): Response {
     const validated = providers?.options?.redirects.failure;
     const failurePath = validated ?? config?.get<string>('authn.oidc.redirects.failure') ?? '/';
     const env = validated !== undefined ? providers!.env : config ? appEnvOf(config) : undefined;
-    return oidcFailure(isNavigation(req.get('sec-fetch-mode'), req.get('accept')), failurePath, env, this.retryAfterSeconds);
+    return failureResponse(isNavigation(req.get('sec-fetch-mode'), req.get('accept')), failurePath, env, this.retryAfterSeconds);
   }
 
   public async execute(req: express.Request, res: express.Response): Promise<ResponseFunction | void> {
-    return new OidcResponse(this.answerFor(req)).execute(req, res);
+    return this.answerFor(req).execute(req, res);
   }
 }
 

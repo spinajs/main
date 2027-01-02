@@ -12,6 +12,7 @@ import { flowCookieName } from '../src/flow/cookie.js';
 import { FakeIdp } from './support/fake-idp.js';
 import type { FakeLogin } from './support/fake-idp.js';
 import { ENV, ORIGIN, SESSION_COOKIE, world } from './support/world.js';
+import { locationOf } from './support/responses.js';
 
 async function rejects(p: Promise<unknown>, what?: string): Promise<Error> {
   try {
@@ -311,8 +312,8 @@ describe('authn-oidc login', () => {
     it('begin redirects to the provider and sets the flow cookie', async () => {
       const w = await world();
       const a = await w.login.begin('corp', { returnTo: '/after' }, w.request());
-      expect(a.status).to.eq(302);
-      expect(a.location).to.match(/^https:\/\/idp\.example\.test\//);
+      expect(a.statusCode).to.eq(302);
+      expect(locationOf(a)).to.match(/^https:\/\/idp\.example\.test\//);
       expect(a.cookies.map((c) => c.Name)).to.deep.eq([flowCookieName(ENV)]);
     });
 
@@ -321,8 +322,8 @@ describe('authn-oidc login', () => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const { done } = await w.roundTrip({ claims: { sub: 'kc-1', email: 'alice@example.test', name: 'Alice', groups: ['eng'] } }, { returnTo: '/after' });
-      expect(done.status).to.eq(303);
-      expect(done.location).to.eq('/after');
+      expect(done.statusCode).to.eq(303);
+      expect(locationOf(done)).to.eq('/after');
       const session = done.cookies.find((c) => c.Name === SESSION_COOKIE)!;
       expect(session.Value).to.be.a('string').and.not.eq('');
       expect(done.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value).to.eq('');
@@ -338,13 +339,13 @@ describe('authn-oidc login', () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-      expect((await w.roundTrip({ claims: { sub: 'kc-1' } })).done.location).to.eq('/home');
+      expect(locationOf((await w.roundTrip({ claims: { sub: 'kc-1' } })).done)).to.eq('/home');
     });
 
     it('an unlinked subject fails with the login failure answer while JIT is off', async () => {
       const w = await world();
       const { done } = await w.roundTrip({ claims: { sub: 'nobody' } });
-      expect(done).to.deep.include({ status: 401, body: AUTHN_FAILURE_BODY });
+      expect([done.statusCode, done.data]).to.deep.eq([401, AUTHN_FAILURE_BODY]);
       expect(done.cookies.map((c) => [c.Name, c.Value])).to.deep.eq([[flowCookieName(ENV), '']]);
       expect(w.hook.calls).to.have.length(0);
     });
@@ -353,26 +354,26 @@ describe('authn-oidc login', () => {
       const w = await world();
       const { done } = await w.roundTrip({ claims: { sub: 'nobody' } });
       const loginBody = (authnFailureResponse() as unknown as { responseData: unknown }).responseData;
-      expect(JSON.parse(JSON.stringify(done.body))).to.deep.eq(JSON.parse(JSON.stringify(loginBody)));
-      expect(done.body).to.have.property('message');
+      expect(JSON.parse(JSON.stringify(done.data))).to.deep.eq(JSON.parse(JSON.stringify(loginBody)));
+      expect(done.data).to.have.property('message');
     });
 
     describe('JIT provisions only with the global and the provider switch on', () => {
       it('both on', async () => {
         const both = await world({ linking: { jit: true, byVerifiedEmail: false }, provider: { linking: { jit: true } } });
-        expect((await both.roundTrip({ claims: { sub: 'new-1', email: 'n@example.test' } })).done.status).to.eq(303);
+        expect((await both.roundTrip({ claims: { sub: 'new-1', email: 'n@example.test' } })).done.statusCode).to.eq(303);
         expect(both.identities.calls.provision).to.have.length(1);
       });
 
       it('only the global switch', async () => {
         const globalOnly = await world({ linking: { jit: true, byVerifiedEmail: false } });
-        expect((await globalOnly.roundTrip({ claims: { sub: 'new-1' } })).done.status).to.eq(401);
+        expect((await globalOnly.roundTrip({ claims: { sub: 'new-1' } })).done.statusCode).to.eq(401);
         expect(globalOnly.identities.calls.provision).to.have.length(0);
       });
 
       it('only the provider switch', async () => {
         const providerOnly = await world({ provider: { linking: { jit: true } } });
-        expect((await providerOnly.roundTrip({ claims: { sub: 'new-1' } })).done.status).to.eq(401);
+        expect((await providerOnly.roundTrip({ claims: { sub: 'new-1' } })).done.statusCode).to.eq(401);
       });
     });
 
@@ -382,8 +383,8 @@ describe('authn-oidc login', () => {
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const begun = await w.login.begin('corp', {}, w.request());
       const request = w.request({ [flowCookieName(ENV)]: w.flowOf(begun) });
-      const done = await w.login.callback('corp', w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } }), { ...request, ctx: { ...request.ctx, userAgent: 'Firefox' } });
-      expect(done.status).to.eq(303);
+      const done = await w.login.callback('corp', w.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-1' } }), { ...request, ctx: { ...request.ctx, userAgent: 'Firefox' } });
+      expect(done.statusCode).to.eq(303);
       return (await w.sessions.restore(done.cookies.find((c) => c.Name === SESSION_COOKIE)!.Value))!;
     };
 
@@ -407,7 +408,7 @@ describe('authn-oidc login', () => {
       const w = await world();
       w.sessions.set = () => Promise.reject(new Error('the store is down'));
       expect((await loginFrom(w)).ip).to.eq(undefined);
-      expect(w.logged.join('\n')).to.contain('could not be kept in the session');
+      expect(w.logged.join('\n')).to.contain('keeping the client address and browser');
     });
 
     it('a throwing hook fails the login and no session is issued', async () => {
@@ -416,7 +417,7 @@ describe('authn-oidc login', () => {
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       w.hook.fail = true;
       const { done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
-      expect(done.status).to.eq(401);
+      expect(done.statusCode).to.eq(401);
       expect(done.cookies.some((c) => c.Name === SESSION_COOKIE)).to.eq(false);
       expect(await w.sessions.storage.storedKeys()).to.deep.eq([]);
     });
@@ -424,8 +425,8 @@ describe('authn-oidc login', () => {
     it('a browser navigation fails to the failure page with no reason', async () => {
       const w = await world();
       const { done } = await w.roundTrip({ claims: { sub: 'nobody' } }, { navigation: true });
-      expect(done).to.deep.include({ status: 303, location: '/login' });
-      expect(done).to.not.have.property('body');
+      expect([done.statusCode, locationOf(done)]).to.deep.eq([303, '/login']);
+      expect(done.data).to.eq(null);
     });
 
     it('fails alike for an unknown provider, a missing and a malformed flow cookie and a tampered token', async () => {
@@ -441,7 +442,7 @@ describe('authn-oidc login', () => {
         (await w.roundTrip({ claims: { sub: 'kc-1' }, tamper: 'alg-none' })).done,
       ];
       for (const a of answers) {
-        expect(a).to.deep.include({ status: 401, body: AUTHN_FAILURE_BODY });
+        expect([a.statusCode, a.data]).to.deep.eq([401, AUTHN_FAILURE_BODY]);
       }
     });
 
@@ -450,9 +451,9 @@ describe('authn-oidc login', () => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const { query, flow, done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
-      expect(done.status).to.eq(303);
+      expect(done.statusCode).to.eq(303);
       const again = await w.login.callback('corp', query, w.request({ [flowCookieName(ENV)]: flow }));
-      expect(again.status).to.eq(401);
+      expect(again.statusCode).to.eq(401);
     });
   });
 });

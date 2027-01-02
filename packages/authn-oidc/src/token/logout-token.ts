@@ -4,10 +4,11 @@ import { isFiniteNumber } from '@spinajs/util';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import type { AuthnContext, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Hooks } from '@spinajs/hooks';
+import { HTTP_STATUS_CODE, Json, NO_STORE } from '@spinajs/http';
+import type { Response } from '@spinajs/http';
 
 import type { OidcSigningAlgorithm } from '../contracts.js';
 import type { OidcJwks } from '../jwks.js';
-import type { OidcAnswer } from '../login.js';
 import type { OidcStateStore } from '../provider.js';
 import type { OidcStrategy } from '../strategy.js';
 import { MAX_SUBJECT_LENGTH } from '../claims.js';
@@ -137,9 +138,9 @@ export interface OidcBackchannelLogoutDeps {
   readonly hooks?: Hooks;
 }
 
-const NO_STORE = Object.freeze({ 'cache-control': 'no-store' });
-const DONE: OidcAnswer = Object.freeze({ status: 200, cookies: [], headers: NO_STORE });
-export const OIDC_LOGOUT_INVALID: OidcAnswer = Object.freeze({ status: 400, cookies: [], headers: NO_STORE, body: Object.freeze({ error: 'invalid_request' }) });
+// Json, not Ok and BadRequestResponse: section 2.8 fixes the body, whatever the provider's Accept header says.
+const logoutDone = (): Response => new Json(undefined, { Headers: [NO_STORE] });
+export const logoutInvalid = (): Response => new Json({ error: 'invalid_request' }, { StatusCode: HTTP_STATUS_CODE.BAD_REQUEST, Headers: [NO_STORE] });
 
 /** NonceStore keys are at most 160 chars: the jti goes in hashed, with the issuer that minted it. */
 const jtiKey = (provider: string, iss: string, jti: string): string => `oidc-logout:${createHash('sha256').update(`${provider}\0${iss}\0${jti}`).digest('hex')}`;
@@ -156,30 +157,30 @@ export class OidcBackchannelLogout {
    * `form` is the parsed application/x-www-form-urlencoded body; 200 on success, 400 `{ error: 'invalid_request' }`
    * otherwise (section 2.8). `ctx` is the context the `authn.logout.backchannel` hooks see.
    */
-  public async receive(provider: string, form: unknown, now: Date, ctx: AuthnContext = { now, purpose: 'request' }): Promise<OidcAnswer> {
+  public async receive(provider: string, form: unknown, now: Date, ctx: AuthnContext = { now, purpose: 'request' }): Promise<Response> {
     const strategy = typeof provider === 'string' ? this.d.strategies.get(provider) : undefined;
     const token = isPlainObject(form) ? form.logout_token : undefined;
     const rules = strategy ? this.rulesOf(strategy, now) : null;
-    if (!strategy || rules === null || typeof token !== 'string') return OIDC_LOGOUT_INVALID;
+    if (!strategy || rules === null || typeof token !== 'string') return logoutInvalid();
 
     let claims: LogoutTokenClaims;
     try {
       claims = await validateLogoutToken(token, strategy.provider.jwks!, rules);
     } catch (err) {
       this.warn(provider, 'refused', err);
-      return OIDC_LOGOUT_INVALID;
+      return logoutInvalid();
     }
     try {
       if (!(await this.d.nonces.claim(jtiKey(strategy.name, claims.iss, claims.jti), claims.expiresAt, now))) {
         this.warn(provider, 'refused', new Error('jti replayed'));
-        return OIDC_LOGOUT_INVALID;
+        return logoutInvalid();
       }
       await this.revokeHooked(strategy.name, claims, ctx);
     } catch (err) {
       this.warn(provider, 'failed', err);
-      return OIDC_LOGOUT_INVALID;
+      return logoutInvalid();
     }
-    return DONE;
+    return logoutDone();
   }
 
   /** Null for a provider without an issuer and its JWKS (plain OAuth2): it cannot sign a logout token. */

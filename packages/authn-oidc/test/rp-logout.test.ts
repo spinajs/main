@@ -142,7 +142,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
     it('stores no ID token when the login failed', async () => {
       const w = await worldWith(END, { provider: { logout: { storeIdToken: true } } });
       const { done } = await w.roundTrip({ claims: CLAIMS, tamper: 'wrong-nonce' });
-      expect(done.status).to.eq(401);
+      expect(done.statusCode).to.eq(401);
       expect(done.cookies.find((c) => c.Name === SESSION_COOKIE)).to.eq(undefined);
     });
 

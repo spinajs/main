@@ -4,17 +4,20 @@ import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { escapeHtml } from '@spinajs/util';
 import { AccountLinkService } from '@spinajs/authn';
-import { AUTHN_FAILURE_BODY, AuthnService, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthenticationResult, AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
-import { stampClient } from '@spinajs/authn-http';
+import { AuthnService, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
+import { authnFailureResponse, stampClient } from '@spinajs/authn-http';
 import { sessionCookie } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import '@spinajs/authn-session/register-schema';
+import { BadRequestResponse, BufferResponse, Conflict, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, NoContent, NotFound, Redirect } from '@spinajs/http';
+import type { ICookie, IResponseOptions, Response } from '@spinajs/http';
 
 import { OIDC_ROUTE_PREFIX } from './dto.js';
 import type { OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery } from './dto.js';
+import { failureResponse } from './failure.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
-import type { FlowCookie, OidcFlow, OidcFlowMode } from './flow/cookie.js';
+import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 import type { OidcTokenCapture } from './provider.js';
 import { OidcProviders } from './providers.js';
@@ -39,37 +42,27 @@ export interface OidcRequest {
   readonly fetchSite?: string;
 }
 
-/** Framework-free HTTP answer the controller maps to a response. */
-export interface OidcAnswer {
-  readonly status: number;
-  readonly location?: string;
-  readonly cookies: readonly FlowCookie[];
-  /** JSON body. */
-  readonly body?: unknown;
-  /** An HTML page instead (status 200), sent with Cache-Control: no-store. */
-  readonly html?: string;
-  /** Lower-case names, e.g. retry-after of a throttled login (A02). */
-  readonly headers?: Readonly<Record<string, string>>;
-}
+const answering = (cookies: ICookie[] = []): IResponseOptions => ({ Headers: [NO_STORE], Coockies: cookies });
 
 /**
  * A page that moves the browser on to an app path. The callback arrives by a cross-site navigation, and browsers keep
  * a whole redirect chain cross-site, so a SameSite=Strict session cookie set or needed there would not travel on a 303;
  * a navigation started by this same-site page carries it.
  */
-function refreshPage(target: string): string {
+function refreshPage(target: string, cookies: ICookie[] = []): Response {
   const t = escapeHtml(target);
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${t}"><title>Signing in</title></head><body><a href="${t}">Continue</a></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${t}"><title>Signing in</title></head><body><a href="${t}">Continue</a></body></html>`;
+  return new BufferResponse(Buffer.from(html), 'text/html; charset=utf-8', answering(cookies));
 }
 
-/** An answer without a body that says nothing about why: the link routes' refusals. */
-const NOT_FOUND: OidcAnswer = Object.freeze({ status: 404, cookies: Object.freeze([]) });
-const REFUSED_BODY = Object.freeze({ error: Object.freeze({ code: 'E_LINK_REFUSED' }) });
+/** Says nothing about why: an unknown provider or no such link. */
+const notFound = (): Response => new NotFound(null, answering());
+const refusedLink = (): Response => new ForbiddenResponse({ error: { code: 'E_LINK_REFUSED' } }, answering());
 /** No redirect URI without an origin: the client's Host (or its trusted proxy's X-Forwarded-Host) is malformed. */
-const BAD_ORIGIN: OidcAnswer = Object.freeze({ status: 400, cookies: Object.freeze([]), body: Object.freeze({ error: Object.freeze({ code: 'E_OIDC_ORIGIN' }) }) });
+const badOrigin = (): Response => new BadRequestResponse({ error: { code: 'E_OIDC_ORIGIN' } }, answering());
 
 /**
- * The login routes without the HTTP layer: `GET /auth/oidc/:provider` starts a flow, `/callback` completes it through
+ * The routes of an OIDC login: `GET /auth/oidc/:provider` starts a flow, `/callback` completes it through
  * AuthnService, which runs the `authn.login.identified` hooks before it issues the session. Every failure is one answer.
  */
 @PerChildInstance()
@@ -95,12 +88,12 @@ export class OidcLogin {
   @Autoinject(AccountLinkService)
   protected Linker: AccountLinkService;
 
-  public async begin(provider: string, query: OidcBeginQuery, req: OidcRequest): Promise<OidcAnswer> {
+  public async begin(provider: string, query: OidcBeginQuery, req: OidcRequest): Promise<Response> {
     const strategy = this.Providers.strategies().get(provider);
     return strategy ? this.start('login', strategy, req, query.returnTo) : this.failure(req);
   }
 
-  public async callback(provider: string, query: OidcCallbackQueryDto, req: OidcRequest): Promise<OidcAnswer> {
+  public async callback(provider: string, query: OidcCallbackQueryDto, req: OidcRequest): Promise<Response> {
     const strategy = this.Providers.strategies().get(provider);
     const cookie = req.cookies[flowCookieName(this.Providers.env)];
     if (!strategy || typeof cookie !== 'string') return this.failure(req);
@@ -113,13 +106,8 @@ export class OidcLogin {
     if (flow?.m === 'link') return this.linkCallback(strategy, flow, credentials, query, req);
     if (flow?.m === 'reauth') return this.reauthCallback(strategy, flow, credentials, capture, query, req);
 
-    let result: AuthenticationResult;
-    try {
-      result = await this.Service.authenticate(credentials, { ...req.ctx, purpose: 'login' });
-    } catch (err) {
-      this.Log.error({ provider, errorName: errorClassOf(err) }, 'authn-oidc: the login with provider ${provider} failed unexpectedly: ${errorName}');
-      return this.failure(req);
-    }
+    const result = await this.attempt('the login', strategy, () => this.Service.authenticate(credentials, { ...req.ctx, purpose: 'login' }), 'error');
+    if (!result) return this.failure(req);
     if (result.status === 'failure') return this.failure(req, result.retryAfterSeconds);
 
     const handle = result.status === 'success' ? result.session : result.pending;
@@ -127,28 +115,25 @@ export class OidcLogin {
       // An interactive strategy always gets a session from the core; without one the browser could not stay logged in.
       return this.failure(req);
     }
-    await this.keepIdToken(handle, capture);
-    await this.keepClient(handle, req.ctx);
+    await this.keepIdToken(strategy, handle, capture);
+    // The login has succeeded either way: without them only the list of sessions shows less.
+    await this.attempt('keeping the client address and browser', strategy, () => stampClient(this.Sessions, handle, req.ctx));
     return this.moveOn(req, flow?.r ?? this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(handle)]);
   }
 
-  /** The login has succeeded either way: a session that cannot keep the token only loses the id_token_hint of its logout. */
-  protected async keepIdToken(handle: SessionHandle, capture: OidcTokenCapture): Promise<void> {
-    if (capture.idToken === undefined) return;
+  /** What `run` answers; undefined when it throws, which is logged by the class of the error only. */
+  protected async attempt<T>(step: string, strategy: OidcStrategy, run: () => Promise<T>, level: 'warn' | 'error' = 'warn'): Promise<T | undefined> {
     try {
-      await this.Sessions.set(handle, OIDC_ID_TOKEN_KEY.name, capture.idToken);
+      return await run();
     } catch (err) {
-      this.Log.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the ID token could not be kept in the session: ${errorName}');
+      this.Log[level]({ step, strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: ${step} failed for ${strategy}: ${errorName}');
+      return undefined;
     }
   }
 
-  /** The login has succeeded either way: without them only the list of sessions shows less. */
-  protected async keepClient(handle: SessionHandle, ctx: AuthnContext): Promise<void> {
-    try {
-      await stampClient(this.Sessions, handle, ctx);
-    } catch (err) {
-      this.Log.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the client address and browser could not be kept in the session: ${errorName}');
-    }
+  /** The login has succeeded either way: a session that cannot keep the token only loses the id_token_hint of its logout. */
+  protected async keepIdToken(strategy: OidcStrategy, handle: SessionHandle, { idToken }: OidcTokenCapture): Promise<void> {
+    if (idToken !== undefined) await this.attempt('keeping the ID token', strategy, () => this.Sessions.set(handle, OIDC_ID_TOKEN_KEY.name, idToken));
   }
 
   /**
@@ -156,7 +141,7 @@ export class OidcLogin {
    * max_age=0). The callback checks auth_time, proves the session's own identity through AuthnService.reauthenticate and
    * moves the session to a new id with a fresh authenticatedAt; a failure leaves the session as it was.
    */
-  public async beginReauth(provider: string, query: OidcBeginQuery, req: OidcRequest): Promise<OidcAnswer> {
+  public async beginReauth(provider: string, query: OidcBeginQuery, req: OidcRequest): Promise<Response> {
     const strategy = this.Providers.strategies().get(provider);
     const session = req.session;
     if (!strategy || !session || session.state !== 'active') return this.failure(req);
@@ -164,22 +149,16 @@ export class OidcLogin {
   }
 
   /** A reauth flow's callback: the session that started it must come back; a failure leaves it as it was. */
-  protected async reauthCallback(strategy: OidcStrategy, flow: OidcFlow, credentials: Credentials, capture: OidcTokenCapture, query: OidcCallbackQueryDto, req: OidcRequest): Promise<OidcAnswer> {
+  protected async reauthCallback(strategy: OidcStrategy, flow: OidcFlow, credentials: Credentials, capture: OidcTokenCapture, query: OidcCallbackQueryDto, req: OidcRequest): Promise<Response> {
     const hop = this.sessionHop(strategy, flow, query, req);
     if (hop) return hop;
     const session = req.session;
     if (!session || session.state !== 'active' || flow.h !== sessionBindingOf(session.id)) return this.failure(req);
     const ctx: AuthnContext = { ...req.ctx, purpose: 'reauth', session };
-    let next: SessionHandle;
-    try {
-      if (!(await this.Service.reauthenticate(session, credentials, ctx))) return this.failure(req);
-      next = await this.Sessions.reissue(session, { authenticatedAt: ctx.now });
-    } catch (err) {
-      this.Log.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');
-      return this.failure(req);
-    }
+    const next = await this.attempt('the re-authentication', strategy, async () => ((await this.Service.reauthenticate(session, credentials, ctx)) ? this.Sessions.reissue(session, { authenticatedAt: ctx.now }) : null));
+    if (!next) return this.failure(req);
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
-    await this.keepIdToken(next, capture);
+    await this.keepIdToken(strategy, next, capture);
     return this.moveOn(req, flow.r ?? this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(next)]);
   }
 
@@ -188,9 +167,9 @@ export class OidcLogin {
    * origin check guards it; a cross-site start would let another site link its own account to this session's
    * identity (account-linking CSRF), whatever SameSite the session cookie has.
    */
-  public async beginLink(provider: string, req: OidcRequest): Promise<OidcAnswer> {
+  public async beginLink(provider: string, req: OidcRequest): Promise<Response> {
     const strategy = this.Providers.strategies().get(provider);
-    if (!strategy) return NOT_FOUND;
+    if (!strategy) return notFound();
     const session = req.session;
     if (!session || session.state !== 'active') return this.failure(req);
     if (req.fetchSite !== undefined && req.fetchSite !== 'same-origin' && req.fetchSite !== 'none') return this.failure(req);
@@ -198,18 +177,13 @@ export class OidcLogin {
   }
 
   /** Starts a flow; a link or reauth flow is bound to `session`. */
-  protected async start(mode: OidcFlowMode, strategy: OidcStrategy, req: OidcRequest, returnTo?: string, session?: SessionHandle): Promise<OidcAnswer> {
+  protected async start(mode: OidcFlowMode, strategy: OidcStrategy, req: OidcRequest, returnTo?: string, session?: SessionHandle): Promise<Response> {
     const provider = strategy.provider.name;
     const redirectUri = strategy.provider.options.redirectUri ?? (req.origin === undefined ? undefined : `${req.origin}${this.callbackPath(provider)}`);
-    if (redirectUri === undefined) return BAD_ORIGIN;
+    if (redirectUri === undefined) return badOrigin();
     if (strategy.provider.options.redirectUri === null) this.warnFlowCookieHost(provider, req);
-    try {
-      const { flow, location } = await strategy.provider.begin({ redirectUri, returnTo, mode, sessionHash: session && sessionBindingOf(session.id), now: req.ctx.now });
-      return { status: 302, location, cookies: [flowCookie(flow, this.Providers.env)] };
-    } catch (err) {
-      this.Log.warn({ provider, mode, errorName: errorClassOf(err) }, 'authn-oidc: could not start a ${mode} with provider ${provider}: ${errorName}');
-      return this.failure(req);
-    }
+    const begun = await this.attempt(`starting a ${mode}`, strategy, () => strategy.provider.begin({ redirectUri, returnTo, mode, sessionHash: session && sessionBindingOf(session.id), now: req.ctx.now }));
+    return begun ? new Redirect(begun.location, HTTP_STATUS_CODE.FOUND, answering([flowCookie(begun.flow, this.Providers.env)])) : this.failure(req);
   }
 
   /**
@@ -232,25 +206,22 @@ export class OidcLogin {
     return `/${OIDC_ROUTE_PREFIX}/${encodeURIComponent(provider)}/callback`;
   }
 
-  protected sessionCookieOf(handle: SessionHandle): FlowCookie {
+  protected sessionCookieOf(handle: SessionHandle): ICookie {
     return sessionCookie(handle.id, this.SessionCookie, undefined, this.Providers.env);
   }
 
   /** A link flow's callback: the same session must come back, then the link service decides, which asks for fresh auth. */
-  protected async linkCallback(strategy: OidcStrategy, flow: OidcFlow, credentials: Credentials, query: OidcCallbackQueryDto, req: OidcRequest): Promise<OidcAnswer> {
+  protected async linkCallback(strategy: OidcStrategy, flow: OidcFlow, credentials: Credentials, query: OidcCallbackQueryDto, req: OidcRequest): Promise<Response> {
     const hop = this.sessionHop(strategy, flow, query, req);
     if (hop) return hop;
     const session = req.session;
     if (!session || session.state !== 'active') return this.failure(req);
     const ctx: AuthnContext = { ...req.ctx, purpose: 'link', session };
-    try {
+    const linked = await this.attempt('linking', strategy, async () => {
       const external = await strategy.verifyLink(credentials, sessionBindingOf(session.id), ctx);
-      const linked = await this.Linker.link(session, external, ctx);
-      if (!linked.ok) return this.failure(req);
-    } catch (err) {
-      this.Log.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: linking with ${strategy} failed: ${errorName}');
-      return this.failure(req);
-    }
+      return this.Linker.link(session, external, ctx);
+    });
+    if (!linked?.ok) return this.failure(req);
     return this.moveOn(req, this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env)]);
   }
 
@@ -258,53 +229,44 @@ export class OidcLogin {
    * The Strict session cookie does not come with the cross-site arrival of a callback that needs the session; one
    * same-site hop brings it, before anything is consumed. Null when no hop is due.
    */
-  protected sessionHop(strategy: OidcStrategy, flow: OidcFlow, query: OidcCallbackQueryDto, req: OidcRequest): OidcAnswer | null {
+  protected sessionHop(strategy: OidcStrategy, flow: OidcFlow, query: OidcCallbackQueryDto, req: OidcRequest): Response | null {
     const { code, state, iss, error, bounce } = query;
     if (req.session || !req.navigation || bounce !== undefined || state !== flowSecrets(flow).state) return null;
     const again = new URLSearchParams();
     for (const [k, v] of Object.entries({ code, state, iss, error, bounce: '1' })) {
       if (v !== undefined) again.set(k, v);
     }
-    return { status: 200, cookies: [], html: refreshPage(`${this.callbackPath(strategy.provider.name)}?${again.toString()}`) };
+    return refreshPage(`${this.callbackPath(strategy.provider.name)}?${again.toString()}`);
   }
 
   /** Success: a browser gets the same-site refresh page, any other client a 303. */
-  protected moveOn(req: OidcRequest, target: string, cookies: readonly FlowCookie[]): OidcAnswer {
-    return req.navigation ? { status: 200, cookies, html: refreshPage(target) } : { status: 303, location: target, cookies };
+  protected moveOn(req: OidcRequest, target: string, cookies: ICookie[]): Response {
+    return req.navigation ? refreshPage(target, cookies) : new Redirect(target, HTTP_STATUS_CODE.SEE_OTHER, answering(cookies));
   }
 
   /** `DELETE /auth/oidc/:provider/link`: removes the current identity's link of this provider unless it is the last credential. */
-  public async unlink(provider: string, query: OidcUnlinkQuery, req: OidcRequest): Promise<OidcAnswer> {
+  public async unlink(provider: string, query: OidcUnlinkQuery, req: OidcRequest): Promise<Response> {
     const strategy = this.Providers.strategies().get(provider);
-    if (!strategy) return NOT_FOUND;
+    if (!strategy) return notFound();
     const session = req.session;
     const restored = session && session.state === 'active' ? await this.Sessions.restore(session.id) : null;
-    if (!session || !restored) return { status: 401, cookies: [], body: AUTHN_FAILURE_BODY };
-    try {
+    if (!session || !restored) return authnFailureResponse();
+    const answer = await this.attempt('unlinking', strategy, async () => {
       const { subject } = query;
       const mine = (await this.Links.list(restored.identity)).filter((l) => l.provider === strategy.name && (subject === undefined || l.subject === subject));
-      if (mine.length === 0) return NOT_FOUND;
+      if (mine.length === 0) return notFound();
       // Several subjects of one provider: the caller names the one to remove.
-      if (mine.length > 1) return { status: 409, cookies: [], body: REFUSED_BODY };
+      if (mine.length > 1) return new Conflict({ error: { code: 'E_LINK_REFUSED' } }, answering());
       const out = await this.Linker.unlink(session, mine[0].id, { ...req.ctx, purpose: 'link', session });
-      return out.ok ? { status: 204, cookies: [] } : { status: 403, cookies: [], body: REFUSED_BODY };
-    } catch (err) {
-      this.Log.error({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: unlinking ${strategy} failed: ${errorName}');
-      return { status: 403, cookies: [], body: REFUSED_BODY };
-    }
+      return out.ok ? new NoContent(null, answering()) : refusedLink();
+    }, 'error');
+    return answer ?? refusedLink();
   }
 
   /** One answer for every failure; a browser goes to the failure page with no reason in the URL. */
-  public failure(req: Pick<OidcRequest, 'navigation'>, retryAfterSeconds?: number): OidcAnswer {
-    return oidcFailure(req.navigation, this.Providers.options.redirects.failure, this.Providers.env, retryAfterSeconds);
+  public failure(req: Pick<OidcRequest, 'navigation'>, retryAfterSeconds?: number): Response {
+    return failureResponse(req.navigation, this.Providers.options.redirects.failure, this.Providers.env, retryAfterSeconds);
   }
-}
-
-/** The one failure answer of the OIDC routes (D3): 303 to `failurePath` for a navigation, else the 401 login failure body. */
-export function oidcFailure(navigation: boolean, failurePath: string, env: string | undefined, retryAfterSeconds?: number): OidcAnswer {
-  const cookies = [clearFlowCookie(env)];
-  const headers = retryAfterSeconds !== undefined ? { headers: { 'retry-after': String(retryAfterSeconds) } } : {};
-  return navigation ? { status: 303, location: failurePath, cookies, ...headers } : { status: 401, cookies, body: AUTHN_FAILURE_BODY, ...headers };
 }
 
 /** A browser navigation (Sec-Fetch-Mode: navigate, or Accept lists text/html): its failures redirect instead of answering 401. */

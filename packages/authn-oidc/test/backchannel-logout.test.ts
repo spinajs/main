@@ -16,10 +16,11 @@ import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcController } from '../src/controllers/OidcController.js';
-import type { OidcAnswer } from '../src/login.js';
 import { BACKCHANNEL_LOGOUT_EVENT, OidcBackchannelLogout } from '../src/token/logout-token.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
+import { headerOf } from './support/responses.js';
+import type { Response } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -151,7 +152,7 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     for (const c of opened) await c.dispose();
   });
 
-  const receive = async (token: unknown, provider = 'corp'): Promise<OidcAnswer> => w.receiver.receive(provider, { logout_token: token }, new Date());
+  const receive = async (token: unknown, provider = 'corp'): Promise<Response> => w.receiver.receive(provider, { logout_token: token }, new Date());
 
   it('maps the ID token sid onto the external subject', () => {
     const mapping = { subject: 'sub', email: null, emailVerified: null, name: null, groups: null } as const;
@@ -171,9 +172,9 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     const a3 = await w.login('kc-alice', 'idp-2');
     const b1 = await w.login('kc-bob', 'idp-3');
     const answer = await receive(await logoutToken(w.idp, { sid: 'idp-1', sub: 'kc-alice' }));
-    expect(answer.status).to.eq(200);
-    expect(answer.headers?.['cache-control']).to.eq('no-store');
-    expect(answer.body).to.eq(undefined);
+    expect(answer.statusCode).to.eq(200);
+    expect(headerOf(answer, 'Cache-Control')).to.eq('no-store');
+    expect(answer.data).to.eq(undefined);
     expect(await alive(w, a1)).to.eq(false);
     expect(await alive(w, a2)).to.eq(false);
     expect(await alive(w, a3), 'another sid of the same identity').to.eq(true);
@@ -186,7 +187,7 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     const a3 = await w.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
     const b1 = await w.login('kc-bob', 'idp-3');
     const answer = await receive(await logoutToken(w.idp, { sub: 'kc-alice' }));
-    expect(answer.status).to.eq(200);
+    expect(answer.statusCode).to.eq(200);
     for (const h of [a1, a2, a3]) expect(await alive(w, h)).to.eq(false);
     expect(await alive(w, b1)).to.eq(true);
   });
@@ -194,7 +195,7 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
   it('a sub that is linked to no identity answers 200 and revokes nothing', async () => {
     const a1 = await w.login('kc-alice', 'idp-1');
     const answer = await receive(await logoutToken(w.idp, { sub: 'kc-nobody' }));
-    expect(answer.status).to.eq(200);
+    expect(answer.statusCode).to.eq(200);
     expect(await alive(w, a1)).to.eq(true);
   });
 
@@ -202,8 +203,8 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     const a1 = await w.login('kc-alice', 'idp-1');
     const b1 = await w.login('kc-bob', 'idp-3');
     const answer = await receive(await logoutToken(w.idp, { sid: 'idp-unknown' }));
-    expect(answer.status).to.eq(200);
-    expect(answer.headers?.['cache-control']).to.eq('no-store');
+    expect(answer.statusCode).to.eq(200);
+    expect(headerOf(answer, 'Cache-Control')).to.eq('no-store');
     expect(await alive(w, a1)).to.eq(true);
     expect(await alive(w, b1)).to.eq(true);
   });
@@ -231,37 +232,36 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     it(`refuses a logout token with ${label}: 400 invalid_request, nothing revoked`, async () => {
       const a1 = await w.login('kc-alice', 'idp-1');
       const answer = await receive(await token(w.idp));
-      expect(answer.status).to.eq(400);
-      expect(answer.body).to.deep.eq(INVALID);
+      expect(answer.statusCode).to.eq(400);
+      expect(answer.data).to.deep.eq(INVALID);
       expect(await alive(w, a1)).to.eq(true);
     });
   }
 
   it('a replayed jti answers 400 the second time', async () => {
     const token = await logoutToken(w.idp, { sid: 'idp-1' });
-    expect((await receive(token)).status).to.eq(200);
+    expect((await receive(token)).statusCode).to.eq(200);
     const a1 = await w.login('kc-alice', 'idp-1');
     const again = await receive(token);
-    expect(again.status).to.eq(400);
-    expect(again.body).to.deep.eq(INVALID);
+    expect(again.statusCode).to.eq(400);
+    expect(again.data).to.deep.eq(INVALID);
     expect(await alive(w, a1), 'the replay revokes nothing').to.eq(true);
   });
 
   it('refuses a missing or non-string logout_token, an unknown provider and a body that is no form', async () => {
-    expect((await w.receiver.receive('corp', {}, new Date())).status).to.eq(400);
-    expect((await w.receiver.receive('corp', undefined, new Date())).status).to.eq(400);
-    expect((await receive(['a', 'b'])).status).to.eq(400);
-    expect((await receive(await logoutToken(w.idp, { sid: 'idp-1' }), 'nope')).body).to.deep.eq(INVALID);
+    expect((await w.receiver.receive('corp', {}, new Date())).statusCode).to.eq(400);
+    expect((await w.receiver.receive('corp', undefined, new Date())).statusCode).to.eq(400);
+    expect((await receive(['a', 'b'])).statusCode).to.eq(400);
+    expect((await receive(await logoutToken(w.idp, { sid: 'idp-1' }), 'nope')).data).to.deep.eq(INVALID);
   });
 
   describe('POST /auth/oidc/:provider/backchannel-logout', () => {
-    const answerOf = (r: unknown): OidcAnswer => (r as { answer: OidcAnswer }).answer;
     const IDP = { ip: '198.51.100.7' };
 
     it('reads logout_token from the form body and revokes the sid', async () => {
       const a1 = await w.login('kc-alice', 'idp-1');
       const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
-      expect(answerOf(res).status).to.eq(200);
+      expect(res.statusCode).to.eq(200);
       expect(await alive(w, a1)).to.eq(false);
     });
   });

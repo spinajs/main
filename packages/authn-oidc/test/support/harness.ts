@@ -4,16 +4,16 @@ import type { Credentials, ExternalSubject, Principal } from '@spinajs/authn/con
 import { FakeStrategy, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
+import type { ICookie, Response } from '@spinajs/http';
 
 import { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProviders } from '../../src/providers.js';
 import { OidcLogin } from '../../src/login.js';
-import type { OidcAnswer } from '../../src/login.js';
 import { encodeFlow } from '../../src/flow/cookie.js';
-import type { FlowCookie } from '../../src/flow/cookie.js';
 import { oidcApp, provide } from './oidc-app.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
+import { locationOf } from './responses.js';
 
 export const KIT_PROVIDER = 'kit';
 export const KIT_STRATEGY = 'oidc:kit';
@@ -28,8 +28,8 @@ function leafKeys(o: unknown, prefix = ''): string[] {
   return Object.entries(o).flatMap(([k, v]) => leafKeys(v, prefix ? `${prefix}.${k}` : k));
 }
 
-function cookieLine(c: FlowCookie): string {
-  const o = c.Options as { maxAge?: number; httpOnly?: boolean; secure?: boolean; sameSite?: string; path?: string };
+function cookieLine(c: ICookie): string {
+  const o = c.Options;
   return [`${c.Name}=${c.Value}`, `Path=${o.path ?? '/'}`, ...(o.maxAge !== undefined ? [`Max-Age=${Math.floor(o.maxAge / 1000)}`] : []), ...(o.httpOnly ? ['HttpOnly'] : []), ...(o.secure ? ['Secure'] : []), ...(o.sameSite ? [`SameSite=${o.sameSite}`] : [])].join('; ');
 }
 
@@ -81,12 +81,16 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
   const login = await app.resolve(OidcLogin);
 
   let hits = 0;
-  const answer = (a: OidcAnswer): HttpResponse => ({
-    status: a.status,
-    headers: { ...(a.location ? { location: a.location } : {}), ...(a.body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    setCookie: a.cookies.map(cookieLine),
-    body: a.body,
-  });
+  const answer = (r: Response): HttpResponse => {
+    const location = locationOf(r);
+    const body = r.data ?? undefined;
+    return {
+      status: r.statusCode,
+      headers: { ...(location ? { location } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      setCookie: r.cookies.map(cookieLine),
+      body,
+    };
+  };
   const json = (status: number, body: unknown, setCookie: string[] = []): HttpResponse => ({ status, headers: { 'content-type': 'application/json' }, setCookie, body });
 
   async function principalOf(raw: string | undefined): Promise<ProbeBody['principal']> {
