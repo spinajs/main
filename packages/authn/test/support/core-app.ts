@@ -4,7 +4,7 @@ import { ALICE, FakeStrategy, IP_A, fakeSeedPort, pw } from '@spinajs/authn-test
 import type { ConfigOverrides, KitUser } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnThrottle, Credentials, IdentityRef, IdentityStatus, SessionHandle, ThrottleFlow } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnThrottle, Credentials, IdentityRef, IdentityStatus, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
 import { buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
@@ -33,11 +33,16 @@ export function useCoreApp(): (opts?: CoreOptions, config?: ConfigOverrides) => 
   };
 }
 
+/** A strategy for bearer credentials, per request and without throttle keys unless `opts` says otherwise. */
+export const strategy = (name: string, opts: { kinds?: string[]; interactive?: boolean; keys?: (c: Credentials, x: AuthnContext) => ThrottleKey[]; verify: (c: Credentials) => StrategyOutcome | Promise<StrategyOutcome> }): FakeStrategy =>
+  new FakeStrategy({ kinds: ['bearer'], interactive: false, keys: () => [], ...opts, name });
+
 /** Lists the strategies in `authn.strategies` under their names, in this order. */
 export const listed = (...strategies: readonly FakeStrategy[]): StrategySpec[] => strategies.map((instance) => ({ name: instance.name, service: `Svc_${instance.name.replace(/\W/g, '_')}`, instance, listed: true }));
 
 export const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: IP_A, purpose: 'login', ...over });
 export const bearer = (token: string): Credentials => ({ kind: 'bearer', token });
+export const tokenOf = (c: Credentials): string => (c as { token?: string }).token ?? '';
 
 export const seed = (p: CoreParts, u: KitUser = ALICE, status?: Partial<Omit<IdentityStatus, 'exists'>>): Promise<IdentityRef> => fakeSeedPort(p.identities, p.passwords).user({ login: u.login, email: u.login, password: u.password, status });
 
