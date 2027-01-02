@@ -2,8 +2,8 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -120,4 +120,25 @@ describe('LocalPasswordService in a process that cannot end sessions or tokens',
       expect(await x.passwords.get(x.id)).to.not.equal(STORED);
     });
   }
+
+  it('a child container with its own session and token services ends what they hold, not what the parent holds', async () => {
+    const x = await boot({ tokens: true });
+    const parentSessions = (await x.app.resolve(SessionIssuer)) as MemorySessionIssuer;
+    const parentTokens = (await x.app.resolve(TokenService)) as RecordingTokenService;
+    const facts: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() };
+    const kept = await parentSessions.issue(x.id, facts);
+
+    const child = x.app.container.child();
+    const sessions = new MemorySessionIssuer();
+    const tokens = new RecordingTokenService();
+    child.register(() => sessions).as(SessionIssuer);
+    child.register(() => tokens).as(TokenService);
+    child.register(LocalPasswordService).as(PasswordService);
+    const ended = await sessions.issue(x.id, facts);
+
+    expect(await (await child.resolve(PasswordService)).set(x.id, NEW, ctx())).to.deep.equal({ status: 'set' });
+    expect(await sessions.restore(ended.id)).to.equal(null);
+    expect(await parentSessions.restore(kept.id)).to.not.equal(null);
+    expect([tokens.calls.length, parentTokens.calls.length]).to.deep.equal([1, 0]);
+  });
 });

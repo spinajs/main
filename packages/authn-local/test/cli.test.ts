@@ -15,6 +15,7 @@ import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '.
 import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
+import { CredentialRevocation } from '../src/revocation.js';
 import { LocalPasswordService } from '../src/service.js';
 import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
@@ -110,6 +111,7 @@ describe('authn-local cli commands', function () {
     DI.uncache(LocalPasswordPolicy);
     DI.uncache(PasswordService);
     DI.uncache(LocalPasswordService);
+    DI.uncache(CredentialRevocation);
     DI.uncache(AuthnMailDelivery);
     DI.uncache(AuthnMailRequests);
     DI.uncache(AuthnMailDispatcher);

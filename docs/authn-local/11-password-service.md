@@ -6,7 +6,7 @@
 
 1. Importing `@spinajs/authn-local` registers `LocalPasswordService` with `@Injectable(PasswordService)`.
 2. Callers resolve `PasswordService`: authn-http's password routes, `@spinajs/users`' actions, the CLI and your code.
-3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SessionIssuer`, `SecretStore` and `TokenService` are optional and stay `undefined` when that container has no registration.
+3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SecretStore` is optional and stays `undefined` when that container has no registration.
 
 | Collaborator | Injected as | Used by | When missing |
 | --- | --- | --- | --- |
@@ -14,12 +14,11 @@
 | `PasswordCredentialStore` | `Passwords` | change, set, reset, expiry | The same |
 | `PasswordHasher` | `Hasher` | change, set, reset | Registered by this package |
 | `LocalPasswordPolicy` | `Policy` | change, set, reset, check, policy | Registered by this package |
-| `SessionIssuer` | `Sessions`, optional | change, set, reset, expiry | They throw `InvalidOperation` before a password is stored |
+| `CredentialRevocation` | `Revocation` | change, set, reset, expiry | Registered by this package, one per container; it takes the optional `SessionIssuer` and `TokenService`. What happens [without them](#sessions-and-tokens-that-cannot-be-ended) |
 | `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
 | `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
 | `AuthnMailDelivery` | `Delivery` | `inviteLink()` | Registered by this package; it takes the optional `PasswordMailer`. Without one: no mail, no secret, a warning; `inviteLink()` still answers its link |
 | `AuthnMailRequests` | `Mails` | every other mail | Registered by this package; it takes the optional [`AuthnMailDispatcher`](13-mail-delivery.md) |
-| `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke; with `@spinajs/authn-token` installed they [throw](#sessions-and-tokens-that-cannot-be-ended) |
 | `AuthnAudit` | `Audit` | every audited step | Never missing: a concrete class of `@spinajs/authn`, one per container; with no `AuthnEventListener` it logs a warning and publishes to nobody |
 | `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite and expiry | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
 
@@ -33,7 +32,7 @@
 
 ### Sessions and tokens that cannot be ended
 
-`set()`, `redeemReset()` and an admin `expire()` end the sessions and, under `authn.local.reset.revokeTokens`, the tokens of the identity. They check that the process can do so before they store a password, and otherwise throw `InvalidOperation` naming the missing import:
+`set()`, `redeemReset()` and an admin `expire()` end the sessions and, under `authn.local.reset.revokeTokens`, the tokens of the identity, through `CredentialRevocation.revoke()`. They check that the process can do so before they store a password, and otherwise throw `InvalidOperation` naming the missing import:
 
 - no `SessionIssuer` is registered: import `@spinajs/authn-session`;
 - `revokeTokens` is on, `@spinajs/authn-token` is installed (its configuration is loaded) and no `TokenService` is registered: import `@spinajs/authn-token`. An application that does not install it has no tokens and needs nothing.
@@ -54,6 +53,7 @@ An aged `expire()` checks only the sessions, as it keeps tokens. A CLI process i
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Password service | `PasswordService` (`@spinajs/authn`), singleton, `@Injectable(PasswordService)` on import | `LocalPasswordService` | your `PasswordService` | `DI.register(MyService).as(PasswordService)` after importing `@spinajs/authn-local` and `@spinajs/users`; the last registration wins. Subclass `LocalPasswordService` to keep the flows. The contract is a `Service`: extend it, and release what your service holds in `dispose()`. |
+| Ending sessions and tokens | `CredentialRevocation`, one per container | `CredentialRevocation` | | Subclass it and `DI.register(MyRevocation).as(CredentialRevocation)`. `assertRevocable()` runs before a password is stored, `revoke(id, ctx, actor?)` after it, `revokeSessions(id)` for an aged expiry. |
 
 Protected methods meant for a subclass:
 
@@ -64,10 +64,8 @@ Protected methods meant for a subclass:
 | `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
-| `assertRevocable()` | Runs before a password is stored; throws when the sessions or tokens [cannot be ended](#sessions-and-tokens-that-cannot-be-ended). |
-| `revokeTokensOf(id, ctx, actor?)` | Revokes tokens unless `revokeTokens` is `false`. |
 | `audit(ctx, body)` | Publishes through `Audit.publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
-| `sessions()`, `secrets()`, `tokens()` | The injected service. Each throws `InvalidOperation` and names what is missing; `tokens()` only while `@spinajs/authn-token` is installed. |
+| `secrets()` | The injected `SecretStore`; throws `InvalidOperation` without one. |
 
 A subclass reads the other collaborators from the injected properties in the table above.
 
@@ -166,7 +164,7 @@ Leave a registration out to test the service without it, for example without a `
 
 ## Important behaviour
 
-- **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
+- **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `SessionIssuer`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
 - **Secret store and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
 - **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it and for its mail, at most 10 seconds together. A command that requests a reset and exits without `DI.dispose()` calls `drain()` first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
