@@ -59,7 +59,15 @@ describe('DefaultAuthnService: the second factor of a login', function () {
 
   for (const [method, action, start] of [
     ['completeMfa', 'authn.mfa.verify', async (p: CoreApp) => (await pendingAlice(p)).pending],
-    ['stepUp', 'authn.session.stepUp', async (p: CoreApp) => (await aliceSession(p)).session],
+    [
+      'stepUp',
+      'authn.session.stepUp',
+      async (p: CoreApp) => {
+        const { a, session } = await aliceSession(p);
+        p.step.enrol(a);
+        return session;
+      },
+    ],
   ] as const) {
     it(`${method} refuses a step longer than 64 or a response longer than 65536 characters as malformed: counted, seen by no hook, verified by no step`, async () => {
       const recorder = new RecordingActionHook([action]);
