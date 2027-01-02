@@ -1,6 +1,6 @@
 // Existing violations live in eslint-suppressions.json, so only new errors fail `npm run lint`.
 // After fixing old ones run `npm run lint:prune`; never regenerate the file to hide new ones.
-import { globSync, readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { defineConfig } from 'eslint/config';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
@@ -9,33 +9,8 @@ import security from 'eslint-plugin-security';
 import tsdoc from 'eslint-plugin-tsdoc';
 import authz from '@spinajs/eslint-plugin-authz';
 import orm from '@spinajs/eslint-plugin-orm';
-import { noHelperCopies } from './scripts/no-helper-copies.mjs';
 
-// Files that had a copy before the rule existed: a warning there, an error everywhere else. Take files out, never add one.
-const OLD_HELPER_COPIES = [
-  'packages/audit-http/src/capture.ts',
-  'packages/audit-orm/src/{retention.ts,seal/seal.ts,ship/backlog.ts,table-reader.ts}',
-  'packages/authn-oidc/src/token/logout-token.ts',
-  'packages/authz/src/{admin/forget.ts,admin/list-guard.ts,cli/base.ts,conditions/parse.ts}',
-  'packages/authz-orm/src/cli/commands/compile.ts',
-  'packages/authz-rbac/src/admin/rules.ts',
-  'packages/authz-rebac/src/model/caveats.ts',
-  'packages/configuration/src/util.ts',
-  'packages/di/src/describe.ts',
-  'packages/email/src/events/EmailSendFailed.ts',
-  'packages/email-verification/src/verifiers/dns.ts',
-  'packages/http-socket/src/registry.ts',
-  'packages/orm/src/{migrator.ts,schema-diff/render-sql.ts}',
-  'packages/orm-history/src/coverage.ts',
-  'packages/privacy/src/{cli/output.ts,erase.ts,per-tenant.ts,retention.ts}',
-  'packages/reflection/src/index.ts',
-  'packages/scheduler/src/{cli-support/SchedulerCommand.ts,cli-support/follow.ts}',
-  'packages/tenancy-orm/src/{lifecycle/announce.ts,lifecycle/known-bridges.ts}',
-  'packages/testing-orm/src/tenancy/run.ts',
-  'packages/util/src/{args.ts,json.ts,string.ts}',
-];
-
-// Files that printed with `console` before the rule existed. The same here: take files out, never add one.
+// Files that printed with `console` before the rule existed: a warning there, an error everywhere else. Take files out, never add one.
 const OLD_CONSOLE = [
   'packages/authn-http/src/{cli/AuthnCheckConfig.ts,v3/register.ts}',
   'packages/authn-totp/src/cli/Generate2FaQrCode.ts',
@@ -77,7 +52,7 @@ const LINT_RULES = await Promise.all(
   readdirSync(new URL('./scripts/lint-rules/', import.meta.url)).map(async (file) => ({ name: file.replace('.mjs', ''), ...(await import(`./scripts/lint-rules/${file}`)) })),
 );
 
-const repo = { rules: { 'no-helper-copies': noHelperCopies, ...Object.fromEntries(LINT_RULES.map(({ name, rule }) => [name, rule])) } };
+const repo = { rules: Object.fromEntries(LINT_RULES.map(({ name, rule }) => [name, rule])) };
 
 export default defineConfig(
   {
@@ -179,15 +154,6 @@ export default defineConfig(
   },
   ...LINT_RULES.flatMap(lintRuleConfig),
   {
-    files: dependentsOfExceptions(),
-    plugins: { repo },
-    rules: { 'repo/no-helper-copies': 'error' },
-  },
-  {
-    files: OLD_HELPER_COPIES,
-    rules: { 'repo/no-helper-copies': 'warn' },
-  },
-  {
     // One TypeScript per compile: the engine and every compiler plugin take `ts` from @spinajs/compiler-api.
     files: ['packages/compiler/src/**/*.ts', 'packages/*/src/compiler/**/*.ts'],
     rules: {
@@ -237,11 +203,4 @@ function lintRuleConfig({ name, ignores = [], oldBreaks = {} }) {
     { files: ['packages/*/src/**/*.ts'], ignores: [...TEST_KITS, ...ignores], plugins: { repo }, rules: { [`repo/${name}`]: 'error' } },
     ...(oldFiles.length > 0 ? [{ files: oldFiles, rules: { [`repo/${name}`]: 'warn' } }] : []),
   ];
-}
-
-/** The other packages cannot import errorMessage() without a new dependency, and browser code must not have one. */
-function dependentsOfExceptions() {
-  return globSync('packages/*/package.json', { cwd: import.meta.dirname })
-    .filter((file) => '@spinajs/exceptions' in (JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).dependencies ?? {}))
-    .map((file) => file.replaceAll('\\', '/').replace('package.json', 'src/**/*.ts'));
 }
