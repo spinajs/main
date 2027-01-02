@@ -445,7 +445,7 @@ const BOOT_SUPPORTED: readonly string[] = ['env', 'authn.http', 'http.cors', 'ht
 const strong = (): string => randomBytes(32).toString('hex');
 
 /**
- * checkConfig: authn's checkAuthnConfig (what authn:check-config prints) over an isolated configuration built from the
+ * checkConfig: authn's AuthnBootCheck (what authn:check-config prints) over an isolated configuration built from the
  * spec, in a child container. Secrets the spec leaves out are strong; the pepper is off. No app boot: A24 is N1's.
  */
 function bootPort(): BootPort {
@@ -470,8 +470,8 @@ function bootPort(): BootPort {
       try {
         child.register(isolatedConfiguration(values, spec.env ?? given.env)).as(Configuration);
         await child.resolve(Configuration);
-        const { checkAuthnConfig } = await import('@spinajs/authn/boot');
-        return await checkAuthnConfig(child);
+        const { AuthnBootCheck } = await import('@spinajs/authn/boot');
+        return await (await child.resolve(AuthnBootCheck)).findings();
       } finally {
         await child.dispose();
       }

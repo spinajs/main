@@ -106,6 +106,19 @@ describe('configuration schema validation', () => {
     expect(violations.map((v) => v.path)).to.deep.equal(['withDefaults']);
   });
 
+  it('lists the schemas that apply now, late ones too, the nearest container first', async () => {
+    const { child: parent } = await boot({}, RANGE);
+    const child = parent.child();
+    booted.push(child);
+    child.register(WITH_DEFAULTS).asValue('__configurationSchema__');
+    child.register(configurationOf({})).as(Configuration);
+    const config = (await child.resolve(Configuration)) as FrameworkConfiguration;
+    for (const late of [ROLES, { ...RANGE }]) child.register(late).asValue('__configurationSchema__');
+    const modules = config.schemasOfLineage().map((s) => s.$configurationModule);
+    expect(modules.slice(0, 3)).to.deep.equal(['withDefaults', 'roles', 'range']);
+    expect(modules.filter((name) => name === 'range')).to.have.length(1);
+  });
+
   describe('lineage', () => {
     const schemas = (): unknown[] => (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
     let saved: unknown[] = [];

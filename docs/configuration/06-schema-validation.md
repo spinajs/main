@@ -341,7 +341,7 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 - A nested object with `default: {}` and a `required` key makes that key mandatory: a module without the object is a violation, and an unconfigured module stays `undefined` because `{}` no longer passes.
 - `default` at the schema root fails the boot with a plain `Error` (`strict mode: default is ignored in the schema root`). It is not needed: an unconfigured module is validated as `{}`.
 - `set()`, `merge()`, `mergeSource()` and `load()` validate the modules they change (see [Runtime changes](#runtime-changes)). A refused change throws `InvalidConfiguration` and is not applied.
-- A schema registered in an ancestor container applies to a child's configuration. A schema registered in a child does not apply to the parent's.
+- A schema registered in an ancestor container applies to a child's configuration. A schema registered in a child does not apply to the parent's. `FrameworkConfiguration.schemasOfLineage()` lists the schemas that apply now, the nearest first.
 - Two different schemas with the same `$id` count as one: the first one found (nearest container first, or first registered) is used and the other is ignored.
 - A late schema that refuses a value makes reads of that module throw, but not the import: `registerConfigurationSchemaAtImport` swallows the error so other modules loaded with it still load.
 - A late schema registered on a container whose own configuration is registered but not resolved does not check the parent's configuration; it waits for its own.

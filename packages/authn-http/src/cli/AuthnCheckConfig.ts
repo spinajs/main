@@ -12,7 +12,7 @@ import type { AuthnConfigFinding } from '@spinajs/authn/boot';
 const PROVIDER_PACKAGES = ['@spinajs/authn-local', '@spinajs/authn-token', '@spinajs/authn-keys', '@spinajs/authn-oidc', '@spinajs/authn-totp', '@spinajs/authn-webauthn'];
 
 /**
- * Prints one line per finding of authn's checkAuthnConfig, `<level> <topic>: <message>`, to stdout (a report, like
+ * Prints one line per finding of authn's AuthnBootCheck, `<level> <topic>: <message>`, to stdout (a report, like
  * migrate-status, not log output). The messages name keys, never values. Sets exit code 1 when any finding is an error.
  * It opens the authn store (the app database, when authn-orm is loaded) to look for enrolled MFA steps.
  */
@@ -35,8 +35,8 @@ export class AuthnCheckConfig extends CliCommand {
     // The authn.http schema, so the check covers that subtree too, and MemorySessionStore.
     await import('../register-schema.js');
     await import('@spinajs/authn-session');
-    const { checkAuthnConfig } = await import('@spinajs/authn/boot');
-    const findings = await checkAuthnConfig(this.Container);
+    const { AuthnBootCheck } = await import('@spinajs/authn/boot');
+    const findings = await (await this.Container.resolve(AuthnBootCheck)).findings();
     const store = await this.sessionStoreFinding(findings);
     if (store) findings.push(store);
     const realIp = await this.realIpFinding();

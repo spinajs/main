@@ -1,7 +1,7 @@
 import { DEFAULT_IPV6_PREFIX, isDefined } from '@spinajs/util';
 
 import type { AuthnConfigSource } from './env.js';
-import type { AuthnConfigFinding } from './secrets.js';
+import type { AuthnConfigFinding } from './finding.js';
 
 // The names RealIp of @spinajs/http accepts, so 'loopback' and its two ranges compare equal.
 const NAMED: Readonly<Record<string, readonly string[]>> = {

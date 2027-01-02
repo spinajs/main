@@ -37,9 +37,7 @@ import { timedThrottle } from '../throttle/timing.js';
 import type { PeekableThrottle } from '../throttle/peek.js';
 import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
 import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
-import { AUTHN_ENV_FALLBACK_WARNING, authnEnvFellBack } from './boot/env.js';
-import { checkAuthnSecrets } from './boot/secrets.js';
-import { clientAddressFindings } from './boot/client-address.js';
+import { AuthnBootCheck } from './boot/boot-check.js';
 import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
 import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
@@ -122,13 +120,16 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
  * A throttle class resolves through DI (`MemoryAuthnThrottle` is one root singleton); a throttle registered as a factory
  * is called once per container, so the factory must return a shared instance or the counts split per container.
  *
- * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the throttle and the session issuer.
+ * Boot also fails on the secret checks (`AuthnBootCheck`) and on the `checkConfiguration` of the throttle and the session issuer.
  */
 @PerChildInstance()
 @Injectable(AuthnService)
 export class DefaultAuthnService extends AuthnService {
   @Autoinject(Configuration)
   protected Configuration: Configuration;
+
+  @Autoinject(AuthnBootCheck)
+  protected BootCheck: AuthnBootCheck;
 
   @Autoinject(StrategyRegistry)
   protected Registry: StrategyRegistry;
@@ -183,19 +184,12 @@ export class DefaultAuthnService extends AuthnService {
   }
 
   public async resolve(): Promise<void> {
-    if (authnEnvFellBack(this.Configuration)) this.warnOnce(AUTHN_ENV_FALLBACK_WARNING);
-    for (const f of clientAddressFindings(this.Configuration)) this.warnOnce(f.message);
-    await checkAuthnSecrets(this.Configuration, () => this.Policy.steps(), (m) => this.warnOnce(m));
+    await this.BootCheck.enforce();
     await this.Throttle.checkConfiguration?.(this.Configuration);
     await this.Sessions.checkConfiguration?.(this.Configuration);
     if (canPeek(this.Throttle)) this.peeker = this.Throttle;
-    else if (this.Registry.strategies().some((s) => !s.interactive)) this.warnOnce(NO_PEEK_WARNING);
+    else if (this.Registry.strategies().some((s) => !s.interactive)) this.Log.warnOnce(NO_PEEK_WARNING, NO_PEEK_WARNING);
     await super.resolve();
-  }
-
-  // Every child container with the same configuration repeats the boot checks; each warning is logged once per process.
-  private warnOnce(message: string): void {
-    this.Log.warnOnce(message, message);
   }
 
   public strategies(): readonly AuthenticationStrategy[] {

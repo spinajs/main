@@ -7,7 +7,7 @@ import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialS
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { AuthenticationStrategy, AuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
-import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
+import { AUTHN_PUBLIC_COOKIE_SECRET, AuthnBootCheck } from '../../src/service/boot/index.js';
 import type { AuthnConfigFinding } from '../../src/service/boot/index.js';
 import { bind, configurationOf, useAuthnSchema } from '../behaviour/harness.js';
 import { useTestLog } from '../audit/test-log.js';
@@ -32,6 +32,8 @@ function sound(): Values {
 
 const children: IContainer[] = [];
 
+const findingsOf = async (child: IContainer): Promise<AuthnConfigFinding[]> => (await child.resolve(AuthnBootCheck)).findings();
+
 async function check(values: Values, opts: { env?: string; secretStep?: boolean; register?: (c: IContainer) => void } = {}): Promise<AuthnConfigFinding[]> {
   const child = DI.RootContainer.child();
   children.push(child);
@@ -42,7 +44,7 @@ async function check(values: Values, opts: { env?: string; secretStep?: boolean;
   if (opts.secretStep) Object.defineProperty(step, 'storesSecrets', { value: true });
   bind(child, MfaStep, 'KitStep', step);
   opts.register?.(child);
-  return checkAuthnConfig(child);
+  return findingsOf(child);
 }
 
 const topics = (f: readonly AuthnConfigFinding[]): string[] => f.map((x) => `${x.topic}:${x.level}`);
@@ -86,7 +88,7 @@ describe('authn:check-config', () => {
       children.push(child);
       useAuthnSchema(child);
       child.register(configurationOf(merge(sound(), { authn: { strategies: [{ name: 'local', service: 'KitPassword' }, { name: 'local', service: 'Other' }] } }), 'production', true)).as(Configuration);
-      const f = await checkAuthnConfig(child);
+      const f = await findingsOf(child);
       expect(topics(f)).to.not.be.empty;
       expect(f.every((x) => x.topic === 'schema')).to.eq(true);
     });
@@ -96,7 +98,7 @@ describe('authn:check-config', () => {
       children.push(child);
       useAuthnSchema(child);
       child.register(configurationOf(merge(sound(), { authn: { strategies: [{ name: 'local', service: 'KitPassword', secret: 'hunter2' }, { name: 'local', service: 'Other' }] } }), 'production', true)).as(Configuration);
-      const f = await checkAuthnConfig(child);
+      const f = await findingsOf(child);
       expect(topics(f)).to.include('schema:error');
       expect(f.map((x) => x.message).join(' ')).to.contain('authn.strategies').and.not.contain('hunter2');
     });
@@ -295,5 +297,13 @@ describe('authn:check-config', () => {
   it('reports every topic at once and never throws', async () => {
     const bad = merge(sound(), { http: { cookie: { secret: null }, trustProxy: null }, authn: { strategies: [] } });
     expect(topics(await check(bad)).sort()).to.deep.eq(['proxy:warning', 'secrets:error', 'strategies:warning']);
+  });
+
+  it('lists the findings in one order, which is the output of the command', async () => {
+    const bad = merge(sound(), { http: { cookie: { secret: null }, trustProxy: null }, authn: { strategies: [], throttle: { service: 'MissingThrottle', ipv6Prefix: 56 } } });
+    const f = await check(bad, {
+      register: (c) => bind(c, MfaEnrolments, 'KitEnrolments', { stepNames: async () => ['totp'] }),
+    });
+    expect(topics(f)).to.deep.eq(['strategies:warning', 'secrets:error', 'throttle:error', 'mfa:error', 'proxy:warning', 'throttle:warning']);
   });
 });

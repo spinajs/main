@@ -29,7 +29,7 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 | `@spinajs/authn/schemas` | `AUTHN_CONFIGURATION_SCHEMA` | None |
 | `@spinajs/authn/register-schema` | Registers `AUTHN_CONFIGURATION_SCHEMA` at import | For modules that read `authn.*` and may load where the root never does |
 | `@spinajs/authn/env` | `authnAppEnv`, `authnEnvFellBack`, the throttle param checks | None |
-| `@spinajs/authn/boot` | The boot checks and their helpers: `checkAuthnConfig`, `checkAuthnSecrets`, `authnSecretFindings`, `safeMessage`, `secretStoringSteps`, `AUTHN_ENV_FALLBACK_WARNING`, `AUTHN_PUBLIC_COOKIE_SECRET`, and the `env` names | None |
+| `@spinajs/authn/boot` | `AuthnBootCheck`, `AuthnConfigFinding`, `safeMessage`, `clientAddressFindings`, `AUTHN_ENV_FALLBACK_WARNING`, `AUTHN_PUBLIC_COOKIE_SECRET`, and the `env` names | None |
 | `@spinajs/authn/mfa-enrolments` | `MfaEnrolments`, `MfaStepNotListed`, `MfaEnrolmentMismatch` | None |
 | `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
