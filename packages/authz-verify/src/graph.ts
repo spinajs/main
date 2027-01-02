@@ -72,7 +72,6 @@ interface StateInfo {
   readonly opaque: string[];
 }
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const isDirect = (a: ParsedSubjectType): boolean => a.relation === undefined && !a.wildcard;
 // What answers a name the IR does not define (validateIR: IR001, IR002, IR005) is out of the analysis' sight, as an opaque term is.
 const undefinedName = (type: TypeName, name: string): string => `undefined ${type}#${name}`;
@@ -93,7 +92,7 @@ export class RewriteAutomaton {
 
   /** The state a permission's check starts in, or none for an unbound permission. */
   start(permission: Permission): string | undefined {
-    if (!own(this.ir.permissions, permission)) return undefined;
+    if (!Object.hasOwn(this.ir.permissions, permission)) return undefined;
     const b = this.ir.permissions[permission];
     return stateKey(b.type, b.relation);
   }
@@ -178,9 +177,9 @@ export class RewriteAutomaton {
     const hash = state.indexOf('#');
     const typeName = state.slice(0, hash);
     const name = state.slice(hash + 1);
-    const type = own(this.ir.types, typeName) ? this.ir.types[typeName] : undefined;
-    if (type !== undefined && own(type.permissions, name)) this.rewrite(out, typeName, type, name, type.permissions[name], false);
-    else if (type !== undefined && own(type.relations, name)) this.stored(out, typeName, type, name, false);
+    const type = Object.hasOwn(this.ir.types, typeName) ? this.ir.types[typeName] : undefined;
+    if (type !== undefined && Object.hasOwn(type.permissions, name)) this.rewrite(out, typeName, type, name, type.permissions[name], false);
+    else if (type !== undefined && Object.hasOwn(type.relations, name)) this.stored(out, typeName, type, name, false);
     else out.opaque.push(undefinedName(typeName, name));
     return out;
   }
@@ -201,7 +200,7 @@ export class RewriteAutomaton {
 
   /** `this` on a stored relation: direct and wildcard subjects accept, a subject set moves to its relation. */
   private stored(out: StateInfo, typeName: TypeName, type: TypeDef, name: RelationName, conditional: boolean): void {
-    if (!own(type.relations, name)) {
+    if (!Object.hasOwn(type.relations, name)) {
       out.opaque.push(undefinedName(typeName, name));
       return;
     }
@@ -216,21 +215,21 @@ export class RewriteAutomaton {
       if (rel.source.kind === 'column' && (!isDirect(a) || a.caveat !== undefined)) continue;
       const letter = { object: typeName, relation: name, subject: a.type, wildcard: a.wildcard, ...(a.relation === undefined ? {} : { subjectRelation: a.relation }), ...(a.caveat === undefined ? {} : { caveat: a.caveat }) };
       if (a.relation === undefined) out.edges.push({ ...step, to: ACCEPT, letter, conditional: cond });
-      else if (own(this.ir.types, a.type)) out.edges.push({ ...step, to: stateKey(a.type, a.relation), letter, conditional: cond });
+      else if (Object.hasOwn(this.ir.types, a.type)) out.edges.push({ ...step, to: stateKey(a.type, a.relation), letter, conditional: cond });
       else out.opaque.push(undefinedName(a.type, a.relation));
     }
   }
 
   /** Tuple-to-userset: `computed` on every object the tupleset names; a `self` tupleset names the object itself. */
   private arrow(out: StateInfo, typeName: TypeName, type: TypeDef, tupleset: RelationName, computed: RelationName, conditional: boolean): void {
-    if (!own(type.relations, tupleset)) {
+    if (!Object.hasOwn(type.relations, tupleset)) {
       out.opaque.push(undefinedName(typeName, tupleset));
       return;
     }
     const rel = type.relations[tupleset];
     const step = { type: typeName, relation: tupleset, via: 'ttu' as const, stored: false };
     for (const a of rel.allowed.map(parseSubjectTypeRef)) {
-      if (!isDirect(a) || !own(this.ir.types, a.type)) continue;
+      if (!isDirect(a) || !Object.hasOwn(this.ir.types, a.type)) continue;
       if (rel.source.kind === 'self') {
         if (a.type === typeName && a.caveat === undefined) out.edges.push({ ...step, to: stateKey(typeName, computed), conditional });
         continue;

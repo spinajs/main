@@ -30,7 +30,7 @@ export type PickRelationsWithModelData<T> = {
 };
 export type NonFunctionAndRelationPropertyNames<T> = { [K in keyof T]: T[K] extends Function | Relation<any, any, any> | SingleRelation<any> ? never : K }[keyof T];
 
-export type ExcludedModelProperties = 'PrimaryKeyValue' | 'PrimaryKeyName' | 'ModelDescriptor' | 'Container' | 'JunctionModelProps';
+export type ExcludedModelProperties = 'PrimaryKeyValue' | 'PrimaryKeyName' | 'ModelDescriptor' | 'Container' | 'JunctionModelProps' | '_alsoOutput';
 export type ModelData<T> = Omit<Pick<T, NonFunctionAndRelationPropertyNames<T>>, ExcludedModelProperties>;
 export type ModelDataWithRelationData<T> = Omit<Pick<T, NonFunctionAndRelationPropertyNames<T>>, ExcludedModelProperties> & PickRelationsWithModelData<T>;
 export type ModelDataWithRelationDataSearchable<T> = Omit<Pick<T, NonFunctionAndRelationPropertyNames<T>>, ExcludedModelProperties> & PickRelationsWithModelDataSearchable<T>;

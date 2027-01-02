@@ -120,7 +120,7 @@ Options, supported schema keywords and MSW path rules: [Mocks](../mocks.md).
 
 ## Variations
 
-- **Pages.** `mockPage((i) => mockUserDto({}, { seed: i + 1 }), { total: 45, page: 3, pageSize: 20 })` builds the third page of a `Page<T>` reply; `mockCursorPage` does the same for `CursorPage<T>`.
+- **Pages.** `mockPage((i) => mockUserDto({}, { seed: i + 1 }), { total: 45, page: 3, pageSize: 20 })` builds the third page of a `Page<T>` reply; `mockCursorPage` does the same for `CursorPage<T>`. They fit a [`@Paged()` list](../calling-the-api.md#list-replies) too; an MSW override sends the page with [`pageReply`](../mocks.md#msw-handlers).
 - **Every optional field.** `mockUserDto({}, { optional: 'all' })` writes every optional property, for a story that shows the full layout.
 - **Realistic strings.** `{ formats: { email: () => faker.internet.email() } }` samples a format with your own generator; a value that fails the format throws `MockError`.
 - **Problem replies.** To test how code reacts to a refusal, let the `fetch` double of step 1 answer a problem document with an error status, or make a `createMockAppClient` method throw `new ProblemError({ type: 'about:blank', title: 'Conflict', status: 409, code: 'stock.insufficient' }, 409)`.

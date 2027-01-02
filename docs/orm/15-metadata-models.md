@@ -25,7 +25,9 @@ flags you do not know at design time.
    - no match creates `new TargetModel()`, sets `Key` and `Value`, and calls `owner.attach(row)`.
 6. Assigning `Value` sets `Type` from the value (see [Value types](#value-types)).
 7. `owner.Metadata.sync()` persists the list in one transaction. A new row whose `Key` the owner
-   already has in the table takes that row's id. Then it writes the foreign key on every row, inserts
+   already has in the table becomes that stored row: the columns you set on it are written with an UPDATE, the others keep
+   their stored values. No upsert is sent, so this also works inside a tenant when the row
+   class is a tenant model. Then it writes the foreign key on every row, inserts
    new rows, updates dirty ones, and deletes the owner's rows that are no longer in the list. A `@SoftDelete()` row class is stamped instead of
    deleted.
 8. `owner.Metadata.delete(key)` loads the row with `Key = key` and the owner's foreign key, calls
@@ -48,7 +50,7 @@ sequenceDiagram
     Proxy->>Proxy: owner.attach(row)
   end
   Caller->>Proxy: Metadata.sync()
-  Proxy->>Driver: insert-or-update dirty rows
+  Proxy->>Driver: INSERT new rows, UPDATE dirty ones
   Proxy->>Driver: DELETE rows of owner not in the list
 ```
 
@@ -62,12 +64,14 @@ back according to `Type`.
 | Luxon `DateTime` | `datetime` | ISO 8601 in UTC | a `DateTime` in UTC |
 | `null`, `undefined` | `string` | `null` / `undefined` as is | as is |
 | object or array | `json` | `JSON.stringify()` | `JSON.parse()` |
-| `number` | `number` | `toString()` | `parseInt(value, 10)` |
+| integer `number` | `number` | `toString()` | `parseInt(value, 10)` |
+| fractional `number` | `float` | `toString()` | `parseFloat(value)` |
 | `boolean` | `boolean` | `'true'` / `'false'` | `value === 'true'` |
 | `string` | `string` | as is | as is |
 
-The converter also reads `float` (`parseFloat`), `date` and `time` rows. The setter never assigns
-those types; set `Type` on the row yourself.
+The converter also reads `date` and `time` rows as a `DateTime`. The setter never assigns those types:
+set `Type` yourself, after `Value`. Assigning `Value` again makes `Type` `datetime` in memory, and the stored `Type` can
+stay `date` or `time`, so set `Type` after each assignment.
 
 ## Decorators
 
@@ -158,7 +162,6 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
   `newsletter:topics` but not `newsletter`.
 - Keys that are names on the list (`length`, `push`, `filter`, `find`, `sync`, `update`, `delete`,
   `populate`, `Owner`, `Relation`, ...) and numeric keys never reach the metadata rows.
-- A fractional number gets `Type = 'number'` and reads back through `parseInt`, so `1.5` returns `1`.
 - The skip check uses `===`, so an equal copy of an object or `DateTime` is assigned again.
 - `owner.attach(row)` adds a new row to every relation of the owner whose target is the row class.
 - `delete(key)` rejects an empty key, and does nothing when no row matches.
@@ -168,7 +171,6 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
 - Add a unique index on `(foreignKey, Key)`. `sync()` and `update()` look up a stored row by key before
   they insert; the index stops two requests that do so at the same time from storing the key twice.
 - Namespace keys with a prefix (`newsletter:`, `billing:`) so one glob reads or clears a group.
-- Store fractional numbers as strings, or set `Type = 'float'` on the row after assigning `Value`.
 - Give each row class its own `@Model()`. A row class without it cannot be created.
 
 ## Patterns and antipatterns
@@ -184,18 +186,6 @@ const customer = await Customer.getOrFail(customerId);
 await customer.Metadata.populate();
 customer.Metadata['newsletter:opt-in'] = true;
 await customer.Metadata.sync();
-```
-
-```ts
-// Don't: Type becomes 'number' and the value reads back as 4
-customer.Metadata['billing:discount-rate'] = 4.5;
-
-// Do
-customer.Metadata['billing:discount-rate'] = 4.5;
-const row = customer.Metadata.find((m) => m.Key === 'billing:discount-rate');
-if (row) {
-  row.Type = 'float';
-}
 ```
 
 ## Examples
@@ -287,3 +277,4 @@ export class CustomerMetadata_2026_10_17_12_00_00 extends OrmMigration {
 - [Models](02-models.md): `@Model()`, `@Hidden()` and descriptor inheritance.
 - [Unit of work](07-unit-of-work.md): persisting the owner and its metadata with `save()`.
 - [Migrations](10-migrations.md): `@Migration()` and `OrmMigration`.
+- [`@spinajs/custom-fields`](../custom-fields/README.md): fields with a type, labels and rules on top of a metadata table.

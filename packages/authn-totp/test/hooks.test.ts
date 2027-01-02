@@ -5,7 +5,7 @@ import { ActionRefused } from '@spinajs/hooks';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, fakeSeedPort, kitHooks, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 
-import { mfaKeyRingFrom } from '../src/cipher/index.js';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { TotpService } from '../src/service/index.js';
 import { TotpMfaStep } from '../src/step/index.js';
 import { MemoryMfaSecretStore } from '../src/store/index.js';
@@ -83,7 +83,7 @@ describe('TotpService action hooks', () => {
     throttle = new KeyThrottle(throttleParams());
     events = new RecordingEventListener();
     store = new CountingStore();
-    step = new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(), identities: null });
+    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
     const authn = new FakeAuthnService({
       strategies: [FakeStrategy.password({ identities, passwords })],
       throttle,

@@ -12,7 +12,7 @@ import type { Class } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { CookieJar, send } from '@spinajs/authn-testing';
 import type { HttpPort, HttpResponse, ProbeBody } from '@spinajs/authn-testing';
-import { hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
+import { bindConfiguration, hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
 import type { AuthnFlow, AuthnHandle, AuthnResult, BehaviourHarness, HostSetup, HttpHandle } from '@spinajs/authz-testing';
 
 import { UserPrincipalFactory, userModel } from '../../src/index.js';
@@ -86,7 +86,7 @@ function usersHostHarness(): BehaviourHarness {
       host.setConfig(['authz', 'rbac'], { roles: roleConfig((rbac.roles ?? []) as readonly RoleDef[]) });
 
       const assignments = new MemoryAdminAssignmentStore({ assignments: rbac.assignments });
-      const roles = new ConfigRoleStore(testHost.config());
+      const roles = bindConfiguration(new ConfigRoleStore(), c);
       const model = new RbacModel({ roles, assignments, clock: host.kit.clock });
       c.register(instance(roles)).as(RoleStore);
       c.register(instance(assignments)).as(AssignmentStore);

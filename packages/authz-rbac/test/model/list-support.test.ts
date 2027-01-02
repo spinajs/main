@@ -5,8 +5,9 @@ import { fakeModelInitContext } from '@spinajs/authz-testing';
 import * as chai from 'chai';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel, ruleCanMatch } from '../../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, ruleCanMatch } from '../../src/index.js';
 import type { GrantDef, RoleDef } from '../../src/index.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -21,7 +22,7 @@ function registry() {
 
 async function support(roles: readonly RoleDef[], rules: readonly Omit<RuleDef, 'source'>[] = [], ctx?: ListSupportContext) {
   const reg = registry();
-  const m = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(), ...(rules.length > 0 ? { rules: new ConfigRuleStore(rules as RuleDef[]) } : {}), log: { warn: () => undefined } });
+  const m = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(), ...(rules.length > 0 ? { rules: ruleStoreOf(rules) } : {}), log: { warn: () => undefined } });
   await m.init(fakeModelInitContext({ model: 'rbac', permissions: reg }));
   m.grantIndex();
   return m.listSupport(reg.require('doc:read'), 'doc', ctx);

@@ -27,7 +27,7 @@ A login (any `ctx.purpose` but `request`) first runs the `authn.login` [action h
 3. **Ask the throttle.** When every candidate is per-request (`interactive: false`) and the throttle has `peek`, the service only peeks: nothing is counted yet. Otherwise `AuthnThrottle.attempt(keys, 'login', ctx)` counts the attempt **before** the credentials are checked, once, with the union of the candidates' keys. A refusal returns `{ status: 'failure', reason: 'throttled', retryAfterSeconds }` and audits `throttle.block`. A refused attempt is neither verified nor counted.
 4. **Verify.** `verifyWith` calls `verify(credentials, ctx)` on each candidate in order. Only an `unsupported_credentials` answer passes the credentials to the next candidate. Any other answer stops the loop. A strategy that throws, or answers a shape the contract does not allow, fails the attempt with `invalid_credentials`.
 5. **Resolve the identity** (`accept`). A strategy answers either an `identity` or an `external` subject. An external subject resolves through the `IdentityLinkStore`: an existing link, else a link by verified email, else JIT provisioning, else `not_linked`. See [Account linking](10-account-linking.md#linking-at-login).
-6. **Check the identity.** An interactive strategy must answer a `user` identity, since only users get sessions. Then `IdentityStore.status()` must report the identity as existing, active, not banned and not deleted. For a delegation (agent tokens), the status of the identity it acts for is checked. Identities of type `service` and `agent` are not asked: their strategies vouch for them.
+6. **Check the identity.** An interactive strategy must answer a `user` identity, since only users get sessions. Then `IdentityStore.status()` must report the identity as existing, active, not banned and not deleted. For a delegation (agent tokens), the status of the identity it acts for is checked. Identities of type `service` and `agent` are not asked: their strategies vouch for them. `IdentityStatusCheck.refusal(identity)` is this check for your own code: it answers the audit reason (`unknown_identity`, `deleted`, `banned`, `inactive`) or `null`.
 7. **Run `authn.login.identified`.** For an interactive strategy, the [action hooks](14-action-hooks.md) of `authn.login.identified` run with the identity, the strategy, the method, the external subject of an external login and the attributes. A refusal, or a hook that throws, fails the login with `invalid_credentials` and no session; a hook may replace the attributes. A link by verified email is written only after they pass.
 8. **Per-request strategy: finish.** `AuthnThrottle.succeed(keys, 'login')` resets the answering strategy's keys, a `token.use` or `key.use` success is audited, and the result is a `success` with no session.
 9. **Interactive strategy: ask the MFA policy.** `MfaPolicy.required(identity, { method, strategy })` returns the steps still to pass. A policy that throws fails the login, and the throttle keeps the count.
@@ -85,9 +85,9 @@ sequenceDiagram
 2. `AuthnThrottle.attempt(keys, 'mfa', ctx)` counts the attempt, keyed by the identity id, the identity id with the IP, and the IP. A refusal is `throttled` with `retryAfterSeconds`.
    The `authn.mfa.verify` [action hooks](14-action-hooks.md) run around the steps below. A refusal answers as a wrong code does (audit reason `hook:<code>`), and the session stays pending.
 3. The policy is asked again with `MfaPolicy.required`: the session does not keep the steps it was issued with. The required steps are alternatives; passing any one is enough.
-4. The step must be one of the required steps and the identity must be enrolled in it. Then `MfaStep.verify(identity, response)`. With step `recovery` (`RECOVERY_STEP`), the first enrolled step that has `verifyRecovery` checks the code.
+4. The step must be one of the required steps, the identity must be enrolled in it, and it must not be [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login). Then `MfaStep.verify(identity, response)`. With step `recovery` (`RECOVERY_STEP`), the first enrolled step that has `verifyRecovery` checks the code.
 5. The identity status is read again. An identity banned, deactivated or deleted between the two steps gets no session, and the pending session is revoked.
-6. `SessionIssuer.elevate(pending, { assurance: 'aal2', mfa: [step] })` turns the session active and rotates its id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
+6. `SessionIssuer.elevate(pending, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now })` turns the session active and rotates its id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
 7. The `authn.session.start` [action hooks](14-action-hooks.md#authnsessionstart) run on the elevated session (`kind: 'mfa'`), as in step 12 of a login. A refusal revokes it and answers `invalid_credentials`, audited as a `login` failure.
 8. `mfa.verify` and `login` successes are audited. The result is a `success` with the new session.
 
@@ -108,7 +108,7 @@ sequenceDiagram
   S->>M: required(identity, facts)
   S->>St: enrolled(identity), verify(identity, code)
   S->>I: status(identity)
-  S->>SI: elevate(pending, {assurance:'aal2', mfa:[step]})
+  S->>SI: elevate(pending, {assurance:'aal2', mfa:[step], mfaAt:ctx.now})
   S->>T: succeed(identity keys, 'mfa')
   S-->>H: success {session}
   H-->>C: new session cookie
@@ -116,15 +116,14 @@ sequenceDiagram
 
 ### Step-up of an active session: `stepUp`
 
-An `aal1` session meets a route behind `MfaSatisfied`: its login method needed no second factor, or the identity enrolled after the login. `stepUp` raises the session without a new login.
+An `aal1` session meets a route behind `MfaSatisfied`: its login method needed no second factor, or the identity enrolled after the login. `stepUp` raises the session without a new login. At `aal2` it asks for the second factor again, and every step below runs in the same way.
 
 1. `SessionIssuer.restore(session.id)` must return an `active` session that is not an impersonation: the target's factor must not raise the session an impersonator acts in. Otherwise the result is `invalid_credentials` (audit reason `not_active` or `impersonation`), and nothing is counted.
-2. A session already at `aal2` answers `success` with the same handle. Nothing is verified, counted or reissued.
-3. `AuthnThrottle.attempt(keys, 'mfa', ctx)` counts the attempt with the identity keys, as in `completeMfa`. The `authn.session.stepUp` [action hooks](14-action-hooks.md) run around the steps below; a refusal answers as a wrong code does, with no reissue.
-4. The step must be one of `MfaPolicy.steps()` that the identity is enrolled in, whatever its login method. With step `recovery`, the first enrolled step that has `verifyRecovery` checks the code, which works once.
-5. The identity status is read again. A banned, deactivated or deleted identity gets nothing, and its session is revoked.
-6. `SessionIssuer.reissue(session, { assurance: 'aal2', mfa: [step] })` moves the session and its data to a new id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
-7. `mfa.verify` and `session.rotate` (reason `step_up`) successes are audited. The result is a `success` with the new session.
+2. `AuthnThrottle.attempt(keys, 'mfa', ctx)` counts the attempt with the identity keys, as in `completeMfa`. The `authn.session.stepUp` [action hooks](14-action-hooks.md) run around the steps below; a refusal answers as a wrong code does, with no reissue.
+3. The step must be one of `MfaPolicy.steps()` that the identity is enrolled in, other than [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login). With step `recovery`, the first enrolled step that has `verifyRecovery` checks the code, which works once.
+4. The identity status is read again. A banned, deactivated or deleted identity gets nothing, and its session is revoked.
+5. `SessionIssuer.reissue(session, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now })` moves the session and its data to a new id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
+6. `mfa.verify` and `session.rotate` (reason `step_up`) successes are audited. The result is a `success` with the new session.
 
 ### Re-authentication: `reauthenticate`
 
@@ -165,9 +164,9 @@ Audit reasons the core writes:
 | --- | --- | --- |
 | `authenticate` | `login`, `token.use`, `key.use` | `unsupported_credentials`, `strategy_error`, `strategy_contract`, the strategy's own reason, `not_linked`, `non_user_session`, `unknown_identity`, `deleted`, `banned`, `inactive`, `hook:<code>`, `hook_error`, `policy_error`, `mfa_step_not_listed`, `mfa_enrolment_mismatch`, `store_error` |
 | `authenticate`, `completeMfa`, `stepUp`, `reauthenticate` | `throttle.block` | `throttled` |
-| `completeMfa` | `mfa.verify` | `not_pending`, `malformed`, `no_steps`, `unknown_step`, `not_enrolled`, `no_recovery_step`, `invalid_code`, `step_error`, `store_error`, `session_error`, `hook:<code>`, `hook_error` |
+| `completeMfa` | `mfa.verify` | `not_pending`, `malformed`, `no_steps`, `same_factor`, `unknown_step`, `not_enrolled`, `no_recovery_step`, `invalid_code`, `step_error`, `store_error`, `session_error`, `hook:<code>`, `hook_error` |
 | `completeMfa` | `login` | `unknown_identity`, `deleted`, `banned`, `inactive` |
-| `stepUp` | `mfa.verify` | `not_active`, `impersonation`, `malformed`, `no_steps`, `unknown_step`, `not_enrolled`, `no_recovery_step`, `invalid_code`, `step_error`, `store_error`, the status reasons, `session_error`, `hook:<code>`, `hook_error` |
+| `stepUp` | `mfa.verify` | `not_active`, `impersonation`, `malformed`, `no_steps`, `same_factor`, `unknown_step`, `not_enrolled`, `no_recovery_step`, `invalid_code`, `step_error`, `store_error`, the status reasons, `session_error`, `hook:<code>`, `hook_error` |
 | `reauthenticate` | `reauth` | `not_active`, `impersonation`, `unsupported_credentials`, `other_identity`, the strategy's own reason, the status reasons, `store_error`, `hook:<code>`, `hook_error` |
 | `authenticate`, `completeMfa`, `stepUp` | the success events a blocking listener stopped (`login`, `session.issue`, `mfa.challenge`, `mfa.verify`, `session.rotate`) | `listener_failed` |
 
@@ -188,7 +187,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 | `MfaPolicy` | Named by `authn.mfa.policy.service` | `DefaultMfaPolicy` |
 | `AuthnThrottle` | Named by `authn.throttle.service`, or picked | `MemoryAuthnThrottle`, `DbAuthnThrottle` |
 | `IdentityLinkStore` | Optional | [`@spinajs/authn-orm`](../authn-orm/README.md) |
-| `StrategyRegistry`, `AuthnAudit` | Built in | `@spinajs/authn` |
+| `StrategyRegistry`, `IdentityStatusCheck`, `AuthnAudit` | Built in | `@spinajs/authn` |
 
 ## Important behaviour
 

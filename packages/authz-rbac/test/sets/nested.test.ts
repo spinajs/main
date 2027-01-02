@@ -43,7 +43,7 @@ class FakeMembershipStore extends MembershipStore {
 
 function registry() {
   const r = new PermissionRegistryImpl();
-  r.register([{ name: 'file:read', types: ['project', 'file'] }], 'test');
+  r.register([{ name: 'file:read', types: ['project', 'file'], list: true }], 'test');
   r.freeze();
   return r;
 }
@@ -51,8 +51,8 @@ function registry() {
 const scopes = new FakeScopeResolver({ types: ['project', 'file', 'team'], nodes: [{ ref: P1 }, { ref: f1, parent: P1 }, { ref: T1 }, { ref: T2 }] });
 const ctx = (): EvaluationContext => fakeEvaluationContext({ now: NOW, scopeResolvers: [scopes] });
 
-async function model(rows: readonly Assignment[], membership?: MembershipStore): Promise<RbacModel> {
-  const m = new RbacModel({ roles: new MemoryRoleStore(ROLES), assignments: new MemoryAssignmentStore(rows), ...(membership ? { membership } : {}), log: { warn: () => undefined } });
+async function model(rows: readonly Assignment[], membership?: MembershipStore, roles: readonly RoleDef[] = ROLES): Promise<RbacModel> {
+  const m = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(rows), ...(membership ? { membership } : {}), log: { warn: () => undefined } });
   await m.init(fakeModelInitContext({ model: 'rbac', permissions: registry() }));
   m.grantIndex();
   return m;
@@ -93,5 +93,28 @@ describe('authz-rbac nested subject sets (design §4.3)', () => {
     expect((await m.evaluate({ principal: capped, permission: 'file:read', resource: f1 }, ctx())).permitWhen.op).to.equal('false');
     const d = await model([...ROWS, row('v1', { type: 'user', id: 'alice' }, 'viewer'), row('b1', setOf('team.member', T2), 'blocked', P1)], new FakeMembershipStore(CLOSURE));
     expect((await d.evaluate({ principal: capped, permission: 'file:read', resource: f1 }, ctx())).denyWhen.op).to.equal('true');
+  });
+
+  describe('a stored nested set counts only while a role that can be assigned at its scope leads into it', () => {
+    const rolesWith = (member: Partial<RoleDef>, ...more: RoleDef[]) => [role('team.member', [], member), ...ROLES.filter((r) => r.name !== 'team.member'), ...more];
+    const answers = async (roles: readonly RoleDef[], rows = ROWS) => {
+      const m = await model(rows, new FakeMembershipStore(CLOSURE), roles);
+      const vote = await m.evaluate({ principal: alice, permission: 'file:read', resource: f1 }, ctx());
+      const plan = await m.listPlan({ principal: alice, permission: registry().require('file:read'), type: 'file', env: { now: NOW } }, ctx());
+      return [vote.permitWhen.op, plan.kind];
+    };
+
+    it('grants while the set role is assignable', async () => {
+      expect(await answers(ROLES)).to.deep.equal(['true', 'terms']);
+    });
+
+    it('grants nothing once the role is no longer assignable, no longer sits at the scope or is no set role', async () => {
+      for (const member of [{ subjectSet: true, assignable: false }, { subjectSet: true, scopeTypes: ['org'] }, {}]) expect(await answers(rolesWith(member))).to.deep.equal(['false', 'abstain']);
+    });
+
+    it('grants while an assignable role still extends the set role', async () => {
+      const owners = ROWS.map((r) => (r.role === 'team.member' ? { ...r, role: 'team.owner' } : r));
+      expect(await answers(rolesWith({ subjectSet: true, assignable: false }, role('team.owner', [], { extends: ['team.member'] })), owners)).to.deep.equal(['true', 'terms']);
+    });
   });
 });

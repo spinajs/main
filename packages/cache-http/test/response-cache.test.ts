@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { CacheScope, CacheStore, cache } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, CacheControl, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, CacheControl, CursorOk, DataTransformer, Get, HTTP_STATUS_CODE, IdempotencyScopePart, Middleware, Ok, Policy, RouteMiddleware, RouteType, routeChainName } from '@spinajs/http';
 import type { IActionLocalStoregeContext, IRoute, Request } from '@spinajs/http';
 import { Perf } from '@spinajs/log-common';
 import { sleep } from '@spinajs/util';
@@ -210,6 +210,12 @@ class Items extends BaseController {
     return new Ok({ run: run('view') });
   }
 
+  @Get('feed')
+  @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: PUBLIC })
+  public feed() {
+    return new CursorOk([{ run: run('feed') }], { next: 'c2' });
+  }
+
   @Get('redacted')
   @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: PUBLIC })
   public redacted() {
@@ -242,6 +248,14 @@ describe('@ResponseCache', function () {
     expect(second.headers['idempotent-replayed']).to.eq(undefined);
     expect((await get('/items/list', { 'x-user': 'ann', 'x-deny': '1' })).status).to.eq(403);
     expect(runs.get('list')).to.eq(1);
+  });
+
+  it('keeps the next-page Link of a cursor list on a hit', async () => {
+    const first = await get('/items/feed?limit=1');
+    await sleep(50);
+    const second = await get('/items/feed?limit=1');
+    expect([second.body, runs.get('feed')]).to.deep.eq([[{ run: 1 }], 1]);
+    expect([first.headers.link, second.headers.link]).to.deep.eq(Array(2).fill('</items/feed?limit=1&after=c2>; rel="next"'));
   });
 
   it('keeps principals apart unless the route shares its replies', async () => {

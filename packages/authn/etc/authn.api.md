@@ -75,32 +75,22 @@ const CLI_ACTOR = Object.freeze({
 });
 ```
 
-## src/contracts/credential-bus.ts
+## src/contracts/credential-tags.ts
 
 ```ts
 import type { IdentityRef } from "./credentials.js";
-/**
- * A credential that changed: a revoked token or key, an identity whose status or credentials changed, or `all`: changes
- * may have been missed, so a cache drops every entry. `all` has no cache tag.
- */
-export type CredentialChange = {
-    readonly kind: "token" | "key";
-    readonly id: string;
-} | {
-    readonly kind: "identity";
-    readonly identity: IdentityRef;
-} | {
-    readonly kind: "all";
-};
-/**
- * Tells credential caches that a credential changed, so they evict it before their TTL runs out. The default bus only
- * reaches the current process; other processes rely on the cache TTL (D9).
- */
-export declare abstract class CredentialChangeBus {
-    abstract publish(change: CredentialChange): Promise<void>;
-    /** Returns the unsubscribe function. `listener` may be called more than once for one change. */
-    abstract subscribe(listener: (change: CredentialChange) => void): () => void;
-}
+/** Starts every tag of this file. */
+export declare const AUTHN_TAG_PREFIX = "authn:";
+/** Every token and key. A cached value that depends on a credential carries it next to the tags of that credential. */
+export declare const ALL_CREDENTIALS_TAG = "authn:all";
+/** The tag of one token or key. */
+export declare function credentialTag(kind: "token" | "key", id: string): string;
+/** The tag of every credential of `identity`. */
+export declare function identityTag(identity: IdentityRef): string;
+
+// values
+const AUTHN_TAG_PREFIX = "authn:";
+const ALL_CREDENTIALS_TAG = `${AUTHN_TAG_PREFIX}all`;
 ```
 
 ## src/contracts/credentials.ts
@@ -147,6 +137,12 @@ export interface AuthnContext {
     readonly ip?: string;
     readonly userAgent?: string;
     readonly now: Date;
+    /**
+     * Set only by server code that checks again a credential it accepted at this instant, as a socket re-check does; never
+     * from a request. It turns replay protection off: a strategy whose credential works once judges the credential's own
+     * times at this instant and claims nothing, but reads its key and any revocation at `now`. Other strategies ignore it.
+     */
+    readonly acceptedAt?: Date;
     /** Present when completing MFA or re-authenticating. */
     readonly session?: SessionHandle;
     readonly purpose: "login" | "request" | "reauth" | "link";
@@ -213,6 +209,11 @@ export type StrategyOutcome = {
     readonly attributes?: Readonly<Record<string, unknown>>;
     /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
     readonly assurance?: "aal1" | "aal2";
+    /**
+     * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
+     * verification: an external provider's may be hours old. Ignored for per-request credentials.
+     */
+    readonly mfaAt?: Date;
     /**
      * The tenant the credential is bound to: a tenant id, '*' across all tenants. It becomes AuthnFacts.tenant of a
      * per-request success; an interactive login's session is bound by its issuer, and this is ignored there.
@@ -285,6 +286,11 @@ import type { AuthnFacts } from "./principal.js";
  * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials (M6).
  */
 export declare function isFresh(facts: Pick<AuthnFacts, "authenticatedAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
+/**
+ * `isFresh` for the last verified MFA step (`mfaAt`). False without one: `authenticatedAt` never stands in for it, so a
+ * session that reached aal2 by another way (an external provider) or was stored before `mfaAt` existed is not fresh.
+ */
+export declare function isMfaFresh(facts: Pick<AuthnFacts, "mfaAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
 ```
 
 ## src/contracts/hooks.ts
@@ -435,7 +441,7 @@ export * from "./cli.js";
 export * from "./failure.js";
 export * from "./nonce.js";
 export * from "./passkeys.js";
-export * from "./credential-bus.js";
+export * from "./credential-tags.js";
 ```
 
 ## src/contracts/jws.ts
@@ -686,7 +692,10 @@ import type { AuthnFacts, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** TotpMfaStep in authn-totp; later WebAuthn, email code. */
 export declare abstract class MfaStep {
-    /** e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. */
+    /**
+     * e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. A step that checks the same factor as a
+     * strategy is named as that strategy's `method`: the factor of a login is not accepted as its second factor.
+     */
     abstract readonly name: string;
     /** True when the step keeps secrets (e.g. TOTP seeds); boot then requires `authn.mfa.encryptionKey.secret` outside development and test (A24). */
     readonly storesSecrets: boolean;
@@ -711,9 +720,9 @@ export declare abstract class MfaStep {
      */
     abstract disable(id: IdentityRef): Promise<void>;
     /**
-     * Steps that deliver a code out of band (email) send it here, for a pending session of `id` (POST /auth/mfa/challenge).
-     * Steps without it need no challenge. A step may resolve with what its own client needs (WebAuthn's assertion options,
-     * served by the passkey routes); the route ignores it.
+     * Steps that deliver a code out of band (email) send it here, for a session of `id`: a pending login or a step-up
+     * (POST /auth/mfa/challenge). Steps without it need no challenge. A step may resolve with what its own client needs
+     * (WebAuthn's assertion options, served by the passkey routes); the route ignores it.
      */
     challenge?(id: IdentityRef, ctx: AuthnContext): Promise<unknown>;
 }
@@ -848,8 +857,8 @@ export type PasskeyRegisterResult = {
  */
 export declare abstract class PasskeyService {
     /**
-     * Assertion options for a login. With `identity` (a pending session's), a challenge for the WebAuthn MFA step that
-     * allows only that identity's credentials.
+     * Assertion options for a login. With `identity` (that of the caller's own session), a challenge for the WebAuthn MFA
+     * step that allows only that identity's credentials.
      */
     abstract challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony>;
     /** Creation options for a discoverable credential bound to `id`. */
@@ -865,6 +874,7 @@ export declare abstract class PasskeyService {
 ## src/contracts/password.ts
 
 ```ts
+import { Service } from "@spinajs/di";
 import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
@@ -955,6 +965,13 @@ export type CodeRequestResult = {
     readonly status: "throttled";
     readonly retryAfterSeconds: number;
 };
+/** An invitation link, handed out once. Whoever holds it can set the password of the account: never log, store or queue it. */
+export interface InviteLink {
+    readonly url: string;
+    readonly expiresAt: Date;
+    /** Whether the same link was also mailed to the account. */
+    readonly mailed: boolean;
+}
 /** Why a password stops working. */
 export type PasswordExpiry = {
     /**
@@ -974,7 +991,7 @@ export type PasswordExpiry = {
     readonly cause: "aged";
 };
 /** Implemented by @spinajs/authn-local. Passwords are never trimmed and must be 8–128 characters wherever they are set (A04, SR-14). */
-export declare abstract class PasswordService {
+export declare abstract class PasswordService extends Service {
     /**
      * PATCH /user/password. Checks the policy, then counts the attempt in the 'reauth' throttle and verifies oldPassword inline
      * as fresh auth (A13, SR-20). `session` is the caller's session and must be an active session of `id`; otherwise 'invalid' (fails closed).
@@ -1001,6 +1018,16 @@ export declare abstract class PasswordService {
     abstract invite(id: IdentityRef, ctx: AuthnContext, opts?: {
         readonly actor?: PrincipalRef;
     }): Promise<void>;
+    /**
+     * The invitation as a link for the caller to pass on: the one secret an administrator may read, once, in the answer to the call
+     * that issued it (SR-09). It voids every earlier invite secret of `id`; with `mail` the owner is also sent this same link. Throws
+     * for an identity that does not wait for an invitation. Whoever hands the link out vouches for the address: redeeming it marks the
+     * address verified, as for a mailed invitation, although nobody proved it. Optional: without it invitations go out by mail only.
+     */
+    inviteLink?(id: IdentityRef, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+        readonly mail?: boolean;
+    }): Promise<InviteLink>;
     /** GET /auth/password/policy. */
     abstract policy(): PasswordPolicy;
     /**
@@ -1042,7 +1069,7 @@ export declare abstract class PasswordService {
      * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
      */
     requestCode?(login: string, ctx: AuthnContext): Promise<CodeRequestResult>;
-    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'reset' flow on the account. */
+    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
     challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult>;
     /**
      * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
@@ -1098,8 +1125,8 @@ export declare abstract class AuthnService extends AsyncService {
      */
     abstract reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean>;
     /**
-     * Step-up of an active aal1 session: verifies `step` (an enrolled step of the MFA policy, or 'recovery' for a recovery
-     * code) with `response`; success reissues the session at aal2 under a new id. An aal2 session succeeds as it is.
+     * Step-up of an active aal1 session, or the second factor asked again at aal2: verifies `step` (an enrolled step of the
+     * MFA policy, or 'recovery' for a recovery code) with `response`; success reissues the session at aal2 under a new id.
      * Throttled like completeMfa (flow 'mfa'); a pending or impersonated session fails.
      */
     abstract stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult>;
@@ -1210,6 +1237,8 @@ export interface SessionFactsChange {
     readonly assurance?: "aal2";
     readonly mfa?: readonly string[];
     readonly authenticatedAt?: Date;
+    /** Only after a step was verified. */
+    readonly mfaAt?: Date;
 }
 /** Implemented by @spinajs/authn-session. */
 export declare abstract class SessionIssuer {
@@ -1223,7 +1252,10 @@ export declare abstract class SessionIssuer {
             steps: readonly string[];
         };
     }): Promise<SessionHandle>;
-    /** Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). */
+    /**
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
+     * for an unknown or expired session and for an id that is not a non-empty string.
+     */
     abstract restore(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
     abstract rotate(h: SessionHandle): Promise<SessionHandle>;
@@ -1279,8 +1311,13 @@ export declare abstract class SessionIssuer {
 
 ```ts
 import { AsyncService } from "@spinajs/di";
-import type { AuthnContext, Credentials, StrategyOutcome } from "./credentials.js";
+import type { AuthnContext, Credentials, ExternalSubject, StrategyOutcome } from "./credentials.js";
 import type { ThrottleKey } from "./throttle.js";
+/** One provider's own linking switches: JIT provisioning, and linking an unlinked subject by its verified email. */
+export interface ExternalLinkingSwitches {
+    readonly jit: boolean;
+    readonly byVerifiedEmail: boolean;
+}
 /** A login method. Registered with @Injectable(AuthenticationStrategy); selected by authn.strategies. */
 export declare abstract class AuthenticationStrategy extends AsyncService {
     /** e.g. 'local', 'token', 'jwt', 'keys', 'oidc:google' */
@@ -1300,6 +1337,18 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
     abstract throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[];
     /** Verify only; no session, no MFA, no events: AuthnService does those. Must take the same time for unknown accounts (A02). */
     abstract verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome>;
+    /**
+     * For strategies that share a credential kind, e.g. API tokens and JWTs, both `bearer`: anything but true leaves the
+     * strategy out of the candidates for `c`. Without it the strategy is asked for every credential of its kinds and answers
+     * `unsupported_credentials` to pass it on.
+     */
+    accepts?(c: Credentials): boolean;
+    /**
+     * For strategies that answer external subjects: the switches of the subject's own provider. The service provisions or
+     * links by verified email only when both the global `authn.linking` switch and the one answered here are on, so turning
+     * JIT on for one provider never opens another. Both are off without it, or when it throws.
+     */
+    linkingFor?(external: ExternalSubject): ExternalLinkingSwitches;
 }
 ```
 
@@ -1594,6 +1643,8 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
+    /** When a second factor was last verified: an MFA step, or a passkey login that verified the user. Absent when none was, also at aal2 (an external provider, a session stored before this field). */
+    readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;
     /** Hashed session id, never the raw one. */

@@ -187,9 +187,9 @@ describe('authn-oidc config', () => {
       const gh = one(client({ preset: 'github' }));
       expect(gh).to.deep.include({ preset: 'github', idToken: false, issuer: null, userinfo: true });
       expect(gh.issuerAliases).to.deep.eq([]);
-      expect(gh.endpoints).to.deep.eq({ authorization: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', userinfo: 'https://api.github.com/user' });
+      expect(gh.endpoints).to.deep.eq({ authorization: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', userinfo: 'https://api.github.com/user', issuer: 'https://github.com/login/oauth' });
       const ghes = one(client({ preset: 'github', host: 'github.corp.example', userinfo: true }));
-      expect(ghes.endpoints).to.deep.eq({ authorization: 'https://github.corp.example/login/oauth/authorize', token: 'https://github.corp.example/login/oauth/access_token', userinfo: 'https://github.corp.example/api/v3/user' });
+      expect(ghes.endpoints).to.deep.eq({ authorization: 'https://github.corp.example/login/oauth/authorize', token: 'https://github.corp.example/login/oauth/access_token', userinfo: 'https://github.corp.example/api/v3/user', issuer: 'https://github.corp.example/login/oauth' });
     });
 
     it('resolveIssuer and resolveEndpoints fill the placeholders of each preset', () => {

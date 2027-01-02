@@ -34,7 +34,6 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 | `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
 | `@spinajs/authn/audit` | `AuthnAudit`, `AuthnEventBody`, `AuthnAuditor` | None |
-| `@spinajs/authn/bus` | `InProcessCredentialChangeBus`, `credentialTag`, `identityTag`, `credentialChangeTags` | Registers `InProcessCredentialChangeBus` as the `CredentialChangeBus` |
 | `@spinajs/authn/hooks` | The authn action input types and their `HookActions` declaration, `runHookedAction`, `hookView`, `hookCopy`, `hookRefusalOf`, `HookRefusal`; see [Action hooks](14-action-hooks.md#running-an-action-from-another-package) | Loads `@spinajs/hooks`, which registers `DefaultHooks` as `Hooks` and the `hooks.*` schema |
 
 A store package imports a subpath, not the root, when it must not register the core services.
@@ -50,6 +49,7 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `CLI_ACTOR`, `cliContext()` | The audit actor (`{ type: 'system', id: 'cli' }`) and context of every operator command. |
 | `identityThrottleKeys(id, ctx)` | The `account`, `account-ip` and `ip` keys of the `mfa` and `reauth` flows, shared by `AuthnService`, `PasswordService.change` and MFA enrolment. |
 | `sameRef(a, b)` | Same type and id. |
+| `credentialTag`, `identityTag`, `ALL_CREDENTIALS_TAG`, `AUTHN_TAG_PREFIX` | The tags of a credential in caches and on the message bus. See [Credential changes on every process](16-credential-changes.md). |
 | `BackoffParams`, `backoffDelayMs` | Re-exported from `@spinajs/util`. |
 
 ## Contracts and their implementations
@@ -70,7 +70,6 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `MfaEnrolmentService` | The owner's enrolment in one MFA step and its admin reset, behind the `/user/mfa` routes | `TotpService` (authn-totp) | [`@spinajs/authn-totp`](../authn-totp/README.md) |
 | `PasswordService` | Change, reset, invite, expire a password | `LocalPasswordService` (authn-local) | [`@spinajs/authn-local`](../authn-local/README.md) |
 | `TokenService` | API and agent tokens | `DbTokenService` (authn-token) | [`@spinajs/authn-token`](../authn-token/README.md) |
-| `CredentialChangeBus` | Tells credential caches that a token, a key or an identity changed: `publish({ kind: 'token' \| 'key', id })`, `publish({ kind: 'identity', identity })`, or `publish({ kind: 'all' })` when changes may have been missed (a cache drops every entry); and `subscribe(listener)` | `InProcessCredentialChangeBus` (core, this process only; a failing listener is logged and skipped); `MessageBusCredentialChangeBus` once [`@spinajs/authn-cache`](../authn-cache/README.md) is imported (every process the message bus reaches) | [Validation cache](../authn-token/01-token-service.md#validation-cache), [Key cache](../authn-keys/02-key-registry.md#key-cache) |
 | `KeyRegistry`, `JwsVerifier`, `JwsSigner` | Public keys, strict JWS | `DefaultKeyRegistry` and the verifier (authn-keys) | [`@spinajs/authn-keys`](../authn-keys/README.md) |
 | `ImpersonationGuard`, `RoleSource`, `AuthnResponseExtension` | Authorization questions authn asks | `AuthzImpersonationGuard`, `RbacRoleSource`, `AccessResponseExtension` (users) | [Integration hooks](12-integration-hooks.md) |
 | `CredentialAdminRule` (`@spinajs/authn/hooks`) | Who may administer whose credentials: the first before hook of `authn.admin.credentials` | `AuthzCredentialAdminRule` (users) | [Action hooks](14-action-hooks.md#authnadmincredentials-and-credentialadminrule) |

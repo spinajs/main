@@ -7,6 +7,7 @@ import { fsService } from '@spinajs/fs';
 import { FrameworkLogger, renderTemplate } from '@spinajs/log';
 import { createTestApp, testManifest, withManifest, type TestApp } from '@spinajs/testing';
 import { TestConfiguration, dir, req, srcDir } from './common.js';
+import { SIGNED_IN } from './support/test-principal.js';
 import '../src/index.js';
 
 const RATE_LIMIT_HEADERS = ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'];
@@ -59,7 +60,7 @@ describe('Swagger middleware responses', function () {
     await server.start();
 
     const warn = sinon.spy(FrameworkLogger.prototype, 'warn');
-    const result = await req().get('docs/swagger.json').set('Accept', 'application/json').send();
+    const result = await req().get('docs/swagger.json').set('Accept', 'application/json').set(SIGNED_IN, 'u1').send();
     spec = JSON.parse(result.text) as ISpecDoc;
     // only the `(fields, template)` form names its fields; the builder warns in that form
     warnings = warn

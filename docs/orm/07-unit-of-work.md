@@ -28,7 +28,7 @@
    - `Orphans`: children before parents.
 10. `SubjectExecutor.execute(plan)` runs four phases in order: inserts, updates, junctions, orphans. See [Execution phases](#execution-phases).
 11. `UnitOfWork.resnapshotRelations()` re-records the member keys of every populated relation, so a second `save()` sees no membership change.
-12. The transaction commits and `save()` resolves with an `ISaveResult`. Any throw rolls the whole graph back, and the models get back what they held before the call: column values, change baselines and versions, and an inserted model its `auto` key, whether or not the model uses `@Version`. A retry writes the same edits again.
+12. The transaction commits and `save()` resolves with an `ISaveResult`. Any throw rolls the whole graph back, and the models get back what they held before the call: column values, change baselines, versions and the members of their to-many lists, and an inserted model its `auto` key, whether or not the model uses `@Version`. A retry writes the same edits again.
 
 ```mermaid
 sequenceDiagram

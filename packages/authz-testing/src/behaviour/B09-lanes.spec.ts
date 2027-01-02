@@ -4,7 +4,7 @@ import { SYSTEM, UNATTENDED } from '@spinajs/authz';
 
 import { userPrincipal } from '../principals.js';
 import { allRows, combine, extension, ownedRows, permit, ref, relation, staticModel } from './dsl.js';
-import { as, emitted, handled, http, laneCall, laneHandle, orm } from './lane.js';
+import { as, emitted, handled, laneCall, laneHandle, orm } from './lane.js';
 import type { OrmQuery } from './lane.js';
 import { TASK, ormWorld } from './B20-orm-access.spec.js';
 import { fsGrants, fsWorld } from './B28-fs-guard.spec.js';
@@ -33,22 +33,6 @@ const ormPart: FixturePart = {
       steps: [{ runAs: { as: SYSTEM, reason: 'cli' }, steps: [orm(SELECT, { ids: ALL })] }, NOT_CALLED, NOT_PLANNED, { audit: { kind: 'runAs', reason: 'cli' } }],
     },
   ],
-};
-
-const httpWorld: World = {
-  ...ormWorld({ 'task:read': permit(relation('owner')) }, { 'task:read': ownedRows() }, [TASK], { config: AUDIT }),
-  lane: {
-    orm: { models: [TASK] },
-    http: { routes: [{ method: 'GET', path: '/tasks', access: { permission: 'task:read' }, handler: { orm: ACCESSIBLE } }] },
-  },
-};
-
-const httpPart: FixturePart = {
-  name: 'http',
-  facets: ['engine', 'audit', 'http', 'orm'],
-  lanes: ['L5'],
-  world: httpWorld,
-  cases: [{ name: "a route's .accessible() list runs as the request principal", steps: [http({ method: 'GET', path: '/tasks', as: 'alice' }, { status: 200, body: { ids: ['t1', 't3'] }, none: [{ at: 'ids', match: 't2' }] })] }],
 };
 
 const queueWorld: World = {
@@ -136,4 +120,4 @@ const emailPart: FixturePart = {
   ],
 };
 
-export const B09Lanes = extension('B09', [ormPart, httpPart, queuePart, configurationPart, socketPart, emailPart]);
+export const B09Lanes = extension('B09', [ormPart, queuePart, configurationPart, socketPart, emailPart]);

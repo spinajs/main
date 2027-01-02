@@ -8,7 +8,8 @@
 2. `DI.register(MyValidator).as(DataValidator)` adds a registration under the `DataValidator` key. A resolve of `DataValidator` builds the last class registered there, once, and caches it.
 3. The container sets the `@Config('validation')`, `@Autoinject(SchemaSource)`, `@Logger('validation')` and `@Autoinject()` properties, then awaits `resolve()`.
 4. `super.resolve()` builds the protected `Validator` with `createAjv()` and loads the [schema sources](05-schema-sources.md) into it. `StrictValidator`, with `coerceTypes: false` for [strict schema ids](02-validator-options.md#strict-schema-ids) and `{ coerceTypes: false }` calls, is built with `createAjv()` on first access and gets every schema added before.
-5. Add formats and keywords by overriding `createAjv()`: both instances get them, before any schema is added.
+   A third instance, built the same way, holds the schemas of [`tryValidateRuntimeSchema()`](04-runtime-schemas.md#tryvalidateruntimeschemaschema-data-validate-without-registering), and is replaced after 2000 of them and by `removeSchema()`.
+5. Add formats and keywords by overriding `createAjv()`: every instance gets them, before any schema is added.
 
 ## Services and extension points
 
@@ -23,14 +24,14 @@
 | `resolve()` | public | Startup. Call `super.resolve()` first when you override it. |
 | `Validator` | protected, `any` | The Ajv 8 instance: `addFormat()`, `addKeyword()`, `addVocabulary()`, `addMetaSchema()`. |
 | `StrictValidator` | protected | The second Ajv 8 instance, with `coerceTypes: false`, for [strict schema ids](02-validator-options.md#strict-schema-ids) and `tryValidate(schema, data, { coerceTypes: false })` calls. A getter that builds it on first access, so an app that never validates a strict id and never passes that option never builds it; `@spinajs/configuration-http` passes it on every `PATCH`. Add every format and keyword to it too, preferably in `createAjv()`. |
-| `createAjv(options)` | protected | Builds one Ajv instance with the three plugins, the finite-number `type` check and the throw-safe `const`, `enum`, `uniqueItems` and `uniqueItemProperties`, each at Ajv's own rule position; `resolve()` calls it for `Validator`, the first access of `StrictValidator` for that one. It throws when the installed Ajv no longer has the rule shape these replacements rely on. Override it to add a format or keyword to both at once, and start from `super.createAjv(options)`: an instance built without it accepts a coerced `'-Infinity'` and throws on `{ "valueOf": 1 }`. The walk that refuses any other non-finite number runs in `tryValidate()` / `validate()`, after a successful validation; raw `Validator.errors` carry a `params.nonFinite` marker until `DataValidator` strips it. |
+| `createAjv(options)` | protected | Builds one Ajv instance with the three plugins, the finite-number `type` check and the throw-safe `const`, `enum`, `uniqueItems` and `uniqueItemProperties`, each at Ajv's own rule position; `resolve()` calls it for `Validator`, the first access of `StrictValidator` for that one, and each new instance for runtime schemas. It throws when the installed Ajv no longer has the rule shape these replacements rely on. Override it to add a format or keyword to all at once, and start from `super.createAjv(options)`: an instance built without it accepts a coerced `'-Infinity'` and throws on `{ "valueOf": 1 }`. The walk that refuses any other non-finite number runs in `tryValidate()` / `validate()`, after a successful validation; raw `Validator.errors` carry a `params.nonFinite` marker until `DataValidator` strips it. |
 | `isStrict(schemaOrId)` | public | Whether a schema object or registered id is validated on `StrictValidator`. |
 | `Options` | public, read-only | The `validation` config object. `@Config` defines it as a getter: assigning to it throws `TypeError`. Change Ajv options in the config. |
 | `Sources` | protected | The `SchemaSource` list, before `super.resolve()` loads it. |
 | `Log` | protected | The `validation` logger. |
 | `Container` | protected | The container that built the validator. |
 | `addSchema()`, `removeSchema()`, `hasSchema()`, `getSchema()` | public | Override to observe, veto or namespace registrations made at runtime. `resolve()` does not call `addSchema()` for the source schemas: filter those in the `SchemaSource`. |
-| `validate()`, `tryValidate()`, `validateSchema()`, `extractSchema()` | public | Override to wrap validation (metrics, tracing, extra rules). `validate()` and `tryValidate()` share a private implementation and do not call each other: wrap both to see every call. |
+| `validate()`, `tryValidate()`, `tryValidateRuntimeSchema()`, `validateSchema()`, `extractSchema()` | public | Override to wrap validation (metrics, tracing, extra rules). `validate()`, `tryValidate()` and `tryValidateRuntimeSchema()` share a private implementation and do not call each other: wrap all three to see every call. |
 
 ### `DataValidator`: custom implementation
 
@@ -54,7 +55,7 @@ function isNip(value: string): boolean {
 }
 
 export class BillingValidator extends DataValidator {
-  // Called for Validator and StrictValidator alike, so strict schema ids can use the format and keyword too.
+  // Called for every Ajv instance, so strict schema ids and runtime schemas can use the format and keyword too.
   protected createAjv(options: object) {
     const ajv = super.createAjv(options);
 
@@ -95,7 +96,7 @@ export async function checkCustomer(customer: { name: string; nip: string; defau
 
 ### Wrap validation: count failures per schema
 
-`validate()` does not call `tryValidate()`, so override both to observe every validation. Keep the overload signatures so callers type-check, and forward the call with the same number of arguments: the one-argument form reads the schema from the data's `@Schema`. Forward `options` too: `@spinajs/configuration-http` passes `{ coerceTypes: false }`, and an override that drops it validates those values with coercion.
+`validate()` does not call `tryValidate()`, so override both to observe the validations of registered and inline schemas. Keep the overload signatures so callers type-check, and forward the call with the same number of arguments: the one-argument form reads the schema from the data's `@Schema`. Forward `options` too: `@spinajs/configuration-http` passes `{ coerceTypes: false }`, and an override that drops it validates those values with coercion.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -173,9 +174,9 @@ export function priceMessageProblems(message: unknown): IValidationError[] {
 - **Register before the first resolve.** `DataValidator` is cached on its first resolve; a registration after that is ignored by every holder of the cached instance. In tests, `DI.uncache(DataValidator)` forces a rebuild.
 - **`DataValidator` resolves asynchronously.** Classes that inject it become async to resolve too; `await` them.
 - **Ajv is created inside `resolve()`.** `this.Validator` is `undefined` until `super.resolve()` has started; reading `this.StrictValidator` earlier throws `InvalidOperation`.
-- **`StrictValidator` is a getter.** Read it from a subclass; to use another instance, override `createAjv()`, which builds both. Do not declare it: a `StrictValidator` property declaration fails to compile (TS2610), and a JavaScript class field of that name hides the getter, so the schemas `addSchema()` registers never reach it.
+- **`StrictValidator` is a getter.** Read it from a subclass; to use another instance, override `createAjv()`, which builds them all. Do not declare it: a `StrictValidator` property declaration fails to compile (TS2610), and a JavaScript class field of that name hides the getter, so the schemas `addSchema()` registers never reach it.
 - **Keyword plugins.** `createAjv()` installs `ajv-merge-patch` and `ajv-keywords` when the first schema that names one of their keywords reaches the instance. A keyword with a `validate`, `compile`, `macro` or `code` function, a vocabulary, or a plugin keyword name that your `createAjv()` defines or removes installs them first, so replacing a plugin keyword (`removeKeyword('range')`, then `addKeyword(...)`) or a macro that expands into `uniqueItemProperties` works as with an eager install.
-- **Two instances.** A format or keyword added only to `this.Validator` after `super.resolve()` is missing on `StrictValidator`: a strict-id schema that uses it throws `unknown format` / `unknown keyword`. Add them in `createAjv()`.
+- **More than one instance.** A format or keyword added only to `this.Validator` after `super.resolve()` is missing on the others: a strict-id schema or a runtime schema that uses it throws `unknown format` / `unknown keyword`. Add them in `createAjv()`.
 - **Options come from config only.** `Options` is a getter over the `validation` key, so a subclass cannot assign it. `$data: true` and `verbose: true` are applied after it and always win.
 - **Manifest-derived schemas do not see your keywords.** `ManifestValidator` builds its own Ajv instances, so a custom format named in a DTO's `@format` tag is not checked there; see [Validation from the manifest](10-manifest-validation.md).
 - **Custom keyword errors keep their `params`.** `sanitizeError()` drops verbose fields from them, but redacts `params` only for `$data` rules and for its fixed list of value-bearing keywords. Do not put request values into the `params` or `message` of your own keyword errors.

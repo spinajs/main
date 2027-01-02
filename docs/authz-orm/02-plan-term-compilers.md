@@ -36,9 +36,9 @@ sequenceDiagram
 
 | Export | Kind | Meaning |
 | --- | --- | --- |
-| `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`; optional `cacheTags(args)` ([`cacheTags`](#cachetags-rows-a-cache-may-keep)). |
+| `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`. |
 | `PlanRow` | interface | The row a term filters, seen from a where group of the resource query. |
-| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
+| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `parents`, `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
 | `RELATION_OWNER_OP` | `'relation.owner'` | The op of the `owner` relation. |
 | `RELATION_SELF_OP` | `'relation.self'` | The op of the `self` relation. |
 | `RelationPlanArgs` | interface | `{ principals: readonly { type: string; id: string }[] }`, the args of both relation ops. |
@@ -55,6 +55,7 @@ The same names are exported from `@spinajs/authz-orm`.
 | `ancestorTable` | `string` | `authz_resource_ancestor`: `resource_type`, `resource_id`, `ancestor_type`, `ancestor_id`, `depth`. |
 | `now()` | `RawQuery` | The database's current instant: `where('expires_at', '>', row.now())`. |
 | `from(table, alias)` | `ISelectQueryBuilder<unknown>` | A query on the row's connection. `whereExist()` or `whereIn()` correlates it with the group it is called on. |
+| `idIn(where, column, ids)` | `void` | The row's `column`, compared as text, holds one of `ids`; an empty list matches no row. On a list it also compares the column in its own type, so the database can use an index on it. |
 
 A column name on `where` is the row's column: the group belongs to the resource query.
 
@@ -134,37 +135,6 @@ export async function openInvoices() {
 - `row.now()` keeps the expiry on the database's clock, the same clock the RBAC term uses.
 - Import `PlanTermCompiler` from the copy of `@spinajs/authz-orm` the app runs: `planTermCompilers()` keeps only `instanceof PlanTermCompiler` answers, so a compiler built on a second installed copy is skipped.
 
-## `cacheTags`: rows a cache may keep
-
-A cache that keeps the rows of an `.accessible()` statement per principal may keep them only when the engine's plan
-carries `cache` ([Plans a cache may keep](../authz/08-writing-a-model.md#plans-a-cache-may-keep)) and every term of the
-plan names what its SQL rests on besides the rows of the filtered table:
-
-```ts
-class MyTerm extends PlanTermCompiler {
-  readonly op = 'my.term';
-
-  apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
-    /* ... */
-  }
-
-  // the decision tags a change of what this SQL reads publishes; undefined for args it cannot describe
-  cacheTags(args: unknown): readonly string[] | undefined {
-    return [`subject:${principalKey(ownerOf(args))}`];
-  }
-}
-```
-
-- A term without `cacheTags` can never be described: a statement it filters is not cached.
-- `undefined` means these args cannot be described: this run is not cached.
-- The tags are decision tags, the vocabulary of `AccessPlanCache.tags` (`*`, `subject:`, `link:`, `model:`, `scope:`).
-  A term whose SQL reads a table that no authz change names (the `invoice_share` table of the example above) has no
-  tag to give and must not implement `cacheTags`.
-- `relation.owner`, `relation.self` and `relation.column` name the `subject:` tag of each principal in `args.principals`,
-  and throw `AuthzConfigError` for args `apply()` refuses whatever the row: malformed principals, and for
-  `relation.column` a missing or empty `relation`, `owner` or `self`. A relation the row's model does not declare is
-  refused by `apply()` only, which has the row. No other shipped compiler implements it yet.
-
 ## Row level security: `applyRls`
 
 `spinajs authz:rls` writes the plan of every permission as a PostgreSQL policy ([`authz:rls`](04-access-resources.md)).
@@ -184,6 +154,13 @@ other connection of the app, such as a SQLite or MySQL one, run without them and
   (`spina.subject_keys`).
 - `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
   (`spina.principal`); without `typeColumn`, a `user` principal.
+- `row.parents`: the `@Parent` columns of the table, `{ type, column }` each. The ancestor links of a row are written
+  after its insert, and `INSERT ... RETURNING` reads the row through the `SELECT` policy before that: while
+  `row.ancestorTable` holds no link of the row, a term that reads it also matches these columns and the ancestors of the
+  parents they name. Skip an empty column value: `''` is the scope id of a role at the bare type.
+  Limit: the policy does not look up the parent row, because a policy on a table whose rows are parents of each other
+  would query itself. A row without links whose column names a parent that does not exist is matched by an assignment
+  left at that id, while a check does not match it. Remove the assignments of a deleted resource, or clear the column.
 - `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of
   `row.from()` correlates with the policy's table through `outer(row.id)`. Give it an `authz_`-prefixed alias: a
   policy on a table named like the alias would read its `outer()` columns from the sub-query.

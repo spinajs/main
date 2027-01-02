@@ -4,6 +4,7 @@ import type { LinkDef } from '../contracts.js';
 import { CONFIGURATION_CONTAINER_KEY, Config } from '@spinajs/configuration';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
+import { parsePrincipalKey } from '@spinajs/principal';
 import type { IContainer } from '@spinajs/di';
 import type { DateTime } from 'luxon';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -11,11 +12,11 @@ import { hmacSha256, timingSafeEqualStr } from '@spinajs/util/crypto';
 
 import { AdminLinkStore } from '../admin/ports.js';
 import type { ListResult, Page } from '../admin/ports.js';
-import { parsePrincipalKey, scopeFromColumns, scopeToColumns } from './columns.js';
+import { scopeFromColumns, scopeToColumns } from './columns.js';
 import { requireTransaction } from './context.js';
 import { DbAssignmentStore } from './db-assignment-store.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow } from './queries.js';
+import { readList, requireScopeNode } from './queries.js';
 import { LinkRecord, VersionRecord, expiryOf, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { LinkFields } from './records.js';
 import { LINK_SECRET_MIN_LENGTH } from './schema.js';
@@ -25,7 +26,7 @@ import { bumpVersion } from './version.js';
 /** Config key of the HMAC secret for link tokens: a string of at least 32 characters, no default. */
 export const LINK_SECRET_KEY = 'authz.rbac.links.secret';
 
-/** The most links one `find` call returns, with or without a page. */
+/** The most links one page of `find` returns. */
 export const LINK_LIST_MAX_LIMIT = 1000;
 
 const TOKEN_BYTES = 32;
@@ -133,7 +134,7 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
   }
 
   /** `link.update`: replaces the expiry (of the link and its assignments) and the attributes given; unknown or revoked id ⇒ `not_found`. */
-  async update(id: string, patch: LinkPatch, _actor: PrincipalRef, tx: AuthzTx): Promise<LinkDef> {
+  async update(id: string, patch: LinkPatch, actor: PrincipalRef, tx: AuthzTx): Promise<LinkDef> {
     const where = `${this.name}.update`;
     requireTransaction(LinkRecord, tx, where);
     const change: { attributes?: Readonly<Record<string, unknown>>; expires_at?: DateTime | null } = {};
@@ -152,7 +153,7 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
     if (patch.expiresAt !== undefined) {
       const assignments = this.assignments();
       const { items } = await assignments.find({ subject: linkSubject(id), includeExpired: true, at: this.now() });
-      for (const a of items) await assignments.setExpiry(a.id, patch.expiresAt, tx);
+      for (const a of items) await assignments.update(a.id, { expiresAt: patch.expiresAt }, actor, tx);
       assignmentWrites = items.length;
     }
     if (assignmentWrites === 0) await bumpVersion(tx, this.domain(), where);
@@ -191,30 +192,16 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
    * first; `total` counts the unpaged result. Without a page, every match in one query; with one, at
    * most {@link LINK_LIST_MAX_LIMIT} rows. A negative or fractional `limit` or `offset` is
    * `invalid_page`.
-   * `page.after` (the `next` of an earlier page) continues behind that row instead of skipping `offset`
-   * rows; a cursor this list did not issue, or one with an `offset`, is `invalid_page`. `next` is set
-   * when more rows follow and the page has no `offset`.
    */
   async find(q: LinkQuery, page?: Page): Promise<ListResult<LinkDef>> {
-    const window = page ? pageWindow(page, this.maxListLimit, `${this.name}.find`) : undefined;
-
     const filtered = () => {
       const query = LinkRecord.query().whereNull('revoked_at');
       if (q.scope) query.where(scopeToColumns(q.scope));
       return query;
     };
 
-    if (!window) {
-      const items = (await withExpirySet(filtered()).orderBy('created_at').orderBy('id')).map(rowToLink);
-      return { items, total: items.length };
-    }
-
-    const total = await filtered().selectCount();
-    if (window.limit === 0) return { items: [], total };
-
-    const { rows, next } = trimWindow(await applyWindow(withExpirySet(filtered()).orderBy('created_at').orderBy('id'), window), window);
-
-    return { items: rows.map(rowToLink), total, ...(next === undefined ? {} : { next }) };
+    const { rows, ...rest } = await readList(filtered, [['created_at', 'asc'], ['id', 'asc']], page, this.maxListLimit, `${this.name}.find`);
+    return { items: rows.map(rowToLink), ...rest };
   }
 
   protected assignments(): DbAssignmentStore {
@@ -277,7 +264,7 @@ function plainAttributes(attributes: unknown, where: string): Readonly<Record<st
 }
 
 function rowToLink(row: LinkFields): LinkDef {
-  const createdBy = parsePrincipalKey(row.created_by);
+  const createdBy = parsePrincipalKey(row.created_by ?? '');
 
   return {
     id: row.id,

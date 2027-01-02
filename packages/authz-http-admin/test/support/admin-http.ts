@@ -104,8 +104,7 @@ export const adminHttp: AdminHttpHandle = {
   },
   async list(actor, q) {
     const res = await send({ method: 'GET', path: listPath(q), ...(actor ? { as: actor } : {}) });
-    const items = (res.body as { items?: readonly unknown[] } | undefined)?.items;
-    return { status: res.status, ...(items ? { items } : {}) };
+    return { status: res.status, ...(Array.isArray(res.body) ? { items: res.body as readonly unknown[] } : {}) };
   },
 };
 

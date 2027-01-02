@@ -38,6 +38,7 @@
     { "path": "../authz-verify/tsconfig.json" },
     { "path": "../teams/tsconfig.json" },
     { "path": "../testing-orm/tsconfig.json" },
-    { "path": "../audit/tsconfig.json" }
+    { "path": "../audit/tsconfig.json" },
+    { "path": "../custom-fields/tsconfig.json" }
   ]
 }

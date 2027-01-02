@@ -234,12 +234,7 @@ describe('authz-orm DbDecisionAudit', function () {
       describe('as the domain audit, picked by authz.audit.service', () => {
         let domainSeq = 0;
 
-        const setConfig = (path: string[], value: unknown) => {
-          const config = testHost.config();
-          const prev = config.get<unknown>(path);
-          config.set(path, value);
-          undo.push(() => (prev === undefined ? config.unset(path) : config.set(path, prev)));
-        };
+        const setConfig = (path: string[], value: unknown) => undo.push(testHost.setConfig(path, value));
 
         async function domain() {
           const ds = await testHost.domains();

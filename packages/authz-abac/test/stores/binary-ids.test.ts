@@ -11,7 +11,7 @@ import { bootDb, rawQuery } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
 
 const expect = chai.expect;
-const SERVER = { Host: '127.0.0.1', Port: 13306, User: 'root', Password: 'root' };
+const SERVER = { Host: '127.0.0.1', Port: Number(process.env.ORM_TEST_MYSQL_PORT ?? 13306), User: 'root', Password: 'root' };
 
 const refusalOf = (work: Promise<void>): Promise<unknown> =>
   work.then(

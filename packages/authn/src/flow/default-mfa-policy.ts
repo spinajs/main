@@ -1,7 +1,8 @@
 import { Autoinject, Container, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { AutoinjectNamedServices, Config } from '@spinajs/configuration';
-import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, errorClassOf } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 
 import type { IdentityRef } from '../contracts/credentials.js';
 import { RoleSource } from '../contracts/hooks.js';
@@ -57,6 +58,9 @@ export abstract class ConfiguredMfaPolicy extends MfaPolicy {
 export class DefaultMfaPolicy extends ConfiguredMfaPolicy {
   @Autoinject(Container)
   protected Container: IContainer;
+
+  @Logger('authn-mfa')
+  protected Log: Log;
 
   @Config('authn.mfa.policy.force')
   protected Force: boolean;
@@ -130,8 +134,9 @@ export class DefaultMfaPolicy extends ConfiguredMfaPolicy {
       const principal = await this.Principals!.principalOf(id, { ...facts, assurance: 'aal1', mfa: [], authenticatedAt: new Date() }, {});
       const roles = await this.Roles!.rolesOf(principal);
       return roles.some((r) => this.forceForRoles.includes(r.role));
-    } catch {
+    } catch (err) {
       // Fail closed: without the roles, ask for the step.
+      this.Log.warn({ errorClass: errorClassOf(err) }, 'authn.mfa.policy.forceForRoles: the roles of a user could not be read (${errorClass}), so the login must pass a second factor');
       return true;
     }
   }

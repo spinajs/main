@@ -49,6 +49,12 @@ describe('WebAuthnPasskeyService', function () {
     assert.ok((await capped.registrationOptions(ALICE, ctx())).challengeId);
   });
 
+  it('without authn.webauthn.origins no ceremony starts, and the error names the setting', async () => {
+    const unset = new WebAuthnPasskeyService({ credentials, challenges, options: webauthnOptions({ origins: [] }), identities: null, listeners: [events] });
+    await assert.rejects(unset.registrationOptions(ALICE, ctx()), /authn\.webauthn\.origins/);
+    await assert.rejects(unset.challenge(ctx()), /authn\.webauthn\.origins/);
+  });
+
   it('registration options ask for a discoverable credential of the identity on the configured relying party', async () => {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
     const o = options as { rp: { id: string }; user: { id: string }; authenticatorSelection: { residentKey: string; userVerification: string }; challenge: string };

@@ -1,5 +1,4 @@
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import _ from 'lodash';
@@ -9,7 +8,7 @@ import { AuthzAdminBackend, AuthzContributor, AuthzEventSink, GLOBAL, MemoryAuth
 import type { AuthzEvent, AuthzService } from '@spinajs/authz';
 import { AdminAssignmentStore, AdminLinkStore, AdminRuleStore, AssignmentStore, ConfigRoleStore, LinkStore, MemoryAdminAssignmentStore, MemoryLinkStore, MemoryRuleStore, RbacContributor, RbacModel, RoleStore, RuleStore } from '@spinajs/authz-rbac';
 import type { LadderDef, RoleDef } from '@spinajs/authz-rbac';
-import { hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
+import { bindConfiguration, hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, Facet } from '@spinajs/authz-testing';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, MemoryLinkStore as MemoryIdentityLinkStore, MemorySecretStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, runAuthnBehaviour, throttleParams } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext } from '@spinajs/authn-testing';
@@ -79,7 +78,7 @@ function usersRbacHarness(admin: boolean): BehaviourHarness {
       const assignments = new MemoryAdminAssignmentStore({ assignments: rbac.assignments });
       const links = new MemoryLinkStore(assignments);
       const rules = new MemoryRuleStore();
-      const roles = new ConfigRoleStore((await c.resolve(Configuration)) as Configuration);
+      const roles = bindConfiguration(new ConfigRoleStore(), c);
       const model = new RbacModel({ roles, assignments, links, clock: host.kit.clock });
 
       c.register(instance(roles)).as(RoleStore);

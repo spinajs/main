@@ -90,6 +90,9 @@ export class ModelBase<M = unknown> implements IModelBase {
   /** The value `setDefaults()` gave each column that no `fill()` or `hydrate()` has set since. Read by `defaultedColumns()`. */
   private __defaults__ = new Map<string, unknown>();
 
+  /** Own properties that are no column and that `dehydrate()` adds to its result. A package that puts a value on a row names it here. */
+  declare public _alsoOutput?: readonly string[];
+
   public static readonly _queryScopes: QueryScope;
 
   /**

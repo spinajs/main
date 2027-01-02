@@ -8,7 +8,7 @@ import { outer } from '@spinajs/orm';
 import type { IWhereBuilder, OuterColumn } from '@spinajs/orm';
 
 import { subjectKey } from '../keys.js';
-import { reachFind, rebacHolders, rebacListSupport } from '../model/filter.js';
+import { rebacHolders, rebacListSupport } from '../model/filter.js';
 import { RebacModel } from '../model/model.js';
 import type { CompiledRewrite, NamespaceSchema } from '../namespace/compile.js';
 import { AUTHZ_REBAC_TUPLE_TABLE } from '../stores/db.js';
@@ -173,7 +173,7 @@ export class RebacRlsPlanSource extends RlsPlanSource {
     const support = rebacListSupport(schema, permission.name, type);
     if (support !== true) throw new Error(support.reason);
     const target = schema.targets.get(permission.name)!;
-    const conditional = reachFind(schema, type, target.name, { relation: (rel) => rel.conditional.length > 0 });
+    const conditional = schema.find(type, target.name, { relation: (rel) => rel.conditional.length > 0 });
     if (conditional !== undefined) throw new Error(`rebac: ${permission.name} on ${type} reaches the conditional relation ${conditional}, whose caveats read the request; the database has no request to read`);
     return { kind: 'terms', permit: [{ op: REBAC_RLS_PLAN_OP, args: rebacRlsExpr(schema, type, target.name, m.limit().maxDepth) }], deny: [] };
   }

@@ -16,6 +16,7 @@ export * from './decorators.js';
 export * from './commander.js';
 export * from './tokens.js';
 export * from './hooks.js';
+export { writeOutput } from './write-output.js';
 export { SystemTask, systemTaskOf } from '@spinajs/util';
 
 /**

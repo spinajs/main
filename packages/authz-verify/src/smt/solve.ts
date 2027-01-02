@@ -59,7 +59,7 @@ export async function releaseSolver(): Promise<void> {
 
 /** Why `universes` is empty; `holds` would claim a search that never ran. */
 function nothingToSearch(ir: PolicyIR, resourceType: TypeName): string {
-  if (Object.prototype.hasOwnProperty.call(ir.types, resourceType)) return 'no relation of the IR names a principal type, so there is no principal to search with';
+  if (Object.hasOwn(ir.types, resourceType)) return 'no relation of the IR names a principal type, so there is no principal to search with';
   return `the IR declares no type ${resourceType}, so there is no resource to search on`;
 }
 
@@ -72,7 +72,7 @@ export async function bounded(ir: PolicyIR, query: BoundedQuery, options: Bounde
   const solver = await (options.solver ?? loadZ3)();
   if (solver === undefined) return { result: 'unknown', engine: 'bounded', bound: k, opaque: opaqueOf(ir), code: 'AZV090', message: 'z3-solver is not installed; non-monotone assertions are not verified' };
   const first = query.checks[0];
-  if (first === undefined || !Object.prototype.hasOwnProperty.call(ir.permissions, first.permission)) return { result: 'unknown', engine: 'bounded', bound: k, opaque: opaqueOf(ir) };
+  if (first === undefined || !Object.hasOwn(ir.permissions, first.permission)) return { result: 'unknown', engine: 'bounded', bound: k, opaque: opaqueOf(ir) };
   let opaque = opaqueOf(ir);
   const unproven: string[] = [];
   const vacuous: boolean[] = [];

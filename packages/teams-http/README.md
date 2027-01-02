@@ -33,8 +33,9 @@ services are the authority, the routes add the HTTP surface.
 
 - Subjects are `user:<id>`, `group:<id>` or `team:<id>` (any `<type>:<id>` names a principal), in
   bodies and (URL-encoded) in paths.
-- Every list is paged: `page` from 0 (default 0), `size` 1 to 200 (default 50); the answer is
-  `{ items, total }`, `total` counting every row the caller may see.
+- Every list is paged: `page` from 0 (default 0), `size` 1 to 200 (default 50). The answer is the array
+  of rows; `X-Total-Count` counts every row the caller may see, `Content-Range` names the rows of the
+  page and `Link` the other pages ([List replies](../../docs/http/10-responses.md#list-replies)).
 - Granting a role to a whole team or group on another team's resource (cross-team sharing) has no
   route here: use `@spinajs/authz-http-admin`'s `POST /authz/assignments` (subject
   `{ set: { role: 'team.member', scope: { type: 'team', id } } }` or `group.member` at the group) and
