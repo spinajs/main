@@ -59,10 +59,10 @@ export const SUPPORTED_CONFIG: readonly string[] = [
   'authn.freshAuth.maxAgeSeconds',
   'authn.impersonation',
   'authn.http.trustProxy',
-  'authn.http.csrf',
   'authn.token.maxTtlDays',
   'authn.token.agentMaxTtlMinutes',
   'http.cors',
+  'http.csrf',
 ];
 
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.

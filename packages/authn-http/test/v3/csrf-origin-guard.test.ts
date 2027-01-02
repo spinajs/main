@@ -3,9 +3,10 @@ import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { readdirSync } from 'node:fs';
 import { MemoryTarget } from '@spinajs/log';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, HttpServer, ServerMiddleware, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
 import type { IControllerDescriptor } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
@@ -25,10 +26,10 @@ const HOST = 'app_upstream:1337';
 const OWN = `http://${HOST}`;
 const PARTNER = 'https://partner.example.org';
 const OTHER = 'https://other.example.org';
-const EVIL = 'https://evil.example.net';
 
 interface Settings {
   http?: Record<string, unknown>;
+  /** The former place, `authn.http.csrf`. */
   csrf?: Record<string, unknown>;
   cookie?: Record<string, unknown>;
   env?: string;
@@ -36,8 +37,8 @@ interface Settings {
 
 const LOGGER = { targets: [{ name: 'Memory', type: 'MemoryTarget' }], rules: [{ name: '*', level: 'warn', target: 'Memory' }], filters: shipped.logger.filters };
 
-async function appWith({ http = {}, csrf = {}, cookie = {}, env }: Settings = {}, scope: TestAppOptions['scope'] = 'child'): Promise<IContainer> {
-  const { container } = await createTestApp({ scope, bootstrap: false, schemas: SCHEMAS, env, config: { logger: LOGGER, http: { csrf: http }, authn: { http: { csrf }, session: { cookie } } } });
+async function appWith({ http = {}, csrf, cookie = {}, env }: Settings = {}, scope: TestAppOptions['scope'] = 'child'): Promise<IContainer> {
+  const { container } = await createTestApp({ scope, bootstrap: false, schemas: SCHEMAS, env, config: { logger: LOGGER, http: { csrf: http, cookie: { secret: 'a'.repeat(64) } }, authn: { http: csrf === undefined ? {} : { csrf }, session: { cookie } } } });
   return container;
 }
 
@@ -119,12 +120,10 @@ describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', f
       it(`${env}: names the keys`, async () => {
         await expect(guardWith({ env, cookie: none })).to.be.rejectedWith(InvalidOption, /authn\.session\.cookie\.sameSite.*http\.csrf\.allowedOrigins/);
         await expect(guardWith({ env, cookie: none, http: { enabled: false, allowedOrigins: [PARTNER] } })).to.be.rejectedWith(InvalidOption);
-        await expect(guardWith({ env, cookie: none, http: { allowedOrigins: [PARTNER] }, csrf: { enabled: false } })).to.be.rejectedWith(InvalidOption);
       });
 
-      it(`${env}: boots with an allowed origin from either key, and with any other SameSite`, async () => {
+      it(`${env}: boots with an allowed origin, and with any other SameSite`, async () => {
         await guardWith({ env, cookie: none, http: { allowedOrigins: [PARTNER] } });
-        await guardWith({ env, cookie: none, csrf: { allowedOrigins: [PARTNER] } });
         for (const sameSite of ['Strict', 'Lax']) await guardWith({ env, cookie: { sameSite }, http: { enabled: false } });
       });
     }
@@ -134,32 +133,41 @@ describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', f
     });
   });
 
-  describe('the deprecated authn.http.csrf.*', () => {
-    it('allowedOrigins counts next to http.csrf.allowedOrigins', async () => {
-      const send = sender(await guardWith({ http: { allowedOrigins: [OTHER] }, csrf: { allowedOrigins: ['HTTPS://Partner.Example.Org:443/'] } }));
-      expect([OTHER, PARTNER, EVIL].map((origin) => send({ origin }))).to.deep.eq([200, 200, 403]);
-    });
+  describe('settings left under authn.http.csrf stop the start, naming the key that replaces each', () => {
+    const LEFT: [Record<string, unknown>, string][] = [
+      [{ enabled: false }, 'http.csrf.enabled'],
+      [{ allowedOrigins: [PARTNER] }, 'http.csrf.allowedOrigins'],
+      [{ unauthenticatedRoutes: [] }, 'delete its unauthenticatedRoutes'],
+    ];
+    for (const [csrf, hint] of LEFT) {
+      it(Object.keys(csrf)[0], async () => {
+        await expect(guardWith({ csrf })).to.be.rejectedWith(InvalidOption, hint);
+      });
+    }
 
-    it('an allowed origin the schema pattern cannot judge fails the boot, naming the key', async () => {
-      await expect(guardWith({ csrf: { allowedOrigins: [`${PARTNER}:99999`] } })).to.be.rejectedWith(InvalidOption, 'authn.http.csrf.allowedOrigins');
+    it('enabled: false as the one setting of an app: its http server does not start, whether http.csrf is on or off', async () => {
+      // The middlewares are singletons of the root container: one that another app built would be taken again.
+      const forget = () => {
+        DI.uncache(HttpServer);
+        DI.uncache(ServerMiddleware);
+        DI.uncache(CsrfOriginGuard);
+      };
+      const start = async (settings: Settings) => {
+        const app = await appWith(settings, 'root');
+        forget();
+        await app.resolve(HttpServer).finally(forget);
+        await disposeTestApps();
+      };
+      await start({});
+      await expect(start({ csrf: { enabled: false } })).to.be.rejectedWith(InvalidOption, 'http.csrf.enabled');
+      await disposeTestApps();
+      await expect(start({ csrf: { enabled: false }, http: { enabled: false } })).to.be.rejectedWith(InvalidOption, 'http.csrf.enabled');
     });
+  });
 
-    it('enabled: false in either switches the guard off', async () => {
-      expect((await guardWith()).isEnabled()).to.eq(true);
-      expect((await guardWith({ csrf: { enabled: false } })).isEnabled()).to.eq(false);
-      expect((await guardWith({ http: { enabled: false } })).isEnabled()).to.eq(false);
-    });
-
-    it('unauthenticatedRoutes is ignored', async () => {
-      expect(sender(await guardWith({ csrf: { unauthenticatedRoutes: ['/custom/signin'] } }))({ origin: EVIL })).to.eq(403);
-    });
-
-    it('each key in use is named in one warning; the package config ships none', async () => {
-      const app = await loggingApp({ csrf: { enabled: false, allowedOrigins: [PARTNER], unauthenticatedRoutes: [] } });
-      (await app.resolve(CsrfOriginGuard)).isEnabled();
-      expect(logged(app).map((v) => v.keys)).to.deep.eq(['authn.http.csrf.enabled, authn.http.csrf.allowedOrigins, authn.http.csrf.unauthenticatedRoutes']);
-      expect(shipped).to.not.have.nested.property('authn.http.csrf');
-    });
+  it('http.csrf.enabled: false switches the guard off', async () => {
+    expect((await guardWith()).isEnabled()).to.eq(true);
+    expect((await guardWith({ http: { enabled: false } })).isEnabled()).to.eq(false);
   });
 
   describe('the line a refusal logs', () => {

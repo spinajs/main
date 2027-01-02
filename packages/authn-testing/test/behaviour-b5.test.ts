@@ -39,7 +39,7 @@ async function assertBites(rule: RuleId, facet: Facet, names: readonly string[],
 }
 
 describe('A22 mutant: the CSRF guard is off', () => {
-  const off = (ctx: HarnessContext): Harness => referenceHttpHarness({ ...ctx, config: { ...ctx.config, authn: { ...ctx.config.authn, http: { csrf: { enabled: false } } } } });
+  const off = (ctx: HarnessContext): Harness => referenceHttpHarness({ ...ctx, config: { ...ctx.config, http: { csrf: { enabled: false } } } });
 
   it('fails the refusal cases', () => assertBites('A22', 'A22/http', ['A22 SR-12 cross-origin cookie POST refused', 'A22 Origin null is refused', 'A22 no Origin and no fetch metadata is refused'], (ctx) => referenceHttpHarness(ctx), off));
 });

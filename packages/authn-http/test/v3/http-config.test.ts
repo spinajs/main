@@ -36,7 +36,6 @@ describe('authn http middlewares through @Config and the schemas', () => {
     it('with no user config, the effective authn.http equals the defaults of the former single authn schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
       expect(configuration.get('authn.http')).to.deep.eq({
-        csrf: { enabled: true, allowedOrigins: [] },
         registration: { notifyExisting: true },
         hooks: { request: false },
         admin: { basePath: 'authn/admin/users' },
@@ -45,27 +44,18 @@ describe('authn http middlewares through @Config and the schemas', () => {
       });
     });
 
-    it('fills the csrf and session cookie defaults', async () => {
+    it('fills the session cookie defaults', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.http.csrf')).to.deep.eq({ enabled: true, allowedOrigins: [] });
       expect(configuration.get('authn.session.cookie')).to.deep.include({ name: 'ssid', hostPrefix: 'auto', secure: 'auto', sameSite: 'strict' });
     });
 
-    it('names the bad csrf, trust and secret key', async () => {
-      expect(await bad({ authn: { http: { csrf: { enabled: null } } } })).to.include('authn.http.csrf.enabled');
-      expect(await bad({ authn: { http: { csrf: { enabled: 'false' } } } })).to.include('authn.http.csrf.enabled');
-      expect(await bad({ authn: { http: { csrf: { allowedOrigins: ['https://ok.example.org', 'partner.example.org'] } } } })).to.include('authn.http.csrf.allowedOrigins.1');
-      expect(await bad({ authn: { http: { csrf: { allowedOrigins: 'https://ok.example.org' } } } })).to.include('authn.http.csrf.allowedOrigins');
+    it('names the bad trust and secret key', async () => {
       expect(await bad({ authn: { http: { trustProxy: -1 } } })).to.include('authn.http.trustProxy');
       for (const entry of ['nope', '10.0.0.0/33', '10.0.0', '10.0.0.1,10.0.0.2', 'fc00::/129', 'fe80::1%eth0']) {
         expect(await bad({ authn: { http: { trustProxy: [entry] } } }), entry).to.include('authn.http.trustProxy.0');
       }
       expect(await bad({ authn: { http: { trustProxy: ['loopback', 'linklocal', 'uniquelocal', '10.0.0.1', ' 10.0.0.0/8 ', '::1', 'fc00::/7', '::ffff:10.0.0.0/8'] } } })).to.deep.eq([]);
       expect(await bad({ http: { cookie: { secret: '' } } })).to.include('http.cookie.secret');
-    });
-
-    it('accepts csrf off', async () => {
-      expect(await bad({ authn: { http: { csrf: { enabled: false } } } })).to.deep.eq([]);
     });
 
     it('takes the logout Clear-Site-Data directives, defaults them to cache, cookies and storage, and names an unknown one', async () => {
