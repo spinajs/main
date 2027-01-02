@@ -27,22 +27,6 @@ const authnLocal = {
       },
     },
   },
-  queue: {
-    routing: {
-      AuthnMailJob: { connection: 'authn-mail' },
-    },
-
-    // Drops every job until an app configures its own `authn-mail` connection; outside development and test
-    // `@spinajs/users` refuses to boot with it.
-    connections: [
-      {
-        name: 'authn-mail',
-        service: 'BlackHoleQueueClient',
-        defaultQueueChannel: 'authn-mail-jobs',
-        defaultQueueDeadLetterChannel: 'authn-mail-jobs-dlq',
-      },
-    ],
-  },
 };
 
 export default authnLocal;
