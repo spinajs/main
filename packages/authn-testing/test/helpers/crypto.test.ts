@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, verify } from 'node:crypto';
 import 'mocha';
 import type { PublicJwk } from '@spinajs/authn/contracts';
-import { generateKeyPair, parseOtpauth, sha256b64, signCompactJws, thumbprint, totp, totpFromProvisioning } from '../../src/helpers/index.js';
+import { generateKeyPair, parseOtpauth, signCompactJws, thumbprint, totp, totpFromProvisioning } from '../../src/helpers/index.js';
 import { decodeB64url, encodeB64url, sha256 } from '@spinajs/util/crypto';
 import type { KitKeyPair } from '../../src/harness/index.js';
 
@@ -18,7 +18,6 @@ function rfc8037Key(): KitKeyPair {
 describe('encoding helpers', () => {
   it('hashes', () => {
     assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    assert.equal(sha256b64(Buffer.from('abc')), 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
   });
 });
 

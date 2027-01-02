@@ -20,6 +20,8 @@ interface Ran {
   readonly status: 'passed' | 'pending' | 'failed';
   readonly error?: unknown;
   readonly timeouts: number[];
+  /** skip() was called; real mocha then reports pending, whatever the case throws. */
+  readonly skipped: boolean;
   /** Date was the real one right after the case settled. */
   readonly dateReal: boolean;
 }
@@ -33,10 +35,12 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
   for (const c of its) {
     const test = { title: c.title };
     const timeouts: number[] = [];
+    let skipped = false;
     const self: TestThis = {
       test,
       timeout: (ms) => void timeouts.push(ms),
       skip: () => {
+        skipped = true;
         throw SKIP;
       },
     };
@@ -47,7 +51,7 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
     } catch (error) {
       outcome = error === SKIP ? { status: 'pending' } : { status: 'failed', error };
     }
-    ran.push({ title: test.title, ...outcome, timeouts, dateReal: Date === RealDate });
+    ran.push({ title: test.title, ...outcome, timeouts, skipped, dateReal: Date === RealDate });
   }
   return { describes, ran };
 }
@@ -421,6 +425,7 @@ describe('conformanceSuite', () => {
     const r = await runOne(async (_subject, _clock, pending) => pending('n/a'), brokenDispose);
     assert.strictEqual(r.status, 'failed');
     assert.strictEqual((r.error as Error).message, 'cleanup failed: dispose broke');
+    assert.strictEqual(r.skipped, false);
   });
 
   it('a body error stays the error; a dispose error rides along', async () => {
