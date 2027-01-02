@@ -276,6 +276,22 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     }
   });
 
+  it('refuses an identity banned since its login, audited as mfa.verify, and ends its session', async () => {
+    const p = await boot();
+    const { a, session } = await aal1Alice(p);
+    p.events.clear();
+    p.identities.setStatus(a, { banned: true });
+
+    failure(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
+
+    assert.deepStrictEqual(
+      p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}`),
+      ['mfa.verify:failure:banned'],
+    );
+    assert.strictEqual(await p.sessions.restore(session.id), null);
+    assert.deepStrictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa'), []);
+  });
+
   it('refuses a pending session', async () => {
     const p = await boot();
     const a = p.identities.add({ login: ALICE.login, email: ALICE.login });

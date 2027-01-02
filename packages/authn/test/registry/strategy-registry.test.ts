@@ -7,7 +7,7 @@ import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 
-import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, StrategyRegistry, isCredentialSelector } from '../../src/index.js';
+import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, StrategyRegistry } from '../../src/index.js';
 import type { Credentials } from '../../src/index.js';
 import { UncheckedConfiguration, bind } from '../behaviour/harness.js';
 
@@ -217,13 +217,6 @@ describe('StrategyRegistry', function () {
       const r = await boot([LOCAL, PLAIN]);
 
       for (const malformed of [null, {}, { kind: 1 }]) assert.deepStrictEqual(cand(r, malformed), []);
-    });
-  });
-
-  describe('isCredentialSelector', () => {
-    it('is true only for objects with an accepts function', () => {
-      assert.ok(isCredentialSelector(SERVICES.PrefixBearer));
-      for (const other of [SERVICES.LocalPassword, { accepts: true }, null, undefined]) assert.ok(!isCredentialSelector(other));
     });
   });
 });

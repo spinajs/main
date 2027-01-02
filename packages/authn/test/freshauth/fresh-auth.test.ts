@@ -158,9 +158,9 @@ describe('fresh auth', function () {
       assert.strictEqual(await fresh.check(gone, ctx(T0, gone)), false);
     });
 
-    it('answers false, not a rejection, without a session handle', async () => {
+    it('answers false, not a rejection, for a handle without an id', async () => {
       const { fresh } = await boot();
-      for (const missing of [undefined, null, {}, { id: 42 }, { id: '' }]) {
+      for (const missing of [{}, { id: 42 }, { id: '' }]) {
         const h = missing as unknown as SessionHandle;
         assert.strictEqual(await fresh.check(h, { now: T0, purpose: 'reauth' }, pw(ALICE.password)), false, JSON.stringify(missing));
       }

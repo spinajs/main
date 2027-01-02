@@ -1374,7 +1374,7 @@ describe('DefaultAuthnService', function () {
       const { a, pending } = await pendingAlice(p);
       p.identities.setStatus(a, { banned: true });
       failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      assert.ok(p.events.all().some((e) => e.outcome === 'failure' && e.reason === 'banned'));
+      assert.ok(p.events.all().some((e) => e.type === 'login' && e.outcome === 'failure' && e.reason === 'banned'));
       assert.ok(!p.events.all().some((e) => e.outcome === 'success' && (e.type === 'login' || e.type === 'mfa.verify')));
       assert.strictEqual(await p.sessions.restore(pending.id), null);
       assert.strictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').length, 0);
