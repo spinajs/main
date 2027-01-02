@@ -861,7 +861,7 @@ export class DbTokenService extends TokenService {
   }
 
   /** Hooks get copies of `input` and of the result. */
-  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> }): Promise<R> {
+  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: Omit<RunOptions<A, R>, 'onRefused'>): Promise<R> {
     // Built with `new` (a test seam), nothing injects Hooks.
     return this.Hooks ? runHookedAction(this.Hooks, action, input, impl, opts) : impl(input);
   }

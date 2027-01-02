@@ -18,7 +18,7 @@ class ScriptedHooks extends Hooks {
     return true;
   }
 
-  async run<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, _opts: RunOptions<A>): Promise<OutputOf<A>> {
+  async run<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<NoInfer<R>>, _opts: RunOptions<A, R>): Promise<NoInfer<R>> {
     this.inputs.push(input);
     if (this.error) throw this.error(action);
     return impl(input);

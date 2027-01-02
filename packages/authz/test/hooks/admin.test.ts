@@ -293,7 +293,7 @@ describe('authz admin hooks', function () {
     class SpyHooks extends DefaultHooks {
       static runs: string[] = [];
 
-      public async run<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
+      public async run<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<NoInfer<R>>, opts: RunOptions<A, R>): Promise<NoInfer<R>> {
         SpyHooks.runs.push(action);
         return super.run(action, input, impl, opts);
       }
