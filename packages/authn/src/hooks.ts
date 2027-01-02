@@ -2,6 +2,7 @@ import type { AuthenticationResult, AuthnContext, Credentials, ExternalSubject, 
 import type { CredentialAdminAction } from './contracts/hooks.js';
 import type { Ceiling, Principal } from './contracts/principal.js';
 import type { SessionHandle } from './contracts/session.js';
+import type { Session } from './contracts/session-state.js';
 import type { ImpersonationStart } from './impersonation/impersonation-service.js';
 import type { LinkResult } from './link/account-link-service.js';
 import { isConstructor } from '@spinajs/di';
@@ -85,6 +86,16 @@ export interface AuthnImpersonationStopInput {
   readonly ctx: AuthnContext;
 }
 
+/** A Session as plain data, which the runner can copy: an instance would be passed to the hooks as it is. */
+export type HookedSession = Pick<Session, 'handle' | 'identity' | 'facts' | 'data'>;
+
+/** `authn.role.switch`: a session is about to narrow itself to `role`, which its identity holds. */
+export interface RoleSwitchInput {
+  readonly session: HookedSession;
+  readonly role: string;
+  readonly ctx: AuthnContext;
+}
+
 export interface AuthnLinkInput {
   readonly session: SessionHandle;
   readonly external: ExternalSubject;
@@ -108,6 +119,8 @@ declare module '@spinajs/hooks' {
     'authn.session.start': { input: AuthnSessionStartInput; output: Ceiling | undefined };
     'authn.impersonation.start': { input: AuthnImpersonationStartInput; output: ImpersonationStart };
     'authn.impersonation.stop': { input: AuthnImpersonationStopInput; output: SessionHandle | null };
+    /** The output is the principal narrowed to the role. */
+    'authn.role.switch': { input: RoleSwitchInput; output: Principal };
     'authn.link': { input: AuthnLinkInput; output: LinkResult };
     'authn.unlink': { input: AuthnUnlinkInput; output: { ok: boolean } };
   }
