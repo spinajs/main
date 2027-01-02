@@ -4,7 +4,7 @@ What the package checks on every OIDC login, what is fixed and cannot be turned 
 
 ## How it works
 
-The checks run in the order of the [login flow](01-login-flow.md). Any failed check throws inside `OidcProvider.complete()` or the functions it calls; `OidcStrategy.verify()` turns that into `invalid_credentials`, and the client gets one opaque answer.
+The checks run in the order of the [login flow](01-login-flow.md). Any failed check throws inside `OidcProvider.complete()` or the functions it calls; `OidcStrategy.verify()` turns that into `invalid_credentials`. An error that is no failed check, such as an unreachable provider, is audited as `strategy_error`. The client gets one opaque answer for both.
 
 ### Fixed protocol choices
 
@@ -93,7 +93,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 - **Nothing here is configurable off.** The provider keys narrow the checks (`algorithms`, `clockSkewSeconds`, `requiredClaims`); none widens them.
 - **Development and test relax https and the cookie.** `http` URLs pass, and the flow cookie is `spinajs-oidc` without `Secure`. An unset env counts as production, so a staging host must set its env explicitly to get `http`.
 - **The cookie has no server key.** It grants nothing without the IdP's code; a changed cookie yields a state the IdP never saw.
-- **Errors are `@spinajs/exceptions` classes.** A refused callback, ID token, token key or link callback, and a login without a usable subject, throw `AuthenticationFailed`. A provider that answers badly (HTTP status, content type, size, discovery document, JWKS, token or userinfo response) or failed recently throws `UnexpectedServerError`. A bad call argument (an unknown provider name, a non-finite time, a URL the client refuses to fetch) throws `InvalidArgument`. The login and link routes turn each into the one failure answer.
+- **Errors are `@spinajs/exceptions` classes.** A refused callback, authorization code, ID token, token key or link callback, and a login without a usable subject, throw `AuthenticationFailed`. A provider that answers badly (HTTP status, content type, size, discovery document, JWKS, token or userinfo response) or failed recently throws `UnexpectedServerError`. A bad call argument (an unknown provider name, a non-finite time, a URL the client refuses to fetch) throws `InvalidArgument`. The login and link routes turn each into the one failure answer.
 
 ## Limits
 

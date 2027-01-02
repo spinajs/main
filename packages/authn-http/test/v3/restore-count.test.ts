@@ -91,6 +91,7 @@ describe('one SessionIssuer.restore per authenticated cookie request (PERF-1)', 
     Object.defineProperty(store, 'Expiration', { value: { initial: sixty, renew: sixty } });
     issuer = new DefaultSessionIssuer();
     Object.defineProperty(issuer, 'Store', { value: store });
+    Object.defineProperty(issuer, 'Expiration', { value: { initial: sixty, renew: sixty } });
     Object.defineProperty(issuer, 'PendingTtlSeconds', { value: 300 });
     Object.defineProperty(issuer, 'Container', { value: child });
     bind(child, IdentityStore, 'RestoreCountIdentityStore', identities);

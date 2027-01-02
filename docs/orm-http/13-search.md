@@ -18,9 +18,9 @@ One search box above a list: the request sends one text, and the list answers th
 ## Search a list of customers
 
 ```ts sample
-import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
+import { BaseController, BasePath, Get, Paged, Query } from '@spinajs/http';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { PaginationDTO, readList, SEARCH_QUERY, Searchable } from '@spinajs/orm-http';
+import { listReply, PaginationDTO, SEARCH_QUERY, Searchable } from '@spinajs/orm-http';
 
 @Connection('default')
 @Model('customers')
@@ -41,9 +41,9 @@ export class Customer extends ModelBase<Customer> {
 export class CustomerController extends BaseController {
   /** GET /customers?search=acme */
   @Get()
-  public async list(@Query() pagination: PaginationDTO, @Query(SEARCH_QUERY) search?: string) {
-    const page = await readList(Customer, { pagination, search });
-    return new Ok(page.rows, { Headers: [{ Name: 'X-Total-Count', Value: `${page.total}` }] });
+  @Paged()
+  public list(@Query() pagination: PaginationDTO, @Query(SEARCH_QUERY) search?: string) {
+    return listReply(Customer, { pagination, search });
   }
 }
 ```
@@ -64,5 +64,5 @@ export class CustomerController extends BaseController {
 
 ## Related
 
-- [Lists and includes](12-lists-and-includes.md): `readList` and its other options.
+- [Lists and includes](12-lists-and-includes.md): `listReply`, `readList` and their other options.
 - [Filtering](03-filtering.md): conditions on single columns.

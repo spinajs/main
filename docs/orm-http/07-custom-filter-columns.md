@@ -120,7 +120,7 @@ export class CityColumns extends ListColumnSource {
 | `filters` | `IColumnFilter[]`, allowed next to the model's `@Filterable()` columns. Their `value` schema has no effect. |
 | `sorts` | Optional. `IListSortColumn[]`: `{ column, apply(query, order) }`. A list request may name `column` in `sorting.by`; `apply` adds the `ORDER BY` at that place. A join it adds must match at most one row, or the page repeats rows that `total` counts once. |
 | `search(text)` | Optional. The condition for the trimmed `search` text of a list, ORed with the model's `@Searchable()` columns. |
-| `expandRows(rows)` | Optional. Called once with the dehydrated rows of the page; it may add keys to them, for example with one query for the whole page. Keep `rows` itself: the list answers that array. It is not called for an empty page. |
+| `expandRows(rows)` | Optional. Called once with the dehydrated rows of the page; it may add keys to them, for example with one query for the whole page. Add the keys to the row objects themselves: the list answers this array, and a replaced object loses the [field set of its row](12-lists-and-includes.md#scope-projection-and-cancellation). It is not called for an empty page. |
 
 A route that calls `query.filter()` itself injects the service `ListColumns` and passes the full column set:
 

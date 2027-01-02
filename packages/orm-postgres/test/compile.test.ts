@@ -139,6 +139,12 @@ describe('postgres SQL compilation', function () {
     });
   });
 
+  it("qualifies a sort by the model's own column in a select with a join", () => {
+    const result = ExistsItem.query().select('user_id').leftJoin('Owner').orderBy('user_id').toDB() as ICompilerOutput;
+
+    expect(sql(result)).to.match(/ ORDER BY "\$model\$"\."user_id" ASC$/);
+  });
+
   describe('recursive CTE', () => {
     it('quotes the CTE column list and the ON keys alike, so a mixed-case key resolves', () => {
       const result = sqb().withRecursive('Parent_Id', 'Id').from('roles').columns(['Id', 'Parent_Id']).toDB();

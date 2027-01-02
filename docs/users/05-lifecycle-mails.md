@@ -138,14 +138,12 @@ export class ApiPasswordMailer extends PasswordMailer {
       throw new Error(`No template for the ${mail.purpose} mail`);
     }
 
-    // 'account-exists' has no secret and links to the plain page; 'code' has a code and no link.
-    const link = !mail.url || mail.code ? '' : mail.secret ? `${mail.url}?token=${encodeURIComponent(mail.secret)}&email=${encodeURIComponent(mail.to.email)}` : mail.url;
-
     try {
       await this.api.sendTemplate(template, mail.to.email, {
         // The reader of 'email-change' may be a stranger, and the name is the login of the account.
         name: mail.purpose === 'email-change' ? '' : mail.to.name ?? mail.to.email,
-        link,
+        // Ready to send; empty for 'code', and without an absolute authn.local.reset.url or verify.url.
+        link: mail.link,
         code: mail.code ?? '',
         minutes: String(Math.round(mail.ttlSeconds / 60)),
       });

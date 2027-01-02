@@ -337,7 +337,7 @@ describe('authn-oidc contracts', () => {
 
     it('OidcSecretRef, OidcEndpoints, OidcTokenEndpointAuth and OidcClaimPath are exactly the chosen shapes', () => {
       same<OidcSecretRef, { readonly secret: string }>(true);
-      same<OidcEndpoints, { readonly authorization: string; readonly token: string; readonly userinfo: string }>(true);
+      same<OidcEndpoints, { readonly authorization: string; readonly token: string; readonly userinfo: string; readonly issuer?: string }>(true);
       same<OidcTokenEndpointAuth, 'client_secret_basic' | 'client_secret_post'>(true);
       same<OidcClaimPath, string | readonly string[]>(true);
       same<OidcStrategyName, `oidc:${string}`>(true);
@@ -409,7 +409,7 @@ describe('authn-oidc contracts', () => {
     });
 
     it('OidcConfig, OidcMappedClaims and OidcExternalSubject are exactly the chosen shapes', () => {
-      same<OidcConfig, { readonly providers: Readonly<Record<string, OidcProviderConfig>>; readonly redirects?: { readonly success?: OidcAppPath; readonly failure?: OidcAppPath }; readonly rateLimit?: { readonly begin?: OidcRateLimitSetting; readonly callback?: OidcRateLimitSetting } }>(true);
+      same<OidcConfig, { readonly providers: Readonly<Record<string, OidcProviderConfig>>; readonly redirects?: { readonly success?: OidcAppPath; readonly failure?: OidcAppPath }; readonly rateLimit?: { readonly begin?: OidcRateLimitSetting; readonly callback?: OidcRateLimitSetting; readonly link?: OidcRateLimitSetting; readonly reauth?: OidcRateLimitSetting } }>(true);
       same<OidcMappedClaims, { readonly name?: string; readonly groups?: readonly string[]; readonly raw: Readonly<Record<string, unknown>> }>(true);
       same<OidcExternalSubject, { readonly provider: OidcStrategyName; readonly subject: string; readonly email?: string; readonly emailVerified?: boolean; readonly claims: OidcMappedClaims; readonly sid?: string }>(true);
       const asCore: ExternalSubject = { provider: 'oidc:corp', subject: 's', claims: { raw: {} } } satisfies OidcExternalSubject;

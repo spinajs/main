@@ -54,7 +54,7 @@ providers: {
 - **Entra: one tenant, by GUID.** A domain, `common`, `organizations` or `consumers` would not match the `iss` of the tenant's tokens. Multi-tenant Entra is not supported.
 - **Entra: email never verified.** Entra's `email` claim is mutable and unverified (nOAuth), so the preset maps no `emailVerified`. Matching by verified email never fires for Entra.
 - **GitHub: email never verified, userinfo always on.** The subject is the numeric `id` from userinfo, so `userinfo` takes only `true`. No GitHub login links by verified email.
-- **GitHub: no ID token checks.** It has no ID token, no nonce and no RFC 9207 `iss`; a callback that carries `iss` fails. Its identity comes from the userinfo answer over the access token.
+- **GitHub: no ID token checks.** It has no ID token and no nonce. The `iss` of its callback, when sent, must be `https://<host>/login/oauth`. Its identity comes from the userinfo answer over the access token.
 - **Auth0 groups.** Auth0 sends groups only in a namespaced custom claim. Map it yourself, for example `claims: { groups: 'https://example.com/groups' }`: a string path is one top-level claim name, dots included.
 - **Google issuer alias.** Google documents both `https://accounts.google.com` and `accounts.google.com` as `iss`; both pass.
 - The package tests resolve a recorded discovery document for every OIDC preset.

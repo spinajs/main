@@ -154,6 +154,13 @@ describe('POST /auth/mfa/step-up (FLOW-1)', function () {
     expect(w.authn.calls).to.deep.eq([]);
   });
 
+  it('the JSON answer of a security key, longer than a password may be, reaches the service', async () => {
+    const w = await world();
+    const code = JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } });
+    await callRoute(w.controller, 'stepUp', w.request(AAL1, { step: 'webauthn', code }));
+    expect(w.authn.calls.map((c) => c.response)).to.deep.eq([code]);
+  });
+
   it('without a session answers 401 unauthenticated', async () => {
     const w = await world();
     const e = await thrown(callRoute(w.controller, 'stepUp', w.request(null, { step: 'totp', code: GOOD_CODE })));

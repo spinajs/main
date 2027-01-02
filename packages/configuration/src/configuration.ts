@@ -146,6 +146,16 @@ function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
   return branches;
 }
 
+// An array, a reference, a scalar or null is one value: a path below it belongs to it.
+function setsPath(layer: unknown, path: readonly string[]): boolean {
+  let value = layer;
+  for (const key of path) {
+    if (!_.isPlainObject(value)) break;
+    value = Object.hasOwn(value as object, key) ? (value as Record<string, unknown>)[key] : undefined;
+  }
+  return value !== undefined;
+}
+
 const rootOf = (path: string): string => path.split('.')[0];
 
 /** `path` is at, under or above `module`. The root goes first: most modules share none with a branch value. */
@@ -187,6 +197,9 @@ export class FrameworkConfiguration extends Configuration {
    * Loaded & merged configuration
    */
   protected Config: Record<string, unknown> = {};
+
+  /** The app layer of each file source as it was loaded; a merge copies out of it, so no later write reaches it. */
+  private AppLayers: IConfigLike[] = [];
 
   protected CustomConfigPaths: string[];
 
@@ -274,6 +287,11 @@ export class FrameworkConfiguration extends Configuration {
       if (branched !== undefined) return (branched.value === undefined || (branched.unready === true && defaultValue !== undefined) ? defaultValue : branched.value) as T;
     }
     return this.merged(path, defaultValue);
+  }
+
+  public override isSetByFile(path: string[] | string): boolean {
+    const segments = this.segmentsOf(path);
+    return this.AppLayers.some((layer) => setsPath(layer, segments));
   }
 
   public override isBranched(path: string[] | string): boolean {
@@ -733,7 +751,11 @@ export class FrameworkConfiguration extends Configuration {
    * Reloads configuration data
    */
   public async load() {
-    const previous = this.Config;
+    const previous = { config: this.Config, appLayers: this.AppLayers };
+    const restore = () => {
+      this.Config = previous.config;
+      this.AppLayers = previous.appLayers;
+    };
     let branches: Map<string, unknown>;
     this.Loading = true;
     try {
@@ -741,7 +763,7 @@ export class FrameworkConfiguration extends Configuration {
       // resolve() checks the first load itself.
       if (this.ValidationSchemas !== undefined) this.checkAll();
     } catch (e) {
-      this.Config = previous;
+      restore();
       throw e;
     } finally {
       this.Loading = false;
@@ -754,7 +776,7 @@ export class FrameworkConfiguration extends Configuration {
     } catch (e) {
       // A resolver or provider that cannot attach refuses the reload as a refused tree does: the previous tree stays,
       // and attachBranches() assigns nothing before everything that can throw has run.
-      this.Config = previous;
+      restore();
       this.PendingBranches = undefined;
       throw e;
     }
@@ -762,6 +784,7 @@ export class FrameworkConfiguration extends Configuration {
 
   private async loadTree(): Promise<Map<string, unknown>> {
     this.Config = {};
+    this.AppLayers = [];
 
     // add env variables to config
     const env = this.Container.get<NodeJS.ProcessEnv>('process.env');
@@ -851,7 +874,10 @@ export class FrameworkConfiguration extends Configuration {
   private mergeFileLayers(files: ConfigLayers[], packages: IConfigLike) {
     files.forEach((f) => mergeConfig(packages, f.packages, 'concat'));
     mergeConfig(this.Config, packages, 'replace');
-    files.forEach((f) => mergeConfig(this.Config, f.app, 'replace'));
+    for (const { app } of files) {
+      mergeConfig(this.Config, app, 'replace');
+      this.AppLayers.push(app);
+    }
   }
 
   protected async loadProtocolVars() {

@@ -32,7 +32,8 @@ From `packages/http`, one file or one test:
   is hidden in production. Build error bodies with `toProblem()`; `code` leaves only for framework exceptions and
   classes that list it in `problemFields`.
 - **Do not log or echo `req.originalUrl`, a body or a parser message.** Paths and queries carry tokens. Use
-  `loggableUrl(req)`; a body parser failure answers a fixed text.
+  `loggableUrl(req)`; a body parser failure answers a fixed text. One exception: the `Link` of a list reply repeats the
+  path and query without credential keys (`requestLink()` in `response-methods/paged.ts`).
 - **Request headers are hostile.** Read them with `strictHeader()` and add a new one to
   [25-untrusted-headers.md](../../docs/http/25-untrusted-headers.md). The client address is `req.storage.realIp`, the
   origin `requestOrigin()`, never `req.ip` or `X-Forwarded-*`. `http.trustProxy: true` means one hop, not every proxy.

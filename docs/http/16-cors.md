@@ -18,7 +18,7 @@ Per request (`onBefore`):
 3. Asks `allowance(origin)` what the request's `Origin` gets (a `@Cors` policy: its own origins, clamped by an overridden `allowance()`). Without an `Origin` header, or with an origin that is neither listed nor covered by `'*'`: the request goes on with no CORS header.
 4. Listed origin: `Access-Control-Allow-Origin: <origin>` and `Access-Control-Allow-Credentials: true` (not with `@Cors({ credentials: false })`). Unlisted origin under `'*'`: `Access-Control-Allow-Origin: *`, no credentials.
 5. **Preflight** (`OPTIONS` with `Access-Control-Request-Method`): adds `Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE`, `Access-Control-Allow-Headers` (the configured `allowedHeaders`, or the requested headers echoed with `Vary: Access-Control-Request-Headers`) and the route's `Access-Control-Max-Age` when its `@Cors` sets `maxAge`, then answers 204 with an empty body. The answer goes through the reply pipeline: server middlewares entered before CORS (a lower `Order`) see it in `onAfter`.
-6. Other requests: adds `Access-Control-Expose-Headers` when `exposedHeaders` is set, and the request goes on.
+6. Other requests: adds `Access-Control-Expose-Headers` (the configured `exposedHeaders`, then the four list headers), and the request goes on.
 
 In `onAfter`, for a framework reply of a route with a `@Cors` policy (the route the router matched), the route's answer replaces these headers: `Vary: Origin` when it lists origins, and `Access-Control-Allow-Origin`, `-Credentials` and `-Expose-Headers` by its policy. A static file, a reply an action wrote to `res` itself and a preflight keep the `onBefore` answer.
 
@@ -30,7 +30,7 @@ In `onAfter`, for a framework reply of a route with a `@Cors` policy (the route 
 | --- | --- | --- | --- | --- |
 | `http.cors` | `object \| boolean \| null` | not set | object, `null`, `true`, `false` | Absent or not an object: CORS headers on `@Cors` routes only. |
 | `http.cors.origins` | `string[] \| null` | not set | `scheme://host[:port]` entries and `'*'` | Origins that get CORS headers. Compared exactly with the browser's `Origin`. |
-| `http.cors.exposedHeaders` | `string[] \| string \| null` | not set | header names | `Access-Control-Expose-Headers` for allowed origins. |
+| `http.cors.exposedHeaders` | `string[] \| string \| null` | not set | header names | `Access-Control-Expose-Headers` for allowed origins. `X-Total-Count`, `Content-Range`, `Link` and `Content-Disposition` are always added, each once: a browser hides a header CORS does not expose, and [list replies](10-responses.md#list-replies) and downloads need these. |
 | `http.cors.allowedHeaders` | `string[] \| string \| null` | not set | header names | `Access-Control-Allow-Headers` for preflights; without it the requested headers are echoed. |
 | `http.cors.allowRoutePolicies` | `boolean` | `true` | | `false`: every `@Cors` is ignored, `http.cors.origins` answers everywhere. |
 

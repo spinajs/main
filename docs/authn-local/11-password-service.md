@@ -16,8 +16,8 @@
 | `LocalPasswordPolicy` | `Policy` | change, set, reset, check, policy | Registered by this package |
 | `SessionIssuer` | `Sessions`, optional | change, set, reset, expiry | They throw `InvalidOperation` before a password is stored |
 | `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
-| `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
-| `PasswordMailer` | `Mailer`, optional | reset, invite, expiry mail | No mail, no secret, a warning |
+| `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
+| `PasswordMailer` | `Mailer`, optional | reset, invite, expiry mail | No mail, no secret, a warning; `inviteLink()` still answers its link |
 | `IdentityAddressVerifier` | `Verifier`, optional | address verification | `redeemVerification()` throws `InvalidOperation`, unless an `IdentityAddressChange` is registered |
 | `IdentityAddressChange` | `AddressChange`, optional | email change | `requestAddressChange()` throws `InvalidOperation` |
 | `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke; with `@spinajs/authn-token` installed they [throw](#sessions-and-tokens-that-cannot-be-ended) |
@@ -28,10 +28,11 @@
 | --- | --- |
 | `change()`, `set()` | [Change and set](05-change-and-set.md) |
 | `check()`, `policy()` | [Password policy](03-password-policy.md) |
-| `requestReset()`, `redeemReset()`, `invite()` | [Reset and invite](06-reset-and-invite.md) |
+| `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
 | `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
-| `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits. For tests and shutdown. |
+| `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits, and for the dispatched mails. For tests, and at the end of a command. |
+| `dispose()` | Called by the container at a shutdown. Waits for `drain()`, at most 10 seconds, then logs a warning that mails may be lost. |
 
 ### Sessions and tokens that cannot be ended
 
@@ -48,14 +49,14 @@ An aged `expire()` checks only the sessions, as it keeps tokens. A CLI process i
 | --- | --- | --- | --- | --- |
 | `authn.local.reset.revokeTokens` | `true \| false` | `true` | `true`, `false` | `set()`, reset and admin expiry revoke every token. |
 | `authn.local.reset.ttlSeconds` | `integer` | `3600` | `>= 1` | Reset secret lifetime. |
-| `authn.local.reset.url` | `string` | `''` | a URL | Passed to the mailer. |
+| `authn.local.reset.url` | `string` | `''` | a URL | The page in reset and invite links. `inviteLink()` throws `InvalidOperation` without it. |
 | `authn.local.invite.ttlSeconds` | `integer` | `900` | `>= 1` | Invite secret lifetime. |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Password service | `PasswordService` (`@spinajs/authn`), singleton, `@Injectable(PasswordService)` on import | `LocalPasswordService` | your `PasswordService` | `DI.register(MyService).as(PasswordService)` after importing `@spinajs/authn-local` and `@spinajs/users`; the last registration wins. Subclass `LocalPasswordService` to keep the flows. |
+| Password service | `PasswordService` (`@spinajs/authn`), singleton, `@Injectable(PasswordService)` on import | `LocalPasswordService` | your `PasswordService` | `DI.register(MyService).as(PasswordService)` after importing `@spinajs/authn-local` and `@spinajs/users`; the last registration wins. Subclass `LocalPasswordService` to keep the flows. The contract is a `Service`: extend it, and release what your service holds in `dispose()`. |
 
 Protected methods meant for a subclass:
 
@@ -64,7 +65,7 @@ Protected methods meant for a subclass:
 | `mail(id, purpose, ttlSeconds)` | Issues the secret and calls the `PasswordMailer`; answers whether it sent. |
 | `mailResetAfterExpiry(id)` | Mails a reset to an eligible identity after an expiry; logs failures. |
 | `sendReset(login, ctx)` | The deferred part of `requestReset()`. |
-| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `expireNow`, `requestVerificationNow`, `redeemVerificationNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
+| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow`, `requestVerificationNow`, `redeemVerificationNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
 | `runHooked(action, input, impl, opts)` | [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) on the injected `Hooks` (`deps.hooks` for a service built with `deps`): hooks get copies, `impl` the merged input. With no runner (`deps` without `hooks`) it calls `impl` alone. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
@@ -157,7 +158,7 @@ For a reaction to every password event, including reset and expiry, an [`AuthnEv
 
 - **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `PasswordMailer`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
 - **Secret store, mailer and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
-- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; a process that exits right after the answer can drop it. Call `drain()` before shutdown.
+- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it, at most 10 seconds. A process that exits without `DI.dispose()`, as a command does, calls `drain()` first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
 
 ## Best practices

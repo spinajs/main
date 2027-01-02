@@ -44,7 +44,7 @@ sequenceDiagram
 | `NotLoggedPolicy`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` | As on HTTP. |
 | `SessionSocketPrincipalSource` | The source above. |
 
-`NoSession`, `FreshAuth` and `PendingMfaEnrolment` are not exported here: they read `req.storage.AuthnSession`, which no socket call carries. See [Policies](05-policies.md) for each policy.
+`NoSession`, `FreshAuth`, `FreshMfa` and `PendingMfaEnrolment` are not exported here: they read `req.storage.AuthnSession`, which no socket call carries. See [Policies](05-policies.md) for each policy.
 
 ## Configuration
 

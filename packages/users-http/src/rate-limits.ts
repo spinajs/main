@@ -16,7 +16,7 @@ export const USERS_HTTP_RATE_LIMITS = Object.freeze({
 
 export const USERS_HTTP_RATE_LIMITED_ROUTES = Object.freeze({
   create: 'POST /users',
-  security: 'the /users/security lifecycle routes, DELETE /users/:user and PATCH /users/:uuid/restore',
+  security: 'the /users/security lifecycle routes, DELETE /users/:user, POST /users/:user/invite and PATCH /users/:uuid/restore',
   list: 'GET /users',
   metadata: 'the /user/metadata and /user/:user/metadata writes',
 });

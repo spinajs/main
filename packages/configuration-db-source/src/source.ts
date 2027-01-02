@@ -12,7 +12,8 @@ import { extractModelDescriptor, IDriverOptions, Orm, OrmDriver } from '@spinajs
 import { IConfiguratioDbSourceConfig, IConfigurationEntry } from './types.js';
 import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
-import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
+import { SHARED_SCOPE, isBranchRow, warnDropped, wellScoped } from './branch-rows.js';
+import { fileWins } from './file-wins.js';
 import { DbConfig } from './models/DbConfig.js';
 import CONFIGURATION_SCHEMA from './schemas/configuration.db.source.schema.js';
 
@@ -102,6 +103,13 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     // memory instead of in SQL to stay driver-agnostic about how booleans are
     // stored.
     dbOptions = wellScoped(dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed)));
+
+    dbOptions = dbOptions.filter((entry) => {
+      if (!fileWins(this.Configuration, entry.Slug)) return true;
+      // The sweep inserts a row for every exposed option: only an edited one is worth a warning.
+      if (entry.Value !== entry.Default) warnDropped(entry, 'configuration_db_source.fileWins lists it and a config file sets it');
+      return false;
+    });
 
     // the source reads raw rows (it deliberately avoids the ORM model), so we
     // convert each value with the same converter the model uses, keyed off the

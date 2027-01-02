@@ -81,7 +81,7 @@ authn: { mfa: { policy: { service: 'FlaggedAccountsMfaPolicy' } } }
 1. `[]` when the method is not in `authn.mfa.policy.methods`.
 2. The listed steps the identity is enrolled in. They are alternatives: passing one is enough.
 3. Enrolled in none: a step the stored enrolments (`MfaEnrolments`) still report refuses the login, so a user with a factor never logs in with the password alone.
-4. `[first step]` under `force` or a role of `forceForRoles`. When the roles cannot be read, the step is required.
+4. `[first step]` under `force` or a role of `forceForRoles`. When the roles cannot be read, the step is required and a warning on the `authn-mfa` log names the error class.
 
 The same policy, named by `authn.mfa.policy.service`, serves `completeMfa`, `MfaSatisfied` and the enrolment routes, so they all see one rule. See [What `DefaultMfaPolicy.required` returns](../04-mfa-policy-and-steps.md#what-defaultmfapolicyrequired-returns).
 
@@ -97,6 +97,7 @@ The same policy, named by `authn.mfa.policy.service`, serves `completeMfa`, `Mfa
 - **A singleton policy.** Keep `@PerChildInstance()` on the subclass, as `DefaultMfaPolicy` has: the policy lists the steps once per instance, and a child container must read its own list.
 - **Removing a step users are enrolled in.** Their password logins are refused (`mfa_step_not_listed`) until it is listed again.
 - **`forceForRoles` without a `RoleSource`.** The boot fails. Import `@spinajs/users`, or register your own `RoleSource`.
+- **Every user is asked for a second factor.** With `forceForRoles` set, this also happens when the roles cannot be read, for example because `authz.http.access.domain` names no domain. Look for the warning on the `authn-mfa` log.
 - **A throwing policy.** It refuses the login as a wrong password, and the throttle keeps the count.
 
 ## See also

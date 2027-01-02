@@ -34,7 +34,7 @@ const reactQueryApp = [
   "import { createAppClient, type TagDto, type UserDto } from './client.js';",
   "import type { AppClientError } from './client.keys.js';",
   "import { appQueries } from './client.queries.js';",
-  "import { useTagsListInfinite, useUsersFeedInfinite, useUsersListInfinite, useUsersZeroInfinite, type InfiniteQueryOpts } from './client.react-query.js';",
+  "import { useMembersFeedInfinite, useMembersListInfinite, useTagsListInfinite, useUsersFeedInfinite, useUsersListInfinite, useUsersZeroInfinite, type InfiniteQueryOpts } from './client.react-query.js';",
   '',
   ...PRELUDE,
   'export function useChecks() {',
@@ -49,6 +49,10 @@ const reactQueryApp = [
   '  exact<Equal<NonNullable<typeof tags.data>["pages"][number]["items"], TagDto[]>>();',
   '  exact<Equal<typeof list.error, AppClientError | null>>();',
   '  const first: UserDto[] | undefined = zero.data?.pages[0].items;',
+  '  const members = useMembersListInfinite();',
+  '  const membersFeed = useMembersFeedInfinite();',
+  '  exact<Equal<NonNullable<typeof members.data>["pages"][number], { items: UserDto[]; total: number }>>();',
+  '  exact<Equal<NonNullable<typeof membersFeed.data>["pages"][number], { items: UserDto[]; next: string | null }>>();',
   '  void list.fetchNextPage();',
   '  // @ts-expect-error the page parameter comes from the hook',
   '  useUsersListInfinite({ query: { page: 2 } });',
@@ -117,6 +121,35 @@ describe('infinite queries', function () {
     expect(routeOf(model, 'users', 'feed').pagination).to.deep.equal({ kind: 'cursor', param: { arg: 'cursor', path: [] } });
     expect(routeOf(model, 'users', 'everyone')).to.not.have.property('pagination');
     expect(routeOf(model, 'users', 'create')).to.not.have.property('pagination');
+  });
+
+  it('types a header-paged list as the page its rows and headers are folded into', () => {
+    const model = buildClientModel(manifest);
+    const members = (name: string) => routeOf(model, 'members', name);
+    expect(members('list')).to.deep.include({ returns: '{ items: UserDto[]; total: number }', pagination: { kind: 'offset', param: { arg: 'page', path: [] }, firstPage: 1 } });
+    expect(members('zero')).to.deep.include({ returns: '{ items: UserDto[]; total: number }', pagination: { kind: 'offset', param: { arg: 'query', path: ['page'] }, firstPage: 0 } });
+    expect(members('feed')).to.deep.include({ returns: '{ items: UserDto[]; next: string | null }', pagination: { kind: 'cursor', param: { arg: 'cursor', path: [] } } });
+    expect(members('list').definition).to.include("headerPage: { kind: 'offset' }");
+    expect(members('feed').definition).to.include("headerPage: { kind: 'cursor', param: 'cursor' }");
+    expect(routeOf(model, 'users', 'list').definition).to.not.include('headerPage');
+  });
+
+  it('folds a header-paged list without a page parameter too, and gives it no infinite query', () => {
+    const names = routeOf(buildClientModel(manifest), 'members', 'names');
+    expect(names.returns).to.equal('{ items: string[]; total: number }');
+    expect(names.definition).to.include("headerPage: { kind: 'offset' }");
+    expect(names).to.not.have.property('pagination');
+  });
+
+  it('reads the cursor of a list whose page parameter is unknown under the default name of CursorOk', () => {
+    const controllers = manifest.controllers.map((c) => ({ ...c, routes: c.routes.map((r) => (r.pagination?.wire && r.handler === 'feed' ? { ...r, pagination: { ...r.pagination, param: undefined } } : r)) }));
+    expect(routeOf(buildClientModel({ ...manifest, controllers }), 'members', 'feed').definition).to.include("headerPage: { kind: 'cursor', param: 'after' }");
+  });
+
+  it('wraps the rows of a page in Redacted, not the page', () => {
+    const redacted = { type: 'AuthzFieldsMiddleware' };
+    const controllers = manifest.controllers.map((c) => ({ ...c, middlewares: [...c.middlewares, redacted] }));
+    expect(routeOf(buildClientModel({ ...manifest, controllers }), 'members', 'list').returns).to.equal('{ items: Redacted<UserDto[]>; total: number }');
   });
 
   it('matches the committed snapshots', async () => {

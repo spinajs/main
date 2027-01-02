@@ -12,6 +12,7 @@ import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { TotpEnrolmentOn, reauthOf, totpRefusal } from '../../mfa/index.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
+import { assertRequiredMfa } from '../../policies/v3/fresh-auth.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
@@ -34,7 +35,9 @@ import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
  * Begin, disable and recovery-codes need fresh auth: a login within authn.freshAuth.maxAgeSeconds or the account
  * password in `reauthPassword`, which TotpService verifies for that request only. A stale session without it gets 403
  * `fresh_auth_required`; a wrong password, a wrong code, or a missing or over-long one the login failure body (A02),
- * with Retry-After only when the mfa throttle refused the code. Enrolment state conflicts answer 409 `mfa_enrolled`,
+ * with Retry-After only when the mfa throttle refused the code. Begin, confirm and recovery-codes answer a caller
+ * enrolled in a step without a second factor within the same age 403 `fresh_mfa_required` before they read the password
+ * or the code: POST /auth/mfa/step-up, then again. Disable takes a code itself. Enrolment state conflicts answer 409 `mfa_enrolled`,
  * `mfa_not_begun` or `mfa_not_enrolled`. A body with a field the route does not take answers 400 `invalid_field`; a
  * `code` or `reauthPassword` that is no string, or a code over the cap, the login failure body. An action hook of the
  * MfaEnrolmentService that refuses answers 403 `action_refused` with `code`. No route rotates the session id (A07 lists
@@ -75,7 +78,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    * enrolment with a new secret.
    * @returns {AuthnMfaProvisioning} The otpauth URI
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
-   * @response 403 {AuthnError} fresh_auth_required, enrolment_closed, session_required, impersonating or action_refused (with `code`) when an action hook refuses
+   * @response 403 {AuthnError} fresh_auth_required, fresh_mfa_required, enrolment_closed, session_required, impersonating or action_refused (with `code`) when an action hook refuses
    * @response 409 {AuthnError} mfa_enrolled
    * @security cookieAuth
    */
@@ -88,7 +91,8 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
-    const session = ownSession(client);
+    const session = enrollingSession(client);
+    await assertRequiredMfa(this.Container, session);
     const reauth = await reauthOf(this.Container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['begin']>>;
@@ -103,10 +107,11 @@ export class AuthnMfaEnrolmentController extends BaseController {
 
   /**
    * Confirm the TOTP enrolment
-   * Body `{ code }`: a code of the begun secret. Answers `{ recoveryCodes }` once; each is single use.
+   * Body `{ code }`: a code of the begun secret. Answers `{ recoveryCodes }` once; each is single use. A caller enrolled
+   * in another step needs a recent second factor.
    * @returns {AuthnRecoveryCodes} The recovery codes, shown once
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
-   * @response 403 {AuthnError} enrolment_closed, session_required, impersonating or action_refused (with `code`) when an action hook refuses
+   * @response 403 {AuthnError} fresh_mfa_required, enrolment_closed, session_required, impersonating or action_refused (with `code`) when an action hook refuses
    * @response 409 {AuthnError} mfa_enrolled or mfa_not_begun
    * @security cookieAuth
    */
@@ -116,7 +121,8 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ code: uniformFailure }, unknownField))
   public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @ClientContext() client: AuthnClientContext) {
-    const session = ownSession(client);
+    const session = enrollingSession(client);
+    await assertRequiredMfa(this.Container, session);
     let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
     try {
       result = await this.MfaEnrolment!.confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
@@ -158,7 +164,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    * Body `{ reauthPassword? }`. Answers `{ recoveryCodes }` once and voids every older code.
    * @returns {AuthnRecoveryCodes} New recovery codes, shown once
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
-   * @response 403 {AuthnError} fresh_auth_required, session_required, impersonating or action_refused (with `code`) when an action hook refuses
+   * @response 403 {AuthnError} fresh_auth_required, fresh_mfa_required, session_required, impersonating or action_refused (with `code`) when an action hook refuses
    * @response 409 {AuthnError} mfa_not_enrolled
    * @security cookieAuth
    */
@@ -168,6 +174,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
+    await assertRequiredMfa(this.Container, session);
     const reauth = await reauthOf(this.Container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['regenerateRecoveryCodes']>>;
@@ -182,7 +189,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
 }
 
 /** The caller's session, active or pending; the policies have chosen which. */
-function ownSession(client: AuthnClientContext): Session {
+function enrollingSession(client: AuthnClientContext): Session {
   const session = client.session;
   if (!session) throw unauthenticated('this route needs a session');
   return session;

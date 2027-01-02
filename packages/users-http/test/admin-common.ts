@@ -187,7 +187,6 @@ export class TestConfiguration extends FrameworkConfiguration {
             digits: 6,
             period: 30,
             window: 1,
-            secretSize: 20,
           },
         },
       },

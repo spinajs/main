@@ -44,6 +44,10 @@ describe('scheduler-http swagger', function () {
     op('post', '/scheduler/prune');
   });
 
+  it('documents the paging headers of the runs list', () => {
+    expect(op('get', '/scheduler/runs').responses['200'].headers).to.have.all.keys('X-Total-Count', 'Content-Range', 'Link');
+  });
+
   it('documents both live streams as text/event-stream', () => {
     for (const path of ['/scheduler/runs/{id}/events', '/scheduler/schedules/{name}/events']) {
       expect(op('get', path).responses['200'].content).to.deep.equal({ 'text/event-stream': { schema: { type: 'string' } } });

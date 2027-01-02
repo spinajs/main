@@ -27,8 +27,9 @@ Importing the package is enough. Its classes register themselves with DI on impo
 | [Not-found response](09-not-found-response.md) | `OrmNotFound` turns `OrmNotFoundException` into `404`; replace it with your own response |
 | [Model statics and builder extension](10-model-statics-and-builder-extension.md) | `MODEL_STATIC_MIXINS`, `SelectQueryBuilder.prototype.filter`, the `@spinajs/orm` type augmentation; add your own statics |
 | [Aggregates](11-aggregates.md) | `@Groupable`, `@Aggregatable`, `@Aggregate`, `SelectQueryBuilder.aggregate()`, `readAggregates`, `readAggregateRows`: grouped sums, averages, minimums, maximums and counts |
-| [Lists and includes](12-lists-and-includes.md) | `readList`: one page and its total; `@Includable`, `@Include`, `readInclude`; `listRowsSchema` |
+| [Lists and includes](12-lists-and-includes.md) | `listReply` answers one page with paging headers; `readList`: one page and its total; `@Includable`, `@Include`, `readInclude`; `listRowsSchema` |
 | [Search](13-search.md) | `@Searchable`, `SEARCH_QUERY`, `IListRequest.search`: one text matched against the columns you mark, case ignored |
+| [Exports](14-exports.md) | `listReply` with `@ExportRequest()`: the filtered list as a CSV file; `streamList`, `exportColumnsOf` |
 
 ## Quick start
 
