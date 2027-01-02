@@ -2,18 +2,19 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import type { KeyRecord } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, MemorySecretStore, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { generateKeyPair } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
+import { disposeTestApps } from '@spinajs/testing';
 import { keyLine } from '../src/cli/ListKeys.js';
 import { thumbprint } from '../src/jwk/index.js';
 import { AuthnKey } from '../src/models/AuthnKey.js';
-import { DefaultKeyRegistry, OrmKeyStore } from '../src/registry/index.js';
+import { OrmKeyStore } from '../src/registry/index.js';
 import { isUsableKey } from '../src/registry/registry.js';
 import { usableKey } from '../src/strategies/keys.js';
 import { bootSqlite, clearKeys } from './db.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 
 function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
   const before = process.env.TZ;
@@ -28,6 +29,7 @@ function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
 }
 
 describe('OrmKeyStore', () => {
+  afterEach(disposeTestApps);
   beforeEach(async () => {
     await bootSqlite();
     await clearKeys();
@@ -175,7 +177,7 @@ describe('OrmKeyStore', () => {
       const key = await seed(store, 'k-9');
       await write('k-9', 'created_at', 'not a date');
       const warn = warnings();
-      const registry = new DefaultKeyRegistry({ store, secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()), options: keysOptionsFor({ cache: { ttlSeconds: 0, maxEntries: 1 } }) });
+      const { registry } = await keysApp({ keys: { cache: { ttlSeconds: 0 } } }, { store });
 
       const read = await store.get('k-9');
       assert.ok(read && Number.isNaN(read.createdAt.getTime()));

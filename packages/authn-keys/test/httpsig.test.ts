@@ -8,6 +8,7 @@ import { digestMatches, parseByteSequenceDictionary, parseSignatureInput } from 
 import { signRaw } from '../src/jwk/index.js';
 import { keysOptionsFor } from './support/keys-options.js';
 import { HttpSignatureStrategy } from '../src/strategies/index.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { keysParts } from './harness.js';
 
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc' };
@@ -73,6 +74,8 @@ function resign(req: SignedRequest, kp: KitKeyPair, input: string, components: r
 }
 
 describe('HttpSignatureStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('accepts any label, an alg naming the key, and more components', async () => {
     const w = await world();
     const ed = await w.add();
@@ -223,6 +226,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { request?: SignedRequest }).request?.headers.signature)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: HttpSignatureStrategy conformance' },

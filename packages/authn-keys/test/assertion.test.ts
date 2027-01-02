@@ -7,6 +7,7 @@ import type { KitKeyPair } from '@spinajs/authn-testing';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { keysOptionsFor } from './support/keys-options.js';
 import { JwsAssertionStrategy, assertionIssuer } from '../src/strategies/index.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
 
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'runner-1' };
@@ -31,6 +32,8 @@ async function world(clock = new FakeClock()) {
 }
 
 describe('JwsAssertionStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('accepts an assertion of a registered key: identity = owner, method jws, ceiling = scope', async () => {
     const w = await world();
     const { kp, kid } = await w.add(generateKeyPair('ES256'), { scope: { roles: ['runner'] } });
@@ -234,6 +237,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { jws?: unknown }).jws)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: JwsAssertionStrategy conformance' },

@@ -38,7 +38,6 @@ The input types are exported from `@spinajs/authn-keys`: `KeyRegisterInput`, `Ke
 - **Hooks get copies.** Each input key is a frozen copy, and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **The proof's challenge is redeemed before the hooks run.** A user whose key a hook refused needs a new register challenge.
 - **A refused revoke looks like an unknown key** to the route caller; only the audit event tells them apart.
-- **Without hooks.** A registry built with `new DefaultKeyRegistry(deps)` runs `deps.hooks` when given and no hook otherwise.
 
 ## Example: require an expiry on every machine key
 

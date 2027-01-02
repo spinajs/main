@@ -13,6 +13,7 @@ import { StrictJwsVerifier } from '../src/jws/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, assertionIssuer, nonceKey } from '../src/index.js';
 import { keysOptionsFor } from './support/keys-options.js';
 import { bootSqlite } from './db.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
 import type { KeysParts, StoreKind } from './harness.js';
 
@@ -52,6 +53,8 @@ async function withNonceStore<T>(store: Class<NonceStore> | null, registry: KeyR
 }
 
 describe('key strategies resolve the core NonceStore', () => {
+  afterEach(disposeTestApps);
+
   describe('without a registered NonceStore', () => {
     it('JwsAssertionStrategy refuses to boot and names @spinajs/authn-orm', async () => {
       const p = await keysParts({}, 'memory');

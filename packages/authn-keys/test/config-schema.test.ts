@@ -3,14 +3,14 @@ import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { DI } from '@spinajs/di';
-import { MemorySecretStore, FakeBackoffThrottle, throttleParams } from '@spinajs/authn-testing';
+import { MemorySecretStore } from '@spinajs/authn-testing';
 
 import { keysOptionsOf } from '../src/options/index.js';
 import type { KeysConfig } from '../src/options/index.js';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy } from '../src/strategies/index.js';
 import { StrictJwsVerifier } from '../src/jws/index.js';
+import { keysApp } from './support/keys-app.js';
 import { TEST_KEYS_CONFIG } from './support/keys-options.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -20,9 +20,8 @@ const bad = (keys: Record<string, unknown>) => configurationViolations({ schemas
 const AUD = 'https://keys.example.test';
 
 async function parts(keys: Record<string, unknown>) {
-  const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { keys } } });
-  const registry = bindConfigurationContainer(new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()) }), child);
-  return { child, configuration, registry };
+  const { container: child, registry } = await keysApp({ keys });
+  return { child, registry };
 }
 
 describe('authn.keys through the schema', () => {

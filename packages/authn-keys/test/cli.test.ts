@@ -8,6 +8,7 @@ import { generateKeyPair } from '@spinajs/authn-testing';
 import { CLI_ACTOR } from '@spinajs/authn/contracts';
 import { AddKey, ListKeys, RevokeKey } from '../src/cli/index.js';
 import authnKeysConfig from '../src/config/authn-keys.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { keysParts } from './harness.js';
 import type { KeysParts } from './harness.js';
 
@@ -31,8 +32,9 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
     printed = [];
     console.log = (line: string) => printed.push(line);
   });
-  afterEach(() => {
+  afterEach(async () => {
     console.log = log;
+    await disposeTestApps();
   });
 
   it('adds a service key from inline JWK, lists it and revokes it, recording the CLI as actor', async () => {

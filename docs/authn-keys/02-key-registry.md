@@ -107,7 +107,7 @@ The registry stores keys through `KeyStore`. The `authn_key` table is in [Key st
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton; also registered as `DefaultKeyRegistry` | `DefaultKeyRegistry`; `@Autoinject` properties for `KeyStore`, `SecretStore`, `AuthnThrottle`, `AuthnAudit` and `Hooks` | none | Subclass `DefaultKeyRegistry`, decorate it `@Injectable(KeyRegistry)`, and import it after `@spinajs/authn-keys` |
+| Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton; also registered as `DefaultKeyRegistry` | `DefaultKeyRegistry`; `@Autoinject` properties for `KeyStore`, `SecretStore`, `AuthnThrottle`, `AuthnAudit`, `MessageBus` and `Hooks` | none | Subclass `DefaultKeyRegistry`, decorate it `@Injectable(KeyRegistry)`, and import it after `@spinajs/authn-keys` |
 
 Override points of `DefaultKeyRegistry`:
 
@@ -118,7 +118,7 @@ Override points of `DefaultKeyRegistry`:
 | `publish(ctx, body)` | Change how `key.register` and `key.revoke` events reach the listeners; the default calls `AuthnAudit.publishIn(ctx, body)` |
 | `options` | Read the options from somewhere other than `authn.keys` |
 
-The constructor takes an optional `DefaultKeyRegistryDeps`, a seam for building the registry with `new` in tests. Each field replaces what DI injects: `store`, `secrets`, `throttle`, `audit` (an `AuthnAuditor`, such as `AuthnAudit.over(listeners)`), `options` (complete `KeysOptions` from `keysOptionsOf()`, which bypass the configuration), `bus` (a `MessageBus`) and `hooks` (a `Hooks`; without it a registry built with `new` runs no action hook). The protected `maxStamped` (10,000) caps how many kids `touch` remembers.
+The constructor takes no argument. A test registers its doubles in the container (`KeyStore`, `SecretStore`, `AuthnThrottle`, `MessageBus`) and resolves `KeyRegistry` from it; `createTestApp({ scope: 'child' })` of `@spinajs/testing` gives each test its own. The protected `maxStamped` (10,000) caps how many kids `touch` remembers.
 
 ### Key registry: custom implementation
 

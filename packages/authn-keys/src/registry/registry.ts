@@ -3,8 +3,8 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import type { AuthnEventBody } from '@spinajs/authn/audit';
+import { AuthnThrottle, KeyRegistry, SecretStore, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
@@ -12,7 +12,6 @@ import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
 import { keysOptionsOf } from '../options/options.js';
@@ -70,23 +69,6 @@ export const isUsableKey = (key: KeyRecord, now: Date): boolean => !key.revokedA
  */
 export const loginChallengeIdentity = (kid: string): IdentityRef => ({ type: 'key', id: isValidKid(kid) ? kid : createHash('sha256').update(kid, 'utf8').digest('hex') });
 
-/** A test seam for building the registry with `new`: each field replaces what DI injects. */
-export interface DefaultKeyRegistryDeps {
-  readonly store?: KeyStore;
-  readonly secrets?: SecretStore;
-  readonly throttle?: AuthnThrottle;
-  /** Published to instead of the container's AuthnAudit. */
-  readonly audit?: AuthnAuditor;
-  /** Complete options that bypass the configuration. */
-  readonly options?: KeysOptions;
-  /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`; default 64. */
-  readonly ipv6Prefix?: number;
-  /** Told about revoked keys, and evicts the key cache; otherwise the injected MessageBus. */
-  readonly bus?: MessageBus;
-  /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
-  readonly hooks?: Hooks;
-}
-
 /**
  * KeyRegistry over a KeyStore, challenges in SecretStore (lane notes D7, D12). The store is wrapped in a
  * {@link CachedKeyStore} unless `authn.keys.cache.ttlSeconds` is 0.
@@ -115,7 +97,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected Throttle: AuthnThrottle;
 
   @Autoinject(MessageBus)
-  protected Bus: MessageBus | undefined;
+  protected Bus: MessageBus;
 
   @Logger('authn-keys')
   protected Log: Log;
@@ -123,51 +105,28 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
-  private cached: { readonly inner: KeyStore; readonly store: KeyStore } | undefined;
+  private cached: KeyStore | undefined;
 
   private readonly stamped = new Map<string, number>();
 
   /** Kids whose last stamp is remembered; past this the least recently stamped is forgotten and costs one extra write. */
   protected readonly maxStamped: number = 10_000;
 
-  constructor(protected readonly Deps?: DefaultKeyRegistryDeps) {
-    super();
-  }
-
+  /** The injected store, behind a {@link CachedKeyStore} unless the cache is off. */
   protected get store(): KeyStore {
-    const inner = this.Deps?.store ?? this.Store;
-    if (this.cached?.inner !== inner) {
+    if (!this.cached) {
       const { cache } = this.options;
-      this.cached = { inner, store: cache.ttlSeconds > 0 ? new CachedKeyStore(inner, cache, this.bus) : inner };
+      this.cached = cache.ttlSeconds > 0 ? new CachedKeyStore(this.Store, cache, this.Bus) : this.Store;
     }
-    return this.cached.store;
-  }
-
-  protected get bus(): MessageBus | undefined {
-    return this.Deps?.bus ?? this.Bus;
-  }
-
-  protected get secrets(): SecretStore {
-    return this.Deps?.secrets ?? this.Secrets;
-  }
-
-  protected get throttle(): AuthnThrottle {
-    return this.Deps?.throttle ?? this.Throttle;
+    return this.cached;
   }
 
   protected get options(): KeysOptions {
-    return keysOptionsOf(this.Deps?.options ?? this.KeysConfig);
-  }
-
-  /** Hooks get copies of `input` and of the result. */
-  protected runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
-    // Built with `new` and without deps.hooks, nothing injects Hooks.
-    const hooks = this.Deps?.hooks ?? this.Hooks;
-    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
+    return keysOptionsOf(this.KeysConfig);
   }
 
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
-    return (this.Deps?.audit ?? this.Audit).publishIn(ctx, e);
+    return this.Audit.publishIn(ctx, e);
   }
 
   /** The new key's signature over a 'register' challenge issued to this user; the challenge is redeemed only after the signature holds. */
@@ -180,7 +139,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     if (!parsed || audience === null || !verifyChallengeSignature(key, parsed.nonce, 'register', audience, proof.signature)) {
       return false;
     }
-    return this.secrets.redeem({ type: 'user', id: owner.id }, challengeSecretPurpose(parsed.rid), parsed.nonce);
+    return this.Secrets.redeem({ type: 'user', id: owner.id }, challengeSecretPurpose(parsed.rid), parsed.nonce);
   }
 
   async register(reg: KeyRegistration, ctx: AuthnContext): Promise<KeyRegisterResult> {
@@ -229,7 +188,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt.getTime()) } : {}),
     } as KeyRecord;
     try {
-      return await this.runHooked('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), { mutable: [] });
+      return await this.Hooks.run('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.key.register');
       if (!refusal) throw err;
@@ -259,7 +218,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      return await this.runHooked('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), { mutable: [] });
+      return await this.Hooks.run('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.key.revoke');
       if (!refusal) throw err;
@@ -285,7 +244,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected changed(kid: string): Promise<void> {
     return this.store.afterCommit(async () => {
       try {
-        await this.bus?.publish([credentialTag('key', kid)]);
+        await this.Bus.publish([credentialTag('key', kid)]);
       } catch (err) {
         this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}; the other processes drop it when their cache TTL ends');
       }
@@ -320,9 +279,9 @@ export class DefaultKeyRegistry extends KeyRegistry {
       }
       identity = owner;
     } else if (r.purpose === 'login' && typeof r.kid === 'string') {
-      const ip = ipKey(ctx, this.Deps ? (this.Deps.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+      const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
       if (ip) {
-        const t = await this.throttle.attempt([ip], 'login', ctx);
+        const t = await this.Throttle.attempt([ip], 'login', ctx);
         if (!t.allowed) {
           return { ok: false, retryAfterSeconds: t.retryAfterSeconds };
         }
@@ -336,7 +295,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
       throw new InvalidOption('authn.keys.challenge.audience (or authn.keys.assertion.audience) must be set to issue key challenges');
     }
     const rid = newChallengeRid();
-    const nonce = await this.secrets.issue(identity, challengeSecretPurpose(rid), ttl);
+    const nonce = await this.Secrets.issue(identity, challengeSecretPurpose(rid), ttl);
     if (!isChallengeNonce(nonce)) {
       throw new UnexpectedServerError('the SecretStore must issue base64url secrets of at least 128 bits for key challenges');
     }
