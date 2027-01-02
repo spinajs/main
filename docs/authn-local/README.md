@@ -23,8 +23,8 @@ A working login also needs an `IdentityStore` and a `PasswordCredentialStore` (`
 | [Change and set](05-change-and-set.md) | `PasswordService.change()` with the old password, and `set()` without it |
 | [Reset and invite](06-reset-and-invite.md) | `requestReset()`, `redeemReset()` and `invite()`: single-use secrets mailed at once, the same answer for every account; `inviteLink()`: the invitation as a link for an administrator to pass on |
 | [Password mailer](07-password-mailer.md) | `PasswordMailer`: the hook that sends reset and invite mails |
-| [Password expiry](08-password-expiry.md) | `PasswordService.expire()`, the `!expired` marker, and `PasswordExpirationJob` |
-| [Password age source](09-password-age-source.md) | `PasswordAgeSource`: the hook that tells the expiry job which passwords are old |
+| [Password expiry](08-password-expiry.md) | `PasswordService.expire()`, the `!expired` marker, and `PasswordExpiration` |
+| [Password age source](09-password-age-source.md) | `PasswordAgeSource`: the hook that tells the expiry run which passwords are old |
 | [CLI commands](10-cli-commands.md) | `authn:password` and `authn:password-expire` |
 | [Password services](11-password-service.md) | `LocalPasswordService` and `LocalPasswordResetService`: their collaborators, the test seam, and how to replace or extend them |
 | [Audit events](12-audit-events.md) | The `AuthnEvent`s the password flows publish, with their reasons |
@@ -78,7 +78,7 @@ export async function logIn(login: string, password: string, ip: string): Promis
 }
 ```
 
-Importing `@spinajs/authn-local` registers `LocalPasswordStrategy`, `Argon2PasswordHasher`, `LocalPasswordPolicy`, `LocalPasswordService`, `LocalPasswordResetService`, `LocalAddressVerificationService`, `LocalEmailCodeService`, `CredentialRevocation` and `PasswordExpirationJob`. Its config file adds the `authn.local` defaults and the CLI command directory. It loads the root entry of [`@spinajs/authn`](../authn/02-contracts-and-packages.md), which registers the default services of that package too.
+Importing `@spinajs/authn-local` registers `LocalPasswordStrategy`, `Argon2PasswordHasher`, `LocalPasswordPolicy`, `LocalPasswordService`, `LocalPasswordResetService`, `LocalAddressVerificationService`, `LocalEmailCodeService`, `CredentialRevocation` and `PasswordExpiration`. Its config file adds the `authn.local` defaults and the CLI command directory. It loads the root entry of [`@spinajs/authn`](../authn/02-contracts-and-packages.md), which registers the default services of that package too.
 
 ## Configuration
 

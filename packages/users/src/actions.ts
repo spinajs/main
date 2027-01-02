@@ -19,7 +19,7 @@ import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
 import { AddressVerificationService, PasswordResetService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
-import { EMAIL_CODE_PURPOSE, LocalPasswordResetService } from '@spinajs/authn-local';
+import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
 import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
@@ -680,9 +680,7 @@ async function invitesOf(password: string | undefined, inviteLink: boolean): Pro
   }
   const resets = await authnLocalService(PasswordResetService);
   // Checked here as well: once the account exists, the caller learns only the class of the error, not the key that is missing.
-  if (inviteLink && resets instanceof LocalPasswordResetService) {
-    resets.assertInviteLinkUrl();
-  }
+  if (inviteLink) resets.assertInviteLinkUrl();
   return resets;
 }
 
