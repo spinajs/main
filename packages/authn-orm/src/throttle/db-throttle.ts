@@ -1,4 +1,4 @@
-import { AuthnThrottle } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { checkThrottleParams } from '@spinajs/authn/env';
 import '@spinajs/authn/register-schema';

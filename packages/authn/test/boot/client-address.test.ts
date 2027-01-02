@@ -1,7 +1,6 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { ipv6PrefixOf } from '../../src/contracts/index.js';
 import { clientAddressFindings } from '../../src/service/boot/index.js';
 import { buildCore } from '../behaviour/harness.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
@@ -21,15 +20,7 @@ function source(values: Values): { get<T>(path: string | string[]): T } {
 
 const trust = (authnTrust: unknown, httpTrust: unknown) => clientAddressFindings(source({ authn: { http: { trustProxy: authnTrust } }, http: { trustProxy: httpTrust } }));
 
-describe('one client address (authn.http.trustProxy, http.throttle.ipv6Prefix)', () => {
-  describe('ipv6PrefixOf', () => {
-    it('takes the configured number, else 64', () => {
-      expect(ipv6PrefixOf(48)).to.eq(48);
-      expect(ipv6PrefixOf(undefined)).to.eq(64);
-      expect(ipv6PrefixOf('56')).to.eq(64);
-    });
-  });
-
+describe('one client address (authn.http.trustProxy)', () => {
   describe('clientAddressFindings', () => {
     it('says nothing when at most one trust key is set', () => {
       expect(trust(undefined, undefined)).to.deep.eq([]);

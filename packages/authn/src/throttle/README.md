@@ -14,8 +14,8 @@ configuration and DI.
 - `attempt(keys, flow, ctx)` checks every gating key and counts the attempt in one step. It resolves
   `{ allowed: true }`, or `{ allowed: false, retryAfterSeconds }` when a delay holds: the longest one among the
   gating keys. A refused attempt is counted nowhere (A05, A06). `ctx.now` must be a valid `Date`.
-- `peek(keys, flow, ctx)` (`PeekableThrottle`) answers the same way and counts nothing. A full table does not
-  refuse it. With a peekable throttle, when every candidate strategy is per-request, `DefaultAuthnService` peeks
+- `peek(keys, flow, ctx)` answers the same way and counts nothing. A full table does not
+  refuse it. When every candidate strategy is per-request, `DefaultAuthnService` peeks
   before verify and counts only failures, with `attempt` (K5).
 - `succeed(keys, flow)` is the success rule, below.
 

@@ -1,10 +1,10 @@
-import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
@@ -52,9 +52,6 @@ export class AuthnRegistrationController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
-
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
 
@@ -94,7 +91,7 @@ export class AuthnRegistrationController extends BaseController {
 
     const ctx = contextOf(client, 'request');
     const throttle = await this.Container.resolve(AuthnThrottle);
-    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
+    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, throttle.ipKey(ctx) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
     if (!gate.allowed) return registerThrottled(gate.retryAfterSeconds);
 
     const passwords = await this.Container.resolve(PasswordService);

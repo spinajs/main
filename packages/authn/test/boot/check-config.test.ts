@@ -3,7 +3,7 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore, RecordingThrottle } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { AuthenticationStrategy, AuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
@@ -277,34 +277,23 @@ describe('authn:check-config', () => {
   });
 
   describe('throttle', () => {
-    const throttleNamed = (service: string, checkConfiguration?: (c: { get<T>(path: string): T }) => Promise<void>) => ({
-      values: merge(sound(), { authn: { throttle: { service } } }),
-      register: (c: IContainer) => bind(c, AuthnThrottle, service, { attempt: async () => ({ allowed: true }), succeed: async () => undefined, ...(checkConfiguration ? { checkConfiguration } : {}) }),
-    });
-
-    it('reports the refusal of the selected throttle as an error, with the booting configuration', async () => {
-      let env: unknown;
-      const t = throttleNamed('RefusingThrottle', async (c) => {
-        env = c.get('process.env.APP_ENV');
+    class RefusingThrottle extends RecordingThrottle {
+      constructor() {
+        super();
         throw new InvalidOption('throttle.secret is not set');
-      });
-      const f = await check(t.values, { register: t.register });
+      }
+    }
+
+    it('reports a selected throttle that does not start as an error', async () => {
+      const f = await check(sound(), { register: (c) => void c.register(RefusingThrottle).as(AuthnThrottle) });
       expect(topics(f)).to.deep.eq(['throttle:error']);
       expect(f[0].message).to.contain('throttle.secret');
-      expect(env).to.eq('production');
     });
 
     it('reports a throttle that cannot be selected as an error, as boot fails on it', async () => {
       const f = await check(merge(sound(), { authn: { throttle: { service: 'MissingThrottle' } } }));
       expect(topics(f)).to.deep.eq(['throttle:error']);
       expect(f[0].message).to.contain('"MissingThrottle"');
-    });
-
-    it('finds nothing when the throttle accepts the configuration or has no check', async () => {
-      const accepting = throttleNamed('AcceptingThrottle', async () => undefined);
-      expect(await check(accepting.values, { register: accepting.register })).to.deep.eq([]);
-      const plain = throttleNamed('PlainThrottle');
-      expect(await check(plain.values, { register: plain.register })).to.deep.eq([]);
     });
   });
 

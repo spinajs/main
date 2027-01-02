@@ -3,7 +3,7 @@ import 'mocha';
 import { FakeStrategy } from '@spinajs/authn-testing';
 
 import { AuthnThrottle } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, PeekVerdict, PeekableThrottle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, PeekVerdict, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
 import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
@@ -11,7 +11,7 @@ const IP = '192.0.2.44';
 const OWNER: IdentityRef = { type: 'user', id: 'owner-pr' };
 
 /** Answers every peek with a fixed verdict and records the order of throttle calls and verifies. */
-class SpyThrottle extends AuthnThrottle implements PeekableThrottle {
+class SpyThrottle extends AuthnThrottle {
   readonly calls: string[] = [];
 
   constructor(private readonly verdict: PeekVerdict) {

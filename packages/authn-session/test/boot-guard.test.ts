@@ -7,7 +7,8 @@ import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration } fr
 import { InvalidOption } from '@spinajs/exceptions';
 import { AuthnService, MemoryAuthnThrottle } from '@spinajs/authn';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AuthnEventListener, AuthnThrottle, IdentityStore, PrincipalFactory } from '@spinajs/authn/contracts';
+import { AuthnEventListener, IdentityStore, PrincipalFactory } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import { FakeIdentityStore, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA, MemorySessionStore, SessionProvider } from '../src/index.js';

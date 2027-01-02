@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, Response } from '@spinajs/http';
 import type { IControllerDescriptor, IMiddlewareContext } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
-import { AuthnThrottle } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 

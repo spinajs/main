@@ -248,7 +248,7 @@ describe('@spinajs/authn/store-throttle', () => {
     const body = `
       const sub = await import('@spinajs/authn/store-throttle');
       const { DI } = await import('@spinajs/di');
-      const { AuthnThrottle } = await import('@spinajs/authn/contracts');
+      const { AuthnThrottle } = await import('@spinajs/authn/throttle');
       console.log(JSON.stringify({ type: typeof sub.StoreAuthnThrottle, names: DI.RootContainer.getRegisteredNames(AuthnThrottle) }));
     `;
     const env = { ...process.env };

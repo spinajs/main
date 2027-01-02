@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { AuthnThrottle } from '@spinajs/authn/contracts';
 import type { ThrottleKey } from '@spinajs/authn/contracts';
-import { FakeClock } from '../../src/fakes/index.js';
+import { FakeClock, FakeThrottle } from '../../src/fakes/index.js';
 import { DEFAULT_THROTTLE } from '../../src/harness/index.js';
-import type { BackoffParams } from '../../src/harness/index.js';
+import type { BackoffParams, ThrottleUnderTest } from '../../src/harness/index.js';
 import { backoffSchedule, retryAfterSeconds, walkBackoff } from '../../src/helpers/index.js';
 import { backoffDelayMs } from '@spinajs/util';
 import { ReferenceBackoffThrottle } from '../reference/throttle.js';
@@ -44,9 +43,12 @@ class CountsRefused extends ReferenceBackoffThrottle {
   }
 }
 
-class Open extends AuthnThrottle {
+class Open extends FakeThrottle {
   async attempt(): Promise<{ allowed: true }> {
     return { allowed: true };
+  }
+  async peek(): Promise<{ allowed: true; clean: true }> {
+    return { allowed: true, clean: true };
   }
   async succeed(): Promise<void> {}
 }
@@ -76,7 +78,7 @@ describe('backoff helpers', () => {
       clock = new FakeClock(t0);
     });
 
-    const walk = (throttle: AuthnThrottle, attempts = acct.free + 8) => walkBackoff({ throttle, flow: 'login', params: acct, clock, attempts, keysFor: () => pwKeys('walk@example.test', IP) });
+    const walk = (throttle: ThrottleUnderTest, attempts = acct.free + 8) => walkBackoff({ throttle, flow: 'login', params: acct, clock, attempts, keysFor: () => pwKeys('walk@example.test', IP) });
 
     it('passes on the reference throttle and returns the last attempt time', async () => {
       const last = await walk(new ReferenceBackoffThrottle(DEFAULT_THROTTLE));

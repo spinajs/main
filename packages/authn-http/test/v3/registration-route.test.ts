@@ -5,12 +5,13 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
+import { IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, AuthnEvent, IdentityRef, PasswordPolicy, PasswordPolicyContext, PasswordViolation, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
-import { kitHooks } from '@spinajs/authn-testing';
+import { FakeThrottle, kitHooks } from '@spinajs/authn-testing';
 
 import { IdentityRegistrarRegistered } from '../../src/policies/v3/groups.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
@@ -89,7 +90,7 @@ class StubPasswords extends PasswordService {
 }
 
 /** Allows FREE attempts per flow and key, then refuses. */
-class CountingThrottle extends AuthnThrottle {
+class CountingThrottle extends FakeThrottle {
   public readonly attempts: { keys: readonly ThrottleKey[]; flow: ThrottleFlow }[] = [];
   private readonly counts = new Map<string, number>();
 
@@ -99,6 +100,10 @@ class CountingThrottle extends AuthnThrottle {
     if (ids.some((id) => (this.counts.get(id) ?? 0) >= FREE)) return { allowed: false, retryAfterSeconds: RETRY_AFTER };
     ids.forEach((id) => this.counts.set(id, (this.counts.get(id) ?? 0) + 1));
     return { allowed: true };
+  }
+
+  public async peek(): Promise<{ allowed: true; clean: false }> {
+    return { allowed: true, clean: false };
   }
 
   public async succeed(): Promise<void> {

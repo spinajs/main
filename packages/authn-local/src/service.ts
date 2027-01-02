@@ -11,7 +11,8 @@ import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import { AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, DEFAULT_IPV6_PREFIX, identityThrottleKeys, ipKey, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
+import { IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, sameRef } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type {
   AddressVerificationRequestResult,
   AddressVerificationResult,
@@ -84,8 +85,6 @@ export interface LocalPasswordServiceDeps {
   readonly verifier?: IdentityAddressVerifier | null;
   /** Required by `requestAddressChange`; null or missing: `redeemVerification` confirms no email change. */
   readonly addressChange?: IdentityAddressChange | null;
-  /** Otherwise `http.throttle.ipv6Prefix`; default 64. */
-  readonly ipv6Prefix?: number;
   /** `authn.local.verify.ttlSeconds`; default 86400. */
   readonly verifyTtlSeconds?: number;
   /** `authn.local.verify.url`; default ''. */
@@ -156,9 +155,6 @@ type IssuedSecret = Pick<PasswordMail, 'secret' | 'url' | 'link' | 'code'>;
 /** Local password flows (A04, A13, A30). With `deps` the container is not used at all. */
 @Injectable(PasswordService)
 export class LocalPasswordService extends PasswordService {
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
-
   @Config('authn.local.reset.revokeTokens')
   protected RevokeTokens: boolean;
 
@@ -294,7 +290,7 @@ export class LocalPasswordService extends PasswordService {
   protected async verifyAndChange(id: IdentityRef, oldPassword: string, newPassword: string, session: SessionHandle, ctx: AuthnContext, handle: string | undefined): Promise<PasswordChangeResult> {
     const sessions = this.sessions();
     const throttle = this.throttle();
-    const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
+    const keys = throttle.identityKeys(id, ctx);
     const gate = await throttle.attempt(keys, 'reauth', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, reason: 'throttled', session: handle });
@@ -632,7 +628,8 @@ export class LocalPasswordService extends PasswordService {
 
   /** Counts first, with the wrong codes; an identity that cannot get a code gets no mail and the same answer. */
   public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult> {
-    const gate = await this.throttle().attempt(identityThrottleKeys(id, ctx, this.ipv6Prefix), 'mfa', ctx);
+    const throttle = this.throttle();
+    const gate = await throttle.attempt(throttle.identityKeys(id, ctx), 'mfa', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
@@ -1031,16 +1028,12 @@ export class LocalPasswordService extends PasswordService {
     return this.Deps ? this.Deps.throttle : this.Throttle;
   }
 
-  protected get ipv6Prefix(): number {
-    return this.Deps ? (this.Deps.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : ipv6PrefixOf(this.HttpIpv6Prefix);
-  }
-
   /**
    * The reset flow's ip key. Callers without `ctx.ip` share one bucket rather than going unthrottled, so one caller's requests can
    * throttle every other caller that also omits it: HTTP callers must pass the trusted-proxy ip.
    */
   protected resetIpKey(ctx: AuthnContext): ThrottleKey {
-    return ipKey(ctx, this.ipv6Prefix) ?? { kind: 'ip', value: 'unknown' };
+    return this.throttle().ipKey(ctx) ?? { kind: 'ip', value: 'unknown' };
   }
 
   protected async passwords(): Promise<PasswordCredentialStore> {

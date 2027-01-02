@@ -1,7 +1,7 @@
-import { AuthnThrottle } from '@spinajs/authn/contracts';
-import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, PeekVerdict, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { backoffDelayMs } from '@spinajs/util';
 import type { BackoffParams, ThrottleParams } from '../harness/ports.js';
+import { FakeThrottle } from './throttle.js';
 
 /** One throttle key's bookkeeping. */
 export interface BackoffRow {
@@ -17,11 +17,12 @@ export interface BackoffRow {
  * In memory and synchronous inside one await, so bursts are atomic. `peek` refuses as `attempt` would and counts
  * nothing (K5). A fake for lanes before N1's MemoryAuthnThrottle.
  */
-export class FakeBackoffThrottle extends AuthnThrottle {
+export class FakeBackoffThrottle extends FakeThrottle {
   protected readonly rows = new Map<string, BackoffRow>();
 
-  constructor(protected readonly params: ThrottleParams) {
-    super();
+  /** `ipv6Prefix`: `http.throttle.ipv6Prefix`; 64 when unset. */
+  constructor(protected readonly params: ThrottleParams, ipv6Prefix?: number) {
+    super(ipv6Prefix);
   }
 
   protected delayMs(p: BackoffParams, n: number): number {
@@ -63,9 +64,9 @@ export class FakeBackoffThrottle extends AuthnThrottle {
     return waitMs;
   }
 
-  async peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
+  async peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<PeekVerdict> {
     const waitMs = this.waitMs(this.gating(keys, flow), ctx.now.getTime());
-    return waitMs > 0 ? { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) } : { allowed: true };
+    return waitMs > 0 ? { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) } : { allowed: true, clean: false };
   }
 
   async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {

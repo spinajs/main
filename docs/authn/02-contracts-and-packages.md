@@ -31,6 +31,7 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 | `@spinajs/authn/env` | `authnAppEnv`, `authnEnvFellBack`, the throttle param checks | None |
 | `@spinajs/authn/boot` | The boot checks and their helpers: `checkAuthnConfig`, `checkAuthnSecrets`, `authnSecretFindings`, `safeMessage`, `secretStoringSteps`, `AUTHN_ENV_FALLBACK_WARNING`, `AUTHN_PUBLIC_COOKIE_SECRET`, and the `env` names | None |
 | `@spinajs/authn/mfa-enrolments` | `MfaEnrolments`, `MfaStepNotListed`, `MfaEnrolmentMismatch` | None |
+| `@spinajs/authn/throttle` | `AuthnThrottle`, the DI token of the login throttle: `attempt`, `peek`, `succeed`, and the keys `ipKey(ctx)` and `identityKeys(id, ctx)` | None |
 | `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
 | `@spinajs/authn/audit` | `AuthnAudit`, `AuthnEventBody`, `AuthnAuditor` | None |
@@ -47,7 +48,6 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `AUTHN_FAILURE_BODY` | The 401 body of every authentication failure: `{ error: { code: 'E_AUTH_FAILED', message }, message }`. The login routes, re-authentication and the OIDC callback answer it. |
 | `PASSWORD_HARD_CAP` | 1024. A longer password never verifies; HTTP routes cap credential fields at it. |
 | `CLI_ACTOR`, `cliContext()` | The audit actor (`{ type: 'system', id: 'cli' }`) and context of every operator command. |
-| `identityThrottleKeys(id, ctx)` | The `account`, `account-ip` and `ip` keys of the `mfa` and `reauth` flows, shared by `AuthnService`, `PasswordService.change` and MFA enrolment. |
 | `sameRef(a, b)` | Same type and id. |
 | `credentialTag`, `identityTag`, `ALL_CREDENTIALS_TAG`, `AUTHN_TAG_PREFIX` | The tags of a credential in caches and on the message bus. See [Credential changes on every process](16-credential-changes.md). |
 | `BackoffParams`, `backoffDelayMs` | Re-exported from `@spinajs/util`. |

@@ -1,15 +1,16 @@
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditOverOptions } from '@spinajs/authn/audit';
 import { AuthnService } from '@spinajs/authn/contracts';
-import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/authn/ip-key';
 import { hookCopy, hookRefusalOf, hookView } from '@spinajs/authn/hooks';
 import type { Hooks } from '@spinajs/hooks';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn/hooks';
-import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, AuthnFailure, AuthnThrottle, Credentials, ExternalSubject, IdentityLinkStore, IdentityRef, IdentityStatus, IdentityStore, MfaPolicy, MfaStep, PrincipalFactory, Principal, SessionHandle, SessionIssuer, StrategyOutcome, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, AuthnFailure, Credentials, ExternalSubject, IdentityLinkStore, IdentityRef, IdentityStatus, IdentityStore, MfaPolicy, MfaStep, PrincipalFactory, Principal, SessionHandle, SessionIssuer, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+
+import type { ThrottleUnderTest } from '../harness/ports.js';
 
 export interface FakeAuthnServiceDeps {
   readonly strategies: readonly AuthenticationStrategy[];
-  readonly throttle: AuthnThrottle;
+  readonly throttle: ThrottleUnderTest;
   readonly identities: IdentityStore;
   readonly links: IdentityLinkStore;
   readonly linking: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
@@ -19,8 +20,6 @@ export interface FakeAuthnServiceDeps {
   /** Read at publish time, so a listener may be added after the service is built. */
   readonly listeners: readonly AuthnEventListener[];
   readonly principals: PrincipalFactory;
-  /** `http.throttle.ipv6Prefix`; 64 when unset. */
-  readonly ipv6Prefix?: number;
   /** The runner of `authn.login.identified`, which an interactive login runs after its status check, before MFA and the session. */
   readonly hooks?: Hooks;
   /** `authn.login.requireVerifiedAddress`: an interactive login of an address the store reports unverified answers `unverified_address`. */
@@ -41,13 +40,10 @@ type Delivery = ReturnType<typeof AuthnAudit.over>;
 
 const KEY_KINDS: ReadonlySet<string> = new Set(['jws-assertion', 'http-signature']);
 
-/** The optional `peek` of @spinajs/authn's PeekableThrottle: whether a delay holds any key, counting nothing. */
-type Peek = (keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) => Promise<Verdict>;
-
 /**
  * The authentication flow over the contracts, for lanes that need a `service` port before N1's AuthnService:
- * route by credential kind, count the attempt (strategy keys + ip) before verify (a per-request strategy over a throttle
- * with `peek`: peek before verify and count failures only, K5), audit every failure with its real reason, answer
+ * route by credential kind, count the attempt (strategy keys + ip) before verify (a per-request strategy:
+ * peek before verify and count failures only, K5), audit every failure with its real reason, answer
  * status refusals as invalid_credentials, link or provision external subjects, run `authn.login.identified` before
  * any session, issue a pending session when MFA is required, elevate on completeMfa, reissue on stepUp (both refuse the step
  * named as the login's method), and re-authenticate without touching the session. A fake, not N1's implementation: unlike the core it links before the status check.
@@ -167,7 +163,7 @@ export class FakeAuthnService extends AuthnService {
    */
   private loginKeys(s: AuthenticationStrategy, c: Credentials, ctx: AuthnContext): ThrottleKey[] {
     const prefix = s.interactive ? 'login:' : 'request:';
-    const ip = ctx.ip ? throttleIp(ctx.ip, this.d.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : undefined;
+    const ip = this.d.throttle.ipKey(ctx)?.value;
     const given = s.throttleKeys(c, ctx).filter((k) => !ip || k.kind !== 'account-ip');
     const accounts = given.filter((k) => k.kind === 'account').map((k) => ({ kind: k.kind, value: `${prefix}${k.value}` }));
     const own = given.map((k) => {
@@ -191,9 +187,8 @@ export class FakeAuthnService extends AuthnService {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', strategy: s.name, reason: 'throttled' });
       return throttled(t.retryAfterSeconds);
     };
-    const peek = (this.d.throttle as { peek?: Peek }).peek;
-    if (this.countBeforeVerify && !s.interactive && typeof peek === 'function') {
-      const early = await refuse(await peek.call(this.d.throttle, keys, 'login', ctx));
+    if (this.countBeforeVerify && !s.interactive) {
+      const early = await refuse(await this.d.throttle.peek(keys, 'login', ctx));
       if (early) return early;
       const r = await this.settle(s, await s.verify(c, ctx), keys, ctx);
       return r.status === 'success' ? r : ((await refuse(await this.d.throttle.attempt(keys, 'login', ctx))) ?? r);

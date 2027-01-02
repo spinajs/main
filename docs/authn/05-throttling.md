@@ -8,7 +8,7 @@ The generic mechanics (`Throttle`, `ThrottleStore`, `KeyedBackoff`) are in [`@sp
 
 1. `DefaultAuthnService` builds the keys of an attempt (below) and picks the flow: `login`, `mfa` or `reauth`. `@spinajs/authn-local` uses `reset` for password resets, login code requests and address verification, and `mfa` for the codes it mails as a second factor, and `@spinajs/authn-http` uses `register` for self-service registration.
 2. `attempt(keys, flow, ctx)` checks every gating key and counts the attempt in one step. It resolves `{ allowed: true }`, or `{ allowed: false, retryAfterSeconds }` with the longest delay among the gating keys. A refused attempt is counted nowhere.
-3. `peek(keys, flow, ctx)` answers the same way and counts nothing. With a throttle that has it, per-request strategies count only their failures: the service peeks before verify and calls `attempt` after a failure. An allowed peek also says `clean`: `{ allowed: true, clean: true }` means no live row holds the keys, so a success has nothing to lower or clear and the service skips `succeed`. A token or key with no failures on record then writes nothing to the throttle.
+3. `peek(keys, flow, ctx)` answers the same way and counts nothing. Per-request strategies count only their failures: the service peeks before verify and calls `attempt` after a failure. An allowed peek also says `clean`: `{ allowed: true, clean: true }` means no live row holds the keys, so a success has nothing to lower or clear and the service skips `succeed`. A token or key with no failures on record then writes nothing to the throttle.
 4. `succeed(keys, flow)` applies the success rule (below).
 
 ### Backoff
@@ -34,7 +34,7 @@ For `login`, from each candidate strategy's `throttleKeys`:
 - An `account` key of an interactive strategy becomes `login:<value>`. A per-request strategy's becomes `request:<value>|<ip>`, so failures sent from another address never delay the credential's owner.
 - For each account key, when `ctx.ip` is set, the service adds `account-ip` = `<account key>|<ip>`. A strategy's own `account-ip` keys are dropped.
 - The shared keys: `ip` (when `ctx.ip` is set) and `global` with value `login` (when `authn.throttle.global` is set).
-- In all three keys that carry the address (`ip`, `account-ip` and a per-request `account`), an IPv6 address is replaced by its network, `<network>/<prefix>`, with the prefix from `http.throttle.ipv6Prefix` (the prefix `@RateLimit` and `http.throttle` count), 64 when it is unset: a client that owns a whole /64 cannot get a fresh row for each address. IPv4 and IPv4-mapped addresses are keyed whole. Audit events and `ClientIp` keep the full address. The `ip` key of every other call site is built the same way, through `ipKey(ctx, ipv6Prefix)` (null without an address): the `mfa` and `reauth` identity keys (`identityThrottleKeys(id, ctx, ipv6Prefix)`), the `reset` and `register` flows, token revocation, key login challenges, `POST /auth/verify` and `POST /auth/passkeys/challenge`. `ipv6PrefixOf(value)` turns a config read into the prefix, with the default 64.
+- In all three keys that carry the address (`ip`, `account-ip` and a per-request `account`), an IPv6 address is replaced by its network, `<network>/<prefix>`, with the prefix from `http.throttle.ipv6Prefix` (the prefix `@RateLimit` and `http.throttle` count), 64 when it is unset: a client that owns a whole /64 cannot get a fresh row for each address. IPv4 and IPv4-mapped addresses are keyed whole. Audit events and `ClientIp` keep the full address. The `ip` key of every other call site is built the same way, through `AuthnThrottle.ipKey(ctx)` (null without an address): the `mfa` and `reauth` identity keys (`AuthnThrottle.identityKeys(id, ctx)`), the `reset` and `register` flows, token revocation, key login challenges, `POST /auth/verify` and `POST /auth/passkeys/challenge`.
 - The attempt counts the union of every candidate's keys, once. `succeed` gets only the answering strategy's keys and the shared ones.
 
 For `mfa` and `reauth`: `account` = the identity id, `account-ip` = `<identity id>|<ip>`, and `ip` when `ctx.ip` is set. A mailed second-factor code counts on the `mfa` keys when it is requested and again when it is verified, and a right code clears both.
@@ -86,8 +86,7 @@ An unknown key under `authn.throttle` fails the boot. So does a `baseDelayMs` of
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnThrottle` | `AuthnThrottle`, named by `authn.throttle.service` or picked | `MemoryAuthnThrottle` (root singleton) | `DbAuthnThrottle` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | Extend `StoreAuthnThrottle`, register with `@Injectable(AuthnThrottle)` and name it |
-| `PeekableThrottle` | Interface | `StoreAuthnThrottle.peek` | | Implement `peek` on your own `AuthnThrottle`; answer `clean: false` when unsure, since a `clean: true` skips `succeed` |
+| `AuthnThrottle` | `AuthnThrottle`, named by `authn.throttle.service` or picked | `MemoryAuthnThrottle` (root singleton) | `DbAuthnThrottle` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | Extend `StoreAuthnThrottle`, register with `@Injectable(AuthnThrottle)` and name it. A throttle without that base implements `attempt`, `peek` and `succeed`; `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed` |
 
 ### Choosing the throttle
 
@@ -97,7 +96,7 @@ An unknown key under `authn.throttle` fails the boot. So does a `baseDelayMs` of
 2. Unset: `pickAuthnThrottle` takes the only registered throttle, or the only one besides `MemoryAuthnThrottle`. Importing `@spinajs/authn-orm` is enough to get `DbAuthnThrottle`.
 3. Unset with two or more throttles besides the memory one: boot fails. Name one.
 
-Boot never falls back to memory: in an app with several instances each would count apart. After the choice, `DefaultAuthnService` calls the throttle's optional `checkConfiguration(configuration)`; a throw fails the boot. A throttle without `peek` makes per-request strategies count before verify, and boot logs a warning.
+Boot never falls back to memory: in an app with several instances each would count apart. A throttle that cannot run on its configuration throws when it is resolved, which fails the boot.
 
 |  | `MemoryAuthnThrottle` | `DbAuthnThrottle` |
 | --- | --- | --- |

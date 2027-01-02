@@ -4,7 +4,8 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { KeyRegistry, SecretStore, credentialTag } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
@@ -79,8 +80,6 @@ export interface DefaultKeyRegistryDeps {
   readonly audit?: AuthnAuditor;
   /** Complete options that bypass the configuration. */
   readonly options?: KeysOptions;
-  /** Otherwise `http.throttle.ipv6Prefix`; default 64. */
-  readonly ipv6Prefix?: number;
   /** Told about revoked keys, and evicts the key cache; otherwise the injected MessageBus. */
   readonly bus?: MessageBus;
   /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
@@ -95,9 +94,6 @@ export interface DefaultKeyRegistryDeps {
 export class DefaultKeyRegistry extends KeyRegistry {
   @Config('authn.keys')
   protected KeysConfig: KeysConfig;
-
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: number | undefined;
 
   @Autoinject(AuthnAudit)
   protected Audit: AuthnAudit;
@@ -317,7 +313,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
       }
       identity = owner;
     } else if (r.purpose === 'login' && typeof r.kid === 'string') {
-      const ip = ipKey(ctx, this.Deps ? (this.Deps.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : ipv6PrefixOf(this.HttpIpv6Prefix));
+      const ip = this.throttle.ipKey(ctx);
       if (ip) {
         const t = await this.throttle.attempt([ip], 'login', ctx);
         if (!t.allowed) {

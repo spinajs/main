@@ -1,7 +1,7 @@
 import type { INamedServiceOptions } from '@spinajs/configuration';
 import { isPlainObject } from '@spinajs/util';
 
-import type { AuthnThrottle } from '../contracts/throttle.js';
+import type { AuthnThrottle } from './authn-throttle.js';
 
 const MEMORY_THROTTLE = 'MemoryAuthnThrottle';
 
@@ -15,5 +15,5 @@ export function pickAuthnThrottle(registered: readonly string[]): string | undef
 /** `authn.throttle.service`, resolved by `@AutoinjectNamedService` and `resolveNamedService`. */
 export const AUTHN_THROTTLE_SERVICE: INamedServiceOptions<AuthnThrottle> = {
   default: pickAuthnThrottle,
-  is: (t) => isPlainObject(t) && typeof t.attempt === 'function' && typeof t.succeed === 'function',
+  is: (t) => isPlainObject(t) && typeof t.attempt === 'function' && typeof t.peek === 'function' && typeof t.succeed === 'function',
 };
