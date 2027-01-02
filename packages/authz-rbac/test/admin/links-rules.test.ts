@@ -4,6 +4,7 @@ import { userPrincipal } from '@spinajs/authz-testing';
 
 import { AuthzAdminFailure, ConditionCompiler, ConditionFunction, SYSTEM, TRUE } from '@spinajs/authz';
 import type { AdminCallContext, AuthzCommand, Condition, EvaluationContext, PrincipalRef, ResourceFilter } from '@spinajs/authz';
+import type { IContainer } from '@spinajs/di';
 
 import { AdminAssignmentStore, AdminRuleStore, AssignmentStore, MemoryAdminAssignmentStore, MemoryRoleStore, MemoryRuleStore, RbacModel, RbacRuleHandler, RuleStore } from '../../src/index.js';
 import type { RuleDef } from '../../src/index.js';
@@ -39,6 +40,47 @@ const UNCOMPILABLE: Refusal[] = [
   ['a restrict when reading resource.*', { id: 'x', kind: 'restrict', scope: P1, allow: [DAVE], when: { attr: 'resource.owner', eq: 'x' } }, { code: 'rule_not_compilable', field: 'rule.when' }],
   ['a cap when reading resource.*', { id: 'c', kind: 'cap', scope: P1, stripTags: true, when: { attr: 'resource.owner', null: true } }, { code: 'rule_not_compilable', field: 'rule.when' }],
   ['a subjects.when reading resource.*', threshold({ subjects: { when: { attr: 'resource.owner', null: true } } }), { code: 'rule_not_compilable', field: 'rule.subjects.when' }],
+];
+
+const ORG = { attr: 'scope.org.policies.x', eq: false };
+// One row per shape the condition grammar has no place for; every scope.* read hides its fault from the compile probe.
+const MALFORMED: [string, unknown][] = [
+  ['no object', 'x'],
+  ['a list', [ORG]],
+  ['no known key', { equals: 1 }],
+  ['an empty object', {}],
+  ['an empty all', { all: [] }],
+  ['an empty any', { any: [] }],
+  ['an empty any under not', { not: { any: [] } }],
+  ['an empty all inside a list', { any: [ORG, { all: [] }] }],
+  ['an all that is no list', { all: ORG }],
+  ['all beside another key', { all: [ORG], any: [ORG] }],
+  ['not beside another key', { not: ORG, attr: 'principal.id' }],
+  ['not over no condition', { not: null }],
+  ['a fault deep in a list', { any: [ORG, { attr: 'scope.org.policies.y', bogus: 1 }] }],
+  ['an attr of no known root', { attr: 'session.id', eq: 1 }],
+  ['an attr without a path', { attr: 'principal', eq: 1 }],
+  ['a scope attr without a path', { all: [{ not: { attr: 'scope.org', eq: 1 } }] }],
+  ['an attr with an empty segment', { attr: 'scope.org..x', eq: 1 }],
+  ['an attr that is no text', { attr: 7, eq: 1 }],
+  ['no operator', { attr: 'scope.org.policies.x' }],
+  ['an unknown operator', { attr: 'scope.org.policies.x', equals: false }],
+  ['two operators', { attr: 'scope.org.policies.x', eq: false, ne: true }],
+  ['eq with a list', { attr: 'scope.org.policies.x', eq: ['a'] }],
+  ['lt with an object', { attr: 'scope.org.policies.x', lt: {} }],
+  ['a number that is not finite', { attr: 'scope.org.policies.x', eq: Number.NaN }],
+  ['in without a list', { attr: 'principal.id', in: 'alice' }],
+  ['nin with a list in the list', { attr: 'principal.id', nin: [['a']] }],
+  ['like with a number', { attr: 'resource.name', like: 3 }],
+  ['glob with a number', { attr: 'resource.name', glob: 3 }],
+  ['wildcard with a number', { attr: 'resource.name', wildcard: 3 }],
+  ['null with text', { attr: 'resource.owner', null: 'yes' }],
+  ['an empty ref', { attr: 'scope.org.policies.x', eq: { ref: '' } }],
+  ['a ref beside another key', { attr: 'scope.org.policies.x', eq: { ref: 'env.flag', or: 1 } }],
+  ['a fn no one registered', { fn: 'time.weekday' }],
+  ['a fn without a name', { fn: '' }],
+  ['a fn beside another key', { fn: 'time.between', when: 1 }],
+  ['fn args that are no object', { fn: 'time.between', args: ['08:00', '16:00'] }],
 ];
 
 /** Compiles anything but { attr: 'principal.bad' }; { attr: 'scope.x' } reads the scope attributes first. */
@@ -303,27 +345,31 @@ describe('RBAC link, rule, reader and forget commands', function () {
       expect(failure(await d.admin.execute(SYSTEM, [put({ id: 'c2', kind: 'cap', scope: P1, stripTags: true, subjects: { when: { attr: 'principal.bad', eq: 1 } } })]))).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'rule.subjects.when' });
     });
 
-    it('checks the condition grammar before the probe, where a scope read would hide the fault', async () => {
+    for (const [compiler, register] of [
+      ['the core compiler', undefined],
+      ['a compiler of the application', (c: IContainer) => void c.register(FakeCompiler).as(ConditionCompiler)],
+    ] as const) {
+      it(`refuses every malformed condition with ${compiler}, wherever the rule holds it`, async () => {
+        await resetHost();
+        d = await rbacDomain('test', { ...(register ? { register } : {}) });
+        for (const [what, c] of MALFORMED) {
+          const condition = c as Condition;
+          expect(failure(await d.admin.execute(SYSTEM, [put(threshold({ when: condition }))])), what).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'rule.when' });
+          expect(failure(await d.admin.execute(SYSTEM, [put(threshold({ resource: condition }))])), what).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'rule.resource' });
+          expect(failure(await d.admin.execute(SYSTEM, [put(threshold({ subjects: { when: condition } }))])), what).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'rule.subjects.when' });
+        }
+        expect((await d.rules.find({})).total).to.equal(0);
+      });
+    }
+
+    it('the message names the place of the fault inside the condition', async () => {
+      const [r] = await d.admin.execute(SYSTEM, [put(threshold({ when: { any: [ORG, { attr: 'scope.org.policies.y', bogus: 1 }] } }))]);
+      expect(r.ok ? undefined : r.error.message).to.match(/^rule\.when: .* at \.any\[1\]/);
+    });
+
+    it('stores a well-formed condition whose compile would read data', async () => {
       await resetHost();
       d = await rbacDomain('test', { register: (c) => c.register(FakeCompiler).as(ConditionCompiler) });
-      const refused = async (when: unknown, field: string) => expect(failure(await d.admin.execute(SYSTEM, [put(threshold({ when: when as Condition }))]))).to.deep.equal({ at: 0, code: 'rule_not_compilable', field });
-      await refused({ attr: 'scope.org.policies.x', equals: false }, 'rule.when');
-      await refused({ attr: 'scope.org.policies.x', eq: false, ne: true }, 'rule.when');
-      await refused(
-        {
-          any: [
-            { attr: 'scope.org.policies.x', eq: false },
-            { attr: 'scope.org.policies.y', bogus: 1 },
-          ],
-        },
-        'rule.when.any.1',
-      );
-      await refused({ all: [{ not: { attr: 'scope.org', eq: 1 } }] }, 'rule.when.all.0.not');
-      await refused({ attr: 'session.id', eq: 1 }, 'rule.when');
-      await refused({ attr: 'resource.name', wildcard: 3 }, 'rule.when');
-      await refused({ attr: 'principal.id', in: 'alice' }, 'rule.when');
-      await refused({ any: [] }, 'rule.when');
-      await refused({ fn: 'time.weekday' }, 'rule.when');
       ok(
         await d.admin.execute(SYSTEM, [
           put(
@@ -365,9 +411,7 @@ describe('RBAC link, rule, reader and forget commands', function () {
       const cycle: Record<string, unknown> = {};
       cycle.not = cycle;
       for (const when of [nested(40), cycle as unknown as Condition]) {
-        const f = failure(await d.admin.execute(SYSTEM, [put(threshold({ when }))]));
-        expect(f.code).to.equal('rule_not_compilable');
-        expect(f.field).to.match(/^rule\.when(\.(not|all\.0))+$/);
+        expect(failure(await d.admin.execute(SYSTEM, [put(threshold({ when }))]))).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'rule.when' });
       }
       ok(await d.admin.execute(SYSTEM, [put(threshold({ when: nested(32) }))]));
       expect(failure(await d.admin.execute(SYSTEM, [put(threshold({ when: nested(33) }))])).code).to.equal('rule_not_compilable');
