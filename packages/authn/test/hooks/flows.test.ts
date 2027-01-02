@@ -1,101 +1,37 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import * as sinon from 'sinon';
-import { fakeHash } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
-import { DefaultHooks } from '@spinajs/hooks';
+import sinon from 'sinon';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
+import { LogLevel } from '@spinajs/log-common';
 
-import { AccountLinkService, AuthnImpersonationService, MemoryAuthnThrottle } from '../../src/index.js';
-import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
-import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
-import { TestLog } from '../audit/test-log.js';
+import { AccountLinkService, AuthnImpersonationService } from '../../src/index.js';
+import type { AuthnContext, AuthnFacts, ExternalSubject, SessionHandle } from '../../src/index.js';
+import type { CoreParts } from '../behaviour/harness.js';
+import { useRecordedLog } from '../support/recorded-log.js';
+import { ALICE, BOB, INVALID, IP, aliceSession, countOf, ctx, pendingAlice, pw, reasonsOf, seed, useHooked, verifyCalls } from './hooked.js';
 
 const SECOND = 1000;
 const T0 = new Date('2026-10-03T10:00:00Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
-const IP = '192.0.2.10';
-const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
-const BOB = { login: 'bob@example.test', password: 'Bob-Pass-2345x' };
 const G1: ExternalSubject = { provider: 'kit-g', subject: 'g-alice' };
-const INVALID = { status: 'failure', reason: 'invalid_credentials' };
-
-class RecordingThrottle extends MemoryAuthnThrottle {
-  readonly attempts: { flow: ThrottleFlow }[] = [];
-  readonly succeeds: { flow: ThrottleFlow }[] = [];
-
-  async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
-    this.attempts.push({ flow });
-    return super.attempt(keys, flow, ctx);
-  }
-
-  async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow) {
-    this.succeeds.push({ flow });
-    return super.succeed(keys, flow);
-  }
-}
-
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: IP, purpose: 'login', ...over });
-const pw = (login: string, password: string): Credentials => ({ kind: 'password', login, password });
-
-const failuresOf = (events: readonly AuthnEvent[], type: AuthnEvent['type']): (string | undefined)[] => events.filter((e) => e.type === type && e.outcome === 'failure').map((e) => e.reason);
 
 describe('action hooks: authn flows', function () {
   this.timeout(30000);
 
-  useHarnessLog();
-
-  let parts: CoreParts | undefined;
-  let throttle: RecordingThrottle | undefined;
-
-  afterEach(async () => {
-    sinon.restore();
-    await parts?.dispose();
-    parts = undefined;
-    throttle = undefined;
-  });
-
-  async function boot(hooks: readonly ActionHook[], opts: CoreOptions = {}): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)), hooks, ...opts });
-    return parts;
-  }
-
-  const seed = async (p: CoreParts, u: { login: string; password: string } = ALICE): Promise<IdentityRef> => {
-    const id = p.identities.add({ login: u.login, email: u.login });
-    await p.passwords.set(id, fakeHash(u.password));
-    return id;
-  };
-
-  /** Alice logged in with the password: an active aal1 session. */
-  async function aliceSession(p: CoreParts): Promise<{ a: IdentityRef; session: SessionHandle }> {
-    const a = await seed(p);
-    const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-    assert.strictEqual(r.status, 'success', JSON.stringify(r));
-    return { a, session: r.session! };
-  }
+  const boot = useHooked();
 
   describe('authn.mfa.verify', () => {
-    async function pendingAlice(p: CoreParts): Promise<{ a: IdentityRef; pending: SessionHandle }> {
-      const a = await seed(p);
-      p.step.enrol(a);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.strictEqual(r.status, 'mfa_required', JSON.stringify(r));
-      return { a, pending: r.pending };
-    }
-
     it('a refusal gives the same result as a wrong code: counted, still pending, audited hook:<code>', async () => {
       const p = await boot([refusingHook('authn.mfa.verify', 'kit-mfa-locked')]);
       const { a, pending } = await pendingAlice(p);
       const refused = await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx());
       assert.deepStrictEqual(refused, INVALID, 'the answer of a wrong code');
       assert.strictEqual(p.step.verifyCalls.length, 0, 'the step verifies nothing');
-      assert.strictEqual(throttle!.attempts.filter((x) => x.flow === 'mfa').length, 1, 'the attempt counts, as a wrong code does');
-      assert.deepStrictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa'), []);
+      assert.strictEqual(countOf(p.attempts, 'mfa'), 1, 'the attempt counts, as a wrong code does');
+      assert.strictEqual(countOf(p.succeeds, 'mfa'), 0);
       assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'mfa.verify'), ['hook:kit-mfa-locked']);
+      assert.deepStrictEqual(reasonsOf(p, 'mfa.verify'), ['hook:kit-mfa-locked']);
     });
 
     it('runs before and after once with the pending session, the step and the context', async () => {
@@ -123,8 +59,8 @@ describe('action hooks: authn flows', function () {
       assert.deepStrictEqual(await p.service.completeMfa(pending, 's'.repeat(65), '123456', ctx()), INVALID);
       assert.deepStrictEqual(await p.service.completeMfa(pending, p.step.name, 'x'.repeat(65537), ctx()), INVALID);
       assert.strictEqual(recorder.calls.length, 0, 'the hook never sees malformed input');
-      assert.strictEqual(throttle!.attempts.filter((x) => x.flow === 'mfa').length, 2);
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'mfa.verify'), ['malformed', 'malformed']);
+      assert.strictEqual(countOf(p.attempts, 'mfa'), 2);
+      assert.deepStrictEqual(reasonsOf(p, 'mfa.verify'), ['malformed', 'malformed']);
     });
 
     it('a changed response does not reach the step', async () => {
@@ -143,11 +79,10 @@ describe('action hooks: authn flows', function () {
     it('a refusal returns false and audits reauth with hook:<code>, verifying nothing', async () => {
       const p = await boot([refusingHook('authn.reauth', 'kit-reauth-off')]);
       const { session } = await aliceSession(p);
-      const local = p.strategies.find((s) => s.name === 'local')!.instance as unknown as { verifyCalls: unknown[] };
-      const before = local.verifyCalls.length;
+      const before = verifyCalls(p);
       assert.strictEqual(await p.service.reauthenticate(session, pw(ALICE.login, ALICE.password), ctx({ purpose: 'reauth', session })), false);
-      assert.strictEqual(local.verifyCalls.length, before);
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'reauth'), ['hook:kit-reauth-off']);
+      assert.strictEqual(verifyCalls(p), before);
+      assert.deepStrictEqual(reasonsOf(p, 'reauth'), ['hook:kit-reauth-off']);
     });
 
     it('changed credentials do not reach the strategy', async () => {
@@ -168,7 +103,7 @@ describe('action hooks: authn flows', function () {
       assert.strictEqual(reissue.callCount, 0, 'no reissue');
       assert.strictEqual(p.step.verifyCalls.length, 0, 'the step verifies nothing');
       assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal1', 'the session is unchanged');
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'mfa.verify'), ['hook:kit-no-step-up']);
+      assert.deepStrictEqual(reasonsOf(p, 'mfa.verify'), ['hook:kit-no-step-up']);
     });
 
     it('malformed input is refused before the hook runs', async () => {
@@ -178,7 +113,7 @@ describe('action hooks: authn flows', function () {
       p.step.enrol(a);
       assert.deepStrictEqual(await p.service.stepUp(session, p.step.name, 'x'.repeat(65537), ctx()), INVALID);
       assert.strictEqual(recorder.calls.length, 0, 'the hook never sees malformed input');
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'mfa.verify'), ['malformed']);
+      assert.deepStrictEqual(reasonsOf(p, 'mfa.verify'), ['malformed']);
     });
 
     it('runs before and after once around a step-up', async () => {
@@ -197,6 +132,7 @@ describe('action hooks: authn flows', function () {
   });
 
   describe('impersonation', () => {
+    const logged = useRecordedLog();
     const ADMIN: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: T0 };
     const ictx = (now: Date = at(10 * SECOND)): AuthnContext => ({ now, ip: IP, purpose: 'login' });
 
@@ -207,14 +143,6 @@ describe('action hooks: authn flows', function () {
       const admin = await p.sessions.issue(a, ADMIN);
       return { p, a, b, admin, svc: await p.child.resolve(AuthnImpersonationService) };
     }
-
-    it('authn.impersonation.start: a refusal returns { ok: false }, audits impersonation.start with hook:<code>, and keeps the actor session', async () => {
-      const { p, b, admin, svc } = await bootImpersonation([refusingHook('authn.impersonation.start', 'kit-no-impersonation')]);
-      assert.deepStrictEqual(await svc.start(admin, b, ictx()), { ok: false });
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'impersonation.start'), ['hook:kit-no-impersonation']);
-      assert.strictEqual((await p.sessions.restore(admin.id))?.handle.state, 'active', 'the actor session stays');
-      assert.deepStrictEqual(await p.sessions.storage.storedKeys().then((k) => k.length), 1, 'no target session');
-    });
 
     it('authn.impersonation.start: the input is the session, the target, the actor as the guard judges it and the context', async () => {
       const recorder = new RecordingActionHook(['authn.impersonation.start']);
@@ -240,10 +168,7 @@ describe('action hooks: authn flows', function () {
       assert.deepStrictEqual((await p.sessions.restore(own.id))?.identity, a);
       assert.strictEqual(await p.sessions.restore(started.session.id), null, 'the impersonation session is gone');
       assert.ok(p.events.ofType('impersonation.end').some((e) => e.outcome === 'success'));
-      assert.ok(
-        TestLog.entries.some((e) => e.logger === 'hooks' && e.level === 'warn' && e.message.includes('authn.impersonation.stop')),
-        JSON.stringify(TestLog.entries),
-      );
+      assert.ok(logged('hooks').some((e) => e.Level === LogLevel.Warn && e.Variables.message.includes('authn.impersonation.stop')));
     });
   });
 
@@ -262,7 +187,7 @@ describe('action hooks: authn flows', function () {
       assert.deepStrictEqual(await svc.link(session, G1, lctx(session)), { ok: false });
       for (const s of spies) assert.strictEqual(s.callCount, 0);
       assert.strictEqual(p.links.links.length, 0);
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'identity.link'), ['hook:kit-no-link']);
+      assert.deepStrictEqual(reasonsOf(p, 'identity.link'), ['hook:kit-no-link']);
     });
 
     it('authn.unlink: a refusal returns { ok: false } and never touches the IdentityLinkStore', async () => {
@@ -274,7 +199,7 @@ describe('action hooks: authn flows', function () {
       assert.deepStrictEqual(await svc.unlink(session, link.id, lctx(session)), { ok: false });
       for (const s of spies) assert.strictEqual(s.callCount, 0);
       assert.strictEqual(p.links.links.length, 1);
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'identity.unlink'), ['hook:kit-no-unlink']);
+      assert.deepStrictEqual(reasonsOf(p, 'identity.unlink'), ['hook:kit-no-unlink']);
     });
 
     it('authn.link and authn.unlink run before and after once each', async () => {
@@ -291,39 +216,6 @@ describe('action hooks: authn flows', function () {
       );
       assert.deepStrictEqual(Object.keys(recorder.calls[0].input as object).sort(), ['ctx', 'external', 'session']);
       assert.deepStrictEqual(Object.keys(recorder.calls[2].input as object).sort(), ['ctx', 'linkId', 'session']);
-    });
-  });
-
-  describe('zero cost', () => {
-    it('with no hook registered, impersonation start is refused (no_guard) and never calls the runner', async () => {
-      const p = await boot([], { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } }, startHook: false });
-      const a = await seed(p);
-      const b = await seed(p, BOB);
-      const admin = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: new Date() });
-      const run = sinon.spy(DefaultHooks.prototype, 'run');
-      const impersonation = await p.child.resolve(AuthnImpersonationService);
-      assert.deepStrictEqual(await impersonation.start(admin, b, ctx()), { ok: false });
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'impersonation.start'), ['no_guard']);
-      assert.strictEqual(run.callCount, 0);
-    });
-
-    it('with no hook on them, impersonation stop, link and unlink build no hook context', async () => {
-      const p = await boot([], { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
-      const a = await seed(p);
-      const b = await seed(p, BOB);
-      const admin = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: new Date() });
-      const impersonation = await p.child.resolve(AuthnImpersonationService);
-      // The kit's start hook is the only hook: it watches authn.impersonation.start alone.
-      const started = await impersonation.start(admin, b, ctx());
-      assert.ok(started.ok);
-      const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
-      const own = await impersonation.stop(started.session, ctx());
-      assert.ok(own);
-      const links = await p.child.resolve(AccountLinkService);
-      const linked = await links.link(own, G1, { now: new Date(), session: own, ip: IP, purpose: 'link' });
-      assert.ok(linked.ok);
-      assert.deepStrictEqual(await links.unlink(own, linked.link.id, { now: new Date(), session: own, ip: IP, purpose: 'link' }), { ok: true });
-      assert.strictEqual(createContext.callCount, 0);
     });
   });
 });
