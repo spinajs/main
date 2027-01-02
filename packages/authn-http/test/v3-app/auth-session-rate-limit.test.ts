@@ -1,8 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
-import { rateLimitHeaders } from './answers.js';
+import { expectFailureBody, rateLimitHeaders } from './answers.js';
 import { Client, resetRecorders, seedUser, startApp, step, stopApp } from './app.js';
 import type { KitUser } from './app.js';
 
@@ -32,8 +31,7 @@ describe('3.0 shipped rate limits of the routes with a session over HTTP (RL-4)'
     for (let i = 0; i < 2; i++) expect((await first.post('/auth/mfa/verify', { code: 'wrong-code' })).status, `wrong code ${i + 1}`).to.eq(401);
 
     const limited = await first.post('/auth/mfa/verify', { code: step.nextCode(a.ref) });
-    expect(limited.status).to.eq(401);
-    expect(limited.body).to.deep.eq(AUTHN_FAILURE_BODY);
+    expectFailureBody(limited, { retryAfter: limited.headers['retry-after'] });
     expect(Number(limited.headers['retry-after'])).to.be.within(1, WINDOW);
     expect(rateLimitHeaders(limited)).to.deep.eq([]);
 

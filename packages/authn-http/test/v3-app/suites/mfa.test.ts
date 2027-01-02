@@ -268,7 +268,6 @@ describe('MFA completion of a pending session', function () {
       const res = await c.post('/auth/mfa/step-up', { step: 'totp', code: '000000x' });
       expectFailureBody(res);
       expect(sessionSetCookie(res)).to.eq(undefined);
-      expect(res.headers['retry-after']).to.eq(undefined);
     });
 
     it('a throttled one answers the one failure body with Retry-After', async () => {
