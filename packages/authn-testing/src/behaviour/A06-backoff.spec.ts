@@ -156,20 +156,25 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
       expectAllowed(await throttle.attempt(K, 'mfa', k.ctx()), 'the mfa flow');
     },
   }),
-  defineCase({
-    name: 'A06 a reset success clears nothing',
-    facet: 'A06/store',
-    needs: ['throttle'],
-    async run(h, k) {
-      const { throttle, params: p } = h.throttle;
-      const K: ThrottleKey[] = [{ kind: 'account', value: 'reset@example.test' }];
-      const wait = Math.ceil(p.reset.account!.baseDelayMs / 1000);
-      expectAllowed(await throttle.attempt(K, 'reset', k.ctx()));
-      expectRefused(await throttle.attempt(K, 'reset', k.ctx()), wait);
-      await throttle.succeed(K, 'reset');
-      expectRefused(await throttle.attempt(K, 'reset', k.ctx()), wait, 'after succeed');
-    },
-  }),
+  table(['reset', 'register'] as const, (flow) =>
+    defineCase({
+      name: `A06 a ${flow} success clears nothing`,
+      facet: 'A06/store',
+      needs: ['throttle'],
+      async run(h, k) {
+        const { throttle, params } = h.throttle;
+        const p = params[flow].account!;
+        const K: ThrottleKey[] = [{ kind: 'account', value: `${flow}@example.test` }];
+        const wait = Math.ceil(p.baseDelayMs / 1000);
+        for (let i = 0; i < p.free; i++) {
+          expectAllowed(await throttle.attempt(K, flow, k.ctx()), `attempt ${i + 1}`);
+        }
+        expectRefused(await throttle.attempt(K, flow, k.ctx()), wait);
+        await throttle.succeed(K, flow);
+        expectRefused(await throttle.attempt(K, flow, k.ctx()), wait, 'after succeed');
+      },
+    }),
+  ),
   defineCase({
     name: "A06 a throttled login carries the throttle's delay and is audited",
     facet: 'A06/core',

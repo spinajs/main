@@ -97,19 +97,11 @@ export function expectRefused(r: { allowed: boolean }, retryAfterSeconds: number
 /** ev(type, outcome?): the events port holds an event of that type (and outcome). */
 export const hasEvent = (events: EventsPort, type: AuthnEventType, outcome?: 'success' | 'failure'): boolean => events.all().some((e) => e.type === type && (outcome === undefined || e.outcome === outcome));
 
-const mergeBackoff = (base: BackoffParams | undefined, over: Partial<BackoffParams> | undefined): BackoffParams | undefined => (over ? ({ ...base, ...over } as BackoffParams) : base);
-
-const mergeFlow = (base: ThrottleFlowParams, over: { account?: Partial<BackoffParams>; ip?: Partial<BackoffParams> } | undefined): ThrottleFlowParams => {
-  if (!over) {
-    return base;
-  }
-  const out: { account?: BackoffParams; ip?: BackoffParams } = {};
-  const account = mergeBackoff(base.account, over.account);
-  const ip = mergeBackoff(base.ip, over.ip);
-  if (account) out.account = account;
-  if (ip) out.ip = ip;
-  return out;
-};
+const mergeFlow = (base: ThrottleFlowParams, over?: { account?: Partial<BackoffParams>; ip?: Partial<BackoffParams> }): ThrottleFlowParams => ({
+  ...base,
+  ...(over?.account ? { account: { ...base.account, ...over.account } as BackoffParams } : {}),
+  ...(over?.ip ? { ip: { ...base.ip, ...over.ip } as BackoffParams } : {}),
+});
 
 /** `authn.throttle` overrides merged over DEFAULT_THROTTLE_PARAMS, per flow and key (what ThrottlePort.params reports). */
 export function throttleParams(config: ConfigOverrides = {}): ThrottleParams {

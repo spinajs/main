@@ -12,7 +12,7 @@ export interface BackoffRow {
 /**
  * Backoff per key, never a lock: after `free` counted attempts each key waits min(base × 2^(n − free), max);
  * refused attempts count nothing; account-ip only keeps bookkeeping; a success resets the account key and takes
- * that account's attempts off the ip key ('reset' clears nothing); a key idle for resetAfterSeconds starts over.
+ * that account's attempts off the ip key ('reset' and 'register' clear nothing); a key idle for resetAfterSeconds starts over.
  * In memory and synchronous inside one await, so bursts are atomic. `peek` refuses as `attempt` would and counts
  * nothing (K5). A fake for lanes before N1's MemoryAuthnThrottle.
  */
@@ -100,7 +100,7 @@ export class FakeBackoffThrottle extends AuthnThrottle {
   }
 
   async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void> {
-    if (flow === 'reset') {
+    if (flow === 'reset' || flow === 'register') {
       return;
     }
     const f = this.params[flow];
