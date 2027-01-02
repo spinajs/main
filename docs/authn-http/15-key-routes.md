@@ -56,7 +56,7 @@ Field rules for `POST /user/keys`:
 | `jwk` | An object of 1 to 8 members, each a string of at most 128 characters, a boolean, or a list of at most 8 strings of at most 32 characters (a WebCrypto export with `key_ops` and `ext` fits), and at most 512 characters as JSON; `KeyRegistry` requires an Ed25519 or P-256 public key. |
 | `kid` | 1-64 characters of `A-Z a-z 0-9 . _ -`; default: the RFC 7638 thumbprint. |
 | `name` | Non-empty, at most 128 characters, no control characters. |
-| `expiresAt` | ISO 8601 instant after now. |
+| `expiresAt` | ISO 8601 instant with seconds and a zone, after now. |
 | `scope` | Refused (400 `invalid_scope`): a user key takes no scope here. |
 | `proof` | `challengeId` (at most 600 characters) and `signature` (at most 128 characters) of a register challenge of this user. |
 

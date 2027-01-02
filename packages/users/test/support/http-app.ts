@@ -20,7 +20,7 @@ import { AuthorizationModel, AuthzAdmin, AuthzContributor, AuthzService, GLOBAL,
 import type { AuthzCommand } from '@spinajs/authz';
 import { AdminAssignmentStore, AssignmentStore, ConfigRoleStore, DbAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
 import { AccessController, PrincipalMiddleware } from '@spinajs/authz-http';
-import { AuthnImpersonationService, FreshAuthCheck, SessionPrincipals } from '@spinajs/authn';
+import { AuthnImpersonationService, AuthnRoleSwitchService, FreshAuthCheck, SessionPrincipals } from '@spinajs/authn';
 import { AuthnService, AuthnThrottle, ImpersonationGuard, MfaStep, PasswordCredentialStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { PasswordHasher } from '@spinajs/authn-local';
@@ -177,6 +177,7 @@ export function resetAuthnCaseServices(): void {
   DI.uncache(FreshAuthCheck);
   DI.uncache(AuthnImpersonationService);
   DI.uncache(SessionPrincipals);
+  DI.uncache(AuthnRoleSwitchService);
   for (const type of DI.getRegisteredTypes(ImpersonationGuard) ?? []) DI.uncache(type);
   DI.uncache(ImpersonationGuard);
 }

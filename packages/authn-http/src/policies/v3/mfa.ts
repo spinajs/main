@@ -1,8 +1,6 @@
 import { ResolvesAsync } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { AutoinjectNamedService } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { InvalidOption } from '@spinajs/exceptions';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import { MFA_POLICY_SERVICE, mfaEnrolmentRefusal } from '@spinajs/authn';
@@ -11,14 +9,6 @@ import { MfaPolicy } from '@spinajs/authn/contracts';
 import { refused, unauthenticated } from './errors.js';
 import { clientOf } from '../../v3/client.js';
 import { authenticatedPrincipal } from './principal.js';
-
-/** The policy DefaultAuthnService asks at login: the registration named `name` (authn.mfa.policy.service) nearest to `container`. */
-export async function mfaPolicyOf(container: IContainer, name: string): Promise<MfaPolicy> {
-  if (!container.getRegisteredNames(MfaPolicy).includes(name)) throw new InvalidOption(`authn.mfa.policy.service ${JSON.stringify(name)}: no MfaPolicy is registered under that name`);
-  const policy = (await container.resolveNamed(MfaPolicy, name)) as MfaPolicy | null | undefined;
-  if (typeof policy?.required !== 'function' || typeof policy?.steps !== 'function') throw new InvalidOption(`authn.mfa.policy.service ${JSON.stringify(name)}: the registration is not an MfaPolicy (no required() or steps())`);
-  return policy;
-}
 
 /**
  * Passes when MfaPolicy requires no step for the principal, or its authn.assurance is aal2. An identity the

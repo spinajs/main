@@ -1,7 +1,7 @@
 import { Schema } from '@spinajs/validation';
 import { bodyOf, passwordField } from '@spinajs/authn/schemas';
 
-import { AuthnInput, bounded } from './base.js';
+import { AuthnInput, bounded, confirmPasswordField } from './base.js';
 
 /** The `authn_identity` login and the users email column. */
 export const IDENTIFIER_CAP = 254;
@@ -9,7 +9,7 @@ export const IDENTIFIER_CAP = 254;
 @Schema(
   bodyOf(
     ['login', 'email', 'password'],
-    { login: bounded(IDENTIFIER_CAP), email: { ...bounded(IDENTIFIER_CAP), format: 'email' }, password: passwordField, confirmPassword: passwordField },
+    { login: bounded(IDENTIFIER_CAP), email: { ...bounded(IDENTIFIER_CAP), format: 'email' }, password: passwordField, confirmPassword: confirmPasswordField },
     'authn.RegistrationBody',
   ),
 )

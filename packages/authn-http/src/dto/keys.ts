@@ -1,7 +1,8 @@
 import { Schema } from '@spinajs/validation';
-import { bodyOf, fieldSchema, isoInstantField, kidField } from '@spinajs/authn/schemas';
+import type { KeyProof, NewKey, PublicJwk } from '@spinajs/authn/contracts';
+import { bodyOf, fieldSchema, kidField } from '@spinajs/authn/schemas';
 
-import { AuthnInput, NO_CONTROL_CHARACTERS, bounded, inlinePasswordField } from './base.js';
+import { AuthnInput, NO_CONTROL_CHARACTERS, bounded, inlinePasswordField, instantField } from './base.js';
 
 /** authn-keys' own limit on a key name. */
 export const KEY_NAME_CAP = 128;
@@ -37,7 +38,7 @@ export const KID_PARAM = fieldSchema('authn.param.kid', kidField);
       proof: proofField,
       kid: kidField,
       name: { ...bounded(KEY_NAME_CAP), pattern: NO_CONTROL_CHARACTERS },
-      expiresAt: isoInstantField,
+      expiresAt: instantField,
       reauthPassword: inlinePasswordField,
     },
     'authn.KeyRegisterBody',
@@ -50,6 +51,13 @@ export class AuthnKeyRegisterBody extends AuthnInput {
   public readonly name?: string;
   public readonly expiresAt?: string;
   public readonly reauthPassword?: string;
+
+  /** What KeyRegistry takes; it checks the key itself and the proof. */
+  public key(): NewKey & { proof: KeyProof } {
+    const { kid, name, expiresAt } = this;
+    const proof = { challengeId: this.proof.challengeId, signature: this.proof.signature };
+    return { jwk: this.jwk as unknown as PublicJwk, proof, ...(kid !== undefined ? { kid } : {}), ...(name !== undefined ? { name } : {}), ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt) } : {}) };
+  }
 }
 
 @Schema({

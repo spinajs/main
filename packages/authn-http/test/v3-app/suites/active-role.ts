@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
@@ -111,6 +112,29 @@ export function activeRoleSuite(): void {
     expect(res.body.error).to.eq('role_not_held');
     expect(c.cookie).to.eq(before);
     expect((await probe(c)).principal.ceiling).to.eq(undefined);
+  });
+
+  it('a session that ends during the switch answers 401, no server error', async () => {
+    const { c } = await withRoles();
+    const rotate = sinon.stub(await DI.resolve<SessionIssuer>(SessionIssuer), 'rotate').rejects(new InvalidOperation('no such session'));
+    try {
+      const res = await c.post('/auth/active-role', { role: 'editor' });
+      expect([res.status, (res.body as { error?: unknown }).error]).to.deep.eq([401, 'unauthenticated']);
+    } finally {
+      rotate.restore();
+    }
+  });
+
+  it('a RoleSource that throws is a server error, and the session goes on', async () => {
+    const { c } = await withRoles();
+    const before = c.cookie;
+    const rolesOf = sinon.stub(roles, 'rolesOf').rejects(new InvalidOperation('the role table is not set up'));
+    try {
+      expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(500);
+    } finally {
+      rolesOf.restore();
+    }
+    await unchanged(c, before);
   });
 
   it('a role that is not a non-empty string is 400', async () => {

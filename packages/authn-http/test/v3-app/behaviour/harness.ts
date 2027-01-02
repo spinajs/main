@@ -255,7 +255,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, FreshAuthentication, LoginAnswers, SelfRegistration, SessionEnder]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnRoleSwitchService, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, FreshAuthentication, LoginAnswers, SelfRegistration, SessionEnder]) DI.uncache(type as Class<unknown>);
 }
 
 function freshFakes(): CaseFakes {

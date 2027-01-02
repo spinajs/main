@@ -2,7 +2,7 @@ import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnImpersonationService, SessionPrincipals } from '@spinajs/authn';
 import { ImpersonationGuard, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, Principal, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, AuthnPrincipal, ClientContext, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
@@ -79,11 +79,10 @@ export class AuthnImpersonationController extends BaseController {
   @Policy([Authenticated, MfaSatisfied])
   @OnInvalidInput(byField({ target: invalidTarget, password: uniformFailure }, unknownField))
   public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials({ field: 'password' }) credentials: Credentials | undefined) {
-    const target: IdentityRef = typeof body.target === 'string' ? { type: 'user', id: body.target } : { type: body.target.type, id: body.target.id };
     const service = await this.Impersonation;
     // The service checks freshness again when authn.impersonation.requirePassword is on; a stale session passed above
     // only with the password, which it then needs too.
-    const started = await service.start(session.handle, target, ctx, credentials);
+    const started = await service.start(session.handle, body.targetRef(), ctx, credentials);
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
     await stampClient(this.Sessions, started.session, ctx);
     const principal = await (await this.Principals).principalOf(started.session, ctx);

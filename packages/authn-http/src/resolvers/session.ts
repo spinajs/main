@@ -10,7 +10,7 @@ import { AuthnPrincipalResolver } from '../api.js';
 export class SessionPrincipalResolver extends AuthnPrincipalResolver {
   public readonly order: number = 100;
 
-  // Lazy: it needs a PrincipalFactory and an IdentityStore, which an app without sessions does not register.
+  // Lazy: SessionPrincipals needs a PrincipalFactory and an IdentityStore, which an app without sessions does not register.
   @LazyInject(SessionPrincipals)
   protected Principals!: Promise<SessionPrincipals>;
 
