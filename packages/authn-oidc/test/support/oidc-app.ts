@@ -54,7 +54,7 @@ export function useNoAppEnv(): void {
  */
 export function oidcApp(env: string | undefined, authn: Record<string, unknown>, services: readonly (readonly [Class<unknown>, unknown])[], register?: (container: IContainer) => void): Promise<TestApp> {
   // The core refuses to boot in production without a cookie secret.
-  const config = { authn, http: { cookie: { secret: randomBytes(24).toString('hex') } } };
+  const config = { authn, http: { cookie: { secret: randomBytes(24).toString('hex') } }, throttle: { service: 'MemoryThrottleStore' } };
   return createTestApp({
     scope: 'child',
     bootstrap: false,
