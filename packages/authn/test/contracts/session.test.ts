@@ -48,6 +48,9 @@ class MemoryIssuer extends SessionIssuer {
     const r = this.rows.find((x) => x.id === rawId);
     return r ? new Session({ handle: { id: r.id, state: r.state }, identity: r.identity, facts: r.facts, data: r.data }) : null;
   }
+  async peek(rawId: string): Promise<Session | null> {
+    return this.restore(rawId);
+  }
   async rotate(h: SessionHandle): Promise<SessionHandle> {
     const r = this.rows.find((x) => x.id === h.id)!;
     r.id = `s${++this.seq}`;

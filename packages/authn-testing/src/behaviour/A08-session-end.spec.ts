@@ -33,6 +33,21 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
     },
   }),
   defineCase({
+    name: 'A08 a peek reads the session without extending it',
+    facet: 'A08/store',
+    needs: ['sessions', 'seed', 'fakeDate'],
+    config: EXPIRATION,
+    async run(h, k) {
+      const a = await seedUser(h, ALICE);
+      const h1 = await h.sessions.issue(a, factsAal1(k));
+      k.clock.tick(29 * MIN);
+      assert.ok(await h.sessions.peek(h1.id), 'alive after 29 minutes');
+      k.clock.tick(2 * MIN);
+      assert.strictEqual(await h.sessions.peek(h1.id), null, 'the peek did not slide the idle deadline');
+      assert.strictEqual(await h.sessions.restore(h1.id), null);
+    },
+  }),
+  defineCase({
     name: 'A08 a session ends at the absolute timeout despite activity',
     facet: 'A08/store',
     needs: ['sessions', 'seed', 'fakeDate'],

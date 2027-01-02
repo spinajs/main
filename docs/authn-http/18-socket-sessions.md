@@ -12,7 +12,7 @@ The subpath `@spinajs/authn-http/socket` lets a browser's session cookie authent
    - `SessionIssuer.restore(id)`; unknown or expired: a warning with a hashed id, `null`;
    - `SessionPrincipalResolver.principalOfSession(session, ctx)` gives the principal, as on HTTP.
 4. A pending session gives `null`, so a bearer token is still tried by the next source. An **active** session that gives no principal throws `AuthenticationFailed`: the handshake is refused, as HTTP tries no bearer credentials beside an active session.
-5. **Revalidation.** `revalidate()` re-reads the session. When the connection showed client activity since the last check, the session is restored as an HTTP request restores it, which slides its idle expiry. Otherwise it is only read (`peekingSessions()`), so an idle socket still ends at the idle timeout. Logout, revocation and an id rotation close the socket at the next check.
+5. **Revalidation.** `revalidate()` calls `authenticate()` again and hands it the check. When the connection showed client activity since the last check, the session is restored as an HTTP request restores it, which slides its idle expiry. Otherwise it is only read (`SessionIssuer.peek()`), so an idle socket still ends at the idle timeout. Logout, revocation and an id rotation close the socket at the next check.
 
 ```mermaid
 sequenceDiagram
@@ -31,7 +31,7 @@ sequenceDiagram
   Src-->>S: Principal (source "session")
   loop every revalidation
     S->>Src: revalidate(handshake, principal, check)
-    Src->>I: restore (slides only after client activity)
+    Src->>I: restore after client activity, else peek
   end
 ```
 
@@ -64,7 +64,6 @@ sequenceDiagram
 ## Important behaviour
 
 - **An active session wins over bearer credentials**, as on HTTP; a pending one does not.
-- **Only `DefaultSessionIssuer` honours `peekingSessions()`.** With another issuer, every revalidation may slide the session.
 - The handshake context uses `handshake.address` as `ip`; `ClientIp` does not run for sockets.
 
 ## Related

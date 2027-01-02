@@ -2,9 +2,8 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal } from '@spinajs/authn/contracts';
-import { peekingSessions } from '@spinajs/authn-session';
 import { AUTHENTICATION_FAILED, SocketPrincipalSource } from '@spinajs/http-socket';
-import type { ISocketHandshake, ISocketRevalidation, SocketRevalidationResult } from '@spinajs/http-socket';
+import type { ISocketHandshake, ISocketRevalidation } from '@spinajs/http-socket';
 
 import { SessionPrincipalResolver } from '../resolvers/session.js';
 import { SessionCookies } from '../session-cookie.js';
@@ -32,7 +31,7 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   @Autoinject(SessionCookies)
   protected Cookies!: SessionCookies;
 
-  public async authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
+  public async authenticate(handshake: ISocketHandshake, check?: ISocketRevalidation): Promise<Principal | null> {
     // inert until the 3.0 session layer is registered, as AuthnCredentialSource is without an AuthnService
     if (!this.Sessions) {
       return null;
@@ -43,7 +42,8 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
       return null;
     }
 
-    const session = await this.Sessions.restore(rawId);
+    // A re-check without client activity is no use of the session, so an idle socket still ends at the idle timeout.
+    const session = check && !check.active ? await this.Sessions.peek(rawId) : await this.Sessions.restore(rawId);
     if (!session) {
       this.Cookies.warnNoLiveSession(rawId, handshake.address);
       return null;
@@ -55,20 +55,6 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
     }
 
     return principal;
-  }
-
-  /**
-   * The inherited check. When `check.active` reports a command or an event since the last check ( or a recovery ), the
-   * session is restored as an http request restores it, which slides it, up to `http.socket.auth.revalidateMs` after the
-   * activity. Otherwise it is only read: sweeps are no user activity, so an idle socket still ends at the idle timeout.
-   * Only DefaultSessionIssuer honours `peekingSessions`.
-   */
-  public revalidate(handshake: ISocketHandshake, principal: Principal, check?: ISocketRevalidation): Promise<SocketRevalidationResult> {
-    if (check?.active) {
-      return super.revalidate(handshake, principal, check);
-    }
-
-    return peekingSessions(() => super.revalidate(handshake, principal, check));
   }
 
   protected context(handshake: ISocketHandshake): AuthnContext {

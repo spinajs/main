@@ -102,6 +102,14 @@ export class MemorySessionIssuer extends SessionIssuer {
   }
 
   async restore(rawId: string): Promise<Session | null> {
+    return this.read(rawId, true);
+  }
+
+  async peek(rawId: string): Promise<Session | null> {
+    return this.read(rawId, false);
+  }
+
+  private read(rawId: string, renew: boolean): Session | null {
     const key = sha256(rawId);
     const row = this.rows.get(key);
     if (!row) {
@@ -112,7 +120,7 @@ export class MemorySessionIssuer extends SessionIssuer {
       this.rows.delete(key);
       return null;
     }
-    if (row.state === 'active') {
+    if (renew && row.state === 'active') {
       row.lastSeen = now;
       row.expiresAt = Math.min(now + this.idleMs, row.creation + this.absoluteMs);
     }

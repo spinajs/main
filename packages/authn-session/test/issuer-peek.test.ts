@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { DefaultSessionIssuer, MemorySessionStore, peekingSessions } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
 
 const MIN = 60_000;
@@ -83,21 +83,5 @@ describe('DefaultSessionIssuer.peek: validation without activity', () => {
     expect(await issuer.peek(revoked.id)).to.be.null;
     c.tick(31 * MIN);
     expect(await issuer.peek(expired.id)).to.be.null;
-  });
-
-  it('peekingSessions: a restore inside the scope does not slide, one running beside it still does', async () => {
-    const c = fake();
-    const { issuer } = await setup();
-    const peeked = await issuer.issue(alice, facts());
-    const used = await issuer.issue(alice, facts());
-
-    c.tick(29 * MIN);
-    const [inside, beside] = await Promise.all([peekingSessions(() => issuer.restore(peeked.id)), issuer.restore(used.id)]);
-    expect(inside).to.not.be.null;
-    expect(beside).to.not.be.null;
-
-    c.tick(2 * MIN);
-    expect(await issuer.restore(peeked.id)).to.be.null;
-    expect(await issuer.restore(used.id)).to.not.be.null;
   });
 });
