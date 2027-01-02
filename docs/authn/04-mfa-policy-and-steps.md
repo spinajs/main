@@ -14,7 +14,7 @@ A password login can end in a pending session that needs a second factor. The `M
 
 1. A login whose `method` is not in `authn.mfa.policy.methods` gets `[]`. The default list is `['password']`, so key, token and OIDC logins are exempt: a key challenge proves possession of a key and an identity provider does its own MFA.
 2. The steps of `authn.mfa.steps` the identity is enrolled in (`MfaStep.enrolled`), in list order. When there is at least one, that list is the answer.
-3. Enrolled in no listed step: every `MfaEnrolments` source of the container lineage is asked for the identity's confirmed steps.
+3. Enrolled in no listed step: every `MfaEnrolments` source of the container lineage, resolved with the policy, is asked for the identity's confirmed steps.
    - A confirmed step that `authn.mfa.steps` does not list throws `MfaStepNotListed`.
    - A confirmed step that is listed, but whose step says it is not enrolled, throws `MfaEnrolmentMismatch`.
    - A source that throws fails the login too.
@@ -81,9 +81,9 @@ The schema refuses `force`, a non-empty `forceForRoles` or `authn.freshAuth.requ
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MfaPolicy` | `MfaPolicy`, named by `authn.mfa.policy.service`; `DefaultMfaPolicy` per child container | `DefaultMfaPolicy` | Your policy | Register with `@Injectable(MfaPolicy)` and name it in `authn.mfa.policy.service`; extend `ConfiguredMfaPolicy` to get the listed steps |
+| `MfaPolicy` | `MfaPolicy`, named by `authn.mfa.policy.service`; `DefaultMfaPolicy` per child container | `DefaultMfaPolicy` | Your policy | Register with `@Injectable(MfaPolicy)` and name it in `authn.mfa.policy.service`; extend `ConfiguredMfaPolicy` to get the listed steps. `enrolledSteps(id)` of the base class gives the names of the steps an identity is enrolled in |
 | `MfaStep` | `MfaStep`, listed by name in `authn.mfa.steps` | None listed | `TotpMfaStep` ([`@spinajs/authn-totp`](../authn-totp/README.md)) | `@Injectable(MfaStep)` on your class, then list it |
-| `MfaEnrolments` | `MfaEnrolments`, every registration of the lineage (`Array.chainOf`) | None | `DbMfaEnrolments` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | `@Injectable(MfaEnrolments)`; implement `stepsOf(id)` and `stepNames()` |
+| `MfaEnrolments` | `MfaEnrolments`, every registration of the lineage (`Array.chainOf`) | None | `DbMfaEnrolments` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | `@Injectable(MfaEnrolments)`, before the authn services resolve; implement `stepsOf(id)` and `stepNames()` |
 
 `ConfiguredMfaPolicy` lists the steps of `authn.mfa.steps` when the policy resolves, by class name in the container and its ancestors, nearest first. It keeps that list for the life of the instance. Boot fails on an unknown service (`ServiceNotFound`), an entry name that differs from the step's `name`, and a service that is not an `MfaStep`.
 

@@ -9,7 +9,6 @@ import { MfaPolicy } from '../../contracts/mfa.js';
 import { AuthnThrottle } from '../../contracts/throttle.js';
 import { MfaEnrolments } from '../../flow/mfa-enrolments.js';
 import { AUTHN_THROTTLE_SERVICE } from '../../throttle/select.js';
-import { MFA_POLICY_SERVICE } from '../../flow/select-policy.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '../../schemas/authn.configuration.js';
 import type { StrategyEntry } from '../../registry/strategy-registry.js';
 import { q } from '../../support/format.js';
@@ -130,7 +129,7 @@ export async function checkAuthnConfig(container: IContainer): Promise<AuthnConf
 
   let policy: MfaPolicy | undefined;
   try {
-    policy = await resolveNamedService(container, 'authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE);
+    policy = await resolveNamedService(container, 'authn.mfa.policy.service', MfaPolicy);
   } catch (e) {
     out.push({ topic: 'mfa', level: 'error', message: safeMessage(e, 'resolving the MFA policy') });
   }

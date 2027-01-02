@@ -221,6 +221,7 @@ describe('mfa and secret contracts', () => {
           base: 'AsyncService',
           members: [
             { name: 'steps', modifiers: ['abstract'], optional: false, params: [] },
+            { name: 'enrolledSteps', modifiers: ['public', 'async'], optional: false, params: ['id'] },
             { name: 'required', modifiers: ['abstract'], optional: false, params: ['id', 'facts'] },
           ],
         },

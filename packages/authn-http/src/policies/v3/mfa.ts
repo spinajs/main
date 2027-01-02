@@ -75,11 +75,8 @@ export class PendingMfaEnrolment extends BasePolicy {
     if (!session) throw unauthenticated('this route needs a session');
     if (session.handle.state !== 'pending') throw refused('enrolment_closed', 'only a pending session forced to enrol passes here');
     const policy = await mfaPolicyOf(this.Container, this.PolicyService);
-    const steps = [...(await policy.steps()).values()];
-    if (steps.length === 0) throw refused('enrolment_closed', 'no MFA step is configured');
-    for (const step of steps) {
-      if (await step.enrolled(session.identity)) throw refused('enrolment_closed', 'complete the second factor instead');
-    }
+    if ((await policy.steps()).size === 0) throw refused('enrolment_closed', 'no MFA step is configured');
+    if ((await policy.enrolledSteps(session.identity)).length > 0) throw refused('enrolment_closed', 'complete the second factor instead');
     // A stored enrolment no listed step sees must not be bypassed by enrolling a fresh factor.
     try {
       await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy });
