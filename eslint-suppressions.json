@@ -736,7 +736,7 @@
       "count": 1
     },
     "prefer-const": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/authn/test/throttle/memory-throttle.test.ts": {

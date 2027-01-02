@@ -4,12 +4,12 @@ import { ALICE, BOB, FakeStrategy, IP_A, IP_B, KIT_ATTRIBUTES, RecordingPrincipa
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
+import sinon from 'sinon';
 
 import { PrincipalFactory } from '../../src/index.js';
 import type { AuthenticationResult, Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
 import { bind } from '../behaviour/harness.js';
-import type { StrategySpec } from '../behaviour/harness.js';
-import { callKeys, ctx, failuresOf, INVALID, login, reasonsOf, seed, success, verifyCalls } from '../support/core-app.js';
+import { bearer, callKeys, ctx, failure, failuresOf, INVALID, listed, login, reasonsOf, seed, strategy, success, tokenOf, verifyCalls } from '../support/core-app.js';
 import { useHooked } from './hooked.js';
 
 /** A before hook that throws something other than a refusal. */
@@ -142,16 +142,47 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       assert.deepStrictEqual(input.external, SUBJECT);
     });
 
+    it('runs every hook, in order, before a session exists', async () => {
+      const hooks = [1, 2].map(() => new RecordingActionHook(['authn.login.identified']));
+      const before = hooks.map((h) => sinon.spy(h, 'before'));
+      const p = await boot(hooks);
+      await seed(p);
+      const issue = sinon.spy(p.sessions, 'issue');
+      success(await login(p));
+      sinon.assert.callOrder(...before, issue);
+    });
+
+    it('a hook class that cannot be built fails the boot, not a login', async () => {
+      class Broken extends ActionHook {
+        readonly actions: readonly ActionPattern[] = ['authn.login.identified'];
+        constructor() {
+          super();
+          throw new TypeError('cannot build');
+        }
+      }
+      await assert.rejects(boot([], { register: (c) => c.register(Broken).as(ActionHook) }), /Broken/);
+    });
+
+    it('never runs for an identity its status refuses, nor for a subject that is not linked', async () => {
+      const recorder = new RecordingActionHook(['authn.login.identified']);
+      const p = await boot([recorder]);
+      const a = await seed(p, ALICE, { banned: true });
+      p.externalSubjects.set('sub-1', SUBJECT);
+      failure(await p.service.authenticate(external, ctx()), 'not_linked');
+      await p.links.link(a, SUBJECT);
+      failure(await p.service.authenticate(external, ctx()), 'invalid_credentials');
+      assert.deepStrictEqual(recorder.calls, []);
+    });
+
     it('never runs for a token or key strategy', async () => {
       const OWNER: IdentityRef = { type: 'user', id: 'owner-1' };
-      const tok = new FakeStrategy({ name: 'tok', kinds: ['bearer'], interactive: false, keys: () => [], verify: () => ({ ok: true, identity: OWNER, method: 'token' }) });
-      const keys = new FakeStrategy({ name: 'keys', kinds: ['jws-assertion'], interactive: false, keys: () => [], verify: () => ({ ok: true, identity: OWNER, method: 'jws' }) });
-      const strategies: StrategySpec[] = [tok, keys].map((s) => ({ name: s.name, service: `Svc_${s.name}`, instance: s, listed: true }));
+      const tok = strategy('tok', { verify: (c) => (tokenOf(c) === 'external' ? { ok: true, external: SUBJECT, method: 'jwt' } : { ok: true, identity: OWNER, method: 'token' }) });
+      const keys = strategy('keys', { kinds: ['jws-assertion'], verify: () => ({ ok: true, identity: OWNER, method: 'jws' }) });
       const recorder = new RecordingActionHook(['authn.login.identified']);
-      const p = await boot([recorder], { strategies });
-      p.identities.add({ id: OWNER.id, login: 'owner@example.test' });
+      const p = await boot([recorder], { strategies: listed(tok, keys) });
+      await p.links.link(p.identities.add({ id: OWNER.id, login: 'owner@example.test' }), SUBJECT);
       for (const purpose of ['request', 'login'] as const) {
-        success(await p.service.authenticate({ kind: 'bearer', token: 't' }, ctx({ purpose })));
+        for (const token of ['own', 'external']) success(await p.service.authenticate(bearer(token), ctx({ purpose })));
         success(await p.service.authenticate({ kind: 'jws-assertion', jws: 'x' }, ctx({ purpose })));
       }
       assert.deepStrictEqual(recorder.calls, []);
@@ -185,8 +216,8 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       assert.deepStrictEqual(await login(p), INVALID);
       assert.deepStrictEqual(await p.sessions.storage.storedKeys(), []);
       assert.deepStrictEqual(
-        failuresOf(p, 'login').map((e) => [e.reason, e.identity]),
-        [['hook_error', a]],
+        failuresOf(p, 'login').map((e) => [e.reason, e.identity, e.data]),
+        [['hook_error', a, { hook: 'ThrowingHook', failure: 'error' }]],
       );
       assert.ok(!JSON.stringify(p.events.all()).includes('group sync down'), 'the error message stays out of the audit');
     });
