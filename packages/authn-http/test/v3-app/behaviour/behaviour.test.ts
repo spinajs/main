@@ -14,7 +14,7 @@ const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A
 // A02/local times argon2 against unknown logins; over the kit's fake strategy that measures nothing and can flake.
 const FACETS = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => f !== 'A02/local');
 
-/** Facets with a case whose need this harness lacks. Two of A09/http need the MFA and token routes: n8b.test.ts claims it. */
+/** Facets with a case whose need this harness lacks. n8b.test.ts claims A09/http, authn-session claims A07/store. */
 const PARTLY_PENDING: readonly Facet[] = ['A02/external', 'A07/store', 'A09/http'];
 
 describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
