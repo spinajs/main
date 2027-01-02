@@ -70,6 +70,7 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 | `retryAfterSeconds(ms)` | `ceil(ms / 1000)` |
 | `walkBackoff(options)` | Makes `attempts` counted attempts on a throttle along the schedule, moving a `FakeClock`; between them it probes early attempts, asserts they are refused, and relies on them not being counted |
 | `generateKeyPair(alg)` | An Ed25519 (`'EdDSA'`) or P-256 key pair as `KitKeyPair`, `kid` the RFC 7638 thumbprint |
+| `jwkOf(key)` | The public key of a `KitKeyPair` as a JWK Set lists it: with `kid`, `alg` and `use` |
 | `thumbprint(jwk)`, `b64urlDecode`, `sha256b64` | Encoding and hashing helpers |
 | `signCompactJws(header, payload, key)` | A compact JWS; `key` may be `'none'` (empty signature) or `{ hmacKey }` (HS256) for negative tests |
 | `compactJws([h, p, s])` | Joins three parts, for malformed tokens |
