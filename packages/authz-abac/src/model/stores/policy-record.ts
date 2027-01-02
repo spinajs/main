@@ -1,8 +1,6 @@
-import { AUTHZ_CONNECTION, AuthzConfigError } from '@spinajs/authz';
-import type { AuthzTx } from '@spinajs/authz';
+import { AUTHZ_CONNECTION } from '@spinajs/authz';
 import type { Policy } from '../../contracts.js';
-import { Connection, ConnectionMismatch, DateTime as DateTimeColumn, Json, Model, ModelBase, NotAnOrmDriver, OrmConnectionMissing, OrmNotResolved, Primary, TransactionRequired, requireModelTransaction } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import { Connection, DateTime as DateTimeColumn, Json, Model, ModelBase, Primary } from '@spinajs/orm';
 // A value import: @DateTime() reads the property's design type.
 import { DateTime } from 'luxon';
 
@@ -81,31 +79,4 @@ export class PolicyRecord extends ModelBase<PolicyRecord> implements PolicyField
 
   @DateTimeColumn()
   public created_at!: DateTime;
-}
-
-/**
- * The driver of `tx`, an `AuthzAdmin` transaction on the connection of `authz_policy` (design §9.2).
- * PolicyRecord queries join it; on another connection a write would land where the reads never look.
- */
-export function requirePolicyTransaction(tx: AuthzTx, where: string): OrmDriver {
-  try {
-    return requireModelTransaction(PolicyRecord, tx?.driver);
-  } catch (err) {
-    if (err instanceof NotAnOrmDriver) {
-      throw new AuthzConfigError(`${where}: AuthzTx.driver must be the OrmDriver of an AuthzAdmin transaction`, { cause: err });
-    }
-    if (err instanceof TransactionRequired) {
-      throw new AuthzConfigError(`${where}: stores write only inside an AuthzAdmin transaction, and none is in scope`, { cause: err });
-    }
-    if (err instanceof ConnectionMismatch) {
-      throw new AuthzConfigError(`${where}: the AuthzTx runs on connection ${JSON.stringify(err.actual)}, but ${err.table} is on connection ${JSON.stringify(err.expected)} (db.Aliases.${AUTHZ_CONNECTION})`, { cause: err });
-    }
-    if (err instanceof OrmNotResolved) {
-      throw new AuthzConfigError(`${PolicyRecord.name}: the Orm is not resolved yet; resolve it (await DI.resolve(Orm)) before the authz tables are used`, { cause: err });
-    }
-    if (err instanceof OrmConnectionMissing) {
-      throw new AuthzConfigError(`${PolicyRecord.name}: no ORM connection answers to "${AUTHZ_CONNECTION}"; set db.Aliases.${AUTHZ_CONNECTION}`, { cause: err });
-    }
-    throw err;
-  }
 }
