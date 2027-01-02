@@ -433,6 +433,7 @@ export * from "./impersonation.js";
 export * from "./password.js";
 export * from "./token.js";
 export * from "./keys.js";
+export * from "./key-store.js";
 export * from "./jws.js";
 export * from "./extractor.js";
 export * from "./hooks.js";
@@ -517,6 +518,25 @@ export declare abstract class JwsSigner {
     abstract sign<C extends JwsClaims>(claims: C, opts: JwsSignOptions): Promise<string>;
     /** For a JWKS route (C8 D5) and the verifiers' key lookup. */
     abstract publicKeys(): Promise<readonly JwsKey[]>;
+}
+```
+
+## src/contracts/key-store.ts
+
+```ts
+import type { IdentityRef } from "./credentials.js";
+import type { KeyRecord } from "./keys.js";
+/** Where a KeyRegistry keeps its keys: authn_key, through OrmKeyStore of @spinajs/authn-keys. */
+export declare abstract class KeyStore {
+    /** 'duplicate' when the kid or the thumbprint is taken, also when another insert won a race. */
+    abstract insert(key: KeyRecord): Promise<"inserted" | "duplicate">;
+    abstract get(kid: string): Promise<KeyRecord | null>;
+    abstract listByOwner(owner: IdentityRef): Promise<readonly KeyRecord[]>;
+    /** Sets revokedAt unless already set ('already'); 'none' when the key does not exist or belongs to another owner (type and id). */
+    abstract revoke(owner: IdentityRef, kid: string, at: Date): Promise<"revoked" | "already" | "none">;
+    abstract touch(kid: string, at: Date): Promise<void>;
+    /** Runs `cb` once what this store wrote in the current async context is committed; a store without transactions runs it at once. */
+    afterCommit(cb: () => void | Promise<void>): Promise<void>;
 }
 ```
 
@@ -656,18 +676,6 @@ export declare abstract class KeyRegistry {
      * looks the same and never verifies (A02). A signature covers the purpose too.
      */
     abstract challenge(req: KeyChallengeRequest, ctx: AuthnContext): Promise<KeyChallengeResult>;
-}
-/** Where a KeyRegistry keeps its keys: authn_key, through OrmKeyStore of @spinajs/authn-keys. */
-export declare abstract class KeyStore {
-    /** 'duplicate' when the kid or the thumbprint is taken, also when another insert won a race. */
-    abstract insert(key: KeyRecord): Promise<"inserted" | "duplicate">;
-    abstract get(kid: string): Promise<KeyRecord | null>;
-    abstract listByOwner(owner: IdentityRef): Promise<readonly KeyRecord[]>;
-    /** Sets revokedAt unless already set ('already'); 'none' when the key does not exist or belongs to another owner (type and id). */
-    abstract revoke(owner: IdentityRef, kid: string, at: Date): Promise<"revoked" | "already" | "none">;
-    abstract touch(kid: string, at: Date): Promise<void>;
-    /** Runs `cb` once what this store wrote in the current async context is committed; a store without transactions runs it at once. */
-    afterCommit(cb: () => void | Promise<void>): Promise<void>;
 }
 ```
 
@@ -1342,8 +1350,8 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
      * Throttle keys this attempt counts against (account key needs the login string).
      * Non-interactive strategies (token, keys, jwt) return an account key derived from the credential's stable id (e.g. token id, key id; never
      * the raw secret); the service builds the account-ip key itself. Non-interactive strategies count only their failures in the 'login' flow: the
-     * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off (K5), and it
-     * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner (K6). A parallel
+     * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off, and it
+     * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner. A parallel
      * burst is verified in full, so they must take only unguessable credentials (128 bits or more, or signatures).
      */
     abstract throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[];
