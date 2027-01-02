@@ -2,7 +2,7 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { ALL_CREDENTIALS_TAG } from '@spinajs/authn/contracts';
 import type { KeyRecord } from '@spinajs/authn/contracts';
-import { FakeClock } from '@spinajs/authn-testing';
+import { FakeClock, MemoryKeyStore } from '@spinajs/authn-testing';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { Log, LogTarget } from '@spinajs/log';
 import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
@@ -10,7 +10,6 @@ import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testin
 import { disposeTestApps } from '@spinajs/testing';
 
 import { CachedKeyStore } from '../src/registry/cache.js';
-import { MemoryKeyStore } from '../src/registry/index.js';
 import { bootSqlite } from './db.js';
 import { keysApp } from './support/keys-app.js';
 

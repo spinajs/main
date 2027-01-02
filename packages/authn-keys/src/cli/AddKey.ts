@@ -4,7 +4,7 @@ import { CLI_ACTOR, KeyRegistry, cliContext } from '@spinajs/authn/contracts';
 import type { KeyRegistration } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { parseIsoInstant } from '@spinajs/util';
-import { KEY_OWNER_TYPES } from '../registry/store.js';
+import { KEY_OWNER_TYPES } from '../registry/owner-types.js';
 import { readPublicJwk } from './common.js';
 
 interface AddKeyOptions {

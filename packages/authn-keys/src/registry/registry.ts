@@ -3,7 +3,7 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf, principalKey } from '@spinajs/authn/contracts';
+import { AuthnThrottle, KeyRegistry, KeyStore, credentialTag, ipKey, ipv6PrefixOf, isPrincipalRef, principalKey } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { isValidField, kidField } from '@spinajs/authn/schemas';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject } from '@spinajs/util';
@@ -17,8 +17,8 @@ import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
 import type { KeyCacheOptions } from './cache.js';
-import { ceilingOf, isCeiling } from './ceiling.js';
-import { KEY_OWNER_TYPES, KeyStore } from './store.js';
+import { ceilingOf, isStorableCeiling } from './ceiling.js';
+import { KEY_OWNER_TYPES } from './owner-types.js';
 
 const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
@@ -42,13 +42,10 @@ function ownerOf(v: unknown): KeyOwner {
 
 /** An actor that fits authn_key.created_by (varchar 100). */
 function principalRefOf(v: unknown): PrincipalRef | null {
-  const o: Record<string, unknown> = isPlainObject(v) ? v : {};
-  const [typeOk, type] = _try_check_arg(_is_string(_between(1, MAX_CREATED_BY)))(o.type, 'actor.type');
-  const [idOk, id] = _try_check_arg(_is_string(_between(1, MAX_CREATED_BY)))(o.id, 'actor.id');
-  if (!typeOk || !idOk) {
+  if (!isPrincipalRef(v) || v.type === '' || v.id === '') {
     return null;
   }
-  const ref = Object.freeze({ type: type as string, id: id as string });
+  const ref = Object.freeze({ type: v.type, id: v.id });
   return principalKey(ref).length <= MAX_CREATED_BY ? ref : null;
 }
 
@@ -125,7 +122,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     // Names reach admin terminals (authn:key-list): no control characters.
     const badName = r.name !== undefined && (!nonEmpty(r.name, MAX_NAME) || /[\u0000-\u001f\u007f-\u009f]/.test(r.name));
     // A copy through the stored form, so the memory store keeps what the ORM store would return.
-    const scope = isCeiling(r.scope) ? ceilingOf(JSON.parse(JSON.stringify(r.scope))) : undefined;
+    const scope = isStorableCeiling(r.scope) ? ceilingOf(JSON.parse(JSON.stringify(r.scope))) : undefined;
     const badScope = r.scope !== undefined && !scope;
     if (!material || !isValidField(kidField, kid) || badExpiry || badName || badScope) {
       return fail('invalid_key');

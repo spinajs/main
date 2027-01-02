@@ -1,9 +1,8 @@
-import { ALL_CREDENTIALS_TAG, AUTHN_TAG_PREFIX, credentialTag, identityTag } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, AUTHN_TAG_PREFIX, KeyStore, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
 import type { MessageBus } from '@spinajs/message-bus';
 import { LruTtlCache } from '@spinajs/util';
 
-import { KeyStore } from './store.js';
 
 /** `authn.keys.cache`: how long `KeyRegistry.byId` serves a key from memory. */
 export interface KeyCacheOptions {

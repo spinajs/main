@@ -1,27 +1,9 @@
-import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
-import { sameRef } from '@spinajs/authn/contracts';
-
-export const KEY_OWNER_TYPES: readonly KeyOwner['type'][] = ['user', 'service', 'agent'];
-
-/** authn_key behind DefaultKeyRegistry: MemoryKeyStore, or OrmKeyStore in apps. */
-export abstract class KeyStore {
-  /** 'duplicate' when the kid or the thumbprint is taken, also when another insert won a race. */
-  abstract insert(key: KeyRecord): Promise<'inserted' | 'duplicate'>;
-  abstract get(kid: string): Promise<KeyRecord | null>;
-  abstract listByOwner(owner: IdentityRef): Promise<readonly KeyRecord[]>;
-  /** Sets revokedAt unless already set ('already'); 'none' when the key does not exist or belongs to another owner (type and id). */
-  abstract revoke(owner: IdentityRef, kid: string, at: Date): Promise<'revoked' | 'already' | 'none'>;
-  abstract touch(kid: string, at: Date): Promise<void>;
-
-  /** Runs `cb` once what this store wrote in the current async context is committed; a store without transactions runs it at once. */
-  async afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    await cb();
-  }
-}
+import type { IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
+import { KeyStore, sameRef } from '@spinajs/authn/contracts';
 
 const freeze = (k: KeyRecord): KeyRecord => Object.freeze({ ...k, owner: Object.freeze({ ...k.owner }), jwk: Object.freeze({ ...k.jwk }) }) as KeyRecord;
 
-/** In-process authn_key, for tests and single-process apps. */
+/** In-process authn_key. */
 export class MemoryKeyStore extends KeyStore {
   private readonly rows = new Map<string, KeyRecord>();
 

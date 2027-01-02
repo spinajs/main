@@ -208,7 +208,7 @@ describe('DefaultKeyRegistry', () => {
     const jwk = () => generateKeyPair('EdDSA').publicJwk;
     await assert.rejects(w.registry.register({ owner: SVC, actor: { type: 'user', id: 'a'.repeat(96) }, jwk: jwk() }, w.ctx()), InvalidArgument);
     assert.ok((await w.registry.register({ owner: SVC, actor: { type: 'user', id: 'a'.repeat(95) }, jwk: jwk() }, w.ctx())).ok, '100 characters fit');
-    for (const scope of [{ roles: 'admin' }, { roles: [1] }, { permissions: [null] }, { resources: [{ id: 'x' }] }, { expiresAt: 'tomorrow' }, { expiresAt: new Date(NaN) }, { expiresAt: null }, { reason: 7 }, { extra: true }]) {
+    for (const scope of [{ roles: 'admin' }, { roles: [1] }, { permissions: [null] }, { resources: [{ id: 'x' }] }, { resources: [{ type: 'file', id: null }] }, { roles: null }, { expiresAt: 'tomorrow' }, { expiresAt: new Date(NaN) }, { expiresAt: null }, { reason: 7 }, { extra: true }]) {
       assert.deepStrictEqual(await w.registry.register({ owner: SVC, actor: ADMIN, jwk: jwk(), scope } as never, w.ctx()), { ok: false, code: 'invalid_key' }, JSON.stringify(scope));
     }
     const ok = await w.registry.register({ owner: SVC, actor: ADMIN, jwk: jwk(), scope: { roles: ['r'], permissions: ['file:*'], resources: [{ type: 'file', id: '1' }, { type: 'dir' }], expiresAt: new Date(2_000_000_000_000), reason: 'out_of_scope' } }, w.ctx());

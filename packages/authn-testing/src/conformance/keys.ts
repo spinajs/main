@@ -1,19 +1,9 @@
 import assert from 'node:assert/strict';
-import type { IdentityRef, KeyAlgorithm, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import type { KeyAlgorithm, KeyOwner, KeyRecord, KeyStore } from '@spinajs/authn/contracts';
 import { burst } from '../helpers/concurrency.js';
 import { generateKeyPair, thumbprint } from '../helpers/crypto.js';
 import { conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
-
-/** The shape of `KeyStore` in `@spinajs/authn-keys`, which this kit does not depend on. */
-export interface KeyStorePort {
-  insert(key: KeyRecord): Promise<'inserted' | 'duplicate'>;
-  get(kid: string): Promise<KeyRecord | null>;
-  listByOwner(owner: IdentityRef): Promise<readonly KeyRecord[]>;
-  revoke(owner: IdentityRef, kid: string, at: Date): Promise<'revoked' | 'already' | 'none'>;
-  touch(kid: string, at: Date): Promise<void>;
-  dispose?(): Promise<void>;
-}
 
 const T0 = Date.parse('2026-06-01T10:00:00.000Z');
 const at = (seconds: number): Date => new Date(T0 + seconds * 1000);
@@ -26,7 +16,7 @@ function keyOf(kid: string, owner: KeyOwner = ALICE, alg: KeyAlgorithm = 'ES256'
 }
 
 /** Each case gets a store from `make` that holds no keys. */
-export function runKeyStoreConformance(name: string, make: () => Promise<KeyStorePort>, opts: ConformanceOptions = {}): void {
+export function runKeyStoreConformance(name: string, make: () => Promise<KeyStore>, opts: ConformanceOptions = {}): void {
   conformanceSuite(name, make, opts, false, (kase) => {
     kase('insert then get round-trips every field', async (store) => {
       const full = keyOf('k-full', { type: 'service', id: 'conf-svc' }, 'ES256', { name: 'ci key', scope: { roles: ['reader'] }, createdBy: { type: 'user', id: 'admin' }, expiresAt: at(3600) });

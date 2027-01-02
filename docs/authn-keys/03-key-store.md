@@ -1,6 +1,6 @@
 # Key store
 
-`KeyStore` is where `DefaultKeyRegistry` keeps key records. `OrmKeyStore` stores them in the `authn_key` table and is the default. `MemoryKeyStore` keeps them in one process, for tests and single-process tools.
+`KeyStore` is where `DefaultKeyRegistry` keeps key records. `OrmKeyStore` stores them in the `authn_key` table and is the default. `MemoryKeyStore` of `@spinajs/authn-testing` keeps them in one process, for tests. The contract `KeyStore` is in `@spinajs/authn/contracts`.
 
 ## How it works
 
@@ -49,7 +49,7 @@ Index `authn_key_owner` on (`owner_type`, `owner_id`) serves `listByOwner`. The 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Key store | `KeyStore`, singleton; also registered as `OrmKeyStore` | `OrmKeyStore` | `MemoryKeyStore` (exported, not registered) | `DI.register(MemoryKeyStore).as(KeyStore)`, or subclass `OrmKeyStore` / `KeyStore` with `@Injectable(KeyStore)`. Register after `@spinajs/authn-keys` is imported and before the first resolve of `KeyRegistry` |
+| Key store | `KeyStore` (`@spinajs/authn/contracts`), singleton; also registered as `OrmKeyStore` | `OrmKeyStore` | `MemoryKeyStore` of `@spinajs/authn-testing`, for tests | Subclass `OrmKeyStore` / `KeyStore` with `@Injectable(KeyStore)`. Register after `@spinajs/authn-keys` is imported and before the first resolve of `KeyRegistry` |
 
 A custom `KeyStore` implements five methods. Keep these rules, `DefaultKeyRegistry` relies on them:
 
@@ -84,7 +84,8 @@ For tests, register the memory store instead:
 ```ts sample
 import { DI } from '@spinajs/di';
 import '@spinajs/authn-keys';
-import { KeyStore, MemoryKeyStore } from '@spinajs/authn-keys';
+import { KeyStore } from '@spinajs/authn/contracts';
+import { MemoryKeyStore } from '@spinajs/authn-testing';
 
 DI.register(MemoryKeyStore).as(KeyStore);
 ```
@@ -95,7 +96,7 @@ DI.register(MemoryKeyStore).as(KeyStore);
 - `OrmKeyStore.revoke` is a conditional update (`revoked_at IS NULL`), so two parallel revocations keep the first time. When the driver reports no affected-row count, the call answers `'already'`, and the registry publishes no `key.revoke` event.
 - On a case-insensitive collation (the MySQL default), `get` still returns only the exact `kid`. `insert` treats a `kid` that differs only in case as taken.
 - In a transaction of your own on PostgreSQL, a `duplicate` leaves the transaction aborted, as every failed statement does: roll it back, or register the key outside it.
-- `MemoryKeyStore` loses every key when the process ends, and each process has its own. Never use it in an app with several instances.
+- `MemoryKeyStore` loses every key when the process ends, and each process has its own. Use it in tests only.
 
 ### Unreadable `expires_at` or `revoked_at`
 
@@ -141,7 +142,8 @@ Read through the store, not the `AuthnKey` model: a row read straight from the m
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { KeyStore, isUsableKey } from '@spinajs/authn-keys';
+import { KeyStore } from '@spinajs/authn/contracts';
+import { isUsableKey } from '@spinajs/authn-keys';
 
 /** Usable keys of one service: not revoked and not expired. */
 export async function usableServiceKeys(serviceId: string): Promise<number> {

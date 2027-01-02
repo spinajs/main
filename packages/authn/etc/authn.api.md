@@ -657,6 +657,18 @@ export declare abstract class KeyRegistry {
      */
     abstract challenge(req: KeyChallengeRequest, ctx: AuthnContext): Promise<KeyChallengeResult>;
 }
+/** Where a KeyRegistry keeps its keys: authn_key, through OrmKeyStore of @spinajs/authn-keys. */
+export declare abstract class KeyStore {
+    /** 'duplicate' when the kid or the thumbprint is taken, also when another insert won a race. */
+    abstract insert(key: KeyRecord): Promise<"inserted" | "duplicate">;
+    abstract get(kid: string): Promise<KeyRecord | null>;
+    abstract listByOwner(owner: IdentityRef): Promise<readonly KeyRecord[]>;
+    /** Sets revokedAt unless already set ('already'); 'none' when the key does not exist or belongs to another owner (type and id). */
+    abstract revoke(owner: IdentityRef, kid: string, at: Date): Promise<"revoked" | "already" | "none">;
+    abstract touch(kid: string, at: Date): Promise<void>;
+    /** Runs `cb` once what this store wrote in the current async context is committed; a store without transactions runs it at once. */
+    afterCommit(cb: () => void | Promise<void>): Promise<void>;
+}
 ```
 
 ## src/contracts/link.ts
@@ -1086,7 +1098,7 @@ const PASSWORD_HARD_CAP = 1024;
 ## src/contracts/principal.ts
 
 ```ts
-export { SYSTEM, UNATTENDED, principalKey, parsePrincipalKey, sameRef, ceilingHash } from "@spinajs/principal";
+export { SYSTEM, UNATTENDED, principalKey, parsePrincipalKey, sameRef, ceilingHash, isCeiling, isPrincipalRef } from "@spinajs/principal";
 export type { ResourceType, ResourceRef, PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling } from "@spinajs/principal";
 ```
 
@@ -1328,8 +1340,8 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
     abstract readonly interactive: boolean;
     /**
      * Throttle keys this attempt counts against (account key needs the login string).
-     * Non-interactive strategies (token, keys, jwt) return an account key and an account-ip key derived from the credential's stable id
-     * (e.g. token id, key id; never the raw secret). Non-interactive strategies count only their failures in the 'login' flow: the
+     * Non-interactive strategies (token, keys, jwt) return an account key derived from the credential's stable id (e.g. token id, key id; never
+     * the raw secret); the service builds the account-ip key itself. Non-interactive strategies count only their failures in the 'login' flow: the
      * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off (K5), and it
      * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner (K6). A parallel
      * burst is verified in full, so they must take only unguessable credentials (128 bits or more, or signatures).
@@ -1777,6 +1789,14 @@ export declare function backoffDelayMs(p: BackoffParams, n: number): number;
 
 // ceilingHash (@spinajs/principal)
 export declare const ceilingHash: (c: Ceiling | undefined) => string;
+
+// isCeiling (@spinajs/principal)
+/** Every field `ceilingHash` reads has the declared type, so `ceilingHash` cannot throw on `v`. */
+export declare function isCeiling(v: unknown): v is Ceiling;
+
+// isPrincipalRef (@spinajs/principal)
+/** An empty type or id passes; `parsePrincipalKey` is the one that refuses them. */
+export declare function isPrincipalRef(v: unknown): v is PrincipalRef;
 
 // parsePrincipalKey (@spinajs/principal)
 /** The inverse of `principalKey` for a non-empty type and id; undefined for any other string. */

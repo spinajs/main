@@ -20,7 +20,7 @@ A client that only signs needs `@spinajs/authn-keys` alone and imports `@spinajs
 | --- | --- |
 | [Setup and configuration](01-setup-and-configuration.md) | What importing the package registers, the services it needs, the `authn.keys.*` keys, and how to list the three strategies |
 | [Key registry](02-key-registry.md) | `DefaultKeyRegistry`: register, list, revoke and rotate keys, from `POST /user/keys`, the `authn:key-*` CLI or code |
-| [Key store](03-key-store.md) | `KeyStore`, `OrmKeyStore`, `MemoryKeyStore`: where key records live; the `authn_key` table and its migration |
+| [Key store](03-key-store.md) | `KeyStore`, `OrmKeyStore`: where key records live; the `authn_key` table and its migration |
 | [Challenge login](04-challenge-login.md) | `KeyRegistry.challenge` and `KeyChallengeStrategy` (`keys-challenge`): sign a one-time nonce to prove possession or to log in with a session |
 | [JWS client assertions](05-jws-assertions.md) | `JwsAssertionStrategy` (`keys-jws`): `Authorization: Bearer <jws>` signed by a registered key, per request |
 | [HTTP message signatures](06-http-signatures.md) | `HttpSignatureStrategy` (`keys-httpsig`): an RFC 9421 subset with `Content-Digest`, per request |

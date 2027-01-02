@@ -52,8 +52,8 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   `signatureBase`, `thumbprint`, the JSON of `jwk` and `scope`, and `principalKey` in `created_by`. After a change to the key of `claimOnce`, a
   request that was accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in
   `authn_secret`.
-- **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
-  `KeyStore` as `KeyStorePort` and holds the behaviour cases A17, A18 and A38.
+- **`KeyRegistry`, `KeyStore` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` has
+  `MemoryKeyStore` and the behaviour cases A17, A18 and A38.
 - **`authn-http` repeats rules of this package:** the audience fallback (`keys/gate.ts`), and the `typ` that marks an
   assertion (`extractors/bearer.ts`). For that reader `assertion.typ` is in the schema of `authn`, not in this one.
 - **A new per-request credential kind goes into both `KEY_KINDS`**: `authn/src/service/default-authn-service.ts`, or its

@@ -2,11 +2,10 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
-import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
+import { FakeClock, MemoryKeyStore, generateKeyPair } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { MemoryKeyStore } from '../src/registry/index.js';
 import type { KeyCacheOptions } from '../src/registry/index.js';
 import { keysApp } from './support/keys-app.js';
 

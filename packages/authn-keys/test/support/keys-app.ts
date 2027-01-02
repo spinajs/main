@@ -1,12 +1,12 @@
-import { AuthnEventListener, AuthnThrottle, NonceStore, SecretStore } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, MemorySecretStore, throttleParams } from '@spinajs/authn-testing';
+import { AuthnEventListener, AuthnThrottle, KeyStore, NonceStore, SecretStore } from '@spinajs/authn/contracts';
+import { FakeBackoffThrottle, MemoryKeyStore, MemorySecretStore, throttleParams } from '@spinajs/authn-testing';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { DefaultKeyRegistry, KeyStore, MemoryKeyStore } from '../../src/registry/index.js';
+import { DefaultKeyRegistry } from '../../src/registry/index.js';
 
 /** What the app uses in place of its own services; memory doubles stand in for a store, secrets, throttle or nonces left out, and null registers no nonce store. */
 export interface KeysFakes {

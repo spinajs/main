@@ -130,9 +130,9 @@ A lane wires the port in one of two ways:
 - A service that resolves `Hooks` from DI (`LocalPasswordService` in `@spinajs/authn-local`): register a subclass of `ScriptedActionHook` as an `ActionHook` before the suite, and return `DI.resolve(<subclass>)` as `flowHooks`. Uncache it with the other per-case types, so each case starts with a fresh hook and a fresh runner.
 
 ```ts
-import { AuthnThrottle, KeyRegistry, SecretStore } from '@spinajs/authn/contracts';
-import { KeyStore, MemoryKeyStore } from '@spinajs/authn-keys';
-import { ScriptedActionHook, runAuthnBehaviour } from '@spinajs/authn-testing';
+import { AuthnThrottle, KeyRegistry, KeyStore, SecretStore } from '@spinajs/authn/contracts';
+import '@spinajs/authn-keys';
+import { MemoryKeyStore, ScriptedActionHook, runAuthnBehaviour } from '@spinajs/authn-testing';
 import { ActionHook } from '@spinajs/hooks';
 import { createTestApp } from '@spinajs/testing';
 
