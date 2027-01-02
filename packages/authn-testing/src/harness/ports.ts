@@ -1,5 +1,5 @@
 import type { KeyObject } from 'node:crypto';
-import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
 import type { PrincipalOfCall } from '../fakes/principals.js';
 import type { HttpPort, HttpRoutes } from './http.js';
 
@@ -18,8 +18,6 @@ export interface Harness {
   readonly spy?: VerifySpyPort;
   readonly mfa?: MfaPort;
   readonly mfaStorage?: MfaStoragePort;
-  readonly password?: PasswordService;
-  readonly passwordStore?: PasswordCredentialStore;
   readonly outbox?: OutboxPort;
   readonly secrets?: SecretStore;
   readonly secretStorage?: SecretStoragePort;

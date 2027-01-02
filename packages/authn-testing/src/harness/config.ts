@@ -20,20 +20,13 @@ export interface JwtIssuerOverride {
 
 /**
  * Semantic overrides of design §22.5 (authn.*); the factory applies them its own way.
- * Secrets are the value itself, not a secret ref. `local.policy.blocklist` installs a blocklist hook that refuses exactly these strings.
  * `linking.jit` and `linking.byVerifiedEmail` apply globally and to the provider under test. `session.expiration` means
  * SlidingCappedExpiration with these minutes. `throttle` merges over DEFAULT_THROTTLE_PARAMS.
  */
 export interface ConfigOverrides {
   readonly env?: AppEnv;
   readonly authn?: DeepPartial<{
-    local: {
-      pepper: { secret: string | null; version: number };
-      policy: { minLength: number; maxLength: number; rule: object | null; blocklist: readonly string[] | null };
-      reset: { ttlSeconds: number; revokeTokens: boolean };
-      invite: { ttlSeconds: number };
-      verify: { ttlSeconds: number };
-    };
+    local: { reset: { revokeTokens: boolean } };
     login: { requireVerifiedAddress: boolean };
     session: { expiration: { ttl: number; maxLifetime: number }; pendingTtlSeconds: number };
     mfa: { policy: { force: boolean; methods: readonly string[] }; totp: { recoveryCodes: number } };

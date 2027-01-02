@@ -145,9 +145,9 @@ export const passwordPart: LanePart = {
     { name: 'local', service: 'LocalPasswordStrategy' },
     { name: 'email-code', service: 'EmailCodeStrategy' },
   ],
-  supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds'],
+  supportedConfig: ['authn.local.reset.revokeTokens'],
   routes: PASSWORD_ROUTES,
-  ports: ['password', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
+  ports: ['outbox', 'secrets', 'secretStorage'],
   async open(c) {
     const l = loaded(local, 'authn-local');
     for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy, l.EmailCodeMfaStep]) DI.uncache(type as unknown as Class<unknown>);
@@ -175,8 +175,6 @@ export const passwordPart: LanePart = {
       },
       // N8a's spy counts its fake strategies only; none of them takes passwords here.
       spy: undefined,
-      password: service,
-      passwordStore: c.fakes.passwords,
       secrets: state.secrets,
       secretStorage: {
         rows: async () => (await secretRows()).map((r) => ({ identity: identityOf(r.identity), purpose: r.purpose, hash: r.secret_hash, expiresAt: r.expires_at, usedAt: r.used_at })),

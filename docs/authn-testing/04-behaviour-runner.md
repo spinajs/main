@@ -61,8 +61,6 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `spy` | `VerifySpyPort` | Count `verify` calls over all strategies |
 | `mfa` | `MfaPort` | The `MfaStep`, enrol an identity, get a valid code, read recovery codes |
 | `mfaStorage` | `MfaStoragePort` | The stored MFA secret and recovery codes as kept at rest |
-| `password` | `PasswordService` | Check, set, change and reset passwords |
-| `passwordStore` | `PasswordCredentialStore` | Read the stored hash |
 | `outbox` | `OutboxPort` | The raw secret of the newest reset or invite mail |
 | `secrets` | `SecretStore` | Issue and redeem single-use secrets |
 | `secretStorage` | `SecretStoragePort` | The stored secret rows |
@@ -116,10 +114,7 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | Key | Type | Meaning in the kit |
 | --- | --- | --- |
 | `env` | `'development' \| 'test' \| 'production' \| 'staging'` | App environment of the case |
-| `authn.local.pepper` | `{ secret: string \| null; version: number }` | Password pepper; the secret is the value itself |
-| `authn.local.policy` | `{ minLength, maxLength, rule, blocklist }` | `blocklist` means a blocklist hook that refuses exactly these strings |
-| `authn.local.reset` | `{ ttlSeconds, revokeTokens }` | Reset secret lifetime; whether a reset revokes tokens |
-| `authn.local.invite.ttlSeconds` | `number` | Invite secret lifetime |
+| `authn.local.reset.revokeTokens` | `boolean` | Whether a reset revokes the tokens |
 | `authn.session.expiration` | `{ ttl, maxLifetime }` | Sliding expiration capped at `maxLifetime`, both in minutes |
 | `authn.session.pendingTtlSeconds` | `number` | Pending session lifetime |
 | `authn.mfa.policy.force` | `boolean` | Every password login needs an MFA step |

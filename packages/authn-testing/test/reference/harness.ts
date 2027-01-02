@@ -131,7 +131,6 @@ export function buildReference(ctx: HarnessContext, over: ReferenceOverrides = {
     listeners: [events, second],
     spy: { verifyCalls: () => fakes.reduce((n, s) => n + s.verifyCalls.length, 0) },
     mfa: { step, enrol: async (id) => step.enrol(id), code: async (id) => step.nextCode(id) },
-    passwordStore: passwords,
     links,
     external: {
       provider: 'kit-idp',

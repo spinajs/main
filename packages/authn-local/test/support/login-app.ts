@@ -1,6 +1,7 @@
 import { AuthenticationStrategy, IdentityAddressVerifier, MfaEnrolmentMarks, MfaStep, PasswordCredentialStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryMfaEnrolmentMarks, MemoryPasswordCredentialStore, MemorySecretStore } from '@spinajs/authn-testing';
+import type { SeedPort } from '@spinajs/authn-testing';
 import { createTestAuthn } from '@spinajs/authn-testing/core';
 
 import '../../src/register-schema.js';
@@ -51,17 +52,21 @@ export async function startLogin(authn: Readonly<Record<string, unknown>> = {}) 
     },
   });
   const hasher = await app.container.resolve<PasswordHasher>(PasswordHasher);
+  const seed: SeedPort = {
+    async user(spec) {
+      const id = identities.add({ login: spec.login, email: spec.email ?? spec.login, status: spec.status });
+      if (spec.password !== undefined) await passwords.set(id, await hasher.hash(spec.password));
+      return id;
+    },
+    setStatus: async (id, status) => identities.setStatus(id, status),
+  };
   return {
     ...app,
+    seed,
     identities,
     marks,
     mailer,
     password: (await app.container.resolve<PasswordService>(PasswordService)) as LocalPasswordService,
     step: await app.container.resolve<EmailCodeMfaStep>(EmailCodeMfaStep),
-    async addUser(login: string, password: string): Promise<IdentityRef> {
-      const id = identities.add({ login, email: login });
-      await passwords.set(id, await hasher.hash(password));
-      return id;
-    },
   };
 }
