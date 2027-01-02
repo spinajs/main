@@ -61,7 +61,7 @@ From `packages/tenancy`, one file or one test; none needs a live service:
   makes no disk call and answers `true` when it cannot tell. Held by `fs.test.ts` and
   `fs-upload-source.test.ts`, `ReadOnly` by `fs-behaviour.test.ts`.
 - **The entry points `./queue`, `./scheduler`, `./workflow`, `./cli` import `./index.js`**, not single files: the index
-  registers the registries, and a worker may load nothing else. Three second-process tests; none holds `./cli`.
+  registers the registries, and a worker may load nothing else. The second-process tests hold all but `./cli`.
 
 ## Where a change reaches further
 
