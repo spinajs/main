@@ -69,7 +69,7 @@ The `reauth` throttle is `authn.throttle.reauth` in the [authn core](../authn/RE
 
 ## Services and extension points
 
-`change()` and `set()` are methods of `LocalPasswordService`. Its collaborators and how to replace it are on [Password service](11-password-service.md).
+`change()` and `set()` are methods of `LocalPasswordService`. Its collaborators and how to replace it are on [Password services](11-password-service.md).
 
 ## Important behaviour
 
@@ -127,7 +127,7 @@ export async function setTemporaryPassword(user: IdentityRef, admin: PrincipalRe
 ## Related
 
 - [Password policy](03-password-policy.md): the `rejected` violations.
-- [Password service](11-password-service.md): collaborators, test seam, replacement.
+- [Password services](11-password-service.md): collaborators, test seam, replacement.
 - [Audit events](12-audit-events.md): `password.change` and its reasons.
 - [`@spinajs/authn-http`](../authn-http/12-password-routes.md): `PATCH /user/password`.
 - [`@spinajs/users`](../users/03-user-actions.md): account creation and admin actions that call `set()`.

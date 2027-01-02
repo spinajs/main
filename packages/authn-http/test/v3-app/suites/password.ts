@@ -1,10 +1,11 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
+import { PasswordResetService, PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
 import type {
   AuthnContext,
   IdentityRef,
+  InviteLink,
   PasswordChangeResult,
   PasswordPolicy,
   MailRequestResult,
@@ -25,7 +26,7 @@ export const PASSWORD_ROUTES_V3 = ['GET /auth/password/policy', 'POST /auth/pass
 
 type Call = { method: string; args: unknown[] };
 
-/** Records every call; each flow answers what its `answer` hook says, or the happy path. */
+/** Records every call, those of RouteFakePasswordResetService included; each flow answers what its `answer` hook says, or the happy path. */
 class RouteFakePasswordService extends PasswordService {
   public calls: Call[] = [];
   public described: PasswordPolicy = { minLength: 8, maxLength: 128 };
@@ -51,20 +52,6 @@ class RouteFakePasswordService extends PasswordService {
     return { status: 'changed', session: await (await DI.resolve(SessionIssuer)).rotate(session) };
   }
 
-  public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
-    this.calls.push({ method: 'requestReset', args: [login, ctx] });
-    return this.answer.requestReset ? this.answer.requestReset() : { status: 'accepted' };
-  }
-
-  public async redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
-    this.calls.push({ method: 'redeemReset', args: [login, secret, newPassword, ctx] });
-    return this.answer.redeemReset ? this.answer.redeemReset() : { status: 'reset', purpose: 'reset' };
-  }
-
-  public async invite(): Promise<void> {
-    throw new Error('not a route');
-  }
-
   public policy(): PasswordPolicy {
     this.calls.push({ method: 'policy', args: [] });
     return this.described;
@@ -83,7 +70,36 @@ class RouteFakePasswordService extends PasswordService {
   }
 }
 
+class RouteFakePasswordResetService extends PasswordResetService {
+  constructor(private readonly passwords: RouteFakePasswordService) {
+    super();
+  }
+
+  public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
+    this.passwords.calls.push({ method: 'requestReset', args: [login, ctx] });
+    return this.passwords.answer.requestReset ? this.passwords.answer.requestReset() : { status: 'accepted' };
+  }
+
+  public async redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
+    this.passwords.calls.push({ method: 'redeemReset', args: [login, secret, newPassword, ctx] });
+    return this.passwords.answer.redeemReset ? this.passwords.answer.redeemReset() : { status: 'reset', purpose: 'reset' };
+  }
+
+  public async invite(): Promise<void> {
+    throw new Error('not a route');
+  }
+
+  public async inviteLink(): Promise<InviteLink> {
+    throw new Error('not a route');
+  }
+
+  public async notifyAccountExists(): Promise<void> {
+    throw new Error('not a route');
+  }
+}
+
 const fake = new RouteFakePasswordService();
+const fakeResets = new RouteFakePasswordResetService(fake);
 
 const RESET_ACK = { Ok: true };
 
@@ -96,10 +112,11 @@ function expectFailureBody(res: Res, retryAfter?: string): void {
   expect(res.headers['retry-after']).to.eq(retryAfter);
 }
 
-/** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
+/** The routes over a recording PasswordService and PasswordResetService (the real ones run in behaviour/n8b.test.ts). */
 export function passwordRoutesSuite(): void {
   before(async () => {
     bind(PasswordService, 'V3AppPasswordService', () => fake);
+    bind(PasswordResetService, 'V3AppPasswordResetService', () => fakeResets);
     await rebuildServer();
   });
 

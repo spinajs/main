@@ -1,4 +1,4 @@
-import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
@@ -6,7 +6,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordResetService, SecretStore, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, InviteLink, MailRequestResult, PasswordResetResult, PrincipalRef, ThrottleKey } from '@spinajs/authn/contracts';
 
 import type { PasswordResetOutput } from './hooks.js';
@@ -23,10 +23,8 @@ import { resetIpKey } from './throttle-keys.js';
 
 const INVALID = { status: 'invalid' } as const;
 
-/** Resets and invitations. `LocalPasswordService` passes its calls on. */
-@Injectable()
-@PerChildInstance()
-export class LocalPasswordResetService {
+@Injectable(PasswordResetService)
+export class LocalPasswordResetService extends PasswordResetService {
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: unknown;
 

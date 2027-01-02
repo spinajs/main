@@ -7597,7 +7597,7 @@
   },
   "packages/users/src/actions.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
@@ -7749,9 +7749,6 @@
     }
   },
   "packages/users/test/password-mailer.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
     },

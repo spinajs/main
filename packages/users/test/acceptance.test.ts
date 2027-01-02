@@ -200,7 +200,7 @@ describe('plan C1 acceptance', function () {
 
       const rows: number[] = [];
       const throttle = new FakeBackoffThrottle(throttleParams(ctx.config));
-      const { app, events, hasher, identities, passwords, service: password, strategy } = await startAuthnLocal({
+      const { app, events, hasher, identities, passwords, resets: passwordReset, service: password, strategy } = await startAuthnLocal({
         register: (c) => {
           c.register(() => throttle).as(AuthnThrottle);
           c.register(() => issuer).as(SessionIssuer);
@@ -229,6 +229,7 @@ describe('plan C1 acceptance', function () {
       return {
         service,
         password,
+        passwordReset,
         sessions: issuer,
         events,
         seed: {

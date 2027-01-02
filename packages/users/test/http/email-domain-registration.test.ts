@@ -3,14 +3,14 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { AuthnAudit } from '@spinajs/authn';
-import { AddressVerificationService, AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, PasswordResetService, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { EmailVerification } from '@spinajs/email-verification';
 import type { EmailCheckResult } from '@spinajs/email-verification';
 import { DefaultHooks, Hooks } from '@spinajs/hooks';
 
 import { User } from '../../src/index.js';
-import { passwordCalls, resetPasswordCalls, TestAddressVerificationService, TestPasswordService } from '../support/password-service.js';
+import { passwordCalls, resetPasswordCalls, TestAddressVerificationService, TestPasswordResetService, TestPasswordService } from '../support/password-service.js';
 import { ConfigScope, registerRootRbac, removeAccounts, resetAuthnCaseServices, startUsersHttpApp, stopUsersHttpApp, usersHttpApp } from '../support/http-app.js';
 
 const PASSWORD = 'Registration-Pass-1';
@@ -45,6 +45,7 @@ describe('users.emailDomains over POST /auth/register', function () {
   before(async () => {
     DI.register(StubVerification).as(EmailVerification);
     DI.register(TestPasswordService).as(PasswordService);
+    DI.register(TestPasswordResetService).as(PasswordResetService);
     DI.register(TestAddressVerificationService).as(AddressVerificationService);
     DI.register(CollectingSink).as(AuthnEventListener);
     await startUsersHttpApp({ register: registerRootRbac });
@@ -58,6 +59,7 @@ describe('users.emailDomains over POST /auth/register', function () {
     for (const [base, type] of [
       [EmailVerification, StubVerification],
       [PasswordService, TestPasswordService],
+      [PasswordResetService, TestPasswordResetService],
       [AddressVerificationService, TestAddressVerificationService],
       [AuthnEventListener, CollectingSink],
     ] as [unknown, unknown][]) {

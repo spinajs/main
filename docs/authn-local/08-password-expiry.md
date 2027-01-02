@@ -84,7 +84,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | Expiry job | `PasswordExpirationJob`, singleton, `@Injectable()` on import | `PasswordExpirationJob` | | Subclass and `DI.register(MyJob).as(PasswordExpirationJob)`; the `authn:password-expire` command resolves it per run. |
 | Age source | `PasswordAgeSource`, `@Autoinject` with `optional: true` | `UserPasswordAgeSource` from `@spinajs/users` | your source | See [Password age source](09-password-age-source.md). |
-| Expiry | `PasswordService.expire()` | `LocalPasswordService` | | See [Password service](11-password-service.md). |
+| Expiry | `PasswordService.expire()` | `LocalPasswordService` | | See [Password services](11-password-service.md). |
 
 ## Important behaviour
 

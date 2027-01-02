@@ -3,9 +3,9 @@ import type { AuthzAdmin } from '@spinajs/authz';
 import { AdminAssignmentStore, AssignmentStore, ConfigRoleStore, DbAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
 import { Container, DI, Inject, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { AddressVerificationService, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordResetService, PasswordService } from '@spinajs/authn/contracts';
 
-import { TestAddressVerificationService, TestPasswordService } from './password-service.js';
+import { TestAddressVerificationService, TestPasswordResetService, TestPasswordService } from './password-service.js';
 
 /** One RbacModel per DI cache lifetime, shared by the model and its contributor registrations. */
 @Singleton()
@@ -42,6 +42,7 @@ export function registerAuthzHost(): void {
     DI.register(DbAssignmentStore).as(AssignmentStore);
     DI.register(DbAssignmentStore).as(AdminAssignmentStore);
     DI.register(TestPasswordService).as(PasswordService);
+    DI.register(TestPasswordResetService).as(PasswordResetService);
     DI.register(TestAddressVerificationService).as(AddressVerificationService);
   }
   if (!modelRegistered) {

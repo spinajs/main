@@ -12,6 +12,7 @@ export * from './secrets.js';
 export * from './audit.js';
 export * from './impersonation.js';
 export * from './password.js';
+export * from './password-reset.js';
 export * from './mail-request.js';
 export * from './address-verification.js';
 export * from './email-code.js';

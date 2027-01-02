@@ -11,13 +11,10 @@ import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService,
 import type {
   AuthnContext,
   IdentityRef,
-  InviteLink,
-  MailRequestResult,
   PasswordChangeResult,
   PasswordExpiry,
   PasswordPolicy,
   PasswordPolicyContext,
-  PasswordResetResult,
   PasswordSetResult,
   PasswordViolation,
   PrincipalRef,
@@ -29,7 +26,6 @@ import { eligible } from './eligible.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { identifiersOf } from './identifiers.js';
 import { AuthnMailRequests } from './mail/requests.js';
-import { LocalPasswordResetService } from './password-reset.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 import { CredentialRevocation } from './revocation.js';
 
@@ -75,9 +71,6 @@ export class LocalPasswordService extends PasswordService {
 
   @Autoinject(AuthnMailRequests)
   protected Mails: AuthnMailRequests;
-
-  @Autoinject(LocalPasswordResetService)
-  protected Resets: LocalPasswordResetService;
 
   /** D9. Keeps every API and agent token (H32). */
   public async change(id: IdentityRef, oldPassword: string, newPassword: string, session: SessionHandle, ctx: AuthnContext): Promise<PasswordChangeResult> {
@@ -181,30 +174,6 @@ export class LocalPasswordService extends PasswordService {
 
   public policy(): PasswordPolicy {
     return this.Policy.policy();
-  }
-
-  public requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
-    return this.Resets.requestReset(login, ctx);
-  }
-
-  public redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
-    return this.Resets.redeemReset(login, secret, newPassword, ctx);
-  }
-
-  public invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
-    return this.Resets.invite(id, ctx, opts);
-  }
-
-  public inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
-    return this.Resets.inviteLink(id, ctx, opts);
-  }
-
-  public assertInviteLinkUrl(): void {
-    this.Resets.assertInviteLinkUrl();
-  }
-
-  public notifyAccountExists(id: IdentityRef, ctx: AuthnContext): Promise<void> {
-    return this.Resets.notifyAccountExists(id, ctx);
   }
 
   /** D15. `admin` revokes tokens under reset.revokeTokens and mails only with `sendReset`; `aged` keeps tokens (H32) and mails. */

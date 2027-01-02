@@ -10,7 +10,7 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 
 1. Validates `data.Email` (trimmed, an email, at most 64 characters) and `data.Login` (trimmed, at most 32 characters, not a [reserved login](01-user-model.md#reserved-keys-logins-and-markers)). Failures throw `InvalidArgument`.
 2. Picks the roles: `roleList(roles)`; when that is empty, `authz.rbac.defaultRoles` (see [Default roles](12-default-roles.md)).
-3. Resolves `PasswordService` (authn-local's `LocalPasswordService` by default). None registered throws `InvalidOption`. With `{ inviteLink: true }` as the fourth argument, a `PasswordService` without `inviteLink()` throws it too, `data.Password` beside it throws `InvalidArgument`, and an `authn.local.reset.url` that is not an absolute URL throws authn-local's `InvalidOperation`, which names the key.
+3. Resolves `PasswordService` (authn-local's `LocalPasswordService` by default). None registered throws `InvalidOption`. Without `data.Password` the same holds for `PasswordResetService` (`LocalPasswordResetService`). With `{ inviteLink: true }` as the fourth argument, `data.Password` beside it throws `InvalidArgument`, and an `authn.local.reset.url` that is not an absolute URL throws authn-local's `InvalidOperation`, which names the key.
 4. With `data.Password`, runs `PasswordService.check()`. A failed policy throws `InvalidArgument('Password does not meet requirements', 'password', 'E_PASSWORD_DOES_NOT_MEET_REQUIREMENTS')`.
 5. `assertNoProtectedMetadata(data.Metadata)` and `assertUserUnique(login, email)`.
 6. Generates the UUID and dry-runs the role grants through `AuthzAdmin` (validated and guarded, then rolled back). A role `AuthzAdmin` refuses (`unknown_role`, `not_assignable`, `wrong_scope_type`) throws `InvalidArgument` on field `roles`; any other refusal throws the `AuthzAdminFailure`.
@@ -20,7 +20,7 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 10. Grants the roles at GLOBAL through `AuthzAdmin`, as `actor`.
 11. If step 9 or 10 fails, the row and its metadata are hard-deleted and the error is rethrown. The deletes go through `UserMetadataBase` and the class the row was inserted with, so query middlewares and write observers of those models see them. A failed delete is logged as an error. A delete that removes no row (a middleware narrowed it) is logged as a warning naming the account's `Id` and `Uuid`. Either way the original error is rethrown.
 12. Writes `data.Metadata` (as a hook left it) without the `users.metadata.set` hooks: the keys were checked with the create input. Emits `UserCreated` (with the granted roles).
-13. Without a password: `PasswordService.invite()` sends the invite through authn-local's `PasswordMailer`. With `{ inviteLink: true }`, `PasswordService.inviteLink()` makes a link instead and nothing is mailed.
+13. Without a password: `PasswordResetService.invite()` sends the invite through authn-local's `PasswordMailer`. With `{ inviteLink: true }`, `PasswordResetService.inviteLink()` makes a link instead and nothing is mailed.
 14. If step 12 or 13 fails, the account stays. It throws `UserCreatedIncomplete` with `data: { user: <Uuid>, resendInvite, error: <error class> }`.
 15. The `after` hooks run: with a password, `UserLifecycleMailHook` sends the `created` mail. A failing `after` hook is logged.
 16. Resolves `{ User }`, and `Invite` with the link when it was asked for. It never returns a password.
@@ -109,6 +109,7 @@ The actions are plain functions; they extend through the services they resolve.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Password handling | `PasswordService` (`@spinajs/authn/contracts`), resolved per call | authn-local's `LocalPasswordService` | your `PasswordService` | `DI.register(MyPasswordService).as(PasswordService)` after importing users; last registration wins. |
+| Invitations | `PasswordResetService` (`@spinajs/authn/contracts`), resolved per call | authn-local's `LocalPasswordResetService` | your `PasswordResetService` | `DI.register(MyPasswordResets).as(PasswordResetService)`, in the same place. |
 | Role grants | `AuthzService.admin()` of the root domain | authz's `DefaultAuthzAdmin` | | Configure through authz; pass the calling principal as `actor` so its guard runs. |
 | Session revocation | `SessionIssuer`, resolved when registered | authn-session's issuer | none: no sessions to end | Register a `SessionIssuer`. |
 | Token revocation | `TokenService`, resolved when registered | authn-token's service | none: no tokens to end | Register a `TokenService`. |
@@ -154,14 +155,14 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - `requestEmailChange()` answers `pending` for an address another account holds too. No link goes out, and the holder gets authn-local's `account-exists` mail. Do not tell the caller more than "we mailed a link if the address can be used".
 - `requestEmailChange()` throws `InvalidArgument` for the current address and for a string that is no address, and `InvalidOption` when no `AddressVerificationService` is registered. A throttled request keeps the address that was pending before.
 - A pending change ends when the password is set or reset, when an administrator expires it, and on `ban()`, `deactivate()`, `deleteUser()` or a direct change of `Email`. Its link then answers as an expired one.
-- After you fix the address of an invited account, call `PasswordService.invite()` again: the link mailed to the old address is void.
+- After you fix the address of an invited account, call `PasswordResetService.invite()` again: the link mailed to the old address is void.
 - `deleteUser()` is a soft delete. The login and email stay taken: `assertUserUnique()` counts soft-deleted rows.
 - `revokeUserTokens()` names the ambient principal as the audit actor; an unattended or anonymous caller is named as nobody.
 
 ## Best practices
 
 - Pass `actor` to `create()` and `expirePassword()` from HTTP and CLI callers that act for someone.
-- Handle `UserCreatedIncomplete` by reading `data.resendInvite`: when `true`, call `PasswordService.invite()`, or `inviteLink()` without mail, for `data.user`.
+- Handle `UserCreatedIncomplete` by reading `data.resendInvite`: when `true`, call `PasswordResetService.invite()`, or `inviteLink()` without mail, for `data.user`.
 - Use `setUserMeta()` for application metadata; it refuses keys that would hand out an account.
 - Schedule `notifyPasswordWillExpire()` ahead of authn-local's expiration job; it changes nothing by itself.
 
@@ -194,7 +195,7 @@ import type { Principal } from '@spinajs/authz';
 
 export async function inviteEmployee(email: string, login: string, invitedBy: Principal): Promise<string> {
   try {
-    // No password: the account is marked invite-pending and PasswordService.invite() mails the link.
+    // No password: the account is marked invite-pending and PasswordResetService.invite() mails the link.
     const { User: user } = await create({ Email: email, Login: login, Metadata: { 'hr:department': 'sales' } }, ['user'], invitedBy);
     return user.Uuid;
   } catch (err) {
@@ -259,4 +260,4 @@ export async function renameUser(uuid: string, login: string): Promise<void> {
 - [Lifecycle mails](05-lifecycle-mails.md): what each action sends.
 - [User events](06-user-events.md): what each action emits.
 - [Default roles](12-default-roles.md): the roles `create()` grants by default.
-- [`@spinajs/authn`](../authn/README.md): `PasswordService`, `SessionIssuer`, `TokenService`.
+- [`@spinajs/authn`](../authn/README.md): `PasswordService`, `PasswordResetService`, `SessionIssuer`, `TokenService`.

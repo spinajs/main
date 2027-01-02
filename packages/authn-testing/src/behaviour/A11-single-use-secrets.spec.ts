@@ -9,20 +9,20 @@ import { ALICE, BOB, CAROL, DAVE, IP_B, NEW_PW, NOBODY, auth, expectSameBody, ex
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
-type WithReset = Harness & Required<Pick<Harness, 'password' | 'seed' | 'outbox'>>;
+type WithReset = Harness & Required<Pick<Harness, 'passwordReset' | 'seed' | 'outbox'>>;
 
 const SECOND = 1000;
 const DAY = 86_400 * SECOND;
 
 /** requestReset for ALICE, then the secret the mail holds. */
 async function requestAndTake(h: WithReset, k: CaseKit, a: IdentityRef): Promise<string> {
-  assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx())) }, { status: 'accepted' });
+  assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(ALICE.login, k.ctx())) }, { status: 'accepted' });
   const x = await h.outbox.secretFor(a, 'reset');
   assert.ok(x, 'the reset mail holds a secret');
   return x;
 }
 
-const redeem = (h: WithReset, k: CaseKit, secret: string) => h.password.redeemReset(ALICE.login, secret, NEW_PW, k.ctx());
+const redeem = (h: WithReset, k: CaseKit, secret: string) => h.passwordReset.redeemReset(ALICE.login, secret, NEW_PW, k.ctx());
 
 const TOKEN_ROWS = [
   { revokeTokens: true, label: 'revokeTokens true' },
@@ -153,16 +153,16 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 SR-17 a redeem without a pending reset fails with invalid',
     facet: 'A11/local',
-    needs: ['password', 'seed'],
+    needs: ['passwordReset', 'seed'],
     async run(h, k) {
       await seedUser(h, ALICE);
-      assert.deepStrictEqual({ ...(await h.password.redeemReset(ALICE.login, randomUUID(), NEW_PW, k.ctx())) }, { status: 'invalid' });
+      assert.deepStrictEqual({ ...(await h.passwordReset.redeemReset(ALICE.login, randomUUID(), NEW_PW, k.ctx())) }, { status: 'invalid' });
     },
   }),
   defineCase({
     name: 'A11 a reset redeems once',
     facet: 'A11/local',
-    needs: ['password', 'seed', 'outbox', 'service'],
+    needs: ['passwordReset', 'seed', 'outbox', 'service'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const x = await requestAndTake(h, k, a);
@@ -174,7 +174,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 an expired reset fails with invalid',
     facet: 'A11/local',
-    needs: ['password', 'seed', 'outbox', 'fakeDate'],
+    needs: ['passwordReset', 'seed', 'outbox', 'fakeDate'],
     config: { authn: { local: { reset: { ttlSeconds: 3600 } } } },
     async run(h, k) {
       const a = await seedUser(h, ALICE);
@@ -186,7 +186,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 a newer reset request voids the older link',
     facet: 'A11/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['passwordReset', 'seed', 'outbox'],
     async run(h, k) {
       const p = throttleParams(k.config);
       const a = await seedUser(h, ALICE);
@@ -200,11 +200,11 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 a reset answers unknown and known logins alike',
     facet: 'A11/local',
-    needs: ['password', 'seed'],
+    needs: ['passwordReset', 'seed'],
     async run(h, k) {
       await seedUser(h, ALICE);
-      const known = await h.password.requestReset(ALICE.login, k.ctx());
-      const unknown = await h.password.requestReset(NOBODY, k.ctx({ ip: IP_B }));
+      const known = await h.passwordReset.requestReset(ALICE.login, k.ctx());
+      const unknown = await h.passwordReset.requestReset(NOBODY, k.ctx({ ip: IP_B }));
       assert.deepStrictEqual({ ...known }, { status: 'accepted' });
       assert.deepStrictEqual({ ...unknown }, { ...known });
     },
@@ -212,11 +212,11 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 a reset answers known and unknown logins alike, and only the known one is mailed afterwards',
     facet: 'A11/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['passwordReset', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      const known = await h.password.requestReset(ALICE.login, k.ctx());
-      const unknown = await h.password.requestReset(NOBODY, k.ctx({ ip: IP_B }));
+      const known = await h.passwordReset.requestReset(ALICE.login, k.ctx());
+      const unknown = await h.passwordReset.requestReset(NOBODY, k.ctx({ ip: IP_B }));
       assert.deepStrictEqual({ ...known }, { status: 'accepted' });
       assert.deepStrictEqual({ ...unknown }, { ...known });
       assert.ok(await h.outbox.secretFor(a, 'reset'), 'the mail is delivered after the answer');
@@ -225,34 +225,34 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 SR-04 reset request answers before the work',
     facet: 'A11/local',
-    needs: ['password', 'seed'],
+    needs: ['passwordReset', 'seed'],
     config: { authn: { throttle: { reset: { account: UNTHROTTLED, ip: UNTHROTTLED } } } },
     timeoutMs: 600_000,
     async run(h, k) {
       await seedUser(h, ALICE);
       await assertSameTiming(
-        repeat(() => h.password.requestReset(ALICE.login, k.ctx())),
-        repeat(() => h.password.requestReset(NOBODY, k.ctx())),
+        repeat(() => h.passwordReset.requestReset(ALICE.login, k.ctx())),
+        repeat(() => h.passwordReset.requestReset(NOBODY, k.ctx())),
       );
     },
   }),
   defineCase({
     name: 'A11 reset requests count in the reset flow',
     facet: 'A11/local',
-    needs: ['password', 'seed'],
+    needs: ['passwordReset', 'seed'],
     async run(h, k) {
       await seedUser(h, ALICE);
       const throttled = { status: 'throttled', retryAfterSeconds: 60 };
-      assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx())) }, { status: 'accepted' });
-      assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx())) }, throttled);
-      assert.deepStrictEqual({ ...(await h.password.requestReset(NOBODY, k.ctx({ ip: IP_B }))) }, { status: 'accepted' });
-      assert.deepStrictEqual({ ...(await h.password.requestReset(NOBODY, k.ctx({ ip: IP_B }))) }, throttled);
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(ALICE.login, k.ctx())) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(ALICE.login, k.ctx())) }, throttled);
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(NOBODY, k.ctx({ ip: IP_B }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(NOBODY, k.ctx({ ip: IP_B }))) }, throttled);
     },
   }),
   defineCase({
     name: 'A11 a redeem soon after the request is not refused by the account key',
     facet: 'A11/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['passwordReset', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const x = await requestAndTake(h, k, a);
@@ -263,7 +263,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
   defineCase({
     name: 'A11 redemption revokes all sessions, impersonations included',
     facet: 'A11/local',
-    needs: ['password', 'seed', 'outbox', 'sessions'],
+    needs: ['passwordReset', 'seed', 'outbox', 'sessions'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const c = await seedUser(h, CAROL);
@@ -285,7 +285,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
     defineCase({
       name: row.revokeTokens ? `A11 SR-08 reset revokes tokens: ${row.label}` : `A11 reset revokes tokens: ${row.label}`,
       facet: 'A11/local',
-      needs: ['password', 'seed', 'outbox', 'tokens'],
+      needs: ['passwordReset', 'seed', 'outbox', 'tokens'],
       config: { authn: { local: { reset: { revokeTokens: row.revokeTokens } } } },
       async run(h, k) {
         const a = await seedUser(h, ALICE);
@@ -302,16 +302,16 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
     defineCase({
       name: `A11 an invite redeems through redeemReset only while pending: ${row.label}`,
       facet: 'A11/local',
-      needs: ['password', 'seed', 'outbox'],
+      needs: ['passwordReset', 'seed', 'outbox'],
       async run(h, k) {
         const a = await seedUser(h, DAVE, row.pending ? { active: false, invitePending: true } : { active: true });
-        await h.password.invite(a, k.ctx());
+        await h.passwordReset.invite(a, k.ctx());
         if (!row.pending) {
           await h.seed.setStatus(a, { invitePending: false });
         }
         const x = await h.outbox.secretFor(a, 'invite');
         assert.ok(x, 'the invite mail holds a secret');
-        const r = await h.password.redeemReset(DAVE.login, x, NEW_PW, k.ctx());
+        const r = await h.passwordReset.redeemReset(DAVE.login, x, NEW_PW, k.ctx());
         assert.deepStrictEqual({ ...r }, row.pending ? { status: 'reset', purpose: 'invite' } : { status: 'invalid' });
       },
     }),

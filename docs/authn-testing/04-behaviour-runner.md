@@ -62,7 +62,8 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `spy` | `VerifySpyPort` | Count `verify` calls over all strategies |
 | `mfa` | `MfaPort` | The `MfaStep`, enrol an identity, get a valid code, read recovery codes |
 | `mfaStorage` | `MfaStoragePort` | The stored MFA secret and recovery codes as kept at rest |
-| `password` | `PasswordService` | Check, set, change and reset passwords |
+| `password` | `PasswordService` | Check, set, change and expire passwords |
+| `passwordReset` | `PasswordResetService` | Request and redeem a reset, invite |
 | `addressVerification` | `AddressVerificationService` | Ask for and redeem a verify link and an email change |
 | `emailCodes` | `EmailCodeService` | Ask for a login code |
 | `passwordStore` | `PasswordCredentialStore` | Read the stored hash |

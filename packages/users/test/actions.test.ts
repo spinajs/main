@@ -18,7 +18,7 @@ import { DateTime } from 'luxon';
 import { expirePassword } from '../src/actions.js';
 import { UserPasswordExpired } from '../src/events/UserPasswordExpired.js';
 import { globalRolesOf } from './support/authz-host.js';
-import { TestPasswordService } from './support/password-service.js';
+import { TestPasswordResetService } from './support/password-service.js';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
 import type { UserDraft, UsersCreateOutput } from '../src/index.js';
 import { withHook } from './hooks/support.js';
@@ -292,7 +292,7 @@ describe('User model tests', function () {
    */
   it('Should still create the account when the reset link cannot be issued', async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
-    sinon.stub(TestPasswordService.prototype, 'invite').rejects(new Error('secret store down'));
+    sinon.stub(TestPasswordResetService.prototype, 'invite').rejects(new Error('secret store down'));
 
     await expect(create({ Email: 'nolink@wp.pl', Login: 'nolink' }, ['admin'])).to.be.rejectedWith(UserCreatedIncomplete, 'its invite was not sent');
 

@@ -180,7 +180,7 @@ The satellite packages run their own actions (passwords, keys, tokens, passkeys,
 
 | Result type | Refused member | Returned by |
 | --- | --- | --- |
-| `PasswordRefusal` (part of `PasswordChangeResult` and `PasswordResetResult`) | `{ status: 'refused', code }` | `PasswordService.change()`, `redeemReset()` |
+| `PasswordRefusal` (part of `PasswordChangeResult` and `PasswordResetResult`) | `{ status: 'refused', code }` | `PasswordService.change()`, `PasswordResetService.redeemReset()` |
 | `PasswordSetResult` | `{ status: 'refused', code }` | `PasswordService.set()` |
 | `KeyRegisterResult` | `{ ok: false, code: 'refused', refusal }` | `KeyRegistry.register()` |
 

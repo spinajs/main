@@ -115,7 +115,7 @@ export class CountingPasswordStrategy extends LocalPasswordStrategy {
 // config/authn.ts: authn.strategies: [{ name: 'local', service: 'CountingPasswordStrategy' }]
 ```
 
-In a test, register your fakes and resolve the strategy from the test app, as [Password service](11-password-service.md#in-a-test) shows for the service.
+In a test, register your fakes and resolve the strategy from the test app, as [Password services](11-password-service.md#in-a-test) shows for the service.
 
 ## Important behaviour
 

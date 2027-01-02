@@ -1,6 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, MountWhen, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PasswordResetService, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
@@ -15,8 +15,8 @@ import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../inde
 import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 
 /**
- * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off
- * (404) while no PasswordService is registered. Body fields:
+ * Password routes of the 3.0 layer over the PasswordService and PasswordResetService contracts. Off (404) while one of
+ * them is not registered. Body fields:
  *
  * - reset request: `login`;
  * - reset: `login`, `secret`, `password`, optional `confirmPassword`;
@@ -29,11 +29,14 @@ import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer }
  * @tags Authentication
  */
 @BasePath('/')
-@MountWhen(registered(PasswordService))
+@MountWhen(registered(PasswordService, PasswordResetService))
 export class AuthnPasswordController extends BaseController {
   // Not lazy: built at boot, so a wrong password setting stops the start.
   @Autoinject(PasswordService)
   protected Passwords!: PasswordService;
+
+  @Autoinject(PasswordResetService)
+  protected Resets!: PasswordResetService;
 
   /**
    * Password policy
@@ -65,7 +68,7 @@ export class AuthnPasswordController extends BaseController {
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
   public async requestReset(@Body({ required: true }) body: AuthnPasswordResetRequestBody, @RequestContext('login', { session: false }) ctx: AuthnContext) {
     try {
-      const result = await this.Passwords.requestReset(body.login, ctx);
+      const result = await this.Resets.requestReset(body.login, ctx);
       if (result.status === 'throttled') return resetRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
@@ -96,7 +99,7 @@ export class AuthnPasswordController extends BaseController {
     const mismatch = mismatchOf(body);
     if (mismatch) return mismatch;
 
-    const result = await this.Passwords.redeemReset(body.login, body.secret, body.password, ctx);
+    const result = await this.Resets.redeemReset(body.login, body.secret, body.password, ctx);
     switch (result.status) {
       case 'reset':
         return resetAck();

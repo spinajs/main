@@ -16,7 +16,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | Own sessions | always on | [Session management routes](09-session-management-routes.md) |
 | Active role | a registered `RoleSource` (`RbacRoleSource` of `@spinajs/users`) and a registered `PrincipalFactory` | [Active role routes](10-active-role-routes.md) |
 | Impersonation | a registered `ImpersonationGuard` (`AuthzImpersonationGuard` of `@spinajs/users`) | [Impersonation routes](11-impersonation-routes.md) |
-| Password | a registered `PasswordService` ([`@spinajs/authn-local`](../authn-local/README.md)) | [Password routes](12-password-routes.md) |
+| Password | a registered `PasswordService` and a registered `PasswordResetService` (both of [`@spinajs/authn-local`](../authn-local/11-password-service.md)) | [Password routes](12-password-routes.md) |
 | Registration | a registered `IdentityRegistrar`, and on each request one that is switched on (`UserIdentityRegistrar` of `@spinajs/users`, `users.registration.enabled`) | [Registration route](22-registration-route.md) |
 | Address verification | a registered `AddressVerificationService` (`LocalAddressVerificationService` of [`@spinajs/authn-local`](../authn-local/14-address-verification.md)) | [Verification routes](21-verification-routes.md) |
 | Passkeys | a registered `PasskeyService` ([`@spinajs/authn-webauthn`](../authn-webauthn/README.md)) and a strategy in `authn.strategies` that takes `webauthn` credentials | [Input validation](24-input-validation.md) |

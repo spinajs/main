@@ -65,11 +65,10 @@ export const A35: AuthnRule = defineRule('A35', 'a stranger registers an account
   defineCase({
     name: 'A35 the account-exists mail goes to the owner once and holds no secret',
     facet: 'A35/local',
-    needs: ['password', 'outbox', 'seed', 'secretStorage'],
+    needs: ['passwordReset', 'outbox', 'seed', 'secretStorage'],
     async run(h, k) {
       const owner = await seedUser(h, BOB);
-      if (typeof h.password.notifyAccountExists !== 'function') assert.fail('the PasswordService offers no notifyAccountExists');
-      await h.password.notifyAccountExists(owner, k.ctx({ purpose: 'request' }));
+      await h.passwordReset.notifyAccountExists(owner, k.ctx({ purpose: 'request' }));
       assert.strictEqual(await h.outbox.sent(owner, 'account-exists'), 1);
       assert.deepStrictEqual(await h.secretStorage.rows(), [], 'no secret is issued for it');
       assert.strictEqual(await h.outbox.secretFor(owner, 'reset'), null);

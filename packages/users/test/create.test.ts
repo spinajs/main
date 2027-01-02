@@ -9,7 +9,7 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { EmailSend } from '@spinajs/email';
 import { AuthzConfigError, AuthzService, DefaultAuthzAdmin, SYSTEM } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PasswordResetService, PasswordService } from '@spinajs/authn/contracts';
 import { Log } from '@spinajs/log';
 import { Connection, DeleteQueryBuilder, InsertQueryBuilder, Model, QueryMiddleware, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } from '@spinajs/orm';
@@ -17,7 +17,7 @@ import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } fro
 import { RBAC_USER_MODEL, User, UserCreated, UserCreatedIncomplete, USER_COMMON_METADATA } from '../src/index.js';
 import { create } from '../src/actions.js';
 import { globalRolesOf, rootAuthz } from './support/authz-host.js';
-import { INVITE_LINK, TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
+import { INVITE_LINK, TestPasswordResetService, TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 import { testHasher } from './support/hasher.js';
 import { ThrowingAfterHook, withHook } from './hooks/support.js';
 import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
@@ -193,7 +193,7 @@ describe('create(user, roles?)', function () {
   });
 
   describe('without a password', () => {
-    it('stores none, marks the account invite-pending and invites it through PasswordService', async () => {
+    it('stores none, marks the account invite-pending and invites it through PasswordResetService', async () => {
       const { User: u } = await create({ Email: 'invited@spinajs.pl', Login: 'invited' }, ['editor']);
 
       const user = await User.query().whereLogin('invited').populate('Metadata').firstOrFail();
@@ -203,7 +203,7 @@ describe('create(user, roles?)', function () {
       expect(passwordCalls[0]).to.deep.include({ method: 'invite', id: { type: 'user', id: u.Uuid }, actor: { type: SYSTEM.type, id: SYSTEM.id } });
     });
 
-    it('hands PasswordService only the reference of a caller actor', async () => {
+    it('hands PasswordResetService only the reference of a caller actor', async () => {
       const { User: admin } = await create({ Email: 'creator@spinajs.pl', Login: 'creator', Password: 'passw0rd123' }, ['admin']);
       const actor: Principal = { type: 'user', id: admin.Uuid, authenticated: true, source: 'session', identity: admin, attributes: {} };
       resetPasswordCalls();
@@ -220,7 +220,7 @@ describe('create(user, roles?)', function () {
     });
 
     it('that fails to invite says the account exists, with its Uuid, so the invite can be sent again', async () => {
-      sinon.stub(TestPasswordService.prototype, 'invite').rejects(new Error('mail down: https://app.test/reset?token=s3cret'));
+      sinon.stub(TestPasswordResetService.prototype, 'invite').rejects(new Error('mail down: https://app.test/reset?token=s3cret'));
 
       const err = await rejection(create({ Email: 'uninvited@spinajs.pl', Login: 'uninvited' }, ['editor']));
 
@@ -271,13 +271,14 @@ describe('create(user, roles?)', function () {
       expect(Object.keys(await create({ Email: 'unasked@spinajs.pl', Login: 'unasked' }))).to.deep.eq(['User']);
     });
 
-    it('is refused before anything is written when the PasswordService hands out no links', async () => {
-      sinon.stub(TestPasswordService.prototype, 'inviteLink').value(undefined);
+    it('is refused before anything is written when no PasswordResetService is registered', async () => {
+      const hasRegistered = DI.RootContainer.hasRegistered.bind(DI.RootContainer);
+      sinon.stub(DI.RootContainer, 'hasRegistered').callsFake((token: unknown, parent?: boolean) => (token === PasswordResetService ? false : hasRegistered(token as never, parent)));
 
       const err = await rejection(askLink('nolinks'));
 
       expect(err).to.be.instanceOf(InvalidOption);
-      expect(err.message).to.contain('inviteLink');
+      expect(err.message).to.contain('PasswordResetService');
       await nothingWritten('nolinks');
     });
 
@@ -289,7 +290,7 @@ describe('create(user, roles?)', function () {
     });
 
     it('that fails to make the link says the account exists, without the error text', async () => {
-      sinon.stub(TestPasswordService.prototype, 'inviteLink').rejects(new Error(`down: ${INVITE_LINK.url}`));
+      sinon.stub(TestPasswordResetService.prototype, 'inviteLink').rejects(new Error(`down: ${INVITE_LINK.url}`));
 
       const err = await rejection(askLink('unlinked'));
 

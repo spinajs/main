@@ -6,7 +6,7 @@ import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, AfterContext } from '@spinajs/hooks';
-import { AddressVerificationService, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordResetService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 
 import type { RegistrationOutput } from '../hooks.js';
@@ -28,8 +28,8 @@ export class RegistrationMailHook extends ActionHook<'authn.registration'> {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @LazyInject(PasswordService)
-  protected Passwords!: Promise<PasswordService>;
+  @LazyInject(PasswordResetService)
+  protected Resets!: Promise<PasswordResetService>;
 
   @Config('authn.http.registration.notifyExisting')
   protected NotifyExisting: boolean;
@@ -48,6 +48,6 @@ export class RegistrationMailHook extends ActionHook<'authn.registration'> {
 
   protected async send(outcome: RegistrationOutput, ctx: AuthnContext): Promise<void> {
     if (outcome.status === 'created') await (await this.Container.resolveOptional(AddressVerificationService))?.requestVerification(outcome.id, ctx);
-    else if (this.NotifyExisting) await (await this.Passwords).notifyAccountExists?.(outcome.id, ctx);
+    else if (this.NotifyExisting) await (await this.Resets).notifyAccountExists(outcome.id, ctx);
   }
 }

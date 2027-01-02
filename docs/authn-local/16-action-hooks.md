@@ -1,6 +1,6 @@
 # Action hooks
 
-`LocalPasswordService` and `LocalAddressVerificationService` run their flows through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse a flow, or observe it before and after it runs, without a subclass of the service.
+`LocalPasswordService`, `LocalPasswordResetService` and `LocalAddressVerificationService` run their flows through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse a flow, or observe it before and after it runs, without a subclass of the service.
 
 ## How it works
 
@@ -84,6 +84,6 @@ Register it with `DI.register(PasswordChangedNotice).as(ActionHook)` before the 
 
 ## Related
 
-- [Password service](11-password-service.md): the flows these actions wrap.
+- [Password services](11-password-service.md): the flows these actions wrap.
 - [Audit events](12-audit-events.md): the `hook:<code>` and `hook_error` reasons.
 - [`@spinajs/hooks`](../hooks/README.md): the runner, the contract and the test kit.

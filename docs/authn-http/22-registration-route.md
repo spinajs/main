@@ -12,7 +12,7 @@
 6. `IdentityRegistrar.register()` creates the account or finds the one that holds the address or the login. A refusal of an action it runs (`users.create`, `authn.password.set`) answers the 202 below, as a taken address does.
 7. It answers `202 { "status": "accepted" }` with `Cache-Control: no-store` in both cases:
    - **A new account.** `RegistrationMailHook` asks for a verification mail (`AddressVerificationService.requestVerification`, [address verification](../authn-local/14-address-verification.md)); none goes out while no `AddressVerificationService` is registered. With `authn.login.requireVerifiedAddress`, the account can sign in once the link is redeemed.
-   - **A taken address or login.** Nothing is created. With `authn.http.registration.notifyExisting` (default `true`) `RegistrationMailHook` sends the owner an `account-exists` mail (`PasswordService.notifyAccountExists`). The mail holds no secret and links to the reset page.
+   - **A taken address or login.** Nothing is created. With `authn.http.registration.notifyExisting` (default `true`) `RegistrationMailHook` sends the owner an `account-exists` mail (`PasswordResetService.notifyAccountExists`). The mail holds no secret and links to the reset page.
 8. The route audits `identity.register`: `success` for a new account, `failure` with reason `exists` for a taken one.
 
 ## The registration mails

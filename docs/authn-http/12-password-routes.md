@@ -1,16 +1,31 @@
 # Password routes
 
-`AuthnPasswordController` serves the password policy, the "forgot password" flow (request a reset mail, redeem the secret) and the signed-in password change, over the `PasswordService` contract. The group is on while a `PasswordService` is registered, which [`@spinajs/authn-local`](../authn-local/README.md) does; otherwise every route answers 404. Hashing, policy rules, secrets and mails live in `@spinajs/authn-local`.
+`AuthnPasswordController` serves the password policy, the "forgot password" flow (request a reset mail, redeem the secret) and the signed-in password change, over the `PasswordService` and `PasswordResetService` contracts. Hashing, policy rules, secrets and mails live in `@spinajs/authn-local`.
+
+## When the routes are on
+
+The four routes are on while **both** a `PasswordService` and a `PasswordResetService` are registered. Importing [`@spinajs/authn-local`](../authn-local/README.md) registers both. An application with a `PasswordService` of its own and without that package registers the second one too:
+
+```ts
+DI.register(MyPasswords).as(PasswordService);
+DI.register(MyPasswordResets).as(PasswordResetService);
+```
+
+With one of them missing, all four routes answer 404, `GET /auth/password/policy` and `PATCH /user/password` included, and the start writes this line at `info`:
+
+```
+Controller AuthnPasswordController is not mounted: its @MountWhen condition returned false
+```
 
 ## How it works
 
 ### Reset by mail
 
 1. `POST /auth/password/reset-request` with `{ login }`. A missing or over-long login: 400 `invalid_login`.
-2. `PasswordService.requestReset(login, ctx)` runs with purpose `'login'`. A throttled request (per login and per client ip): 429 with `Retry-After`.
+2. `PasswordResetService.requestReset(login, ctx)` runs with purpose `'login'`. A throttled request (per login and per client ip): 429 with `Retry-After`.
 3. Any other outcome, including an unknown account or a failed mail, answers 200 `{ "Ok": true }`. A thrown error is logged with its name only. The secret travels in the mail only.
 4. `POST /auth/password/reset` with `{ login, secret, password, confirmPassword? }`. The new password is checked first (see [New password checks](#new-password-checks)); a missing login or secret: 401 login failure body.
-5. `PasswordService.redeemReset(login, secret, password, ctx)` redeems a reset secret, or an invite secret while the account is invite-pending, once:
+5. `PasswordResetService.redeemReset(login, secret, password, ctx)` redeems a reset secret, or an invite secret while the account is invite-pending, once:
    - `reset`: 200 `{ "Ok": true }`; every session of the account ends;
    - `rejected`: 400 `password_rejected` with `violations`, before the secret is spent;
    - `throttled`: 401 login failure body with `Retry-After` (keyed on the client ip alone);
@@ -20,7 +35,7 @@
 sequenceDiagram
   participant U as User
   participant C as AuthnPasswordController
-  participant P as PasswordService
+  participant P as PasswordResetService
   participant M as Mail
   U->>C: POST /auth/password/reset-request { login }
   C->>P: requestReset(login, ctx)
@@ -67,7 +82,8 @@ The `password_rejected` body is `{ "error": "password_rejected", "message": "...
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `PasswordService` | optional autoinject; its registration switches the group on | `LocalPasswordService` (`@spinajs/authn-local`) | your own | Implement the `PasswordService` contract of `@spinajs/authn/contracts` and register it `.as(PasswordService)`; see [`@spinajs/authn-local`](../authn-local/README.md). |
+| `PasswordService` | injected at boot; the policy and the change | `LocalPasswordService` (`@spinajs/authn-local`) | your own | Implement the contract of `@spinajs/authn/contracts` and register it `.as(PasswordService)`; see [Password services](../authn-local/11-password-service.md#password-services-of-your-own). |
+| `PasswordResetService` | injected at boot; the reset request and the reset | `LocalPasswordResetService` (`@spinajs/authn-local`) | your own | The same, `.as(PasswordResetService)`. |
 
 ## Important behaviour
 

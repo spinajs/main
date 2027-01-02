@@ -5,7 +5,6 @@ import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import { DefaultEmailService, EmailPasswordMailer } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
-import { PasswordService } from '@spinajs/authn/contracts';
 import { PasswordMailer } from '@spinajs/authn-local';
 import { disposeTestApps } from '@spinajs/testing';
 
@@ -13,7 +12,7 @@ import { RbacBootstrapper } from '../src/index.js';
 import { create, expirePassword } from '../src/actions.js';
 import './migration/rbac.migration.js';
 import { startAuthnLocal } from './support/authn-local.js';
-import { TestPasswordService } from './support/password-service.js';
+import { TestPasswordResetService, TestPasswordService } from './support/password-service.js';
 import { bootUsersDb, registerUsersTestHost, storedUser } from './support/users-db.js';
 
 const RESET_URL = 'https://app.test/password-reset';
@@ -86,17 +85,16 @@ describe('reset and invite mails (SR-09, C9 EmailPasswordMailer)', function () {
   });
 
   it('puts the secret of an invite and of a reset only into the mail sent at once, never into a queued payload', async () => {
-    const { service: real, mails } = await startAuthnLocal({
+    const { service, resets, mails } = await startAuthnLocal({
       local: { reset: { url: RESET_URL, revokeTokens: false } },
       register: (c) => c.register(() => DI.resolve(PasswordMailer)).as(PasswordMailer),
     });
-    // create() and expirePassword() resolve the PasswordService the suites register.
-    for (const method of ['invite', 'requestReset', 'expire'] as const) {
-      sinon.stub(TestPasswordService.prototype, method).callsFake(((...args: unknown[]) => (real[method] as (...a: unknown[]) => Promise<unknown>)(...args)) as never);
-    }
+    // create() and expirePassword() resolve the services the suites register.
+    sinon.stub(TestPasswordResetService.prototype, 'invite').callsFake((id, ctx, opts) => resets.invite(id, ctx, opts));
+    sinon.stub(TestPasswordService.prototype, 'expire').callsFake((id, expiry, ctx) => service.expire(id, expiry, ctx));
 
     const { User: invited } = await create({ Email: 'mail-invite@spinajs.pl', Login: 'mail-invite' });
-    await ((await DI.resolve(PasswordService)) as PasswordService).requestReset('test@spinajs.pl', { now: new Date(), purpose: 'request' });
+    await resets.requestReset('test@spinajs.pl', { now: new Date(), purpose: 'request' });
     await mails.drain();
     await expirePassword(await storedUser(invited.Uuid));
 

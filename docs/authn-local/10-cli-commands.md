@@ -44,7 +44,7 @@ Both commands inject the `Container` that resolves them and resolve their servic
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Password setting | `PasswordService`, resolved per run from the command's container | `LocalPasswordService` | | See [Password service](11-password-service.md). |
+| Password setting | `PasswordService`, resolved per run from the command's container | `LocalPasswordService` | | See [Password services](11-password-service.md). |
 | Expiry job | `PasswordExpirationJob`, resolved per run from the command's container | `PasswordExpirationJob` | | See [Password expiry](08-password-expiry.md). |
 
 The command classes (`SetUserPassword`, `ExpirePasswords`) are not exported from the package entry.

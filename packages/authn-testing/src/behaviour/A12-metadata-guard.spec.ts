@@ -121,14 +121,14 @@ export const A12: AuthnRule = defineRule('A12', 'authentication state never trav
   defineCase({
     name: 'A12 authentication flows write no state into identity metadata',
     facet: 'A12/flow',
-    needs: ['metadata', 'service', 'password', 'seed'],
+    needs: ['metadata', 'service', 'passwordReset', 'seed'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       for (let i = 0; i < 3; i++) {
         await auth(h, k, pw(ALICE.login, WRONG));
       }
       expectSuccess(await auth(h, k, pw(ALICE.login, ALICE.password)));
-      await h.password.requestReset(ALICE.login, k.ctx());
+      await h.passwordReset.requestReset(ALICE.login, k.ctx());
       const keys = await h.metadata.rawKeys(a);
       const offending = keys.filter((key) => FLOW_PREFIXES.some((p) => key.startsWith(p)));
       assert.deepStrictEqual(offending, [], 'no authentication state in metadata');

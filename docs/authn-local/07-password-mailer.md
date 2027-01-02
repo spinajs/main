@@ -106,9 +106,9 @@ export function useSmsMailer(sms: SmsGateway, staff: StaffDirectory): void {
 ## Important behaviour
 
 - **No mailer, no secret.** Without a registered `PasswordMailer`, reset and invite issue nothing and send nothing; the flows still answer as usual.
-- **The secret is issued right before `send()`** and exists nowhere else: neither the events of `LocalPasswordService` nor a queued `AuthnMailJob` hold it. Only [`inviteLink()`](06-reset-and-invite.md#invitelinkid-ctx--actor-mail-) returns one, inside its link.
+- **The secret is issued right before `send()`** and exists nowhere else: neither an audit event nor a queued `AuthnMailJob` hold it. Only [`inviteLink()`](06-reset-and-invite.md#invitelinkid-ctx--actor-mail-) returns one, inside its link.
 - **`url` is the reset URL for invites too.** Send `link`, or build a link to your own page per `purpose` from `secret`.
-- **The mailer is optional.** An app without one boots; only the mails are skipped, each with a logged warning. Register it before `PasswordService` is first resolved: the service takes it when it is built.
+- **The mailer is optional.** An app without one boots; only the mails are skipped, each with a logged warning. Register it before `PasswordService` or `PasswordResetService` is first resolved: `AuthnMailDelivery` takes it when it is built.
 
 ## Best practices
 

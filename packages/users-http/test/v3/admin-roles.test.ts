@@ -17,7 +17,7 @@ import { AuthzService, SYSTEM, UNATTENDED } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
-import { TestPasswordService, passwordCalls, resetPasswordCalls } from '../support/password-service.js';
+import { TestPasswordResetService, passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { globalRolesOf, seedRoles, unseedRoles } from '../support/authz-host.js';
 import { ADMIN2_UUID, ADMIN_UUID, AdminWorld, INACTIVE_UUID, USER_UUID, bootAdminWorld, byUuid, principalOf, registerAdminWorld, signedInPrincipalOf } from '../support/admin-world.js';
 import { ownedCache } from '../support/owned-cache.js';
@@ -159,7 +159,7 @@ describe('users-http v3: role changes through AuthzAdmin', function () {
     });
 
     it('answers 200 with the created account when a step after the grants failed', async () => {
-      sinon.stub(TestPasswordService.prototype, 'invite').rejects(new Error('mailer down'));
+      sinon.stub(TestPasswordResetService.prototype, 'invite').rejects(new Error('mailer down'));
       const runAs = sinon.spy((await DI.resolve(AuthzService)) as AuthzService, 'runAs');
 
       const result = await world.users.addUser(await admin(), { Login: 'halfway', Email: 'halfway@spinajs.pl', Role: 'user' } as any);
@@ -177,7 +177,7 @@ describe('users-http v3: role changes through AuthzAdmin', function () {
     });
 
     it('rethrows the incomplete create when the created account is gone by the time it is read', async () => {
-      sinon.stub(TestPasswordService.prototype, 'invite').callsFake(async (id: IdentityRef) => {
+      sinon.stub(TestPasswordResetService.prototype, 'invite').callsFake(async (id: IdentityRef) => {
         await User.query().Driver.update().in('users').update({ DeletedAt: DateTime.utc() }).where('Uuid', id.id);
         throw new Error('mailer down');
       });

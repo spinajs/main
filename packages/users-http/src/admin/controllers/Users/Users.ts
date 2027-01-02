@@ -1,5 +1,5 @@
 import '@spinajs/authn/register-schema';
-import { AddressVerificationService, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordResetService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
@@ -289,8 +289,8 @@ export class Users extends BaseController {
   @Autoinject(AccountGuard)
   protected AccountGuard: AccountGuard;
 
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @Autoinject(PasswordResetService, { optional: true })
+  protected Resets: PasswordResetService | undefined;
 
   @Autoinject(AddressVerificationService, { optional: true })
   protected Verification: AddressVerificationService | undefined;
@@ -716,18 +716,17 @@ export class Users extends BaseController {
    * @response 400 The account does not wait for an invitation
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
    * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or an `authn.password.invite` hook refused it (`action_refused` with its `code`)
-   * @response 404 User not found, or the PasswordService hands out no links (`not_found`)
+   * @response 404 User not found, or no PasswordResetService is registered (`not_found`)
    */
   @Post(':user/invite')
   @UsersRateLimit('security')
   @Access('users:update')
   public async inviteUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body() data: InviteUserDto, @Req() req: Request) {
     const by = userActor(caller);
-    const passwords = this.Passwords;
-    if (!passwords?.inviteLink) {
-      throw withProblemFields(new ResourceNotFound('the invite route is off: the PasswordService hands out no invitation links'), { error: 'not_found' });
+    const resets = this.Resets;
+    if (!resets) {
+      throw withProblemFields(new ResourceNotFound('the invite route is off: no PasswordResetService is registered'), { error: 'not_found' });
     }
-    const inviteLink = passwords.inviteLink.bind(passwords);
 
     const stale = await freshAuthRefusal(req, this);
     if (stale) {
@@ -736,7 +735,7 @@ export class Users extends BaseController {
     const target = await userRowFor(by, 'users:update', () => userModel().query().where('Uuid', user).first());
 
     const link = await withCredentialAdmin(by, target.Uuid, 'password-reset', () =>
-      asActionRefusal(['authn.password.invite'], () => inviteLink(userRef(target.Uuid), { now: new Date(), purpose: 'request', ...auditClient(req) }, { actor: { type: by.type, id: by.id }, mail: data?.mail === true })),
+      asActionRefusal(['authn.password.invite'], () => resets.inviteLink(userRef(target.Uuid), { now: new Date(), purpose: 'request', ...auditClient(req) }, { actor: { type: by.type, id: by.id }, mail: data?.mail === true })),
     );
 
     return new Ok(link, { Headers: [NO_STORE] });

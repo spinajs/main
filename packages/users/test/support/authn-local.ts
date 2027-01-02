@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
-import { AddressVerificationService, AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordResetService, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { AuthnMailRequests, LocalAddressVerificationService, LocalPasswordResetService, LocalPasswordService, LocalPasswordStrategy, PasswordAgeSource, PasswordHasher, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
@@ -54,6 +54,7 @@ export async function startAuthnLocal({ local, register }: AuthnLocalOptions = {
       c.register(() => DI.resolve(Hooks)).as(Hooks);
       // The suites register their own doubles in root.
       c.register(LocalPasswordService).as(PasswordService);
+      c.register(LocalPasswordResetService).as(PasswordResetService);
       c.register(LocalAddressVerificationService).as(AddressVerificationService);
       return register?.(c);
     },
@@ -69,7 +70,7 @@ export async function startAuthnLocal({ local, register }: AuthnLocalOptions = {
     events,
     hasher: await app.resolve<PasswordHasher>(PasswordHasher),
     service: (await app.resolve<PasswordService>(PasswordService)) as LocalPasswordService,
-    resets: await app.resolve(LocalPasswordResetService),
+    resets: (await app.resolve<PasswordResetService>(PasswordResetService)) as LocalPasswordResetService,
     verification: await app.resolve<AddressVerificationService>(AddressVerificationService),
     mails: await app.resolve(AuthnMailRequests),
     strategy: await app.resolve(LocalPasswordStrategy),

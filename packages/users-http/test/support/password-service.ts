@@ -1,11 +1,11 @@
-import { AddressVerificationService, PasswordService } from '@spinajs/authn/contracts';
-import type { AddressVerificationResult, AuthnContext, IdentityRef, MailRequestResult, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordResetService, PasswordService } from '@spinajs/authn/contracts';
+import type { AddressVerificationResult, AuthnContext, IdentityRef, InviteLink, MailRequestResult, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
 import { User } from '@spinajs/users';
 
 import { testHasher } from './hasher.js';
 
 export interface PasswordCall {
-  readonly method: 'set' | 'invite' | 'requestReset' | 'redeemReset' | 'expire' | 'requestVerification' | 'requestAddressChange' | 'notifyAccountExists';
+  readonly method: 'set' | 'invite' | 'inviteLink' | 'requestReset' | 'redeemReset' | 'expire' | 'requestVerification' | 'requestAddressChange' | 'notifyAccountExists';
   readonly id?: IdentityRef;
   readonly login?: string;
   readonly expiry?: PasswordExpiry;
@@ -21,7 +21,7 @@ export function resetPasswordCalls(): void {
 
 /**
  * The PasswordService users calls in the admin suites: `set` hashes with authn-local's hasher into users.Password,
- * `expire` writes authn-local's marker; the invite and reset calls only record.
+ * `expire` writes authn-local's marker.
  */
 export class TestPasswordService extends PasswordService {
   public async check(password: string): Promise<readonly PasswordViolation[]> {
@@ -40,16 +40,29 @@ export class TestPasswordService extends PasswordService {
     return { status: 'set' };
   }
 
-  public async invite(id: IdentityRef, _ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
-    passwordCalls.push({ method: 'invite', id, ...(opts?.actor ? { actor: opts.actor } : {}) });
-  }
-
   public policy(): PasswordPolicy {
     return { minLength: 8, maxLength: 128 };
   }
 
   public change(): Promise<PasswordChangeResult> {
     throw new Error('TestPasswordService.change is not used by users-http');
+  }
+
+  public async expire(id: IdentityRef, expiry: PasswordExpiry): Promise<void> {
+    passwordCalls.push({ method: 'expire', id, expiry, ...(expiry.cause === 'admin' && expiry.actor ? { actor: expiry.actor } : {}) });
+    await User.query().Driver.update().in(User.getModelDescriptor().TableName).update({ Password: '!expired' }).where('Uuid', id.id);
+  }
+}
+
+/** Records its calls among the password calls, in order. */
+export class TestPasswordResetService extends PasswordResetService {
+  public async invite(id: IdentityRef, _ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
+    passwordCalls.push({ method: 'invite', id, ...(opts?.actor ? { actor: opts.actor } : {}) });
+  }
+
+  public async inviteLink(id: IdentityRef, _ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<InviteLink> {
+    passwordCalls.push({ method: 'inviteLink', id, ...(opts?.actor ? { actor: opts.actor } : {}) });
+    return { url: 'https://app.test/reset?token=s3cret-link&email=x', expiresAt: new Date('2030-01-01T00:00:00.000Z'), mailed: false };
   }
 
   public async requestReset(login: string): Promise<MailRequestResult> {
@@ -64,11 +77,6 @@ export class TestPasswordService extends PasswordService {
 
   public async notifyAccountExists(id: IdentityRef): Promise<void> {
     passwordCalls.push({ method: 'notifyAccountExists', id });
-  }
-
-  public async expire(id: IdentityRef, expiry: PasswordExpiry): Promise<void> {
-    passwordCalls.push({ method: 'expire', id, expiry, ...(expiry.cause === 'admin' && expiry.actor ? { actor: expiry.actor } : {}) });
-    await User.query().Driver.update().in(User.getModelDescriptor().TableName).update({ Password: '!expired' }).where('Uuid', id.id);
   }
 }
 

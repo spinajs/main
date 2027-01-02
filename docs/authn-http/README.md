@@ -75,7 +75,7 @@ The route answers 401 to an anonymous caller and to a session still waiting for 
 
 - [`@spinajs/authn`](../authn/README.md): `AuthnService`, the contracts (`CredentialExtractor`, `SessionIssuer`, `AuthnResponseExtension`, ...) and the `authn.*` config schema this package reads.
 - [`@spinajs/authn-session`](../authn-session/README.md): the session issuer and the session cookie that `AuthnMiddleware` restores.
-- [`@spinajs/authn-local`](../authn-local/README.md): the password strategy behind `POST /auth/login` and the `PasswordService` that switches the password routes on.
+- [`@spinajs/authn-local`](../authn-local/README.md): the password strategy behind `POST /auth/login` and the `PasswordService` and `PasswordResetService` that switch the password routes on.
 - [`@spinajs/authn-token`](../authn-token/README.md): API tokens and JWT bearers; its `TokenService` switches the token routes on.
 - [`@spinajs/authn-keys`](../authn-keys/README.md): key assertions, HTTP signatures and challenge login; its `KeyRegistry` switches the key routes on.
 - [`@spinajs/authn-totp`](../authn-totp/README.md): the TOTP step and `TotpService`, the `MfaEnrolmentService` behind the MFA enrolment routes. This package does not depend on it.

@@ -39,7 +39,7 @@ Reset and invite mails are **not** sent here. They carry a secret, so authn-loca
 
 `RbacBootstrapper` registers `EmailPasswordMailer` (`@spinajs/email`) as authn-local's `PasswordMailer`, unless something is already registered under `PasswordMailer` when the bootstrappers run. authn-local calls it for `PasswordService.invite()` (from `create()` without a password) and for password resets. See [Password mails](../email/08-password-mailer.md) for its configuration (`email.password.*`) and MJML templates.
 
-It also registers a factory under authn-local's `AuthnMailDispatcher`, unless one is registered. When the `PasswordService` is built, the factory reads `authn.local.mail.delivery`: `'queue'` (the default) gives `QueueAuthnMailDispatcher`, `'inline'` the in-process one. Outside development and test, `'queue'` with `queue.routing.AuthnMailJob` routed to a missing connection or a `BlackHoleQueueClient` fails with `InvalidOption`. See [Mail delivery](../authn-local/13-mail-delivery.md).
+It also registers a factory under authn-local's `AuthnMailDispatcher`, unless one is registered. When the first service that mails is built (`PasswordService`, `PasswordResetService`), the factory reads `authn.local.mail.delivery`: `'queue'` (the default) gives `QueueAuthnMailDispatcher`, `'inline'` the in-process one. Outside development and test, `'queue'` with `queue.routing.AuthnMailJob` routed to a missing connection or a `BlackHoleQueueClient` fails with `InvalidOption`. See [Mail delivery](../authn-local/13-mail-delivery.md).
 
 ## Configuration
 
@@ -197,7 +197,7 @@ export async function askToConfirmEmailAgain(uuid: string, confirmUrl: string): 
 // Don't: a reset link in a queued lifecycle mail is stored in the queue in clear text
 await sendUserEmail(user, 'confirm', () => ({ ResetUrl: resetLinkWithToken }));
 
-// Do: reset and invite links go through PasswordService, which sends them at once
+// Do: reset and invite links go through PasswordResetService, which sends them at once
 await passwordService.invite({ type: 'user', id: user.Uuid }, { now: new Date(), purpose: 'request' });
 ```
 
