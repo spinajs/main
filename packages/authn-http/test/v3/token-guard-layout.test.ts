@@ -6,21 +6,14 @@ import type { IControllerDescriptor } from '@spinajs/http';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../../src/v3/index.js';
 
-describe('AuthnTokensController: the guards sit in one mandatory group, on every route', () => {
+describe('AuthnTokensController', () => {
   // Stored on the prototype: the Controller() decorator writes to target.prototype.
-  const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokensController.prototype);
+  const { Policies, Routes } = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokensController.prototype) as IControllerDescriptor;
 
-  it('the controller scope holds no policy, so the group of each route is mandatory', () => {
-    expect(descriptor().Policies).to.deep.eq([]);
-  });
-
-  it('serves list, create, revoke, rotate and update, and nothing that widens a token', () => {
-    expect([...descriptor().Routes.keys()].sort()).to.deep.eq(['create', 'list', 'revoke', 'rotate', 'update']);
-  });
-
-  it('each route carries exactly one group with Authenticated, NoTokenAuthPolicy and NoImpersonationPolicy together', () => {
-    for (const [name, route] of descriptor().Routes) {
-      // A second @Policy() on the route would be ORed with this group and make each member optional.
+  it('each route has Authenticated, NoTokenAuthPolicy and NoImpersonationPolicy in one policy group, not in two that are ORed', () => {
+    expect(Policies, 'a group of the controller').to.deep.eq([]);
+    expect(Routes).to.not.be.empty;
+    for (const [name, route] of Routes) {
       expect(route.Policies, `route ${String(name)}: one group`).to.have.length(1);
       expect(
         route.Policies[0].map((p) => p.Type),

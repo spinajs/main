@@ -1,14 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Log } from '@spinajs/log';
+import { MemoryTarget } from '@spinajs/log';
 import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
+import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA, PUBLIC_DEFAULT_COOKIE_SECRET } from '@spinajs/authn-session';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor } from '../../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
 const STRONG = 'unit-' + 'Zx8q'.repeat(10);
@@ -23,8 +23,8 @@ describe('authn http middlewares through @Config and the schemas', () => {
     // The update interval moved with the last-use stamp to authn-token's TokenStrategy.
     it('gives the api-key and bearer extractors the token header and prefix they read', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      const apiKey = bindConfigurationContainer(new ApiKeyHeaderExtractor(), child) as unknown as Record<string, unknown>;
-      const bearer = bindConfigurationContainer(new AuthorizationBearerExtractor(), child) as unknown as Record<string, unknown>;
+      const apiKey = (await child.resolve(ApiKeyHeaderExtractor)) as unknown as Record<string, unknown>;
+      const bearer = (await child.resolve(AuthorizationBearerExtractor)) as unknown as Record<string, unknown>;
       expect([apiKey.HeaderName, apiKey.Prefix, bearer.Prefix]).to.deep.equal(['x-api-key', 'spt_', 'spt_']);
     });
 
@@ -70,51 +70,50 @@ describe('authn http middlewares through @Config and the schemas', () => {
     });
   });
 
-  describe('AuthnMiddleware boot', () => {
-    const middleware = async (values: Record<string, unknown>, env: string) => {
-      const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: values, env: env });
-      const mw = bindConfigurationContainer(new AuthnMiddleware(), child) as unknown as Record<string, unknown>;
-      const warnings: string[] = [];
-      Object.defineProperty(mw, 'Configuration', { value: configuration });
-      Object.defineProperty(mw, 'Log', { value: { warn: (m: string) => warnings.push(m) } as unknown as Log });
-      Object.assign(mw, { Container: {}, Sessions: { restore: async () => null }, Extractors: [], Resolvers: [] });
-      return { mw: mw as unknown as AuthnMiddleware, warnings };
+  describe('AuthnMiddleware boot', function () {
+    this.timeout(20000);
+
+    const logger = { targets: [{ name: 'Memory', type: 'MemoryTarget' }], rules: [{ name: 'authn-http', level: 'warn', target: 'Memory' }] };
+    // A logger reads its targets from the root configuration, so these are root apps, one at a time.
+    const boot = async (values: Record<string, unknown>, env: string): Promise<AuthnMiddleware> => {
+      await disposeTestApps();
+      const { container } = await createTestApp({
+        bootstrap: false,
+        schemas: SCHEMAS,
+        config: { logger, ...values },
+        env,
+        // The default issuer keeps sessions in memory, which a production boot refuses first.
+        register: (c) => c.register({ SuiteIssuer: () => ({}) }.SuiteIssuer).as(SessionIssuer),
+      });
+      return container.resolve(AuthnMiddleware);
     };
+    const warnings = () => (DI.get(MemoryTarget)?.getRecords() ?? []).map((r) => String(r.Variables.message));
+    const failure = (values: Record<string, unknown>, env: string) =>
+      boot(values, env).then(
+        () => 'booted',
+        (e: unknown) => String(e),
+      );
 
     it('refuses the public default secret outside development and test, and a missing secret anywhere', async () => {
-      await middleware({ http: { cookie: { secret: STRONG } } }, 'production').then(({ mw }) => mw.resolve());
-      let error: unknown;
-      try {
-        await (await middleware({ http: { cookie: { secret: PUBLIC_DEFAULT_COOKIE_SECRET } } }, 'production')).mw.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('public default');
-      error = undefined;
-      try {
-        await (await middleware({}, 'test')).mw.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('http.cookie.secret is not set');
+      expect(await failure({ http: { cookie: { secret: STRONG } } }, 'production')).to.eq('booted');
+      expect(await failure({ http: { cookie: { secret: PUBLIC_DEFAULT_COOKIE_SECRET } } }, 'production')).to.contain('public default');
+      expect(await failure({}, 'test')).to.contain('http.cookie.secret is not set');
     });
 
     it('warns about the public secret in test and about a missing publicOrigin', async () => {
-      const { mw, warnings } = await middleware({ http: { cookie: { secret: PUBLIC_DEFAULT_COOKIE_SECRET } } }, 'test');
-      await mw.resolve();
-      expect(warnings.join('\n')).to.contain('public default').and.to.contain('authn.http.publicOrigin is not set');
-      const set = await middleware({ http: { cookie: { secret: STRONG } }, authn: { http: { publicOrigin: 'https://app.example.org' } } }, 'test');
-      await set.mw.resolve();
-      expect(set.warnings).to.deep.eq([]);
+      await boot({ http: { cookie: { secret: PUBLIC_DEFAULT_COOKIE_SECRET } } }, 'test');
+      expect(warnings().join('\n')).to.contain('public default').and.to.contain('authn.http.publicOrigin is not set');
+    });
+
+    it('warns about nothing with a secret and a publicOrigin of its own', async () => {
+      await boot({ http: { cookie: { secret: STRONG } }, authn: { http: { publicOrigin: 'https://app.example.org' } } }, 'test');
+      expect(warnings()).to.deep.eq([]);
     });
 
     it('takes the cookie name from authn.session.cookie and the env flags from the app env', async () => {
-      const prod = await middleware({ http: { cookie: { secret: STRONG } } }, 'production');
-      await prod.mw.resolve();
-      expect((prod.mw as unknown as { CookieName: string }).CookieName).to.eq('__Host-ssid');
-      const dev = await middleware({ http: { cookie: { secret: STRONG } }, authn: { session: { cookie: { name: 'sid2' } } } }, 'test');
-      await dev.mw.resolve();
-      expect((dev.mw as unknown as { CookieName: string }).CookieName).to.eq('sid2');
+      const nameOf = async (values: Record<string, unknown>, env: string) => ((await boot({ http: { cookie: { secret: STRONG } }, ...values }, env)) as unknown as { CookieName: string }).CookieName;
+      expect(await nameOf({}, 'production')).to.eq('__Host-ssid');
+      expect(await nameOf({ authn: { session: { cookie: { name: 'sid2' } } } }, 'test')).to.eq('sid2');
     });
   });
 });

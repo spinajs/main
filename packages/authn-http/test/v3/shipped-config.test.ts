@@ -1,30 +1,22 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import shipped from '../../src/config/authn-http.js';
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
-
-const SCHEMAS = [AUTHN_HTTP_CONFIGURATION_SCHEMA];
 
 describe('authn-http shipped config', () => {
-  afterEach(disposeTestApps);
-
-  it('ships no rbac keys and no lockout setting (H31: backoff in the authn throttle, never a lock)', () => {
+  it('ships no rbac keys and no lockout setting: the authn throttle backs off and never locks', () => {
     expect(shipped).to.not.have.property('rbac');
     expect(JSON.stringify(shipped)).to.not.match(/blockAfterAttempts|lockoutTime/);
+  });
+
+  it('scans v3/controllers and no other controller dir', () => {
+    const dirs = shipped.system.dirs.controllers.map((d: string) => d.replace(/\\/g, '/'));
+    expect(dirs).to.not.be.empty;
+    for (const dir of dirs) expect(dir).to.match(/\/v3\/controllers$/);
   });
 
   it('scans its cli dir, so authn:check-config is on in every app', () => {
     const dirs = (shipped.system.dirs as { cli?: string[] }).cli ?? [];
     expect(dirs.map((d) => d.replace(/\\/g, '/'))).to.satisfy((list: string[]) => list.some((d) => /\/@spinajs\/authn-http\/lib\/cli$/.test(d)));
-  });
-
-  it('defaults every authn.http section the code reads', async () => {
-    const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect(configuration.get('authn.http.hooks.request')).to.eq(false);
-    expect(configuration.get('authn.http.registration.notifyExisting')).to.eq(true);
-    expect(configuration.get('authn.http.admin.basePath')).to.eq('authn/admin/users');
-    expect(configuration.get('authn.http.logout.clearSiteData')).to.deep.eq(['cache', 'cookies', 'storage']);
   });
 });

@@ -2,11 +2,11 @@ import { BaseController, BasePath, Get, Ok, Policy, Post, Req } from '@spinajs/h
 import type { Request } from '@spinajs/http';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 
-import { Authenticated, AuthnSession, FreshAuth, FreshMfaIfEnrolled, FromSession, Identity, MfaSatisfied, NoImpersonationPolicy, NoSession, NoTokenAuthPolicy, NotLoggedPolicy, PendingMfaEnrolment, SessionId } from '../../src/v3/index.js';
+import { Authenticated, AuthnSession, FreshAuth, FreshMfaIfEnrolled, FromSession, Identity, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment, SessionId } from '../../src/v3/index.js';
 import type { AuthnIdentity } from '../../src/v3/index.js';
 
 // The controller scan takes a file's first export, so this file exports nothing else.
-/** Test-only routes behind the 3.0 policies, and one that echoes the 3.0 route args. */
+/** Test-only routes behind the policies of this package, and one that echoes its route args. */
 @BasePath('authn-policy-probe')
 export class AuthnPolicyProbeController extends BaseController {
   @Get('authenticated')
@@ -28,40 +28,10 @@ export class AuthnPolicyProbeController extends BaseController {
     return new Ok({ ok: true });
   }
 
-  @Get('mfa')
-  @Policy(MfaSatisfied)
-  public mfa() {
-    return new Ok({ ok: true });
-  }
-
   @Get('enrol')
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   public enrol() {
-    return new Ok({ ok: true });
-  }
-
-  @Get('no-session')
-  @Policy(NoSession)
-  public noSession() {
-    return new Ok({ ok: true });
-  }
-
-  @Get('not-logged')
-  @Policy(NotLoggedPolicy)
-  public notLogged() {
-    return new Ok({ ok: true });
-  }
-
-  @Get('no-token')
-  @Policy(NoTokenAuthPolicy)
-  public noToken() {
-    return new Ok({ ok: true });
-  }
-
-  @Get('no-impersonation')
-  @Policy(NoImpersonationPolicy)
-  public noImpersonation() {
     return new Ok({ ok: true });
   }
 

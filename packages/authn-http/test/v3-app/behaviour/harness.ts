@@ -36,7 +36,7 @@ import { getOwnPath } from '@spinajs/util';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { MfaSatisfied, PendingMfaEnrolment } from '../../../src/policies/v3/mfa.js';
-import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
+import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { appOrigin, appPort, bind, bootApp, releaseHttpServer, startServer, stopApp, switchHooksOn, useFakes } from '../app.js';
 import type { AppFakes } from '../app.js';
 
@@ -512,7 +512,6 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     useFakes(fakes);
     await uncacheCaseServices();
     await tokenDb().del().from('rbac_access_tokens').where(true);
-    resetAuthnProbeHits();
     if (lane) {
       await lane.open(ctx, fakes);
       opened = true;

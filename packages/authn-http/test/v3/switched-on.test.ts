@@ -1,10 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+import { runNode } from '../support/node-process.js';
 
 interface Snapshot {
   AuthnService: string[];
@@ -74,7 +71,7 @@ const ESM = `
   ${BODY}
 `;
 
-// An app that never imports the barrel loads the package through its controller scan: a scanned 3.0 controller
+// An app that never imports the barrel loads the package through its controller scan: a scanned controller
 // imports v3/index.js.
 const SCAN_ENTRY = (entry: string) => `
   const di = await import('@spinajs/di');
@@ -104,14 +101,7 @@ const LATE_LOAD = (serverFirst: boolean, realIpFirst = false) => `
   console.log(JSON.stringify(errors));
 `;
 
-function run<T = Run>(body: string): T {
-  const env = { ...process.env };
-  delete env.NODE_OPTIONS;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', body], { cwd: PKG_ROOT, encoding: 'utf8', env });
-  expect(r.status, r.stderr).to.eq(0);
-  const lines = r.stdout.trim().split(/\r?\n/);
-  return JSON.parse(lines[lines.length - 1]) as T;
-}
+const run = async <T = Run>(body: string): Promise<T> => (await runNode<T>(['--input-type=module', '-e', body])).result;
 
 const count = (list: string[], name: string) => list.filter((n) => n === name).length;
 
@@ -121,8 +111,8 @@ describe('the authn layer is switched on when the package loads', function () {
   describe('by importing it', () => {
     let r: Run;
 
-    before(() => {
-      r = run(ESM);
+    before(async () => {
+      r = await run(ESM);
     });
 
     it('importing the package registers the authn services, AuthnMiddleware once, the extractors, resolvers and route args', () => {
@@ -150,20 +140,20 @@ describe('the authn layer is switched on when the package loads', function () {
     });
   });
 
-  it('loading only v3/index.js, as the controller scan does, registers AuthnMiddleware once', () => {
-    const middlewares = run<string[]>(SCAN_ENTRY('v3/index.js'));
+  it('loading only v3/index.js, as the controller scan does, registers AuthnMiddleware once', async () => {
+    const middlewares = await run<string[]>(SCAN_ENTRY('v3/index.js'));
     expect(count(middlewares, 'AuthnMiddleware')).to.eq(1);
   });
 
-  it('loaded after HttpServer was resolved (too late to join its middlewares), it logs an error naming the fix', () => {
-    const errors = run<string[]>(LATE_LOAD(true));
+  it('loaded after HttpServer was resolved (too late to join its middlewares), it logs an error naming the fix', async () => {
+    const [errors, inTime] = await Promise.all([run<string[]>(LATE_LOAD(true)), run<string[]>(LATE_LOAD(false))]);
     expect(errors).to.have.length(1);
     expect(errors[0]).to.include('import @spinajs/authn-http before resolving Controllers or HttpServer');
-    expect(run<string[]>(LATE_LOAD(false)), 'loaded before the server').to.deep.eq([]);
+    expect(inTime, 'loaded before the server').to.deep.eq([]);
   });
 
-  it('loaded after RealIp was resolved (a socket server started first), it logs an error naming the fix', () => {
-    const errors = run<string[]>(LATE_LOAD(false, true));
+  it('loaded after RealIp was resolved (a socket server started first), it logs an error naming the fix', async () => {
+    const errors = await run<string[]>(LATE_LOAD(false, true));
     expect(errors).to.have.length(1);
     expect(errors[0]).to.include('RealIp was resolved').and.include('import @spinajs/authn-http before the socket server starts');
   });
