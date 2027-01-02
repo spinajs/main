@@ -1,7 +1,7 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { AuthenticationStrategy, JwsVerifier, NonceStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, JwsVerifier } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, Credentials, JwsClaims, KeyAlgorithm, KeyRecord, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { _is_string, _max_length, _try_check_arg, isPlainObject } from '@spinajs/util';
 import { InvalidOption } from '@spinajs/exceptions';
@@ -9,8 +9,8 @@ import { decodeB64url } from '@spinajs/util/crypto';
 import { KEY_ALGORITHMS } from '../jwk/keys.js';
 import { parseStrictJson } from '../jws/json.js';
 import { assertionIssuer } from './issuer.js';
-import { nonceKey } from './nonce-key.js';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
+import { MAX_CREDENTIAL_LENGTH } from './keys.js';
+import { SingleUseKeyStrategy } from './single-use.js';
 
 const MAX_JTI = 128;
 
@@ -34,7 +34,7 @@ function headerOf(jws: unknown): { kid: string | null; alg: KeyAlgorithm } {
  * iat, exp (lifetime at most 300 s) and a jti accepted once within its lifetime.
  */
 @Injectable(AuthenticationStrategy)
-export class JwsAssertionStrategy extends KeyStrategy {
+export class JwsAssertionStrategy extends SingleUseKeyStrategy {
   readonly name = 'keys-jws';
   readonly kinds = ['jws-assertion'];
   readonly interactive = false;
@@ -48,13 +48,6 @@ export class JwsAssertionStrategy extends KeyStrategy {
   @Autoinject(JwsVerifier)
   protected Verifier: JwsVerifier;
 
-  @Autoinject(NonceStore, { optional: true })
-  protected Nonces: NonceStore | undefined;
-
-  protected get nonces(): NonceStore {
-    return requireNonceStore(this.Nonces, this.name);
-  }
-
   /** The audience the assertions name; which strategies are listed decides that one is required, so this is a boot check, not a schema rule. */
   protected get audience(): string {
     const audience = this.Options.audience;
@@ -65,22 +58,21 @@ export class JwsAssertionStrategy extends KeyStrategy {
   }
 
   public async resolve(): Promise<void> {
-    void this.nonces;
     void this.audience;
     await super.resolve();
   }
 
   throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
-    return keyThrottleKeys(c.kind === 'jws-assertion' ? headerOf(c.jws).kid : null, ctx);
+    return this.throttleKeysOf(c.kind === 'jws-assertion' ? headerOf(c.jws).kid : null, ctx);
   }
 
   async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     if (c.kind !== 'jws-assertion') {
-      return failure('unsupported_credentials');
+      return this.failure('unsupported_credentials');
     }
     const [ok, jws] = _try_check_arg(_is_string(_max_length(MAX_CREDENTIAL_LENGTH)))(c.jws, 'jws');
     if (!ok) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     const a = this.Options;
     let unusable: AuthnFailure = 'invalid_credentials';
@@ -88,7 +80,7 @@ export class JwsAssertionStrategy extends KeyStrategy {
       typ: a.typ,
       algorithms: this.Algorithms,
       keys: async (kid) => {
-        const found = await usableKey(this.Registry, kid, ctx);
+        const found = await this.usableKey(kid, ctx);
         if (!found.key) {
           unusable = found.reason;
           return null;
@@ -106,12 +98,12 @@ export class JwsAssertionStrategy extends KeyStrategy {
       if (r.code === 'unknown_key') {
         const [h, p, s] = jws.split('.');
         this.unknownKeyWork(headerOf(jws).alg, Buffer.from(`${h}.${p}`, 'ascii'), decodeB64url(s) ?? Buffer.alloc(0));
-        return failure(unusable);
+        return this.failure(unusable);
       }
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
-    if (!ctx.acceptedAt && !(await this.nonces.claim(nonceKey('jti', r.key.kid, r.claims.jti), new Date((r.claims.exp + a.skewSeconds) * 1000), ctx.now))) {
-      return failure('invalid_credentials');
+    if (!(await this.claimOnce('jti', r.key, r.claims.jti, new Date((r.claims.exp + a.skewSeconds) * 1000), ctx))) {
+      return this.failure('invalid_credentials');
     }
     return this.success(r.key, 'jws', ctx);
   }

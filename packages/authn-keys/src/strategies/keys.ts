@@ -1,8 +1,7 @@
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { InvalidOption } from '@spinajs/exceptions';
+import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { isValidKid } from '../jwk/keys.js';
 import { KeySignatures } from '../jwk/key-signatures.js';
 import { isUsableKey } from '../registry/registry.js';
@@ -10,41 +9,7 @@ import { isUsableKey } from '../registry/registry.js';
 /** Credentials longer than this are refused before any parsing (a header is parsed before its signature is checked). */
 export const MAX_CREDENTIAL_LENGTH = 8192;
 
-/** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
-export function keyThrottleKeys(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {
-  const id = kid !== null && isValidKid(kid) ? `key:${kid}` : 'key:?';
-  return [
-    { kind: 'account', value: id },
-    { kind: 'account-ip', value: `${id}|${ctx.ip ?? ''}` },
-  ];
-}
-
-/** `alg`: the algorithm of a revoked or expired key, so the dummy verification costs what its real one would. */
-export type KeyLookup = { readonly key: KeyRecord } | { readonly key: null; readonly reason: AuthnFailure; readonly alg?: KeyAlgorithm };
-
-/** byId for verifiers: only a key that is neither revoked nor expired at ctx.now is usable; the reason goes to audit. */
-export async function usableKey(registry: KeyRegistry, kid: string, ctx: AuthnContext): Promise<KeyLookup> {
-  const key = isValidKid(kid) ? await registry.byId(kid) : null;
-  if (!key) {
-    return { key: null, reason: 'invalid_credentials' };
-  }
-  if (!isUsableKey(key, ctx.now)) {
-    return { key: null, reason: key.revokedAt ? 'revoked' : 'expired', alg: key.alg };
-  }
-  return { key };
-}
-
-/** Only authn-orm registers a NonceStore, so an app without it fails when the strategy boots, not on the first request. */
-export function requireNonceStore(nonces: NonceStore | undefined, strategy: string): NonceStore {
-  if (!nonces) {
-    throw new InvalidOption(`${strategy} needs a NonceStore: import @spinajs/authn-orm (DbNonceStore) or register your own NonceStore`);
-  }
-  return nonces;
-}
-
-export const failure = (reason: AuthnFailure): StrategyOutcome => ({ ok: false, reason });
-
-/** What the key strategies share: the registry, the cost of an unusable key and the success outcome. */
+/** What the key strategies share: the key lookup, the cost of an unusable key, the throttle keys and the outcomes. */
 export abstract class KeyStrategy extends AuthenticationStrategy {
   @Autoinject(KeyRegistry)
   protected Registry: KeyRegistry;
@@ -55,9 +20,37 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
   @Logger('authn-keys')
   protected Log: Log;
 
+  /** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
+  protected throttleKeysOf(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {
+    const id = kid !== null && isValidKid(kid) ? `key:${kid}` : 'key:?';
+    return [
+      { kind: 'account', value: id },
+      { kind: 'account-ip', value: `${id}|${ctx.ip ?? ''}` },
+    ];
+  }
+
+  /**
+   * The key, when it is neither revoked nor expired at ctx.now. Otherwise the reason, for audit, and the algorithm of a
+   * revoked or expired key, so the signature work costs what its real one would.
+   */
+  protected async usableKey(kid: string, ctx: AuthnContext): Promise<{ readonly key: KeyRecord } | { readonly key: null; readonly reason: AuthnFailure; readonly alg?: KeyAlgorithm }> {
+    const key = isValidKid(kid) ? await this.Registry.byId(kid) : null;
+    if (!key) {
+      return { key: null, reason: 'invalid_credentials' };
+    }
+    if (!isUsableKey(key, ctx.now)) {
+      return { key: null, reason: key.revokedAt ? 'revoked' : 'expired', alg: key.alg };
+    }
+    return { key };
+  }
+
   /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does. */
   protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
     this.Signatures.verifyNothing(alg, data, signature);
+  }
+
+  protected failure(reason: AuthnFailure): StrategyOutcome {
+    return { ok: false, reason };
   }
 
   /** Stamps the key's last use when the registry can; a failed stamp costs the stamp, never the login. */

@@ -3,7 +3,7 @@ import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { decodeB64url } from '@spinajs/util/crypto';
 import { KeyChallengeService } from '../challenge/service.js';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, usableKey } from './keys.js';
+import { KeyStrategy, MAX_CREDENTIAL_LENGTH } from './keys.js';
 
 /**
  * Challenge-response login for CLIs that want a session: `POST /auth/keys/challenge` gives a
@@ -26,25 +26,25 @@ export class KeyChallengeStrategy extends KeyStrategy {
   }
 
   throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
-    return keyThrottleKeys(c.kind === 'key-challenge' && typeof c.keyId === 'string' ? c.keyId : null, ctx);
+    return this.throttleKeysOf(c.kind === 'key-challenge' && typeof c.keyId === 'string' ? c.keyId : null, ctx);
   }
 
   async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     if (c.kind !== 'key-challenge') {
-      return failure('unsupported_credentials');
+      return this.failure('unsupported_credentials');
     }
     const { keyId, challengeId, signature } = c as { keyId?: unknown; challengeId?: unknown; signature?: unknown };
     if (typeof keyId !== 'string' || typeof signature !== 'string' || typeof challengeId !== 'string' || keyId.length + challengeId.length + signature.length > MAX_CREDENTIAL_LENGTH) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     const input = this.Challenges.signingInput('login', challengeId);
-    const found = await usableKey(this.Registry, keyId, ctx);
+    const found = await this.usableKey(keyId, ctx);
     if (!found.key || !input) {
       this.unknownKeyWork((found.key ? found.key.alg : found.alg) ?? 'EdDSA', input ?? Buffer.alloc(0), decodeB64url(signature) ?? Buffer.alloc(0));
-      return failure(found.key ? 'invalid_credentials' : found.reason);
+      return this.failure(found.key ? 'invalid_credentials' : found.reason);
     }
     if (!(await this.Challenges.redeem({ purpose: 'login', kid: keyId }, found.key, challengeId, signature))) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     return this.success(found.key, 'key-challenge', ctx);
   }
