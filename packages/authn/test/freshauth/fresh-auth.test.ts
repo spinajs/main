@@ -154,14 +154,14 @@ describe('fresh auth', function () {
         assert.deepStrictEqual(await fresh.confirm(stored, 'Wrong-Pass-9876', ctx(at301, s)), { ok: false, code: 'reauth_failed' });
       });
 
-      it('hands the request on to the re-authentication as it got it', async () => {
+      it('hands the request on to the re-authentication, only with the purpose reauth', async () => {
         const { p, fresh, s, stored } = await stale();
         const reauthenticate = sinon.spy(await p.child.resolve(AuthnService), 'reauthenticate');
-        const request = { ...ctx(at301, s), userAgent: 'curl/8' };
+        const request: AuthnContext = { ...ctx(at301, s), purpose: 'request', userAgent: 'curl/8' };
 
         assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, request), { ok: true, credentials: pw(ALICE.password) });
 
-        assert.deepStrictEqual(reauthenticate.args, [[stored.handle, pw(ALICE.password), { ...request, session: stored.handle }]]);
+        assert.deepStrictEqual(reauthenticate.args, [[stored.handle, pw(ALICE.password), { ...request, session: stored.handle, purpose: 'reauth' }]]);
       });
 
       it('answers a throttled password as a refused one, and rejects for neither', async () => {
