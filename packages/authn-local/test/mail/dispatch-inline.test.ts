@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 
 import type { PasswordMail } from '../../src/mailer.js';
 import type { AuthnMailDelivery } from '../../src/mail/contracts.js';
@@ -25,6 +26,7 @@ const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new In
 
 describe('authn mail, inline delivery (MAIL-1, D12)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('requestReset for a known login answers accepted before any mail and before any secret exists', async () => {
     const x = await setup();
@@ -116,7 +118,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     });
 
     it('hands a mailer of the application a url that is not absolute as it is, without a link', async () => {
-      const x = await setup({ resetUrl: '/password-reset' });
+      const x = await setup({ local: { reset: { url: '/password-reset' } } });
       expect(await x.service.deliver({ identity: x.alice, purpose: 'reset', ttlSeconds: 3600, requestedAt: new Date() })).to.equal(true);
       const [mail] = x.mailer.mails;
       expect(mail).to.include({ url: '/password-reset', link: '' });

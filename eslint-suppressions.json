@@ -254,11 +254,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-local/test/kit-harness.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
       "count": 3
@@ -282,7 +277,7 @@
       "count": 2
     },
     "promise/param-names": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/authn-local/test/support/recording-log.ts": {

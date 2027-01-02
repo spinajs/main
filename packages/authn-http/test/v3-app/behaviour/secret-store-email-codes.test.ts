@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { SecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { EmailCodes } from '@spinajs/authn-local';
 import type { DbSecretStore } from '@spinajs/authn-orm';
@@ -59,7 +60,10 @@ describe('emailed codes over the database secret store', function () {
     await container.resolve(Configuration);
     ({ orm } = await migrateTestDatabase(container));
     secrets = new Store();
-    codes = new Codes(secrets);
+    container.register(() => secrets).as(SecretStore);
+    // Registered here too: a singleton that only the root knows is built with the root's store.
+    container.register(Codes).asSelf();
+    codes = await container.resolve(Codes);
   });
 
   after(async () => {

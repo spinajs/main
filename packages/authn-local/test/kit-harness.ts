@@ -6,7 +6,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { Autoinject } from '@spinajs/di';
-import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import {
   EnrolledMfaPolicy,
@@ -28,6 +28,7 @@ import {
 import type { ConfigOverrides, Harness, HarnessContext, StrategySubject, ThrottleParams } from '@spinajs/authn-testing';
 
 import packageConfig from '../src/config/authn-local.js';
+import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
@@ -312,12 +313,13 @@ const REGISTRATIONS: [Function, Function][] = [
   [HarnessMailer, PasswordMailer],
   [HarnessBlocklist, PasswordBlocklist],
   [HarnessAddressVerifier, IdentityAddressVerifier],
+  [MemoryMfaEnrolmentMarks, MfaEnrolmentMarks],
 ];
 
 /** Everything the container may cache for a case: the abstract keys, the fakes and the N3 classes. */
 const CACHED: Function[] = [
   // AuthnAudit holds the listeners it was built with: a cached one would audit to an earlier case's listeners.
-  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AuthenticationStrategy, LocalPasswordStrategy]),
+  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AuthenticationStrategy, LocalPasswordStrategy, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
 ];
 
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
@@ -396,7 +398,6 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
   const identities = DI.resolve(IdentityStore) as HarnessIdentityStore;
   const secrets = DI.resolve(SecretStore) as HarnessSecretStore;
   const password = (await DI.resolve(PasswordService)) as LocalPasswordService;
-  const marks = new MemoryMfaEnrolmentMarks();
   return {
     identities,
     passwords: DI.resolve(PasswordCredentialStore) as HarnessPasswordStore,
@@ -409,9 +410,9 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
     hasher: (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher,
     strategy,
     password,
-    codeStrategy: new EmailCodeStrategy({ identities, secrets }),
-    codeStep: new EmailCodeMfaStep({ identities, secrets, marks, passwords: password }),
-    marks,
+    codeStrategy: await DI.resolve(EmailCodeStrategy),
+    codeStep: await DI.resolve(EmailCodeMfaStep),
+    marks: DI.resolve(MfaEnrolmentMarks) as MemoryMfaEnrolmentMarks,
   };
 }
 

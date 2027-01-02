@@ -3,13 +3,12 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthnContext, AuthnFacts, IdentityRef, ThrottleKey } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService, LocalPasswordServiceDeps } from '../src/service.js';
-import { recordingLog } from './support/recording-log.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { startLocal } from './support/local-app.js';
+import type { LocalAppOptions } from './support/local-app.js';
 
 const OLD = 'Old-Password-1';
 const NEW = 'New-Password-2';
@@ -57,7 +56,7 @@ class SlowIdentityStore extends FakeIdentityStore {
   }
 }
 
-async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
+async function setup({ local, ...over }: LocalAppOptions = {}) {
   const identities = (over.identities as FakeIdentityStore | undefined) ?? new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const sessions = new MemorySessionIssuer();
@@ -66,11 +65,7 @@ async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
   const tokens = new RecordingTokenService();
   const secrets = new CountingSecretStore();
   const mailer = new RecordingMailer();
-  const hasher = new Argon2PasswordHasher({});
-  await hasher.resolve();
-  const policy = new LocalPasswordPolicy({});
-  const warnings: string[] = [];
-  const service = new LocalPasswordService({
+  const started = await startLocal({
     identities,
     passwords,
     sessions,
@@ -78,17 +73,14 @@ async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
     tokens,
     secrets,
     mailer,
-    listeners: [events],
-    hasher,
-    policy,
-    log: recordingLog(warnings),
-    resetUrl: 'https://app.example.com/password-reset',
+    events,
+    local: { reset: { url: 'https://app.example.com/password-reset' }, ...local },
     ...over,
   });
 
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
-  await passwords.set(alice, await hasher.hash(OLD));
-  return { identities, passwords, sessions, throttle, events, tokens, secrets, mailer, hasher, service, alice, warnings };
+  await passwords.set(alice, await started.hasher.hash(OLD));
+  return { ...started, identities, passwords, sessions, throttle, events, tokens, secrets, mailer, alice };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -115,6 +107,7 @@ async function requestAndTake(x: Setup, at: AuthnContext = ctx()): Promise<strin
 
 describe('LocalPasswordService reset and invite', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('requestReset (D11, A11)', () => {
     it('answers accepted for known and unknown logins alike', async () => {
@@ -317,7 +310,7 @@ describe('LocalPasswordService reset and invite', function () {
     });
 
     it('with revokeTokens false keeps the tokens', async () => {
-      const x = await setup({ revokeTokens: false });
+      const x = await setup({ local: { reset: { revokeTokens: false } } });
       const secret = await requestAndTake(x);
       expect((await x.service.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
       expect(x.tokens.calls).to.deep.equal([]);

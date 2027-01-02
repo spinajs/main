@@ -1,7 +1,7 @@
 import { errorClassOf } from '@spinajs/exceptions';
+import type { Log } from '@spinajs/log-common';
 import { TaskTracker } from '@spinajs/util';
 
-import type { AuditLog } from '../audit.js';
 import { AuthnMailDispatcher } from './contracts.js';
 import type { AuthnMailDelivery, AuthnMailRequest } from './contracts.js';
 
@@ -14,7 +14,7 @@ export class InlineAuthnMailDispatcher extends AuthnMailDispatcher {
 
   constructor(
     protected readonly Delivery: AuthnMailDelivery,
-    log: AuditLog,
+    log: Pick<Log, 'warn'>,
   ) {
     super();
     this.work = new TaskTracker((err) => log.warn({ errorName: errorClassOf(err) }, 'Deferred authn-local work failed: ${errorName}'));

@@ -5,10 +5,10 @@ import type { AuthnContext, Credentials } from '@spinajs/authn/contracts';
 import { RateLimiterRejectedException } from '@spinajs/util';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
-import { defaultMaxConcurrent } from '../src/defaults.js';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
+import { localApp, startLocal } from './support/local-app.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const LOGIN = 'alice@example.com';
@@ -18,6 +18,9 @@ const pw = (login: string, password: string): Credentials => ({ kind: 'password'
 
 /** Lowers the cost of the operations that only fill the queue. */
 const CHEAP = { argon2: { memoryCost: 1024, timeCost: 2, parallelism: 1 } };
+
+/** The hasher of an app with these `authn.local.hasher` settings. */
+const hasherWith = async (settings: Record<string, unknown>) => (await localApp({ hasher: settings })).app.resolve(Argon2PasswordHasher);
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -45,10 +48,10 @@ async function withPoolSize<T>(size: string | undefined, f: () => T | Promise<T>
 
 describe('Argon2PasswordHasher bounded queue', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('the 4th concurrent operation of maxConcurrent 1 and maxQueue 2 rejects with RateLimiterRejectedException at once', async () => {
-    const hasher = new Argon2PasswordHasher({ maxConcurrent: 1, maxQueue: 2 });
-    await hasher.resolve();
+    const hasher = await hasherWith({ maxConcurrent: 1, maxQueue: 2 });
 
     const running = hasher.hash(PASSWORD);
     const first = hasher.verify(null, PASSWORD);
@@ -65,10 +68,10 @@ describe('Argon2PasswordHasher bounded queue', function () {
 
   for (const [label, options, queue] of [
     ['defaults maxQueue to 64', {}, 64],
-    ['takes maxQueue from the options', { maxQueue: 5 }, 5],
+    ['takes the configured maxQueue', { maxQueue: 5 }, 5],
   ] as const) {
     it(label, async () => {
-      const hasher = new Argon2PasswordHasher({ maxConcurrent: 1, ...options });
+      const hasher = await hasherWith({ maxConcurrent: 1, ...options });
       const accepted = Array.from({ length: queue + 1 }, () => hasher.hashWith(PASSWORD, CHEAP));
       expect(await rejection(hasher.hashWith(PASSWORD, CHEAP))).to.be.instanceOf(RateLimiterRejectedException);
       await Promise.all(accepted);
@@ -76,42 +79,38 @@ describe('Argon2PasswordHasher bounded queue', function () {
   }
 
   describe('default maxConcurrent follows the libuv thread pool', () => {
-    it('is 3 with UV_THREADPOOL_SIZE unset', async () => {
-      expect(await withPoolSize(undefined, defaultMaxConcurrent)).to.equal(3);
+    const peakWith = (size: string | undefined, settings: Record<string, unknown> = {}) =>
+      withPoolSize(size, async () => {
+        const hasher = await hasherWith(settings);
+        await Promise.all(Array.from({ length: 10 }, () => hasher.hashWith(PASSWORD, CHEAP)));
+        return hasher.stats.peak;
+      });
+
+    it('is one thread less than the pool, and at least 1', async () => {
+      expect(await peakWith(undefined), 'unset').to.equal(3);
+      expect(await peakWith('8')).to.equal(7);
+      expect(await peakWith('1')).to.equal(1);
+      expect(await peakWith('many'), 'no number').to.equal(3);
     });
 
-    it('is 7 with UV_THREADPOOL_SIZE=8', async () => {
-      expect(await withPoolSize('8', defaultMaxConcurrent)).to.equal(7);
-    });
-
-    it('is at least 1 with UV_THREADPOOL_SIZE=1', async () => {
-      expect(await withPoolSize('1', defaultMaxConcurrent)).to.equal(1);
-    });
-
-    it('ignores a UV_THREADPOOL_SIZE that is no number', async () => {
-      expect(await withPoolSize('many', defaultMaxConcurrent)).to.equal(3);
-    });
-
-    it('is overridden by an explicit maxConcurrent', async () => {
-      const hasher = new Argon2PasswordHasher({ maxConcurrent: 2 });
-      await withPoolSize('8', () => Promise.all(Array.from({ length: 4 }, () => hasher.hashWith(PASSWORD, CHEAP))));
-      expect(hasher.stats.peak).to.equal(2);
+    it('is overridden by a configured maxConcurrent', async () => {
+      expect(await peakWith('8', { maxConcurrent: 2 })).to.equal(2);
     });
   });
 });
 
 describe('LocalPasswordStrategy with a saturated hasher', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   async function setup() {
     const identities = new FakeIdentityStore();
     const passwords = new MemoryPasswordCredentialStore();
-    const hasher = new Argon2PasswordHasher({ maxConcurrent: 1, maxQueue: 0 });
-    const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
-    await strategy.resolve();
+    const { app, hasher } = await startLocal({ identities, passwords, local: { hasher: { maxConcurrent: 1, maxQueue: 0 } } });
+    const strategy = await app.resolve(LocalPasswordStrategy);
     const alice = identities.add({ login: LOGIN, email: LOGIN });
     await passwords.set(alice, await hasher.hash(PASSWORD));
-    return { hasher, strategy };
+    return { identities, passwords, hasher, strategy };
   }
 
   it('answers throttled with retryAfterSeconds 1 for a known and an unknown login', async () => {
@@ -132,6 +131,19 @@ describe('LocalPasswordStrategy with a saturated hasher', function () {
 
     const outcome = await strategy.verify(pw(LOGIN, PASSWORD), CTX);
     expect(outcome.ok).to.equal(true);
+  });
+
+  it('a store that refuses work with the same error fails the login and is not taken for a busy hasher', async () => {
+    const { identities, passwords, strategy } = await setup();
+    const refused = new RateLimiterRejectedException();
+    const failing = async () => {
+      throw refused;
+    };
+
+    passwords.get = failing;
+    expect(await rejection(strategy.verify(pw(LOGIN, PASSWORD), CTX))).to.equal(refused);
+    identities.findByLogin = failing;
+    expect(await rejection(strategy.verify(pw(LOGIN, PASSWORD), CTX))).to.equal(refused);
   });
 });
 

@@ -2,7 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import type { Credentials } from '@spinajs/authn/contracts';
 import { RecordingThrottle } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
+import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
@@ -16,7 +18,7 @@ const INVALID = { ok: false, reason: 'invalid_credentials' };
 async function strategySetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
   const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over }, recording);
   x.identities.setStatus(x.alice, { addressVerified: true });
-  const strategy = new EmailCodeStrategy({ identities: x.identities, secrets: x.secrets });
+  const strategy = await x.app.resolve(EmailCodeStrategy);
   return { ...x, strategy };
 }
 
@@ -35,6 +37,7 @@ const otherThan = (value: string) => (value === '000000' ? '111111' : '000000');
 
 describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('the strategy', () => {
     it('is an interactive strategy named email-code for the kind email-code', async () => {
@@ -42,6 +45,15 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       expect(x.strategy.name).to.equal('email-code');
       expect(x.strategy.kinds).to.deep.equal(['email-code']);
       expect(x.strategy.interactive).to.equal(true);
+    });
+
+    it('without a SecretStore an app boots, and a code says what is missing', async () => {
+      const { app, alice } = await setup({ secrets: null });
+      const codes = await app.resolve(EmailCodes);
+      await codes.issue(alice, 600).then(
+        () => expect.fail('a code was issued'),
+        (e: Error) => expect(e.message).to.contain('The email codes need a SecretStore'),
+      );
     });
 
     it('the right code logs in with method email-code and assurance aal1, once', async () => {

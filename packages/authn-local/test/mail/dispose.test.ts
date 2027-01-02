@@ -55,7 +55,9 @@ describe('password service, mails on their way at a shutdown', function () {
 
   it('gives up after 10 seconds and logs that mails may be lost', async () => {
     const mailer = new RecordingMailer();
-    mailer.send = () => new Promise(() => undefined);
+    let release!: () => void;
+    const stuck = new Promise<void>((resolve) => (release = resolve));
+    mailer.send = () => stuck;
     const x = await setup({ mailer });
     await x.service.requestReset(LOGIN, ctx());
 
@@ -70,6 +72,7 @@ describe('password service, mails on their way at a shutdown', function () {
       await stopping;
     } finally {
       mock.timers.reset();
+      release();
     }
     expect(x.warnings.join()).to.contain('may be lost');
   });
