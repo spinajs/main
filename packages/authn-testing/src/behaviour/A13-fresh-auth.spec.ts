@@ -5,11 +5,9 @@ import { ALICE, BOB, WRONG, in4xx, pw, routes, seedUser, send, sessionJar, throt
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, HarnessWith } from './types.js';
 
-/** The token list body is not frozen: a bare array, or an object holding one. */
 const tokenCount = (body: unknown): number => {
-  const list = Array.isArray(body) ? body : Object.values((body ?? {}) as object).find(Array.isArray);
-  assert.ok(Array.isArray(list), 'the token list body holds an array');
-  return list.length;
+  assert.ok(Array.isArray(body), `a list of tokens, not ${JSON.stringify(body)}`);
+  return body.length;
 };
 
 const REAUTH_FREE = throttleParams().reauth.account!.free;

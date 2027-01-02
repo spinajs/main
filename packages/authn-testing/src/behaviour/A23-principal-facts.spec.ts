@@ -1,21 +1,9 @@
 import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import { activeLogin, httpLogin, pendingLogin, probePrincipal, sessionOf } from './setup.js';
 import { ALICE, KIT_ATTRIBUTES, auth, expectSuccess, seedUser } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule } from './types.js';
-
-/** True when `needle` occurs in a string anywhere inside the value, Maps, Sets, arrays and objects included. */
-function containsDeep(value: unknown, needle: string, seen = new Set<unknown>()): boolean {
-  if (typeof value === 'string') {
-    return value.includes(needle);
-  }
-  if (value === null || typeof value !== 'object' || seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
-  const parts = value instanceof Map ? [...value.keys(), ...value.values()] : value instanceof Set || Array.isArray(value) ? [...value] : Object.entries(value).flat();
-  return parts.some((v) => containsDeep(v, needle, seen));
-}
 
 export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal with authn facts', [
   defineCase({
@@ -98,7 +86,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
       const r = await auth(h, k, await h.attributed.credentials('interactive', a));
       const stored = await h.sessions.restore(sessionOf(r).id);
       assert.ok(stored, 'the session restores');
-      assert.ok(!containsDeep(stored.data, 'kit-p'), 'no session data holds the attribute value');
+      assert.ok(!inspect(stored.data, { depth: null }).includes('kit-p'), 'no session data holds the attribute value');
     },
   }),
   defineCase({

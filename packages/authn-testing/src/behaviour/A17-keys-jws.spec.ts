@@ -196,27 +196,6 @@ const LIFETIME_ROWS = [
   { label: '301 s', lifetime: 301, ok: false },
 ] as const;
 
-/** First object with a string `id` and `nonce`, found depth first. */
-function findChallenge(body: unknown): { id: string; nonce: string; expiresAt: string } | undefined {
-  if (body === null || typeof body !== 'object') {
-    return undefined;
-  }
-  const o = body as Record<string, unknown>;
-  if (typeof o.id === 'string' && typeof o.nonce === 'string') {
-    return o as { id: string; nonce: string; expiresAt: string };
-  }
-  for (const v of Object.values(o)) {
-    const found = findChallenge(v);
-    if (found) {
-      return found;
-    }
-  }
-  return undefined;
-}
-
-/** The route may send an ISO string, epoch milliseconds or epoch seconds. */
-const challengeExpiry = (v: unknown): Date => (typeof v === 'number' ? new Date(v < 1e11 ? v * SECOND : v) : new Date(v as string));
-
 export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and JWS follows the C8 rules', [
   table(KEY_ROWS, (row) =>
     defineCase({
@@ -430,9 +409,8 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
       const jar = k.jar();
       const challenge = await send(h, routes(h).keyChallenge({ purpose: 'login', kid }), jar);
       assert.ok(is2xx(challenge.status), `challenge status ${challenge.status}`);
-      const ch = findChallenge(challenge.body);
-      assert.ok(ch, `a challenge in ${JSON.stringify(challenge.body)}`);
-      const signature = await h.keyProofs.sign({ id: ch.id, nonce: ch.nonce, expiresAt: challengeExpiry(ch.expiresAt) }, 'login', kp);
+      const ch = challenge.body as { id: string; nonce: string; expiresAt: string };
+      const signature = await h.keyProofs.sign({ ...ch, expiresAt: new Date(ch.expiresAt) }, 'login', kp);
       const login = await send(h, routes(h).keyLogin({ keyId: kid, challengeId: ch.id, signature }), jar);
       assert.ok(is2xx(login.status), `login status ${login.status}`);
       assert.ok(sessionCookieOf(h, login), 'the login sets the session cookie');
