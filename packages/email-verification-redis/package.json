@@ -61,7 +61,7 @@
     "@spinajs/testing": "3.0.23",
     "ioredis": "^5.11.1",
     "ioredis-mock": "^8.13.1",
-    "@types/node": "^22.14.1"
+    "@types/node": "^24.19.5"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

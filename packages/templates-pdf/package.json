@@ -47,7 +47,7 @@
     "@napi-rs/canvas": "^0.1.65",
     "@types/luxon": "^3.6.1",
     "@types/mocha": "10.0.1",
-    "@types/node": "^22.14.1",
+    "@types/node": "^24.19.5",
     "@types/pixelmatch": "^5.2.6",
     "@types/pngjs": "^6.0.5",
     "@types/pug": "^2.0.6",

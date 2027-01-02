@@ -47,7 +47,7 @@
     "@spinajs/testing": "3.0.23",
     "@types/luxon": "^3.6.1",
     "@types/mocha": "10.0.1",
-    "@types/node": "^22.14.1",
+    "@types/node": "^24.19.5",
     "@types/pug": "^2.0.6",
     "luxon": "^3.6.1"
   },

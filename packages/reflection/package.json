@@ -72,7 +72,7 @@
   "devDependencies": {
     "@spinajs/testing": "3.0.23",
     "@types/glob": "8.0.1",
-    "@types/node": "^18.11.18",
+    "@types/node": "^24.19.5",
     "glob": "^8.1.0"
   },
   "types": "./lib/index.d.ts",

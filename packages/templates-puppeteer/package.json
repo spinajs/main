@@ -46,7 +46,7 @@
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
     "@types/mocha": "10.0.1",
-    "@types/node": "^22.14.1",
+    "@types/node": "^24.19.5",
     "@types/express": "^5.0.1"
   },
   "dependencies": {

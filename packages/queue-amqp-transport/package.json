@@ -52,7 +52,7 @@
     "@spinajs/orm-sqlite": "3.0.23",
     "@types/amqplib": "^0.10.8",
     "@types/luxon": "^3.6.1",
-    "@types/node": "^18.11.18",
+    "@types/node": "^24.19.5",
     "luxon": "^3.6.1"
   },
   "dependencies": {

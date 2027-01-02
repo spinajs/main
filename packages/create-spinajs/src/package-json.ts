@@ -38,7 +38,7 @@ const FULL = [
 const TOOLS = ['@spinajs/cli', '@spinajs/compiler', '@spinajs/testing'];
 const THIRD_PARTY_DEV: Record<string, string> = {
   '@types/mocha': '^10.0.1',
-  '@types/node': '^22.14.1',
+  '@types/node': '^24.19.5',
   mocha: '^10.2.0',
   typescript: '~5.9.2',
 };

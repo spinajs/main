@@ -56,7 +56,7 @@
     "commander": "10.0.0"
   },
   "devDependencies": {
-    "@types/node": "^18.11.18",
+    "@types/node": "^24.19.5",
     "@spinajs/asyncapi": "3.0.23",
     "@spinajs/authz-ir": "3.0.23",
     "@spinajs/authz-verify": "3.0.23",

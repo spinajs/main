@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^24.19.5",
     "playwright": "^1.65.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.170.0"
