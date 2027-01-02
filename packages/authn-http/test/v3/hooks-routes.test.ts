@@ -114,7 +114,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const hooks = await kitHooks([hook, ...extra]);
   const sessions = new MemorySessionIssuer();
   const events: AuthnEvent[] = [];
-  const audit = { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (ctx: AuthnContext, e: AuthnEvent) => void events.push({ ip: ctx.ip, ...e }) };
   const services = new Map<unknown, unknown>([
     [AuthnAudit, audit],
     [FreshAuthCheck, { maxAgeSeconds: 300, needsMfa: async () => false, lacksRecentMfa: async () => false }],
@@ -586,7 +586,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.refuse('authn.request', CODE);
       await authenticate(w, { 'authn.http.hooks.request': true });
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['request.refuse', 'failure', `hook:${CODE}`]]);
-      expect(w.events[0].identity).to.deep.equal({ type: 'user', id: 'alice-1' });
+      expect(w.events[0]).to.deep.include({ identity: { type: 'user', id: 'alice-1' }, ip: '192.0.2.7' });
     });
 
     it('on, with an identity that cannot be cloned, a hook still changes nothing of the principal the request gets', async () => {
