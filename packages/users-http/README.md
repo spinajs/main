@@ -31,10 +31,10 @@ forced logout `DELETE /authn/admin/users/:uuid/sessions` does. So they ask what 
 account guard and any write: fresh authentication (a login within `authn.freshAuth.maxAgeSeconds`, or the caller's
 password in the body field `reauthPassword`; `403 fresh_auth_required`, `403 fresh_mfa_required` under `authn.freshAuth.requireMfa`, a wrong
 password the login failure `401`, a token or key caller `403 session_required`, an impersonating session `403 impersonating`), then authn's
-`CredentialAdminGuard` with the action `sessions` (users': `users:credentials`, the target covered, no protected role;
-`403 forbidden`, `protected_role`, `escalation`; without a registered guard every call is refused). users' guard
-refuses the caller's own account (`403 forbidden`), so the account guard's self-lockout rule is reached only behind an
-application guard that admits it. Activate, unban and restore give access back and ask neither.
+`CredentialAdminRule` with the action `sessions` (users': `users:credentials`, the target covered, no protected role;
+`403 forbidden`, `protected_role`, `escalation`; without a registered rule every call is refused). users' rule
+refuses the caller's own account (`403 forbidden`), so the account guard's self-lockout rule is reached only when an
+application replaces users' rule with one that admits it. Activate, unban and restore give access back and ask neither.
 
 A `PATCH /users/:uuid` that changes an `Email` or `Login` also needs fresh authentication, the caller's own account
 included: the public password reset goes to that address, so the change could hand the account over, and a stolen
@@ -42,12 +42,12 @@ session that is no longer fresh must not move its own address and then reset the
 login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the body field `reauthPassword` (`403
 fresh_auth_required` or `fresh_mfa_required`, a wrong password the login failure `401`); a token or key caller gets `403 session_required` and
 an impersonating session `403 impersonating`. A caller enrolled in an MFA step changes their own `Email` only with a
-second factor verified within the same age (`403 fresh_mfa_required`), also with `authn.freshAuth.requireMfa` off. A change of another account also needs authn's `CredentialAdminGuard`
+second factor verified within the same age (`403 fresh_mfa_required`), also with `authn.freshAuth.requireMfa` off. A change of another account also needs authn's `CredentialAdminRule`
 (action `password-reset`), as `@spinajs/authn-http`'s admin password reset does. Both are asked after the input checks
 (a reserved login, an empty role list: `400`) and before the account guard, the role dry run, the uniqueness check and
-any write. The guard answers as on the session routes below (`403 forbidden`, `protected_role`, `escalation`), and
-without a registered guard such a change is refused. A role-only change and an `Email` or `Login` sent unchanged need
-only `users:update`. users' guard checks `users:credentials`, which `@spinajs/users` registers and its `admin.users`
+any write. The rule answers as on the session routes below (`403 forbidden`, `protected_role`, `escalation`), and
+without a registered rule such a change is refused. A role-only change and an `Email` or `Login` sent unchanged need
+only `users:update`. users' rule checks `users:credentials`, which `@spinajs/users` registers and its `admin.users`
 role grants through `users:*`.
 
 ## Routes
@@ -98,11 +98,11 @@ addressed row), they need what `@spinajs/authn-http`'s credential admin routes n
 
 - a caller signed in with a session: a token, key or signature caller gets `403 session_required`, an impersonating
   session `403 impersonating`;
-- authn's `CredentialAdminGuard` (action `sessions`) answering `ok: true`. users' `AuthzCredentialAdminGuard` wants
+- authn's `CredentialAdminRule` (action `sessions`) answering `ok: true`. users' `AuthzCredentialAdminRule` wants
   `authz.credentials.permission` (default `users:credentials`) at GLOBAL, a target whose rights the caller's strictly
   contain and no protected role on the target; it refuses the caller's own account, whose sessions the owner routes
   (`GET /user/sessions`, `DELETE /user/sessions/:handle`) manage. A refusal answers `403` with `forbidden`,
-  `protected_role` or `escalation`; without a registered guard every call is refused (`403 forbidden`);
+  `protected_role` or `escalation`; without a registered rule every call is refused (`403 forbidden`);
 - for the revoke, fresh authentication: a login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the
   body field `reauthPassword` (`403 fresh_auth_required` or `fresh_mfa_required`, a wrong password the login
   failure `401`).
