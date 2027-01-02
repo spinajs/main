@@ -76,9 +76,10 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **A route**: `OPERATIONS` and `BODIES` in `openapi.test.ts`, the snapshot (`UPDATE_SNAPSHOTS=1`), `src/v3/schemas.ts`,
   docs `07-route-groups`; its limit in `rate-limit-config.ts` and docs `25-rate-limits` or
   `26-session-route-rate-limits`. **A hook action**: docs `23-action-hooks`.
-- **Session cookie rules**: `restoreSession` (http) and `SessionSocketPrincipalSource.sessionId` (sockets) must agree.
+- **Session cookie rules** live in `SessionCookies` only; http and sockets read through it. `session-cookies.test.ts` runs
+  each cookie form through a request and a handshake.
 - **Policies exported by `./socket`** must not read `AuthnSession`: a socket call has none.
-- **`AuthnSession`, `publicOriginOf`, `stampClient`, `AuthnLogoutExtension`**: authn-oidc.
+- **`AuthnSession`, `publicOriginOf`, `AuthnLogoutExtension`**: authn-oidc.
   **`FreshCredentials`, `FreshAuthentication`, `OnReauthFailed`**: users-http.
 
 ## Old patterns

@@ -3,7 +3,7 @@ import '@spinajs/authn-session/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config } from '@spinajs/configuration';
 import { importIfInstalled } from '@spinajs/util';
 import type { AuthnConfigFinding } from '@spinajs/authn/boot';
 
@@ -58,9 +58,8 @@ export class AuthnCheckConfig extends CliCommand {
     const { safeMessage } = await import('@spinajs/authn/boot');
     if (!this.Container.getRegisteredNames(SessionProvider).includes(this.SessionService)) return undefined;
     try {
-      // As the boot asks: the issuer builds its store with the options of `authn.session`.
-      const issuer = await this.Container.resolve(SessionIssuer);
-      await issuer.checkConfiguration?.(await this.Container.resolve(Configuration));
+      // As the boot does: the issuer builds its store with the options of `authn.session`, and the store refuses in its resolve().
+      await this.Container.resolve(SessionIssuer);
       return undefined;
     } catch (e) {
       return { topic: 'session', level: 'error', message: safeMessage(e, 'checking the session store') };

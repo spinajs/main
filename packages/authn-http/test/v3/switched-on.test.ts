@@ -51,7 +51,7 @@ const BODY = `
   const loaded = snap(di, http, contracts, pkg);
   const n10 = {
     body: pkg.AUTHN_FAILURE_BODY,
-    functions: ['authnFailureResponse', 'authnSessionCookie', 'authnClearedSessionCookie'].filter((n) => typeof pkg[n] === 'function'),
+    functions: ['authnFailureResponse', 'SessionCookies'].filter((n) => typeof pkg[n] === 'function'),
   };
   const orders = { AuthnMiddleware: new pkg.AuthnMiddleware().Order };
   await pkg.registerAuthnHttpV3();
@@ -160,7 +160,7 @@ describe('the 3.0 authn layer is switched on when the package loads (N8c)', func
         expect(r.loaded.Controllers).to.not.include.members(V3_CONTROLLERS);
         expect(r.afterExplicitCall.Controllers).to.not.include.members(V3_CONTROLLERS);
         expect(r.n10.body, 'N10: the one 401 body, from the barrel').to.deep.eq({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' }, message: 'login or password incorrect' });
-        expect(r.n10.functions, 'N10: the cookie helpers, from the barrel').to.deep.eq(['authnFailureResponse', 'authnSessionCookie', 'authnClearedSessionCookie']);
+        expect(r.n10.functions, 'N10: the cookie helpers, from the barrel').to.deep.eq(['authnFailureResponse', 'SessionCookies']);
       });
     });
   }

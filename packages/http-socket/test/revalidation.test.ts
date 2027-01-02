@@ -11,7 +11,7 @@ import { SYSTEM_EVENTS } from '@spinajs/http-socket-common';
 import { BaseSocketController } from '../src/controller.js';
 import { Command, SocketController } from '../src/decorators.js';
 import { SocketHub } from '../src/hub.js';
-import { ISocketCallStorage, ISocketHandshake, SocketPrincipalSource, SocketRevalidationResult } from '../src/interfaces.js';
+import { ISocketCallStorage, ISocketHandshake, ISocketRevalidation, SocketPrincipalSource, SocketRevalidationResult } from '../src/interfaces.js';
 import { MAX_CONCURRENT_REVALIDATIONS, SocketPrincipalGuard } from '../src/principal-guard.js';
 import { ALICE_PRINCIPAL, ITestServer, TestPrincipalSource, command, delay, errorOf, nextEvent, open, resultOf, startServer, waitFor } from './harness.js';
 import { logText, loggedError } from './log-text.js';
@@ -607,5 +607,29 @@ describe('SocketPrincipalSource.revalidate default', () => {
 
   it('answers unavailable when the source fails for another reason', async () => {
     expect(await source.revalidate(handshakeWith('crash'), ALICE_PRINCIPAL)).to.equal('unavailable');
+  });
+});
+
+describe('the default revalidate()', () => {
+  class CheckedSource extends SocketPrincipalSource {
+    public readonly name = 'checked';
+    public readonly order = 99;
+    public readonly checks: unknown[] = [];
+
+    public async authenticate(_handshake: ISocketHandshake, check?: ISocketRevalidation): Promise<Principal | null> {
+      this.checks.push(check);
+      return ALICE_PRINCIPAL;
+    }
+  }
+
+  it('hands its check to authenticate, and counts a call without one as an idle sweep', async () => {
+    const source = new CheckedSource();
+    const handshake = {} as ISocketHandshake;
+    await source.revalidate(handshake, ALICE_PRINCIPAL, { trigger: 'command', active: true });
+    await source.revalidate(handshake, ALICE_PRINCIPAL);
+    expect(source.checks).to.deep.equal([
+      { trigger: 'command', active: true },
+      { trigger: 'sweep', active: false },
+    ]);
   });
 });

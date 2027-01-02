@@ -13,8 +13,7 @@ import { isAuthnFailed } from '../policies/v3/errors.js';
 import { REAUTH_PASSWORD_FIELD, checkMaxAge, takePassword } from '../policies/v3/fresh-auth.js';
 import { authenticatedPrincipal } from '../policies/v3/principal.js';
 import { activeSession, currentSession, pendingSession } from '../policies/v3/session-state.js';
-import { clientOf } from '../v3/client.js';
-import { contextOf } from '../v3/context.js';
+import { clientOf, contextOf } from '../v3/client.js';
 import { FreshAuthentication } from '../v3/fresh-authentication.js';
 import { authnFailureResponse } from '../v3/responses.js';
 

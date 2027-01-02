@@ -63,9 +63,6 @@
       "path": "../authn-local/tsconfig.json"
     },
     {
-      "path": "../authn-session/tsconfig.json"
-    },
-    {
       "path": "../validation/tsconfig.json"
     },
     {

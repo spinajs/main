@@ -5,7 +5,7 @@ import '@spinajs/authn/register-schema';
 import '@spinajs/authn-http/register-schema';
 import { AuthenticationStrategy, IdentityLinkStore, IdentityStore, NonceStore } from '@spinajs/authn/contracts';
 import { Log, Logger } from '@spinajs/log';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { publicOriginOf } from '@spinajs/authn-http';
 import { InvalidArgument } from '@spinajs/exceptions';
 
@@ -57,7 +57,7 @@ export class OidcProviders extends AsyncService {
 
   public async resolve(): Promise<void> {
     // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
-    this.env = appEnvOf(this.Configuration);
+    this.env = authnAppEnv(this.Configuration);
     this.linking = { jit: this.GlobalLinking.jit, byVerifiedEmail: this.GlobalLinking.byVerifiedEmail };
     this.options = buildOidcOptions(this.Oidc, this.env, {
       linking: this.linking,

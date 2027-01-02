@@ -8,7 +8,8 @@ import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { notFound } from '../../policies/v3/errors.js';
-import { OnHookRefusal, authnClearedSessionCookie } from '../responses.js';
+import { OnHookRefusal } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { SessionEnder } from '../session-ender.js';
 
 const SESSION_HANDLE_PARAM = fieldSchema('authn.param.sessionHandle', sessionHandleField);
@@ -26,6 +27,9 @@ const sessionNotFound = () => notFound('session_not_found', 'No such session');
 @Middleware(NoStore)
 @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
 export class AuthnSessionsController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
@@ -69,7 +73,7 @@ export class AuthnSessionsController extends BaseController {
   public async revoke(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Param(SESSION_HANDLE_PARAM) handle: string) {
     if (!(await this.Ender.revokeOwn(session.identity, handle, ctx))) throw sessionNotFound();
     const current = handle === session.facts.sessionHandle;
-    return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [] });
+    return new Ok(null, { Coockies: current ? [this.Cookies.clear()] : [] });
   }
 
   /**

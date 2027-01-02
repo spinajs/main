@@ -7,7 +7,7 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { ServerMiddleware } from '@spinajs/http';
+import { HTTP_PUBLIC_COOKIE_SECRET, ServerMiddleware } from '@spinajs/http';
 import {
   AuthenticationStrategy,
   AuthnEventListener,
@@ -26,14 +26,14 @@ import {
   TokenService,
 } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
-import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { MemorySessionStore, SessionExpirationProvider, SessionProvider } from '@spinajs/authn-session';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { MfaSatisfied, PendingMfaEnrolment } from '../../../src/policies/v3/mfa.js';
+import { SessionCookies } from '../../../src/session-cookie.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
 import { appOrigin, appPort, bind, bootApp, releaseHttpServer, startServer, stopApp, switchHooksOn, useFakes } from '../app.js';
 import type { AppFakes } from '../app.js';
@@ -255,7 +255,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnRoleSwitchService, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, FreshAuthentication, LoginAnswers, SelfRegistration, SessionEnder]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnRoleSwitchService, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, FreshAuthentication, LoginAnswers, SelfRegistration, SessionEnder, SessionCookies]) DI.uncache(type as Class<unknown>);
   // The parts of AuthnService are not exported, so they go by name.
   for (const part of ['AuthnExternalIdentities', 'AuthnSecondFactor', 'AuthnSessionStart']) DI.uncache(part);
 }
@@ -414,11 +414,6 @@ function send(req: HttpRequest): Promise<HttpResponse> {
   });
 }
 
-function sessionCookie(): string {
-  const c = config();
-  return sessionCookieName(c.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {}, appEnvOf(c));
-}
-
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
@@ -465,7 +460,7 @@ function bootPort(): BootPort {
       const s = spec.secrets ?? {};
       const values = deepMerge(
         {
-          http: { cookie: { secret: s.cookie === 'public' ? PUBLIC_DEFAULT_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
+          http: { cookie: { secret: s.cookie === 'public' ? HTTP_PUBLIC_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
           authn: { strategies: [], local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } }, mfa: { steps: [], encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } } },
         },
         { ...(given.http ? { http: given.http } : {}), ...(given.authn ? { authn: given.authn } : {}) } as Record<string, unknown>,
@@ -551,7 +546,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     const tokens = await DI.resolve(TokenService);
     const base = fakeSeedPort(fakes.identities, fakes.passwords);
     const impersonation = () => DI.resolve(AuthnImpersonationService);
-    const http: HttpPort = { send, get origin() { return appOrigin(); }, sessionCookie: sessionCookie(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
+    const http: HttpPort = { send, get origin() { return appOrigin(); }, sessionCookie: DI.get(SessionCookies)!.name, socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
 
     const h: Harness = {
       service,

@@ -106,7 +106,7 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
  * A throttle class resolves through DI (`MemoryAuthnThrottle` is one root singleton); a throttle registered as a factory
  * is called again for each service that injects it, so the factory must return a shared instance or the counts split.
  *
- * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the throttle and the session issuer.
+ * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the throttle.
  */
 @PerChildInstance()
 @Injectable(AuthnService)
@@ -174,7 +174,6 @@ export class DefaultAuthnService extends AuthnService {
     for (const f of clientAddressFindings(this.Configuration)) this.warnOnce(f.message);
     await checkAuthnSecrets(this.Configuration, () => this.Policy.steps(), (m) => this.warnOnce(m));
     await this.Throttle.checkConfiguration?.(this.Configuration);
-    await this.Sessions.checkConfiguration?.(this.Configuration);
     if (canPeek(this.Throttle)) this.peeker = this.Throttle;
     else if (this.Registry.strategies().some((s) => !s.interactive)) this.warnOnce(NO_PEEK_WARNING);
     await super.resolve();
@@ -417,11 +416,11 @@ export class DefaultAuthnService extends AuthnService {
     await this.Throttle.succeed(keys, 'login');
     const issued: AuthnFacts = { ...facts, authenticatedAt: ctx.now };
     if (steps.length > 0) {
-      const pending = await sessions.issue(id, issued, { pending: { steps } });
+      const pending = await sessions.issue(id, issued, { pending: { steps }, client: ctx });
       await this.Start.announce(ctx, pending, { type: 'mfa.challenge', outcome: 'success', strategy: s.name, identity: id, session: await this.handleOf(pending) });
       return { status: 'mfa_required', pending, steps };
     }
-    const session = await sessions.issue(id, issued);
+    const session = await sessions.issue(id, issued, { client: ctx });
     const handle = await this.handleOf(session);
     const success: Success = { status: 'success', identity: id, facts: { ...facts, ...(handle !== undefined ? { sessionHandle: handle } : {}) }, session, ...extra };
     const ended = await this.Start.runHooks('login', success, ctx, { identity: id, strategy: s.name, session: handle });

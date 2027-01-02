@@ -3,7 +3,7 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { configuredRateLimit, Response } from '@spinajs/http';
 import type { RateLimit, ResponseFunction } from '@spinajs/http';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 
 import { isNavigation, oidcFailure } from './login.js';
 import type { OidcAnswer } from './login.js';
@@ -34,7 +34,7 @@ export class OidcThrottledResponse extends Response {
   ): OidcAnswer {
     const validated = providers?.options?.redirects.failure;
     const failurePath = validated ?? config?.get<string>('authn.oidc.redirects.failure') ?? '/';
-    const env = validated !== undefined ? providers!.env : config ? appEnvOf(config) : undefined;
+    const env = validated !== undefined ? providers!.env : config ? authnAppEnv(config) : undefined;
     return oidcFailure(isNavigation(req.get('sec-fetch-mode'), req.get('accept')), failurePath, env, this.retryAfterSeconds);
   }
 

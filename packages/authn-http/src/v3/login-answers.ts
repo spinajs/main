@@ -1,18 +1,17 @@
-import { Configuration, resolveNamedService } from '@spinajs/configuration';
+import { resolveNamedService } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
 import { mfaEnrolmentRefusal } from '@spinajs/authn';
-import { AuthnResponseExtension, AuthnService, MfaPolicy, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnResponseExtension, AuthnService, MfaPolicy, PrincipalFactory, SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
-import { unauthenticated } from '../policies/v3/errors.js';
-import { stampClient } from './client.js';
+import { SessionCookies } from '../session-cookie.js';
 import type { AuthnClientContext } from './client.js';
-import { contextOf } from './context.js';
-import { authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
+import { contextOf } from './client.js';
+import { authnFailureResponse } from './responses.js';
 import { SessionEnder } from './session-ender.js';
 
 export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami';
@@ -44,8 +43,8 @@ export class LoginAnswers {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Autoinject(Configuration)
-  protected Configuration!: Configuration;
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
@@ -73,24 +72,22 @@ export class LoginAnswers {
     const ctx = contextOf(client, 'login');
     const held = client.session;
     if (held) await this.Ender.replace(held, ctx);
-    const cleared: ICookie[] = held ? [authnClearedSessionCookie(this.Configuration)] : [];
+    const cleared: ICookie[] = held ? [this.Cookies.clear()] : [];
     if (credentials === null) return authnFailureResponse(undefined, cleared);
 
     const authn = await this.Authn;
     const result = await authn.authenticate(credentials, ctx);
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined, cleared);
     if (result.status === 'mfa_required') {
-      await stampClient(this.Sessions, result.pending, client);
       const pending = await this.Sessions.restore(result.pending.id);
       if (!pending) return authnFailureResponse(undefined, cleared);
       const body = await this.pendingAnswer(pending.identity, secondSteps(pending, result.steps));
-      return new Ok(body, { Coockies: [authnSessionCookie(this.Configuration, result.pending)] });
+      return new Ok(body, { Coockies: [this.Cookies.set(result.pending)] });
     }
     // A strategy that takes these credentials but issues no session cannot log anyone in here.
     if (!result.session) return authnFailureResponse(undefined, cleared);
-    await stampClient(this.Sessions, result.session, client);
     const principal = await this.startedPrincipal(result.session, await authn.principalOf(result));
-    return new Ok(await this.answerFor('login', principal), { Coockies: [authnSessionCookie(this.Configuration, result.session)] });
+    return new Ok(await this.answerFor('login', principal), { Coockies: [this.Cookies.set(result.session)] });
   }
 
   /**
@@ -99,7 +96,7 @@ export class LoginAnswers {
    */
   public async startedPrincipal(handle: SessionHandle, principal: Principal): Promise<Principal> {
     const session = await this.Sessions.restore(handle.id);
-    if (!session) throw unauthenticated('the session has ended');
+    if (!session) throw new SessionEnded();
     const ceiling = session.roleCeiling;
     return ceiling ? (await this.Principals).principalOf(session.identity, session.facts, { ceiling }) : principal;
   }

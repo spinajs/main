@@ -31,9 +31,6 @@
     },
     {
       "path": "../log/tsconfig.build.json"
-    },
-    {
-      "path": "../util/tsconfig.build.json"
     }
   ]
 }

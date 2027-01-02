@@ -1,9 +1,11 @@
 import { DateTime } from 'luxon';
+import { parsePrincipalKey } from '@spinajs/authn/contracts';
+import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { asString, isDefined } from '@spinajs/util';
 import type { ISession } from './contracts.js';
-import { refFromKey } from './match.js';
+import { PASSED, isReadable } from './instant.js';
 import { decodeSessionData } from './session-codec.js';
 import { UserSession } from './session.js';
 
@@ -37,12 +39,15 @@ export interface StoredSession {
   Tenant?: unknown;
 }
 
-const PASSED = DateTime.fromMillis(0, { zone: 'utc' });
-
 /** A number is no instant: luxon reads 2099 as a year. */
 function instantOf(value: unknown): DateTime | undefined {
   const at = typeof value === 'string' ? DateTime.fromISO(value) : value;
-  return DateTime.isDateTime(at) && at.isValid ? at : undefined;
+  return isReadable(at) ? at : undefined;
+}
+
+/** A key that principalKey never writes counts as unreadable: no revocation could match it. */
+function refOf(key: unknown): IdentityRef | undefined {
+  return typeof key === 'string' ? parsePrincipalKey(key) : undefined;
 }
 
 function dataOf(value: unknown): Map<string, unknown> | undefined {
@@ -65,7 +70,7 @@ export class StoredSessionReader {
    * `Expiration` has passed: it signs nobody in, and a revocation still finds it by its owner.
    */
   public read(row: StoredSession): ISession | null {
-    const subject = refFromKey(row.Subject);
+    const subject = refOf(row.Subject);
     if (!subject) {
       return null;
     }
@@ -81,7 +86,7 @@ export class StoredSessionReader {
     const session = new UserSession({
       SessionId: row.SessionId,
       Subject: subject,
-      Impersonator: field('Impersonator', refFromKey(row.Impersonator), !isDefined(row.Impersonator)),
+      Impersonator: field('Impersonator', refOf(row.Impersonator), !isDefined(row.Impersonator)),
       State: field('State', row.State === 'active' || row.State === 'pending' ? row.State : undefined) ?? 'pending',
       Creation: field('Creation', instantOf(row.Creation)) ?? PASSED,
       Expiration: field('Expiration', instantOf(row.Expiration), row.Expiration === undefined),

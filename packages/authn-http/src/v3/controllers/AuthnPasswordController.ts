@@ -14,7 +14,8 @@ import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
 import { hookRefused } from '../../policies/v3/errors.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { authnFailureResponse } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 
 /**
  * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off
@@ -34,6 +35,9 @@ import { authnFailureResponse, authnSessionCookie } from '../responses.js';
 @Middleware(NoStore)
 @MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   // Not lazy: built at boot, so a wrong password setting stops the start.
   @Autoinject(PasswordService)
   protected Passwords!: PasswordService;
@@ -133,7 +137,7 @@ export class AuthnPasswordController extends BaseController {
     const result = await this.Passwords.change(session.identity, body.oldPassword, body.password, session.handle, ctx);
     switch (result.status) {
       case 'changed':
-        return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)] });
+        return new Ok(null, { Coockies: [this.Cookies.set(result.session)] });
       case 'rejected':
         throw passwordRejected(result.violations);
       case 'refused':

@@ -18,15 +18,15 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite or P
 
 ## Invariants
 
-- **`NULL` in `Expiration` means "never expires".** Write the column through `persistable()`, which writes `NULL`
-  only for `undefined` and turns any other value that is not a valid `DateTime` into the epoch.
+- **`NULL` in `Expiration` means "never expires".** Write the column only after `applyInitialExpiration()` or
+  `applyRenewedExpiration()`, which leave `undefined` or a valid `DateTime`.
 - **A select whose rows go to `toSession()` starts with `this.rows()`.** It reads from the primary, because a replica
   that is behind still has an ended session. It also sets a flag: the converter reads an unreadable `Expiration` as
   `null`, like `NULL`, and without the flag such a session never expires.
 - **`toSession()` only maps columns; `StoredSessionReader` of `authn-session` decides what is damaged.** Hand it every
   column as it was read: a revocation cannot match an unreadable `ImpersonatorId`, `ExternalKey` or `Tenant`, so the
   session has to count as expired.
-- **The `UPDATE` of `touch()` repeats the checks on `State`, expiry and impersonator**, because the read takes no lock.
+- **The `UPDATE` of `touch()` repeats the checks on `State` and expiry**, because the read takes no lock.
   It renews the stored row, not the caller's view, and never writes the `Expiration` of a pending row. The
   read has the same condition: a row only the `UPDATE` refuses is read ten times and ends in an error.
 - **That `UPDATE` compares `Data` with the text the same server returned**, through `castText()` and

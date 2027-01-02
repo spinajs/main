@@ -76,12 +76,14 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 | `idleMinutes` | `number` | `30` | An active session expires after this long without a `restore` |
 | `absoluteMinutes` | `number` | `480` | No session lives longer than this, active or not |
 | `pendingTtlSeconds` | `number` | `300` | Lifetime of a pending (pre-MFA) session; `restore` does not extend it |
-| `container` | `IContainer` | `DI.RootContainer` | Container that `restore` passes to `resolveSession` |
+| `container` | `IContainer` | `DI.RootContainer` | Container in which `restore` resolves the class registered as `Session` |
 
 - Ids are 16 random bytes in base64url; the store keys rows by their SHA-256. `facts.sessionHandle` and `list()` give a handle derived from that key, never the id or the key.
 - `restore()` looks a row up by the SHA-256 of the id only; an id equal to a stored key restores nothing.
+- It does not check the class registered as `Session`. `DefaultSessionIssuer` refuses a shared instance and a class that is no `Session`, so test your own class with that issuer.
 - `elevate()` refuses an active session; `set()` refuses the reserved keys `Subject`, `Impersonator`, `State` and `authn:facts`.
 - `revoke()` answers `true` only for the call that removed the row.
+- `revokeTenant()` rejects with `NotSupported`: the fake binds no session to a tenant. Use `DefaultSessionIssuer` with `MemorySessionStore` in a test of a tenant deletion.
 
 ### `FakeMfaStep` and `EnrolledMfaPolicy`
 

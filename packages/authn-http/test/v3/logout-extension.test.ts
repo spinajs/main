@@ -14,6 +14,7 @@ import { kitHooks } from '@spinajs/authn-testing';
 import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
 import { SessionEnder } from '../../src/v3/session-ender.js';
+import { sessionCookies } from '../support/session-cookies.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 
@@ -78,7 +79,7 @@ function world(): World {
   const controller = new AuthnLoginController();
   const ender = Object.assign(bindContainer(new SessionEnder(), container), { Sessions: sessions, Hooks: hooks });
   Object.defineProperty(ender, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
-  Object.assign(bindContainer(controller, container), { Ender: ender, _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
+  Object.assign(bindContainer(controller, container), { Ender: ender, Cookies: sessionCookies() });
   Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
 
   const extension = (answer: () => Promise<{ redirect?: string } | void>): Recording => {

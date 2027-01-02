@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/src/v3/responses.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/authn-http/test/authn-api-contract.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -133,11 +128,6 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3/di-name-clash.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
@@ -485,32 +475,12 @@
       "count": 1
     }
   },
-  "packages/authn-session/src/issuer.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "packages/authn-session/src/session-codec.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 2
-    }
-  },
   "packages/authn-session/test/contracts.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 2
-    }
-  },
-  "packages/authn-session/test/issuer-hardening.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
-  "packages/authn-session/test/session-cookie.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "packages/authn-session/test/support.ts": {
+  "packages/authn-session/test/issuer-hardening.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -661,11 +631,6 @@
       "count": 2
     }
   },
-  "packages/authn/src/contracts/session-state.ts": {
-    "promise/catch-or-return": {
-      "count": 1
-    }
-  },
   "packages/authn/src/service/boot/check-config.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -771,11 +736,6 @@
   "packages/authn/test/contracts/password.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
-    }
-  },
-  "packages/authn/test/contracts/session-state.test.ts": {
-    "promise/param-names": {
-      "count": 2
     }
   },
   "packages/authn/test/contracts/session.test.ts": {

@@ -1,32 +1,17 @@
 import { expect } from 'chai';
-import { createHash } from 'node:crypto';
-import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import type { IConfigLike } from '@spinajs/configuration';
-import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
+import type { SessionHandle } from '@spinajs/authn/contracts';
+import { configurationOf, disposeTestApps } from '@spinajs/testing';
 import { DateTime } from 'luxon';
-import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
-import type { ISession, SessionProvider } from '../src/index.js';
-import { merge, SessionTestConfiguration, uncacheOwned, withSessionConfig } from './support.js';
-
-const alice: IdentityRef = { type: 'user', id: 'alice' };
-const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-
-class ChildConfiguration extends SessionTestConfiguration {
-  protected onLoad(): IConfigLike {
-    const config = super.onLoad();
-    merge(config, { authn: { session: { pendingTtlSeconds: 60 } } });
-    return config;
-  }
-}
+import { DefaultSessionIssuer, storageKeyOf } from '../src/index.js';
+import type { MemorySessionStore } from '../src/index.js';
+import { alice, bootIssuer, bootSession, facts, rowOf } from './support.js';
 
 /** Seconds between issue and expiry of the pending session `h`, read from the issuer's own store. */
 function pendingTtlOf(issuer: SessionIssuer, h: SessionHandle): number {
-  const store = (issuer as unknown as { Store: SessionProvider }).Store;
-  const row = (store as unknown as { Sessions: Map<string, ISession> }).Sessions.get(createHash('sha256').update(h.id).digest('hex'))!;
+  const row = rowOf((issuer as unknown as { Store: MemorySessionStore }).Store, h)!;
   return Math.round(row.Expiration!.diff(row.Creation).as('seconds'));
 }
 
@@ -36,15 +21,15 @@ describe('DefaultSessionIssuer lifetime', () => {
   afterEach(async () => {
     await child?.dispose();
     child = null;
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer]);
+    await disposeTestApps();
   });
 
   it('a child container gets its own issuer, which reads the child configuration', async () => {
-    await withSessionConfig({ authn: { session: { pendingTtlSeconds: 300 } } }, [DefaultSessionIssuer, SessionIssuer]);
-    const rootIssuer = await DI.resolve(SessionIssuer);
+    const app = await bootSession({ pendingTtlSeconds: 300 });
+    const rootIssuer = await app.resolve(SessionIssuer);
 
-    child = DI.RootContainer.child();
-    child.register(ChildConfiguration).as(Configuration);
+    child = app.container.child();
+    child.register(configurationOf({ authn: { session: { pendingTtlSeconds: 60 } } })).as(Configuration);
     await child.resolve(Configuration);
     const childIssuer = await child.resolve(SessionIssuer);
 
@@ -56,13 +41,10 @@ describe('DefaultSessionIssuer lifetime', () => {
 
   describe('an unreadable Creation ends the session instead of making it immortal', () => {
     async function issuedWithUnreadableCreation(pending: boolean, expiration?: Record<string, unknown>) {
-      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', ...(expiration ? { expiration } : {}) } } }, [DefaultSessionIssuer, SessionIssuer]);
-      const issuer = await DI.resolve(DefaultSessionIssuer);
-      const store = await DI.resolve(MemorySessionStore);
+      const { issuer, store } = await bootIssuer(expiration && { expiration });
       const h = await issuer.issue(alice, facts(), pending ? { pending: { steps: ['totp'] } } : undefined);
-      const key = createHash('sha256').update(h.id).digest('hex');
-      (store as unknown as { Sessions: Map<string, ISession> }).Sessions.get(key)!.Creation = DateTime.invalid('test');
-      return { issuer, store, h, key };
+      rowOf(store, h)!.Creation = DateTime.invalid('test');
+      return { issuer, store, h, key: storageKeyOf(h.id) };
     }
 
     it('the capped default: restore refuses it and the row is gone', async () => {
@@ -75,7 +57,7 @@ describe('DefaultSessionIssuer lifetime', () => {
       const { issuer, store, h, key } = await issuedWithUnreadableCreation(true);
       let failed: unknown;
       await issuer.elevate(h, { assurance: 'aal2' }).catch((e: unknown) => (failed = e));
-      expect(failed).to.be.instanceOf(InvalidOperation);
+      expect(failed).to.be.instanceOf(SessionEnded);
       expect(await store.restore(key)).to.equal(null);
       expect(await store.listBySubject(alice)).to.deep.equal([]);
     });

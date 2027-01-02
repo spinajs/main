@@ -20,10 +20,8 @@ import type { fs } from '@spinajs/fs';
 import { BaseController, ControllerSource, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 // Loading it registers the 3.0 authn layer (AuthnMiddleware, resolvers, route args) on the root container, as in an app.
-import '@spinajs/authn-http';
+import { SessionCookies } from '@spinajs/authn-http';
 import { PrincipalMiddleware } from '@spinajs/authz-http';
 import { User } from '@spinajs/users';
 
@@ -198,7 +196,7 @@ export class HttpClient {
     call = call.set('Accept', 'application/json');
     // The CSRF guard refuses an unsafe request from another origin; a client of the app sends its own.
     if (method !== 'GET') call = call.set('Origin', origin);
-    if (this.session) call = call.set('Cookie', `${cookieName()}=${encodeURIComponent(cs.sign(this.session.id, COOKIE_SECRET))}`);
+    if (this.session) call = call.set('Cookie', `${DI.get(SessionCookies)!.name}=${encodeURIComponent(cs.sign(this.session.id, COOKIE_SECRET))}`);
     for (const [k, v] of Object.entries(headers)) call = call.set(k, v);
     const res = body === undefined ? await call : await call.send(body as object);
     return { status: res.status, body: res.body, text: res.text, headers: res.headers as Record<string, string> };
@@ -224,11 +222,6 @@ export interface SeedUser {
 }
 
 let seq = 0;
-
-function cookieName(): string {
-  const config = DI.get(Configuration)!;
-  return sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {}, appEnvOf(config));
-}
 
 function release(): void {
   for (const key of WORLD_KEYS) DI.RootContainer.uncache(key);

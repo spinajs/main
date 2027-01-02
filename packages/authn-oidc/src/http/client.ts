@@ -1,6 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { readCappedText } from '@spinajs/util';
 
@@ -36,13 +36,13 @@ export class FetchOidcHttpClient extends OidcHttpClient {
   @Autoinject(Configuration, { optional: true })
   protected Configuration: Configuration | undefined;
 
-  /** @param relaxed - allow http; default: from the app env as authn-session reads it (none set: production) */
+  /** @param relaxed - allow http; default: from the app env as authn reads it (none set: production) */
   constructor(protected readonly relaxed?: boolean) {
     super();
   }
 
   protected allowsHttp(): boolean {
-    return this.relaxed ?? (this.Configuration ? isDevOrTestEnv(appEnvOf(this.Configuration)) : false);
+    return this.relaxed ?? (this.Configuration ? isDevOrTestEnv(authnAppEnv(this.Configuration)) : false);
   }
 
   public async getJson(url: string, headers: OidcHttpHeaders = {}): Promise<OidcHttpResponse> {

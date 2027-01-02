@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { SessionIssuer } from '../../src/contracts/session.js';
-import type { SessionFactsChange, SessionHandle } from '../../src/contracts/session.js';
+import type { SessionFactsChange, SessionHandle, SessionIssueOptions } from '../../src/contracts/session.js';
 import { Session } from '../../src/contracts/session-state.js';
-import type { IdentityRef } from '../../src/contracts/credentials.js';
+import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
 import type { AuthnFacts } from '../../src/contracts/principal.js';
 import * as index from '../../src/contracts/index.js';
 
@@ -47,6 +47,9 @@ class MemoryIssuer extends SessionIssuer {
   async restore(rawId: string): Promise<Session | null> {
     const r = this.rows.find((x) => x.id === rawId);
     return r ? new Session({ handle: { id: r.id, state: r.state }, identity: r.identity, facts: r.facts, data: r.data }) : null;
+  }
+  async peek(rawId: string): Promise<Session | null> {
+    return this.restore(rawId);
   }
   async rotate(h: SessionHandle): Promise<SessionHandle> {
     const r = this.rows.find((x) => x.id === h.id)!;
@@ -91,6 +94,9 @@ class MemoryIssuer extends SessionIssuer {
     const before = this.rows.length;
     this.rows = this.rows.filter((r) => !(r.facts.external?.provider === provider && r.facts.external.sid === sid));
     return before - this.rows.length;
+  }
+  async revokeTenant(): Promise<never> {
+    throw new Error('not implemented: MemoryIssuer.revokeTenant');
   }
   impersonate(h: SessionHandle, actor: IdentityRef, target: IdentityRef): void {
     const r = this.rows.find((x) => x.id === h.id)!;
@@ -175,13 +181,14 @@ describe('session issuer contract', () => {
   });
 
   describe('source shape (member names, modifiers, parameter names)', () => {
-    it('session.ts holds SessionIssuer with the design members', () => {
+    it('session.ts holds SessionIssuer with its members, and its error', () => {
       const c = classMembers('session.ts');
-      expect(Object.keys(c)).to.deep.eq(['SessionIssuer']);
+      expect(Object.keys(c)).to.deep.eq(['SessionEnded', 'SessionIssuer']);
       expect(c.SessionIssuer.base).to.eq(null);
       expect(shape(c.SessionIssuer.members)).to.deep.eq([
         { name: 'issue', modifiers: ['abstract'], optional: false, params: ['identity', 'facts', 'opts'] },
         { name: 'restore', modifiers: ['abstract'], optional: false, params: ['rawId'] },
+        { name: 'peek', modifiers: ['abstract'], optional: false, params: ['rawId'] },
         { name: 'rotate', modifiers: ['abstract'], optional: false, params: ['h'] },
         { name: 'elevate', modifiers: ['abstract'], optional: false, params: ['h', 'facts'] },
         { name: 'reissue', modifiers: ['abstract'], optional: false, params: ['h', 'change'] },
@@ -191,7 +198,7 @@ describe('session issuer contract', () => {
         { name: 'revokeHandle', modifiers: ['abstract'], optional: false, params: ['subject', 'handle'] },
         { name: 'list', modifiers: ['abstract'], optional: false, params: ['subject', 'opts'] },
         { name: 'revokeByExternal', modifiers: ['abstract'], optional: false, params: ['provider', 'sid'] },
-        { name: 'checkConfiguration', modifiers: [], optional: true, params: ['booting'] },
+        { name: 'revokeTenant', modifiers: ['abstract'], optional: false, params: ['tenant'] },
       ]);
     });
 
@@ -234,7 +241,8 @@ describe('session issuer contract', () => {
     });
 
     it('members have the design types', () => {
-      same<Parameters<SessionIssuer['issue']>, [IdentityRef, AuthnFacts, { pending?: { steps: readonly string[] } }?]>(true);
+      same<SessionIssueOptions, { readonly pending?: { readonly steps: readonly string[] }; readonly client?: Pick<AuthnContext, 'ip' | 'userAgent'> }>(true);
+      same<Parameters<SessionIssuer['issue']>, [IdentityRef, AuthnFacts, SessionIssueOptions?]>(true);
       same<ReturnType<SessionIssuer['issue']>, Promise<SessionHandle>>(true);
       same<Parameters<SessionIssuer['restore']>, [string]>(true);
       same<ReturnType<SessionIssuer['restore']>, Promise<Session | null>>(true);
@@ -255,6 +263,8 @@ describe('session issuer contract', () => {
       same<ReturnType<SessionIssuer['revokeHandle']>, Promise<boolean>>(true);
       same<Parameters<SessionIssuer['list']>, [IdentityRef, { current?: SessionHandle }?]>(true);
       same<ReturnType<SessionIssuer['list']>, Promise<readonly Listed[]>>(true);
+      same<Parameters<SessionIssuer['revokeTenant']>, [string]>(true);
+      same<ReturnType<SessionIssuer['revokeTenant']>, Promise<number>>(true);
     });
 
     it('wrong shapes do not compile', () => {

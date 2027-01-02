@@ -13,7 +13,8 @@ import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers } from '../login-answers.js';
-import { authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { authnFailureResponse } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 /**
@@ -25,6 +26,9 @@ import { AuthnSessionRateLimit } from '../../rate-limits.js';
 @BasePath('auth')
 @Middleware(NoStore)
 export class AuthnReauthController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
@@ -55,6 +59,6 @@ export class AuthnReauthController extends BaseController {
     if (result.status === 'session_ended') throw unauthenticated('the session has ended');
     if (result.status === 'failure') return authnFailureResponse();
     const principal = await authn.principalOf(result);
-    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)] });
+    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [this.Cookies.set(result.session)] });
   }
 }

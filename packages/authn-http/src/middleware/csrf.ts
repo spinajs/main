@@ -2,14 +2,13 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import '../register-schema.js';
-import '@spinajs/authn-session/register-schema';
 import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseOrigin } from '@spinajs/http';
 import type { OriginRefusal, Request, Response } from '@spinajs/http';
-import { appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { Log, Logger } from '@spinajs/log';
 import { truncate } from '@spinajs/util';
 
+import { SessionCookies } from '../session-cookie.js';
 import { CSRF_REFUSED_EVENT } from './csrf-log.js';
 
 const SHOWN_MAX = 120;
@@ -20,14 +19,14 @@ const SHOWN_MAX = 120;
  */
 @Injectable(ServerMiddleware)
 export class CsrfOriginGuard extends CsrfGuard {
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig & { name: string };
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
   // Read only to refuse it: an app that switched its guard off or listed its origins here must not start with other rules.
   @Config('authn.http.csrf')
   protected MovedSettings: unknown;
 
-  // An injected Configuration: appEnvOf reads its Env for the rule "no env named", which @Config cannot express.
+  // An injected Configuration: authnAppEnv reads its Env for the rule "no env named", which @Config cannot express.
   @Autoinject(Configuration)
   protected Configuration!: Configuration;
 
@@ -35,10 +34,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   protected Log!: Log;
 
   protected ambientCookies(): readonly string[] {
-    // authn-session adds the __Host- prefix only when its `hostPrefix` setting resolves on (`auto` is off in
-    // development and test), so either form can be the session cookie.
-    const base = this.SessionCookie.name;
-    return [...super.ambientCookies(), base, `__Host-${base}`];
+    return [...super.ambientCookies(), ...this.Cookies.names];
   }
 
   /**
@@ -72,7 +68,7 @@ export class CsrfOriginGuard extends CsrfGuard {
    * defence, and a cross-site embed needs its origin listed anyway.
    */
   private checkSameSiteNone(): void {
-    if (sessionCookieSameSite(this.SessionCookie) !== 'none' || isDevOrTestEnv(appEnvOf(this.Configuration))) return;
+    if (this.Cookies.sameSite !== 'none' || isDevOrTestEnv(authnAppEnv(this.Configuration))) return;
     if (this.enabled() && this.allowedOrigins().size > 0) return;
     throw new InvalidOption(
       'authn.session.cookie.sameSite is none, so browsers send the session cookie on cross-site requests: keep the CSRF guard on (http.csrf.enabled) and list the cross-site origins that use the session in http.csrf.allowedOrigins, or use SameSite strict or lax',

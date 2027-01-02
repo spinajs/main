@@ -80,7 +80,7 @@ See [Revocation and the session list](../02-revocation-and-session-list.md) for 
 ## Pitfalls
 
 - **No audit from the issuer.** `SessionIssuer` records nothing. The `@spinajs/authn-http` routes audit `session.revoke`; when your own code ends sessions for a security reason, record it yourself.
-- **The browser keeps the cookie.** A revoked session's cookie finds nothing on the next request, but the browser still sends it. To clear it in the response, send `authnClearedSessionCookie(config)` of `@spinajs/authn-http`, as its logout route does.
+- **The browser keeps the cookie.** A revoked session's cookie finds nothing on the next request, but the browser still sends it. To clear it in the response, send `clear()` of the service `SessionCookies` of `@spinajs/authn-http`, as its logout route does.
 - **Forgetting `includeImpersonations`.** Without it, a banned support agent keeps acting through an impersonation they started.
 - **Deleting a user row first.** Sessions reference the user by `{ type, id }`, not by a foreign key. Call `revokeAll` before you delete the user, or the rows stay.
 - **`MemorySessionStore` revokes in one process only.** Behind a load balancer the other instances keep the session. Use a shared store.

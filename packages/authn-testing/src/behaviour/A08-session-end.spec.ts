@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { SessionEnded } from '@spinajs/authn/contracts';
 import type { SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
 import { isCleared } from '../helpers/cookies.js';
 import { ALICE, BOB, CAROL, factsAal1, in4xx, routes, seedUser, send, sessionCookieOf, sessionJar } from './steps.js';
@@ -29,6 +30,21 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       k.clock.tick(29 * MIN);
       assert.ok(await h.sessions.restore(h1.id), 'alive after 29 more minutes: the idle deadline slides');
       k.clock.tick(31 * MIN);
+      assert.strictEqual(await h.sessions.restore(h1.id), null);
+    },
+  }),
+  defineCase({
+    name: 'A08 a peek reads the session without extending it',
+    facet: 'A08/store',
+    needs: ['sessions', 'seed', 'fakeDate'],
+    config: EXPIRATION,
+    async run(h, k) {
+      const a = await seedUser(h, ALICE);
+      const h1 = await h.sessions.issue(a, factsAal1(k));
+      k.clock.tick(29 * MIN);
+      assert.ok(await h.sessions.peek(h1.id), 'alive after 29 minutes');
+      k.clock.tick(2 * MIN);
+      assert.strictEqual(await h.sessions.peek(h1.id), null, 'the peek did not slide the idle deadline');
       assert.strictEqual(await h.sessions.restore(h1.id), null);
     },
   }),
@@ -78,6 +94,22 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       assert.strictEqual(results.filter((r) => r).length, 1);
       assert.strictEqual(await h.sessions.restore(s1.id), null);
       assert.strictEqual(await h.sessions.revoke(s1), false, 'an ended session is not ended again');
+    },
+  }),
+  defineCase({
+    name: 'A08 a call on an ended session throws SessionEnded',
+    facet: 'A08/store',
+    needs: ['sessions', 'seed'],
+    async run(h, k) {
+      const a = await seedUser(h, ALICE);
+      const active = await h.sessions.issue(a, factsAal1(k));
+      const pending = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
+      await h.sessions.revoke(active);
+      await h.sessions.revoke(pending);
+      await assert.rejects(h.sessions.rotate(active), SessionEnded);
+      await assert.rejects(h.sessions.reissue(active, { assurance: 'aal2' }), SessionEnded);
+      await assert.rejects(h.sessions.set(active, 'KitKey', 'v'), SessionEnded);
+      await assert.rejects(h.sessions.elevate(pending, { mfa: ['totp'] }), SessionEnded);
     },
   }),
   defineCase({

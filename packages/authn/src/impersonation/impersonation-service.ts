@@ -180,7 +180,7 @@ export class AuthnImpersonationService extends AsyncService {
 
   /** Issues the session of `identity` with the data entry, and ends `stored`; null when another call ended `stored` first. */
   private async swap(attempt: Attempt, stored: Session, identity: IdentityRef, facts: AuthnFacts, entry?: readonly [name: string, value: unknown]): Promise<SessionHandle | null> {
-    const issued = (attempt.issued = await this.Sessions.issue(identity, facts));
+    const issued = (attempt.issued = await this.Sessions.issue(identity, facts, { client: attempt.ctx }));
     if (entry) await this.Sessions.set(issued, ...entry);
     const now = await this.Sessions.restore(issued.id);
     if (!(await this.Sessions.revoke(stored.handle))) {

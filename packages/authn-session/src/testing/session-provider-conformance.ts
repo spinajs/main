@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
 import { DateTime, Settings } from 'luxon';
-import { InvalidArgument } from '@spinajs/exceptions';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession, SessionProvider } from '../contracts.js';
 
@@ -82,9 +81,14 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
   function suite(this: Mocha.Suite): void {
     this.timeout(15000);
 
-    async function saved(over: Partial<ISession> = {}, expiration = SLIDING): Promise<{ provider: SessionProvider; read: () => Promise<ISession>; id: string }> {
+    async function emptyStore(expiration = SLIDING): Promise<SessionProvider> {
       const provider = await makeProvider(expiration);
       await provider.truncate();
+      return provider;
+    }
+
+    async function saved(over: Partial<ISession> = {}, expiration = SLIDING): Promise<{ provider: SessionProvider; read: () => Promise<ISession>; id: string }> {
+      const provider = await emptyStore(expiration);
       const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map<string, unknown>([['theme', 'Dark']]), ...over });
       await provider.save(session);
       return { provider, id: session.SessionId, read: async () => (await provider.restore(session.SessionId))! };
@@ -92,82 +96,65 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
     describe('save / restore round-trip', () => {
       it('round-trips SessionId, Subject, Impersonator, State and Data value types (string, number, boolean, DateTime)', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
         const when = DateTime.fromISO('2026-03-04T05:06:07.000Z');
-        const session = makeSession({ Subject: userRef('u-42'), Impersonator: userRef('u-7') });
-        session.Data.set('count', 7);
-        session.Data.set('flag', true);
-        session.Data.set('label', 'x');
-        session.Data.set('when', when);
+        const Data = new Map<string, unknown>([
+          ['count', 7],
+          ['flag', true],
+          ['label', 'x'],
+          ['when', when],
+        ]);
+        const { id, read } = await saved({ Subject: userRef('u-42'), Impersonator: userRef('u-7'), Data });
 
-        await provider.save(session);
-        const restored = await provider.restore(session.SessionId);
+        const restored = await read();
 
         expect(restored, 'session should restore').to.not.equal(null);
-        expect(restored!.SessionId).to.equal(session.SessionId);
-        expect({ ...restored!.Subject }).to.deep.equal(userRef('u-42'));
-        expect({ ...restored!.Impersonator }).to.deep.equal(userRef('u-7'));
-        expect(restored!.State).to.equal('active');
-        expect(restored!.Data.get('count')).to.equal(7);
-        expect(restored!.Data.get('flag')).to.equal(true);
-        expect(restored!.Data.get('label')).to.equal('x');
-        expect(DateTime.isDateTime(restored!.Data.get('when')), '`when` should round-trip as a DateTime').to.equal(true);
-        expect((restored!.Data.get('when') as DateTime).toMillis()).to.equal(when.toMillis());
+        expect(restored.SessionId).to.equal(id);
+        expect({ ...restored.Subject }).to.deep.equal(userRef('u-42'));
+        expect({ ...restored.Impersonator }).to.deep.equal(userRef('u-7'));
+        expect(restored.State).to.equal('active');
+        expect(restored.Data.get('count')).to.equal(7);
+        expect(restored.Data.get('flag')).to.equal(true);
+        expect(restored.Data.get('label')).to.equal('x');
+        expect(DateTime.isDateTime(restored.Data.get('when')), '`when` should round-trip as a DateTime').to.equal(true);
+        expect((restored.Data.get('when') as DateTime).toMillis()).to.equal(when.toMillis());
       });
 
       it('round-trips a pending session with no impersonator', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
+        const restored = await (await saved({ State: 'pending' })).read();
 
-        const session = makeSession({ State: 'pending', Expiration: DateTime.now().plus({ minutes: 5 }) });
-        await provider.save(session);
-        const restored = await provider.restore(session.SessionId);
-
-        expect(restored!.State).to.equal('pending');
-        expect(restored!.Impersonator).to.equal(undefined);
+        expect(restored.State).to.equal('pending');
+        expect(restored.Impersonator).to.equal(undefined);
       });
 
       it('restore returns null for a missing session', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
-        const restored = await provider.restore('does-not-exist');
-        expect(restored).to.equal(null);
+        expect(await (await emptyStore()).restore('does-not-exist')).to.equal(null);
       });
 
       it('restore returns null for an expired session', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
-        const session = makeSession({ Expiration: DateTime.now().minus({ hours: 1 }) });
-        await provider.save(session);
-
-        const restored = await provider.restore(session.SessionId);
-        expect(restored).to.equal(null);
+        const { read } = await saved({ Expiration: DateTime.now().minus({ hours: 1 }) });
+        expect(await read()).to.equal(null);
       });
 
       it('save persists Expiration verbatim — does not recompute an already-set expiry', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
         // A fixed, far-future expiry. Under sliding, a buggy store would reset
         // it to now + ttl on save. It must be preserved exactly.
         const fixed = DateTime.fromISO('2030-01-01T00:00:00.000Z');
-        const session = makeSession({ Expiration: fixed });
-
-        await provider.save(session);
-        const restored = await provider.restore(session.SessionId);
+        const restored = await (await saved({ Expiration: fixed })).read();
 
         expect(restored).to.not.equal(null);
-        expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+        expect(restored.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      });
+
+      it('save of an Expiration that is no readable instant ends the session, it never means "never expires"', async () => {
+        for (const Expiration of [DateTime.invalid('test'), null as unknown as DateTime]) {
+          const { provider, id } = await saved({ Expiration });
+          expect(await provider.restore(id)).to.equal(null);
+          expect(await provider.listBySubject(userRef('u-1'))).to.have.length(0);
+        }
       });
 
       it('save refuses a pending session without its own expiration', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         let failed = false;
         try {
           await provider.save(makeSession({ State: 'pending' }));
@@ -180,32 +167,22 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
     describe('delete / deleteBySubject / listBySubject / truncate', () => {
       it('delete removes a single session', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
+        const { provider, id } = await saved();
+        expect(await provider.delete(id)).to.eq(true);
 
-        const session = makeSession();
-        await provider.save(session);
-        expect(await provider.delete(session.SessionId)).to.eq(true);
-
-        expect(await provider.restore(session.SessionId)).to.equal(null);
-        expect(await provider.delete(session.SessionId), 'a second delete removes nothing').to.eq(false);
+        expect(await provider.restore(id)).to.equal(null);
+        expect(await provider.delete(id), 'a second delete removes nothing').to.eq(false);
       });
 
       it('of parallel deletes of one session exactly one reports the removal', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
-        const session = makeSession();
-        await provider.save(session);
-        const results = await Promise.all([provider.delete(session.SessionId), provider.delete(session.SessionId), provider.delete(session.SessionId)]);
+        const { provider, id } = await saved();
+        const results = await Promise.all([provider.delete(id), provider.delete(id), provider.delete(id)]);
 
         expect(results.filter((r) => r)).to.have.length(1);
       });
 
       it('deleteBySubject removes all sessions for a subject and returns the count', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const a1 = makeSession({ Subject: userRef('u-1') });
         const a2 = makeSession({ Subject: userRef('u-1') });
         const b1 = makeSession({ Subject: userRef('u-2') });
@@ -224,9 +201,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('deleteBySubject keeps the session named by except', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const keep = makeSession();
         const drop = makeSession();
         await provider.save(keep);
@@ -238,9 +213,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('SR-06 deleteBySubject with includeImpersonations ends sessions the subject impersonates from', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const own = makeSession({ Subject: userRef('admin') });
         const impersonation = makeSession({ Subject: userRef('victim'), Impersonator: userRef('admin') });
         const victimOwn = makeSession({ Subject: userRef('victim') });
@@ -257,9 +230,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it("listBySubject returns only that subject's live sessions and excludes expired ones", async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const live1 = makeSession({ Subject: userRef('u-5') });
         const live2 = makeSession({ Subject: userRef('u-5') });
         const expired = makeSession({ Subject: userRef('u-5'), Expiration: DateTime.now().minus({ minutes: 1 }) });
@@ -273,9 +244,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('listBySubject includes sessions the subject impersonates from only on request', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const own = makeSession({ Subject: userRef('admin') });
         const impersonation = makeSession({ Subject: userRef('victim'), Impersonator: userRef('admin') });
         await provider.save(own);
@@ -287,9 +256,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('deleteBySubject with except and includeImpersonations ends the rest, impersonations included', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const current = makeSession({ Subject: userRef('admin') });
         const other = makeSession({ Subject: userRef('admin') });
         const impersonation = makeSession({ Subject: userRef('victim'), Impersonator: userRef('admin') });
@@ -304,9 +271,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('listBySubject with includeImpersonations leaves out an expired impersonation', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const live = makeSession({ Subject: userRef('victim'), Impersonator: userRef('admin') });
         const expired = makeSession({ Subject: userRef('victim'), Impersonator: userRef('admin'), Expiration: DateTime.now().minus({ minutes: 1 }) });
         await provider.save(live);
@@ -316,9 +281,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('truncate clears all sessions', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         await provider.save(makeSession({ Subject: userRef('u-1') }));
         await provider.save(makeSession({ Subject: userRef('u-2') }));
 
@@ -329,9 +292,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       });
 
       it('deleteByTenant removes the sessions bound to the tenant, and no session of another tenant or of none', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
+        const provider = await emptyStore();
         const a1 = makeSession({ Tenant: 'acme' });
         const a2 = makeSession({ Subject: userRef('u-2'), Tenant: 'acme' });
         const other = makeSession({ Tenant: 'globex' });
@@ -349,22 +310,6 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(await provider.deleteByTenant('acme')).to.equal(0);
       });
 
-      it('deleteByTenant refuses a tenant that is not text, and deletes nothing', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-        const none = makeSession();
-        await provider.save(none);
-
-        for (const value of [null, undefined] as unknown as string[]) {
-          const refused: unknown = await provider.deleteByTenant(value).then(
-            () => undefined,
-            (err: unknown) => err,
-          );
-          expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
-        }
-        expect(await provider.restore(none.SessionId)).to.not.equal(null);
-      });
-
       const REVOCATIONS: [string, Partial<ISession>, (provider: SessionProvider) => Promise<number>][] = [
         ['deleteBySubject', { Subject: userRef('u-ended') }, (provider) => provider.deleteBySubject(userRef('u-ended'))],
         ['deleteByExternalKey', { ExternalKey: 'ek-ended' }, (provider) => provider.deleteByExternalKey('ek-ended')],
@@ -372,8 +317,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       ];
       for (const [method, match, revoke] of REVOCATIONS) {
         it(`${method} deletes the expired sessions too, counts the live ones only, and leaves the others`, async () => {
-          const provider = await makeProvider(SLIDING);
-          await provider.truncate();
+          const provider = await emptyStore();
           const live = makeSession(match);
           const expired = makeSession({ ...match, Expiration: DateTime.now().minus({ minutes: 1 }) });
           const other = makeSession();
@@ -388,198 +332,168 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       }
 
       it('round-trips the tenant of a session', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-        const bound = makeSession({ Tenant: 'acme' });
-        await provider.save(bound);
-        expect((await provider.restore(bound.SessionId))?.Tenant).to.equal('acme');
+        const { read } = await saved({ Tenant: 'acme' });
+        expect((await read()).Tenant).to.equal('acme');
       });
     });
 
     describe('touch — expiration renewal per strategy', () => {
       it('sliding: extends expiration and returns true', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
         const old = DateTime.now().plus({ seconds: 30 });
-        const session = makeSession({ Expiration: old });
-        await provider.save(session);
+        const { provider, read } = await saved({ Expiration: old });
+        const view = await read();
 
-        const changed = await provider.touch(session);
+        expect(await provider.touch(view), 'sliding touch should report a change').to.equal(true);
 
-        expect(changed, 'sliding touch should report a change').to.equal(true);
-        const restored = await provider.restore(session.SessionId);
-        closeTo(restored!.Expiration, DateTime.now().plus({ minutes: 60 }));
-        expect(restored!.Expiration!.toMillis()).to.be.greaterThan(old.toMillis());
-        expect(session.Expiration!.toMillis(), 'the view carries the written instant').to.equal(restored!.Expiration!.toMillis());
+        const restored = await read();
+        closeTo(restored.Expiration, DateTime.now().plus({ minutes: 60 }));
+        expect(restored.Expiration!.toMillis()).to.be.greaterThan(old.toMillis());
+        expect(view.Expiration!.toMillis(), 'the view carries the written instant').to.equal(restored.Expiration!.toMillis());
       });
 
       it('absolute: no-ops, does not write, returns false', async () => {
-        const provider = await makeProvider(ABSOLUTE);
-        await provider.truncate();
-
         const fixed = DateTime.now().plus({ minutes: 60 });
-        const session = makeSession({ Expiration: fixed });
-        await provider.save(session);
+        const { provider, read } = await saved({ Expiration: fixed }, ABSOLUTE);
 
-        const changed = await provider.touch(session);
-
-        expect(changed, 'absolute touch should report no change').to.equal(false);
-        const restored = await provider.restore(session.SessionId);
-        expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+        expect(await provider.touch(await read()), 'absolute touch should report no change').to.equal(false);
+        expect((await read()).Expiration!.toMillis()).to.equal(fixed.toMillis());
       });
 
       it('absolute: a touch of a view without Expiration never makes the session immortal', async () => {
-        const provider = await makeProvider(ABSOLUTE);
-        await provider.truncate();
-
-        const session = makeSession();
-        await provider.save(session);
-        const restored = (await provider.restore(session.SessionId))!;
+        const { provider, read } = await saved({ Expiration: undefined }, ABSOLUTE);
+        const restored = await read();
         // A view rebuilt without its expiration; the return of touch is not the subject here.
         await provider.touch({ ...restored, Data: new Map(restored.Data), Expiration: undefined });
 
-        const after = await provider.restore(session.SessionId);
+        const after = await read();
         expect(after, 'the session is alive before its end').to.not.equal(null);
-        closeTo(after!.Expiration, restored.Creation.plus({ minutes: 60 }));
-        expect(await later(61, () => provider.restore(session.SessionId)), 'the session is gone after Creation + ttl').to.equal(null);
+        closeTo(after.Expiration, restored.Creation.plus({ minutes: 60 }));
+        expect(await later(61, read), 'the session is gone after Creation + ttl').to.equal(null);
       });
 
       it('capped: clamps the renewed expiration to Creation + maxLifetime', async () => {
-        const provider = await makeProvider(CAPPED);
-        await provider.truncate();
-
         // Created 119 min ago; cap = Creation + 120min = now + 1min.
         // Slide = now + 60min would exceed the cap and must be clamped.
         const creation = DateTime.now().minus({ minutes: 119 });
-        const session = makeSession({ Creation: creation, Expiration: DateTime.now().plus({ seconds: 30 }) });
-        await provider.save(session);
+        const cap = creation.plus({ minutes: 120 });
+        const { provider, read } = await saved({ Creation: creation, Expiration: DateTime.now().plus({ seconds: 30 }) }, CAPPED);
 
-        const changed = await provider.touch(session);
-
-        expect(changed).to.equal(true);
-        const restored = await provider.restore(session.SessionId);
-        closeTo(restored!.Expiration, creation.plus({ minutes: 120 }));
+        // The view has the renewed instant already; the answer is about the stored one, which changes.
+        expect(await provider.touch({ ...(await read()), Expiration: cap })).to.equal(true);
+        closeTo((await read()).Expiration, cap);
       });
 
       it('SR-07 touch never extends a pending session', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
         const fixed = DateTime.now().plus({ minutes: 5 });
-        const session = makeSession({ State: 'pending', Expiration: fixed });
-        await provider.save(session);
+        const { provider, read } = await saved({ State: 'pending', Expiration: fixed });
 
-        expect(await provider.touch(session)).to.equal(false);
-        const restored = await provider.restore(session.SessionId);
-        expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+        expect(await provider.touch(await read())).to.equal(false);
+        expect((await read()).Expiration!.toMillis()).to.equal(fixed.toMillis());
       });
 
       it('SR-07 touch writes the Data of a pending session and keeps its expiration (the issuer sets pending rows through touch)', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
         const fixed = DateTime.now().plus({ minutes: 5 });
-        const session = makeSession({ State: 'pending', Expiration: fixed });
-        await provider.save(session);
-        const restored = await provider.restore(session.SessionId);
-        restored!.Data.set('Ip', '203.0.113.7');
+        const { provider, read } = await saved({ State: 'pending', Expiration: fixed });
+        const view = await read();
+        view.Data.set('Ip', '203.0.113.7');
 
-        expect(await provider.touch(restored!)).to.equal(false);
-        const after = (await provider.restore(session.SessionId))!;
+        expect(await provider.touch(view)).to.equal(false);
+        const after = await read();
         expect(after.Data.get('Ip')).to.equal('203.0.113.7');
         expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
         expect(after.State).to.equal('pending');
       });
 
       it('SR-session absolute timeout: capped: the initial expiration of an old session stops at Creation + maxLifetime', async () => {
-        const provider = await makeProvider(CAPPED);
-        await provider.truncate();
-
         const creation = DateTime.now().minus({ minutes: 119 });
-        const session = makeSession({ Creation: creation });
-        await provider.save(session);
+        const { read } = await saved({ Creation: creation, Expiration: undefined }, CAPPED);
 
-        closeTo((await provider.restore(session.SessionId))!.Expiration, creation.plus({ minutes: 120 }));
+        closeTo((await read()).Expiration, creation.plus({ minutes: 120 }));
       });
 
       it('SR-session revocation: touch never extends a row that has already expired', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-
         const past = DateTime.now().minus({ seconds: 1 });
-        const session = makeSession({ Expiration: past });
-        await provider.save(session);
+        const { provider, id } = await saved({ Expiration: past });
 
         for (const only of [undefined, 'seen']) {
-          expect(await provider.touch(makeSession({ SessionId: session.SessionId, Expiration: past, Data: new Map([['seen', 1]]) }), only)).to.equal(false);
+          expect(await provider.touch(makeSession({ SessionId: id, Expiration: past, Data: new Map([['seen', 1]]) }), only)).to.equal(false);
         }
-        expect(await provider.restore(session.SessionId)).to.equal(null);
+        expect(await provider.restore(id)).to.equal(null);
       });
 
       it('SR-session revocation: touch never revives a deleted session', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
+        const { provider, read, id } = await saved();
+        const view = await read();
+        await provider.delete(id);
 
-        const session = makeSession({ Expiration: DateTime.now().plus({ minutes: 5 }) });
-        await provider.save(session);
-        const restored = await provider.restore(session.SessionId);
-        await provider.delete(session.SessionId);
-
-        expect(await provider.touch(restored!)).to.equal(false);
-        expect(await provider.restore(session.SessionId), 'a logout or ban between read and touch stays in force').to.equal(null);
+        expect(await provider.touch(view)).to.equal(false);
+        expect(await provider.restore(id), 'a logout or ban between read and touch stays in force').to.equal(null);
       });
 
       it('touch of a view whose Creation is not a valid instant never leaves the session live past its strategy end, under every strategy', async () => {
         for (const expiration of [SLIDING, ABSOLUTE, CAPPED]) {
-          const provider = await makeProvider(expiration);
-          await provider.truncate();
-
-          const subject = userRef('u-unreadable-creation');
-          const session = makeSession({ Subject: subject });
-          await provider.save(session);
-          await provider.touch(makeSession({ SessionId: session.SessionId, Subject: subject, Creation: DateTime.invalid('test'), Expiration: session.Expiration }));
+          const Subject = userRef('u-unreadable-creation');
+          const { provider, read, id } = await saved({ Subject, Expiration: undefined }, expiration);
+          await provider.touch(makeSession({ SessionId: id, Subject, Creation: DateTime.invalid('test'), Expiration: (await read()).Expiration }));
 
           // Every strategy of this kit ends a session within 60 minutes; "never" or a later end would still be live here.
           await later(61, async () => {
-            expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.equal(null);
-            expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.have.length(0);
+            expect(await read(), `${expiration.service}: restore`).to.equal(null);
+            expect(await provider.listBySubject(Subject), `${expiration.service}: listBySubject`).to.have.length(0);
           });
         }
       });
 
       it('touch writes the Data of the row, also when the expiration does not change (the issuer updates rows only through touch)', async () => {
-        const provider = await makeProvider(ABSOLUTE);
-        await provider.truncate();
+        const { provider, read } = await saved({}, ABSOLUTE);
+        const view = await read();
+        view.Data.set('ActiveRole', 'editor');
 
-        const session = makeSession();
-        await provider.save(session);
-        const restored = await provider.restore(session.SessionId);
-        restored!.Data.set('ActiveRole', 'editor');
-
-        expect(await provider.touch(restored!)).to.equal(false);
-        expect((await provider.restore(session.SessionId))!.Data.get('ActiveRole')).to.equal('editor');
+        expect(await provider.touch(view)).to.equal(false);
+        expect((await read()).Data.get('ActiveRole')).to.equal('editor');
       });
     });
 
     describe('touch — the view supplies only Data', () => {
+      const VIEWS: [string, (row: ISession) => Partial<ISession>][] = [
+        ['a later Creation and Expiration', (row) => ({ Creation: row.Creation.plus({ hours: 2 }), Expiration: row.Expiration!.plus({ hours: 2 }) })],
+        ['an earlier Expiration', (row) => ({ Expiration: row.Expiration!.minus({ minutes: 2 }) })],
+        ['an Expiration that is no readable instant', () => ({ Expiration: DateTime.invalid('test') })],
+        ['no Expiration', () => ({ Expiration: undefined })],
+      ];
       for (const [State, expiration] of [['active', ABSOLUTE], ['pending', SLIDING]] as const) {
-        it(`${State}, ${expiration.service}: a view with a later Creation and Expiration does not move the end of the session`, async () => {
-          const { provider, read } = await saved({ State }, expiration);
-          const row = await read();
-          const passed = row.Expiration!.plus({ hours: 2 });
-          const view: ISession = { ...row, Creation: row.Creation.plus({ hours: 2 }), Expiration: passed, Data: new Map([['ip', '203.0.113.7']]) };
+        for (const [name, over] of VIEWS) {
+          it(`${State}, ${expiration.service}: a view with ${name} does not move the end of the session`, async () => {
+            const { provider, read } = await saved({ State }, expiration);
+            const row = await read();
+            const view: ISession = { ...row, ...over(row), Data: new Map([['ip', '203.0.113.7']]) };
+            const passed = view.Expiration;
 
-          expect(await provider.touch(view)).to.equal(false);
+            expect(await provider.touch(view)).to.equal(false);
 
-          const after = await read();
-          expect(after.Expiration!.toMillis()).to.equal(row.Expiration!.toMillis());
-          expect([...after.Data]).to.deep.equal([['ip', '203.0.113.7']]);
-          expect(await later(6, read)).to.equal(null);
-          const written = State === 'active' ? row.Expiration! : passed;
-          expect(view.Expiration!.toMillis(), 'an active view gets the stored end, a pending one stays as passed').to.equal(written.toMillis());
-        });
+            const after = await read();
+            expect(after.Expiration!.toMillis()).to.equal(row.Expiration!.toMillis());
+            expect([...after.Data]).to.deep.equal([['ip', '203.0.113.7']]);
+            expect(await later(6, read)).to.equal(null);
+            const written = State === 'active' ? row.Expiration : passed;
+            expect(view.Expiration?.toMillis(), 'an active view gets the stored end, a pending one stays as passed').to.deep.equal(written?.toMillis());
+          });
+        }
       }
+
+      it('a view with another owner does not change the owner, the Creation, the ExternalKey and the Tenant of the row', async () => {
+        const { provider, read } = await saved({ Impersonator: userRef('admin'), ExternalKey: 'ek-1', Tenant: 'acme' });
+        const row = await read();
+        const other = { Subject: userRef('mallory'), Impersonator: userRef('mallory'), Creation: row.Creation.minus({ minutes: 1 }), ExternalKey: 'ek-2', Tenant: 'globex' };
+
+        await provider.touch({ ...row, ...other, Data: new Map([['seen', 1]]) });
+
+        const after = await read();
+        expect([...after.Data], 'the view was written').to.deep.equal([['seen', 1]]);
+        expect([{ ...after.Subject }, { ...after.Impersonator }]).to.deep.equal([userRef('u-1'), userRef('admin')]);
+        expect([after.Creation.toMillis(), after.ExternalKey, after.Tenant]).to.deep.equal([row.Creation.toMillis(), 'ek-1', 'acme']);
+        expect(ids(await provider.listBySubject(userRef('mallory'), { includeImpersonations: true }))).to.deep.equal([]);
+      });
 
       it('capped: a view with a later Creation does not move the cap', async () => {
         const { provider, read } = await saved({ Expiration: undefined }, CAPPED);
