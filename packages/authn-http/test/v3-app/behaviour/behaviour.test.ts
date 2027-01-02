@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Facet, Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
+import type { Facet, Harness, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client } from '../app.js';
+import { stoppedClock } from '../clock.js';
 
 import { ROUTES, httpHarness } from './harness.js';
 import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
@@ -31,16 +32,16 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   describe('passkey routes: input the DTOs refuse (V2)', function () {
     this.timeout(60000);
     let h: Harness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock, config: {} });
     });
 
     afterEach(async () => {
       await h?.dispose?.();
     });
 
-    const errorOf = (res: HttpResponse) => [res.status, (res.body as { error?: unknown } | undefined)?.error];
     const RESPONSE = { id: 'Y3JlZA', type: 'public-key', response: { clientDataJSON: 'e30', authenticatorData: 'AA', signature: 'AA' } };
 
     it('a passkey login with a body the schema refuses answers the login failure body', async () => {
@@ -54,12 +55,12 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       const c = new Client();
       expect((await c.send(ROUTES.login!('passkey-input@example.test', 'Passkey-Input-1'))).status).to.eq(200);
       const register = (body: unknown) => c.send({ method: 'POST', path: '/user/passkeys', body });
-      expect(errorOf(await register({ response: RESPONSE }))).to.deep.eq([400, 'invalid_response']);
-      expect(errorOf(await register({ challengeId: 'c', response: [] }))).to.deep.eq([400, 'invalid_response']);
-      expect(errorOf(await register({ challengeId: 'c', response: RESPONSE, name: 'bell' }))).to.deep.eq([400, 'invalid_name']);
-      expect(errorOf(await register({ challengeId: 'c', response: RESPONSE, label: 'x' }))).to.deep.eq([400, 'invalid_field']);
-      expect(errorOf(await c.send({ method: 'POST', path: '/user/passkeys/options', body: { label: 'x' } }))).to.deep.eq([400, 'invalid_field']);
-      expect(errorOf(await c.send({ method: 'DELETE', path: '/user/passkeys/not.an.id' }))).to.deep.eq([404, 'passkey_not_found']);
+      expectRefused(await register({ response: RESPONSE }), 400, 'invalid_response');
+      expectRefused(await register({ challengeId: 'c', response: [] }), 400, 'invalid_response');
+      expectRefused(await register({ challengeId: 'c', response: RESPONSE, name: 'bell' }), 400, 'invalid_name');
+      expectRefused(await register({ challengeId: 'c', response: RESPONSE, label: 'x' }), 400, 'invalid_field');
+      expectRefused(await c.send({ method: 'POST', path: '/user/passkeys/options', body: { label: 'x' } }), 400, 'invalid_field');
+      expectRefused(await c.send({ method: 'DELETE', path: '/user/passkeys/not.an.id' }), 404, 'passkey_not_found');
     });
   });
 
@@ -67,9 +68,10 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     this.timeout(60000);
     type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock, config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {
@@ -158,6 +160,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
       const { c, key } = await signedIn('passkey-again@example.test');
       const before = await authnOf(c);
+      clock.tick(1000);
       await passkeyLogin(c, key, true);
       const after = await authnOf(c);
       expect(after).to.include({ method: 'webauthn', assurance: 'aal2' });

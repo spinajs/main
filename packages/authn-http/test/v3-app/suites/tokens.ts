@@ -9,7 +9,6 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
-import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
@@ -400,8 +399,7 @@ export function tokenRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new Client(null, { 'x-forwarded-for': '203.0.113.7' });
-      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const c = await loggedIn(u, new Client(null, { 'x-forwarded-for': '203.0.113.7' }));
       const Token = entryOf(await create(c, valid()));
       expect((await rotate(c, Token.Uuid)).status).to.eq(200);
       expect(tokenEvents('token.rotate').map((e) => e.ip)).to.deep.eq(['203.0.113.7']);
