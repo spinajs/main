@@ -557,11 +557,6 @@
       "count": 2
     }
   },
-  "packages/authn-testing/test/conformance-strategy.test.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/authn-testing/test/mutation.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -580,7 +575,7 @@
   },
   "packages/authn-testing/test/runner.test.ts": {
     "@typescript-eslint/only-throw-error": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authn-token/src/service/token-service.ts": {

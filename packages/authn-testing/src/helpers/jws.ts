@@ -17,7 +17,3 @@ export function signCompactJws(header: Record<string, unknown>, payload: Record<
   }
   return `${input}.${encodeB64url(signature)}`;
 }
-
-export function compactJws(parts: readonly [string, string, string]): string {
-  return parts.join('.');
-}

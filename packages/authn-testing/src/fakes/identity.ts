@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { IdentityStore } from '@spinajs/authn/contracts';
+import { IdentityStore, principalKey } from '@spinajs/authn/contracts';
 import type { ExternalSubject, IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
 import type { StatusFlags } from '../harness/ports.js';
 
@@ -20,8 +20,6 @@ interface Entry {
   status: StatusFlags;
 }
 
-const keyOf = (id: IdentityRef) => `${id.type}:${id.id}`;
-
 export class FakeIdentityStore extends IdentityStore {
   readonly calls: { findByLogin: string[]; status: IdentityRef[]; provision: ExternalSubject[] } = { findByLogin: [], status: [], provision: [] };
   private readonly entries = new Map<string, Entry>();
@@ -40,19 +38,19 @@ export class FakeIdentityStore extends IdentityStore {
 
   add(spec: FakeIdentitySpec): IdentityRef {
     const ref: IdentityRef = { type: spec.type ?? 'user', id: spec.id ?? randomUUID() };
-    this.entries.set(keyOf(ref), { ref, login: spec.login, email: spec.email, name: spec.name, status: { active: true, banned: false, deleted: false, ...spec.status } });
+    this.entries.set(principalKey(ref), { ref, login: spec.login, email: spec.email, name: spec.name, status: { active: true, banned: false, deleted: false, ...spec.status } });
     return ref;
   }
 
   setStatus(id: IdentityRef, status: StatusFlags): void {
-    const e = this.entries.get(keyOf(id));
+    const e = this.entries.get(principalKey(id));
     if (e) {
       e.status = { ...e.status, ...status };
     }
   }
 
   remove(id: IdentityRef): void {
-    this.entries.delete(keyOf(id));
+    this.entries.delete(principalKey(id));
   }
 
   async findByLogin(login: string): Promise<IdentityRef | null> {
@@ -68,7 +66,7 @@ export class FakeIdentityStore extends IdentityStore {
 
   async status(id: IdentityRef): Promise<IdentityStatus> {
     this.calls.status.push(id);
-    const e = this.entries.get(keyOf(id));
+    const e = this.entries.get(principalKey(id));
     if (!e) {
       return { exists: false, active: false, banned: false, deleted: false };
     }
@@ -76,7 +74,7 @@ export class FakeIdentityStore extends IdentityStore {
   }
 
   async display(id: IdentityRef): Promise<{ email?: string; name?: string }> {
-    const e = this.entries.get(keyOf(id));
+    const e = this.entries.get(principalKey(id));
     const out: { email?: string; name?: string } = {};
     if (e?.email !== undefined) out.email = e.email;
     if (e?.name !== undefined) out.name = e.name;

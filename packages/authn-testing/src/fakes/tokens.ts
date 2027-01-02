@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
 import { isValidDate } from '@spinajs/util';
-import { sha256 } from '@spinajs/util/crypto';
+import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { TokenService, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -37,7 +36,7 @@ export class MemoryTokenService extends TokenService {
       return { ok: false, code: 'invalid_expiry' };
     }
 
-    const plaintext = `spt_${randomBytes(32).toString('base64url')}`;
+    const plaintext = `spt_${randomToken()}`;
     const record: TokenRecord = {
       id: `mem-token-${++this.sequence}`,
       owner: { type: owner.type, id: owner.id },
@@ -75,7 +74,7 @@ export class MemoryTokenService extends TokenService {
       return { ok: false, reason: 'not_found' };
     }
 
-    const plaintext = `spt_${randomBytes(32).toString('base64url')}`;
+    const plaintext = `spt_${randomToken()}`;
     row.previous = grace > 0 ? { hash: row.hash, until: ctx.now.getTime() + grace * 1000 } : undefined;
     row.hash = sha256(plaintext);
     return { ok: true, plaintext, token: row.record };

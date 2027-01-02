@@ -1,7 +1,7 @@
-import { MfaEnrolmentMarks } from '@spinajs/authn/contracts';
+import { MfaEnrolmentMarks, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
-const keyOf = (id: IdentityRef, step: string) => `${id.type}:${id.id}:${step}`;
+const keyOf = (id: IdentityRef, step: string) => `${principalKey(id)}:${step}`;
 
 export class MemoryMfaEnrolmentMarks extends MfaEnrolmentMarks {
   private readonly marked = new Set<string>();

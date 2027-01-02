@@ -4,8 +4,9 @@ import type { FakeClock } from '../fakes/clock.js';
 import type { EventsPort } from '../harness/ports.js';
 import { assertSameTiming } from '../helpers/timing.js';
 import type { TimedSource, TimingOptions } from '../helpers/timing.js';
-import type { BddApi, TestThis } from '../behaviour/types.js';
-import { bddOf, caseTimeout, pending, withSubject } from './run.js';
+import type { BddApi } from '../behaviour/types.js';
+import { conformanceSuite } from './run.js';
+import type { MarkPending } from './run.js';
 
 export interface StrategySubject {
   readonly strategy: AuthenticationStrategy;
@@ -48,14 +49,10 @@ async function credentialsOf(s: StrategySubject): Promise<Credentials[]> {
 }
 
 export function runStrategyConformance(factory: StrategySubjectFactory, opts: StrategyConformanceOptions = {}): void {
-  const bdd = bddOf(opts.bdd);
-  const kase = (title: string, body: (s: StrategySubject, ctx: AuthnContext, t: TestThis) => Promise<void>, timeoutMs?: number) =>
-    bdd.it(`conformance: ${title}`, async function (this: TestThis) {
-      const deadline = caseTimeout(this, timeoutMs);
-      await withSubject(factory, opts.fakeDate, (s, clock) => body(s, clock.ctx({ purpose: purposeOf(s) }), this), { timeoutMs: deadline, name: `conformance: ${title}` });
-    });
+  conformanceSuite(opts.title ?? 'strategy conformance', factory, { bdd: opts.bdd }, opts.fakeDate !== false, (register) => {
+    const kase = (title: string, body: (s: StrategySubject, ctx: AuthnContext, pending: MarkPending) => Promise<void>, timeoutMs?: number) =>
+      register(`conformance: ${title}`, (s, clock, pending) => body(s, clock.ctx({ purpose: purposeOf(s) }), pending), timeoutMs);
 
-  bdd.describe(opts.title ?? 'strategy conformance', () => {
     kase('name, kinds and interactive are declared', async ({ strategy }) => {
       assert.ok(typeof strategy.name === 'string' && strategy.name.length > 0, 'name');
       assert.ok(Array.isArray(strategy.kinds) && strategy.kinds.length > 0 && strategy.kinds.every((k) => typeof k === 'string' && k.length > 0), 'kinds');
@@ -114,9 +111,9 @@ export function runStrategyConformance(factory: StrategySubjectFactory, opts: St
       }
     });
 
-    kase('a non-interactive strategy returns account and account-ip keys from a stable id', async (s, ctx, t) => {
+    kase('a non-interactive strategy returns account and account-ip keys from a stable id', async (s, ctx, pending) => {
       if (s.strategy.interactive) {
-        pending(t, 'n/a for interactive strategies');
+        pending('n/a for interactive strategies');
       }
       const keys = s.strategy.throttleKeys(await s.valid(), ctx);
       const kinds = keys.map((k) => k.kind);
@@ -128,13 +125,13 @@ export function runStrategyConformance(factory: StrategySubjectFactory, opts: St
 
     kase(
       'A02 verify takes the same time for unknown accounts',
-      async (s, ctx, t) => {
+      async (s, ctx, pending) => {
         const unknown = s.unknown?.bind(s);
         if (!unknown) {
-          pending(t, 'n/a without unknown()');
+          return pending('n/a without unknown()');
         }
         if (opts.timing === false) {
-          pending(t, 'timing off');
+          pending('timing off');
         }
         const source = (gen: () => Promise<Credentials>): TimedSource => ({
           prepare: async (count) => {

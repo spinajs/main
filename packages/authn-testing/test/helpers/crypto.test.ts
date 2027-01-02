@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, verify } from 'node:crypto';
 import 'mocha';
 import type { PublicJwk } from '@spinajs/authn/contracts';
-import { b64urlDecode, base32Decode, compactJws, generateKeyPair, parseOtpauth, sha256b64, signCompactJws, thumbprint, totp, totpFromProvisioning } from '../../src/helpers/index.js';
-import { encodeB64url, sha256 } from '@spinajs/util/crypto';
+import { generateKeyPair, parseOtpauth, signCompactJws, thumbprint, totp, totpFromProvisioning } from '../../src/helpers/index.js';
+import { decodeB64url, encodeB64url, sha256 } from '@spinajs/util/crypto';
 import type { KitKeyPair } from '../../src/harness/index.js';
 
 // RFC 8037 appendix A.1 key
@@ -16,20 +16,8 @@ function rfc8037Key(): KitKeyPair {
 }
 
 describe('encoding helpers', () => {
-  it('b64urlDecode reads unpadded base64url', () => {
-    assert.deepEqual(b64urlDecode('-_8'), Buffer.from([251, 255]));
-  });
-
-  it('b64urlDecode refuses non-base64url input', () => {
-    for (const bad of ['a!b', 'a+b', 'a/b', 'ab==', 'abcde']) {
-      assert.throws(() => b64urlDecode(bad), RangeError, bad);
-    }
-    assert.equal(b64urlDecode('').length, 0);
-  });
-
   it('hashes', () => {
     assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    assert.equal(sha256b64(Buffer.from('abc')), 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=');
   });
 });
 
@@ -51,7 +39,7 @@ describe('keys and JWS', () => {
     const ec = generateKeyPair('ES256');
     assert.equal(ec.publicJwk.kty, 'EC');
     assert.equal(ec.publicJwk.crv, 'P-256');
-    assert.equal(b64urlDecode((ec.publicJwk as { y: string }).y).length, 32);
+    assert.equal(decodeB64url((ec.publicJwk as { y: string }).y)?.length, 32);
     assert.equal('d' in ec.publicJwk, false);
   });
 
@@ -65,10 +53,10 @@ describe('keys and JWS', () => {
     const k = generateKeyPair('ES256');
     const jws = signCompactJws({ alg: 'ES256', kid: k.kid }, { sub: 'x' }, k);
     const [h, p, s] = jws.split('.');
-    assert.equal(b64urlDecode(s).length, 64);
-    assert.deepEqual(JSON.parse(b64urlDecode(p).toString()), { sub: 'x' });
+    assert.equal(decodeB64url(s)?.length, 64);
+    assert.deepEqual(JSON.parse(String(decodeB64url(p))), { sub: 'x' });
     const pub = createPublicKey({ key: k.publicJwk as never, format: 'jwk' });
-    assert.equal(verify('sha256', Buffer.from(`${h}.${p}`), { key: pub, dsaEncoding: 'ieee-p1363' }, b64urlDecode(s)), true);
+    assert.equal(verify('sha256', Buffer.from(`${h}.${p}`), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url')), true);
   });
 
   it('none gives an empty signature and HS256 uses the hmac key', () => {
@@ -76,22 +64,18 @@ describe('keys and JWS', () => {
     assert.ok(none.endsWith('.'));
     assert.equal(none.split('.')[2], '');
     const hs = signCompactJws({ alg: 'HS256' }, 'x', { hmacKey: Buffer.from('secret') });
-    assert.equal(b64urlDecode(hs.split('.')[2]).length, 32);
-  });
-
-  it('compactJws joins parts', () => {
-    assert.equal(compactJws(['a', 'b', 'c']), 'a.b.c');
+    assert.equal(decodeB64url(hs.split('.')[2])?.length, 32);
   });
 });
 
 describe('TOTP', () => {
   const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
-  it('base32Decode is case-insensitive and padding-free', () => {
-    assert.equal(base32Decode(secret).toString('ascii'), '12345678901234567890');
-    assert.equal(base32Decode(secret.toLowerCase()).toString('ascii'), '12345678901234567890');
-    assert.equal(base32Decode('MZXW6===').toString(), 'foo');
-    assert.equal(base32Decode('MZXW6').toString(), 'foo');
+  it('takes the secret in lower case and refuses one that is not base32', () => {
+    assert.equal(totp(secret.toLowerCase(), new Date(59000)), totp(secret, new Date(59000)));
+    for (const bad of ['GEZDGNB1', 'GEZD GNBV', 'G']) {
+      assert.throws(() => totp(bad, new Date(59000)), RangeError, bad);
+    }
   });
 
   it('RFC 6238 appendix B (SHA1, 8 digits)', () => {

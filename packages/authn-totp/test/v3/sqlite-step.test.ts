@@ -2,9 +2,9 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import { DbMfaStore } from '@spinajs/authn-orm';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { base32Decode, cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpOpts } from './support/totp-defaults.js';
@@ -45,6 +45,7 @@ describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
     const { provisioning } = await step.beginEnrolment(ALICE);
     const { secret } = parseOtpauth(provisioning);
     const seed = base32Decode(secret);
+    assert.ok(seed, 'the secret is base32');
     const forms = [secret.toUpperCase(), secret.toLowerCase(), seed.toString('hex'), seed.toString('hex').toUpperCase(), seed.toString('base64'), seed.toString('base64url')];
     const checkRow = async (when: string) => {
       const rows = (await rawQuery(db.driver, 'SELECT * FROM authn_mfa')) as Record<string, unknown>[];

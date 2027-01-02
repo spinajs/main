@@ -1,5 +1,5 @@
 import { sha256, timingSafeEqualDigest } from '@spinajs/util/crypto';
-import { PasswordCredentialStore } from '@spinajs/authn/contracts';
+import { PasswordCredentialStore, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 /** The fakes' hash: 'fake$' + sha256(password). Never used by real lanes. */
@@ -18,11 +18,11 @@ export class MemoryPasswordCredentialStore extends PasswordCredentialStore {
   private readonly hashes = new Map<string, string>();
 
   async get(id: IdentityRef): Promise<string | null> {
-    return this.hashes.get(`${id.type}:${id.id}`) ?? null;
+    return this.hashes.get(principalKey(id)) ?? null;
   }
 
   async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
-    const key = `${id.type}:${id.id}`;
+    const key = principalKey(id);
     if (expected !== undefined && (this.hashes.get(key) ?? null) !== expected) {
       return false;
     }

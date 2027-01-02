@@ -35,15 +35,6 @@ const SECRET_ENC = 'v1:b64:Zm9vYmFyLWNpcGhlcnRleHQ';
 const KEY_ID = 'k-conf-1';
 const CODES = ['conf-code-aaaa1111', 'conf-code-bbbb2222', 'conf-code-cccc3333'];
 
-async function rejects(p: Promise<unknown>): Promise<boolean> {
-  try {
-    await p;
-  } catch {
-    return true;
-  }
-  return false;
-}
-
 async function enrolled(store: MfaStorePort, id: IdentityRef = ALICE, step: string = STEP): Promise<void> {
   assert.strictEqual(await store.put(id, step, SECRET_ENC, KEY_ID), true);
   assert.strictEqual(await store.confirm(id, step), true);
@@ -129,7 +120,7 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
     kase('acceptStep rejects a time step that is not a non-negative integer', async (store) => {
       await enrolled(store);
       for (const bad of [-1, 1.5, NaN, Infinity]) {
-        assert.ok(await rejects(store.acceptStep(ALICE, STEP, bad)), 'time step ' + String(bad));
+        await assert.rejects(store.acceptStep(ALICE, STEP, bad), 'time step ' + String(bad));
       }
       assert.strictEqual((await store.get(ALICE, STEP))?.lastStep, null);
     });
@@ -187,8 +178,8 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
 
     kase('replaceRecoveryCodes refuses repeated and empty codes and keeps the old set', async (store) => {
       await store.replaceRecoveryCodes(ALICE, CODES);
-      assert.ok(await rejects(store.replaceRecoveryCodes(ALICE, ['conf-code-x', 'conf-code-x'])), 'repeated');
-      assert.ok(await rejects(store.replaceRecoveryCodes(ALICE, ['conf-code-x', ''])), 'empty');
+      await assert.rejects(store.replaceRecoveryCodes(ALICE, ['conf-code-x', 'conf-code-x']), 'repeated');
+      await assert.rejects(store.replaceRecoveryCodes(ALICE, ['conf-code-x', '']), 'empty');
       assert.strictEqual(await store.countRecoveryCodes(ALICE), 3);
       assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[2]), true);
     });
@@ -204,9 +195,9 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
       assert.strictEqual(await store.countRecoveryCodes(BOB), 0);
     });
 
-    kase('the stored data never holds a raw recovery code', async (store) => {
+    kase('the stored data never holds a raw recovery code', async (store, _clock, pending) => {
       if (!store.dump) {
-        return;
+        return pending('the store has no dump()');
       }
       await enrolled(store);
       await store.replaceRecoveryCodes(ALICE, CODES);

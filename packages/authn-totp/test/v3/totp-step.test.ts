@@ -7,8 +7,8 @@ import type { Class } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
+import { base32Decode, cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
 import type { MfaRecord } from '../../src/store/index.js';
@@ -160,7 +160,7 @@ describe('v3 step: TotpMfaStep', () => {
     const check = (row: MfaRecord | null, secret: string, when: string) => {
       assert.ok(row, when);
       const raw = base32Decode(secret);
-      assert.strictEqual(raw.length, 20, 'a 160-bit secret');
+      assert.ok(raw?.length === 20, 'a 160-bit secret');
       assert.ok(!row.secretEnc.toUpperCase().includes(secret.toUpperCase()), `${when}: no base32 secret`);
       assert.ok(!row.secretEnc.toLowerCase().includes(raw.toString('hex')), `${when}: no hex secret`);
       assert.ok(!row.secretEnc.includes(raw.toString('base64')), `${when}: no base64 secret`);

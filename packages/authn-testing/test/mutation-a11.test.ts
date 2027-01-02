@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import 'mocha';
+import { sha256 } from '@spinajs/util/crypto';
 import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
 import type { HarnessContext, HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, fakeSeedPort } from '../src/fakes/index.js';
@@ -11,8 +12,6 @@ const secretStoreHarness = (_ctx: HarnessContext, make: () => MemorySecretStore 
   const secrets = make();
   return { seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()), secrets, secretStorage: { rows: async () => secrets.rows() } };
 };
-
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 
 const byName = (name: string): PlannedCase => {
   const hits = planCases(['A11']).filter((p) => p.kase.name === name);
@@ -52,7 +51,7 @@ class FlawedSecretStore extends MemorySecretStore {
       this.stored.splice(0, this.stored.length, ...kept);
     }
     if (this.flaws.uniqueHash && this.stored.some((r) => r.raw === raw)) throw new Error('the hash is not unique');
-    this.stored.push({ identity, purpose, raw, hash: this.flaws.storesRaw ? raw : sha256hex(raw), createdAt: new Date(now), expiresAt: new Date(now + ttlSeconds * 1000), usedAt: null });
+    this.stored.push({ identity, purpose, raw, hash: this.flaws.storesRaw ? raw : sha256(raw), createdAt: new Date(now), expiresAt: new Date(now + ttlSeconds * 1000), usedAt: null });
     return raw;
   }
 
