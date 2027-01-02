@@ -11,7 +11,6 @@ import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
-import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { answerFor, contextOf } from '../routes.js';
@@ -51,8 +50,9 @@ export class AuthnReauthController extends BaseController {
 
     // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
     const authn = await this.Container.resolve(AuthnService);
-    const result = await onLiveSession(() => authn.reauthenticateSession(session.handle, credentials, ctx));
-    if (result.status !== 'success' || !result.session) return authnFailureResponse();
+    const result = await authn.reauthenticateSession(session.handle, credentials, ctx);
+    if (result.status === 'session_ended') throw unauthenticated('the session has ended');
+    if (result.status === 'failure') return authnFailureResponse();
     const principal = await authn.principalOf(result);
     return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
   }

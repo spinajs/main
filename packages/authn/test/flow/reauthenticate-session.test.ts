@@ -65,11 +65,42 @@ describe('AuthnService.reauthenticateSession', function () {
     assert.deepStrictEqual((await parts.sessions.restore(session.id))?.facts, before?.facts);
   });
 
-  it('throws InvalidOperation when the session ends before it is issued again', async () => {
-    const { session } = await staleSession();
-    parts.sessions.reissue = async () => {
-      throw new InvalidOperation('Unknown or expired session');
+  it('answers session_ended when the session ends before it is issued again, or right after', async () => {
+    const { a, session } = await staleSession();
+    const succeed = parts.throttle.succeed.bind(parts.throttle);
+    parts.throttle.succeed = async (keys, flow) => {
+      await succeed(keys, flow);
+      await parts.sessions.revoke(session);
     };
-    await assert.rejects(parts.service.reauthenticateSession(session, password(ALICE.password), ctx()), InvalidOperation);
+    assert.deepStrictEqual(await parts.service.reauthenticateSession(session, password(ALICE.password), ctx()), { status: 'session_ended' });
+    parts.throttle.succeed = succeed;
+
+    const other = await parts.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
+    const reissue = parts.sessions.reissue.bind(parts.sessions);
+    parts.sessions.reissue = async (h, change) => {
+      const next = await reissue(h, change);
+      await parts.sessions.revoke(next);
+      return next;
+    };
+    assert.deepStrictEqual(await parts.service.reauthenticateSession(other, password(ALICE.password), ctx()), { status: 'session_ended' });
+  });
+
+  it('rejects with the InvalidOperation of the session store or the throttle, which says nothing about the session', async () => {
+    const fault = new InvalidOperation('not configured');
+    const { session } = await staleSession();
+    const attempt = parts.throttle.attempt.bind(parts.throttle);
+    parts.throttle.attempt = async () => {
+      throw fault;
+    };
+    await assert.rejects(parts.service.reauthenticateSession(session, password(ALICE.password), ctx()), (e) => e === fault);
+    parts.throttle.attempt = attempt;
+
+    const restore = parts.sessions.restore.bind(parts.sessions);
+    parts.sessions.restore = async () => {
+      throw fault;
+    };
+    await assert.rejects(parts.service.reauthenticateSession(session, password(ALICE.password), ctx()), (e) => e === fault);
+    parts.sessions.restore = restore;
+    assert.ok(await parts.sessions.restore(session.id));
   });
 });

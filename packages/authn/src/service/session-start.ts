@@ -71,10 +71,10 @@ export class AuthnSessionStart extends AsyncService {
     return this.Principals.principalOf(result.identity, facts, extra);
   }
 
-  /** The success of a live session that just moved to the id of `session`, with the facts as they are stored now. */
-  public async successOf(session: SessionHandle): Promise<Success> {
+  /** The success of a live session that just moved to the id of `session`, with the facts as they are stored now; null when it has ended. */
+  public async successOf(session: SessionHandle): Promise<(Success & { readonly session: SessionHandle }) | null> {
     const stored = await this.Sessions.restore(session.id);
-    if (!stored) throw new InvalidOperation('the session has ended');
+    if (!stored) return null;
     const { authenticatedAt: _at, ...facts } = stored.facts;
     return { status: 'success', identity: stored.identity, facts, session };
   }

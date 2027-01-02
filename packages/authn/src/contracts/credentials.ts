@@ -78,6 +78,9 @@ export type AuthenticationResult =
       readonly retryAfterSeconds?: number;
     };
 
+/** The answer of AuthnService.reauthenticateSession; `session_ended`: the session ended while it was issued again. */
+export type SessionReauthentication = (Extract<AuthenticationResult, { status: 'success' }> & { readonly session: SessionHandle }) | Extract<AuthenticationResult, { status: 'failure' }> | { readonly status: 'session_ended' };
+
 /** Goes to audit only; HTTP answers one shape for all of them (A02). */
 export type AuthnFailure = 'invalid_credentials' | 'throttled' | 'unsupported_credentials' | 'expired' | 'revoked' | 'not_linked' | 'unverified_address';
 

@@ -1,6 +1,6 @@
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { errorClassOf } from '@spinajs/exceptions';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 
@@ -122,7 +122,9 @@ export class AuthnSecondFactor extends AsyncService {
     try {
       const raised = { assurance: 'aal2' as const, mfa: [step], mfaAt: ctx.now };
       session = login ? await this.Sessions.elevate(handle, raised) : await this.Sessions.reissue(handle, raised);
-      success = await this.Start.successOf(session);
+      const restored = await this.Start.successOf(session);
+      if (!restored) throw new InvalidOperation('the session raised to aal2 is gone');
+      success = restored;
       await this.Throttle.succeed(keys, 'mfa');
     } catch (err) {
       return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClassOf(err) } }, about);
