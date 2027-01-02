@@ -21,6 +21,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `FakeIdentityStore` | `IdentityStore` | Identities in a map; finds by login or email, case-insensitive | `calls.findByLogin`, `calls.status`, `calls.provision` |
 | `MemoryPasswordCredentialStore` | `PasswordCredentialStore` | Hashes per identity, with an atomic compare-and-set | `writes` |
 | `MemorySecretStore` | `SecretStore` | Single-use secrets stored as SHA-256, one live secret per identity and purpose | `rows()` |
+| `MemoryRecoveryCodeStore` | `RecoveryCodeStore` | Recovery codes of an identity, as SHA-256 | `hashes(id)` |
 | `MemorySessionIssuer` | `SessionIssuer` | Sessions keyed by the SHA-256 of the id, idle and absolute timeouts, pending sessions | `storage.storedKeys()` |
 | `MemoryLinkStore` | `IdentityLinkStore` | External links; `(provider, subject)` is unique | `links` |
 | `MemoryTokenService` | `TokenService` | Tokens in memory with rotation and narrowing; takes its time from `ctx.now`; no owner status or role checks | none |

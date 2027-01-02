@@ -11,7 +11,8 @@ const expect = chai.expect;
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SRC_DIR = join(PKG_ROOT, 'src', 'contracts');
 // @spinajs/exceptions has no dependencies and di and util load it anyway; contracts throw its CodedHttpException.
-const ALLOWED_PACKAGES = ['@spinajs/di', '@spinajs/exceptions', '@spinajs/principal', '@spinajs/util'];
+// RecoveryCodeStore makes and hashes its codes, which needs node:crypto and @spinajs/util/crypto.
+const ALLOWED_PACKAGES = ['@spinajs/di', '@spinajs/exceptions', '@spinajs/principal', '@spinajs/util', '@spinajs/util/crypto', 'node:crypto'];
 
 // Reads DI internals (protected/private maps) so a registration made at load
 // time cannot hide behind the public API.

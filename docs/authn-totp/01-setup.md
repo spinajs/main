@@ -8,13 +8,13 @@ An app turns TOTP on in three steps:
 
 1. List `{ name: 'totp', service: 'TotpMfaStep' }` in its own `authn.mfa.steps`. The `MfaPolicy` of `@spinajs/authn` finds the step among the registered `MfaStep` classes by that service name.
 2. Set `authn.mfa.encryptionKey.secret`: 32 random bytes as 64 hex characters, or as base64 or base64url. The package ships no default for it. See [Encryption keys](07-encryption-keys.md).
-3. `import '@spinajs/authn-totp/db';` once. It registers `DbMfaSecretStore` as the `MfaSecretStore`, over `DbMfaStore` of `@spinajs/authn-orm`. See [Secret store](06-secret-store.md).
+3. `import '@spinajs/authn-orm';` once. It registers its `DbMfaStore` as the `MfaSecretStore` and its `DbRecoveryCodeStore` as the `RecoveryCodeStore`. See [Secret store](06-secret-store.md) and [Recovery codes](04-recovery-codes.md).
 
 What happens on first use:
 
 1. Importing the root entry registers `TotpMfaStep` as an `MfaStep` and `TotpService` as the `MfaEnrolmentService` of `@spinajs/authn/contracts`. Nothing is read yet.
-2. DI injects the `MfaSecretStore` and the `IdentityStore`, both optional, when it builds `TotpMfaStep`. The first call builds the `CipherKeyRing` from `authn.mfa.encryptionKey` and keeps it; the options of `authn.mfa.totp` are read at each use.
-3. Every call fails with `InvalidOperation` when no `MfaSecretStore` is registered (the message names `@spinajs/authn-totp/db`), and with `InvalidOption` when `authn.mfa.encryptionKey.secret` is not set. An `authn.mfa.totp` value out of range fails the boot with `InvalidConfiguration`.
+2. DI injects the `MfaSecretStore`, the `RecoveryCodeStore` and the `IdentityStore`, all optional, when it builds `TotpMfaStep`. The first call builds the `CipherKeyRing` from `authn.mfa.encryptionKey` and keeps it; the options of `authn.mfa.totp` are read at each use.
+3. Every call fails with `InvalidOperation` when no `MfaSecretStore` or no `RecoveryCodeStore` is registered (the message names the missing one and `@spinajs/authn-orm`), and with `InvalidOption` when `authn.mfa.encryptionKey.secret` is not set. An `authn.mfa.totp` value out of range fails the boot with `InvalidConfiguration`.
 
 `@spinajs/authn` checks the key earlier: `TotpMfaStep` declares `storesSecrets: true`, so outside development and test a missing `authn.mfa.encryptionKey` fails boot; in development and test it only warns. See [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md).
 
@@ -56,7 +56,7 @@ export default config;
 
 ## Schema
 
-The package ships no table and no migration. `DbMfaSecretStore` writes `authn_mfa` and `authn_recovery_code`, created by the migration of `@spinajs/authn-orm`. Columns: [MFA store](../authn-orm/05-mfa-store.md).
+The package ships no table and no migration. `DbMfaStore` of `@spinajs/authn-orm` writes `authn_mfa` and `DbRecoveryCodeStore` `authn_recovery_code`; the migration of that package creates both. Columns: [MFA store](../authn-orm/05-mfa-store.md).
 
 ## Services and extension points
 
@@ -64,13 +64,14 @@ The package ships no table and no migration. `DbMfaSecretStore` writes `authn_mf
 | --- | --- | --- | --- | --- |
 | TOTP step | `MfaStep` (one of `Array.ofType(MfaStep)`), singleton; picked by `authn.mfa.steps[].service` | `TotpMfaStep` | none shipped | Keep the class: `TotpService.enabled()` is true only when the listed steps include `TotpMfaStep` itself, not a subclass, so a subclass turns the `@spinajs/authn-http` enrolment routes off. See [Wiring and testing](09-wiring-and-testing.md). |
 | Owner service | `MfaEnrolmentService` (`@spinajs/authn/contracts`), per child container | `TotpService` | none shipped | `@spinajs/authn-http` injects the `MfaEnrolmentService` and serves its routes while `enabled(steps)` is true for the configured MFA policy's steps. |
-| Secret store | `MfaSecretStore`; `DbMfaSecretStore` is `@PerChildInstance()` | none until `import '@spinajs/authn-totp/db'`, then `DbMfaSecretStore` | `MemoryMfaSecretStore` (not registered) | `DI.register(MyStore).as(MfaSecretStore)`; see [Secret store](06-secret-store.md). |
+| Secret store | `MfaSecretStore` (`@spinajs/authn/contracts`); `DbMfaStore` is `@PerChildInstance()` | none until `import '@spinajs/authn-orm'`, then `DbMfaStore` | `MemoryMfaSecretStore` (not registered) | `DI.register(MyStore).as(MfaSecretStore)`; see [Secret store](06-secret-store.md). |
+| Recovery code store | `RecoveryCodeStore` (`@spinajs/authn/contracts`); `DbRecoveryCodeStore` is `@PerChildInstance()` | none until `import '@spinajs/authn-orm'`, then `DbRecoveryCodeStore` | `MemoryRecoveryCodeStore` of `@spinajs/authn-testing` | See [Recovery codes](04-recovery-codes.md#services-and-extension-points). |
 
 ## Important behaviour
 
-- `import '@spinajs/authn-totp/db'` loads all of `@spinajs/authn-orm`: its migration, `DbAuthnThrottle`, `DbMfaEnrolments` and its other stores register too. The root entry loads none of them.
+- `import '@spinajs/authn-orm'` also registers its migration, `DbAuthnThrottle`, `DbMfaEnrolments` and its other stores. `@spinajs/authn-totp` loads none of them.
 - With `DbMfaEnrolments` registered, `DefaultMfaPolicy` refuses the password login of a user with a confirmed `totp` row once `totp` is no longer in `authn.mfa.steps`. Remove the enrolments before you remove the step. See [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md).
-- The step keeps its store and the key ring it built on first use for its lifetime: a new key takes effect after a restart.
+- The step keeps its stores and the key ring it built on first use for its lifetime: a new key takes effect after a restart.
 - An `authn.mfa.totp` value out of range or an unknown key fails the boot with `InvalidConfiguration` naming the key.
 
 ## Best practices
@@ -93,4 +94,4 @@ const app = { authn: { mfa: { steps: [{ name: 'totp', service: 'TotpMfaStep' }],
 
 - [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md): `MfaPolicy`, `force`, `forceForRoles` and the boot checks.
 - [Encryption keys](07-encryption-keys.md): key formats and rotation.
-- [Secret store](06-secret-store.md): what the `/db` entry registers.
+- [Secret store](06-secret-store.md): where the encrypted secrets are kept.

@@ -108,7 +108,9 @@ Each store fills a port of `@spinajs/authn` or a strategy package, so the authn 
 | `SecretStore` | `DbSecretStore` | `authn_secret` |
 | `IdentityLinkStore` | `DbIdentityLinkStore` | `authn_identity` |
 | `NonceStore` | `DbNonceStore` | `authn_nonce` |
-| `MfaEnrolments`, `MfaEnrolmentMarks` | `DbMfaEnrolments`, `DbMfaEnrolmentMarks` over `DbMfaStore` | `authn_mfa`, `authn_recovery_code` |
+| `MfaSecretStore` | `DbMfaStore` | `authn_mfa` |
+| `RecoveryCodeStore` | `DbRecoveryCodeStore` | `authn_recovery_code` |
+| `MfaEnrolments`, `MfaEnrolmentMarks` | `DbMfaEnrolments`, `DbMfaEnrolmentMarks` over `DbMfaStore` | `authn_mfa` |
 
 Every store injects the `Orm`, so resolving one in a worker or a CLI command binds the models too. Each decision (claim a nonce, redeem a secret, count an attempt) is one conditional statement, so it holds across instances without a transaction. Secrets are never stored in clear: SHA-256 for secrets and recovery codes, cipher text for MFA secrets, an HMAC for throttle keys. Tables and columns are listed in [Models and schema](../07-models-and-schema.md).
 

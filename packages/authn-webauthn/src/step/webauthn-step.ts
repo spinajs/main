@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { MfaStep } from '@spinajs/authn/contracts';
+import { MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, PasskeyCeremony } from '@spinajs/authn/contracts';
 import { isPlainObject } from '@spinajs/util';
 
@@ -11,8 +11,6 @@ import { WebAuthnCredentialExists } from '../contracts.js';
 import { WebAuthnCeremonyService } from '../service/ceremony-service.js';
 import { NAME_MAX } from '../store/checks.js';
 import { WebAuthnInvalidResponse, WebAuthnNotEnrolled } from './errors.js';
-import { newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from '@spinajs/authn-orm/recovery-codes';
-import { WebAuthnRecoveryCodeStore } from './recovery.js';
 
 /** Longer step strings are refused unparsed; an attestation with its certificate chain fits well below this. */
 const RESPONSE_MAX = 64 * 1024;
@@ -43,8 +41,8 @@ export class WebAuthnMfaStep extends MfaStep {
   @Autoinject(WebAuthnCeremonyService)
   protected Ceremonies: WebAuthnCeremonyService;
 
-  @Autoinject(WebAuthnRecoveryCodeStore, { optional: true })
-  protected RecoveryCodes: WebAuthnRecoveryCodeStore | undefined;
+  @Autoinject(RecoveryCodeStore, { optional: true })
+  protected RecoveryCodes: RecoveryCodeStore | undefined;
 
   enrolled(id: IdentityRef): Promise<boolean> {
     return this.Ceremonies.enrolled(id);
@@ -70,7 +68,7 @@ export class WebAuthnMfaStep extends MfaStep {
       throw err;
     }
     if (!this.RecoveryCodes || this.RecoveryCodeCount === 0) return {};
-    return { recoveryCodes: await this.issueRecoveryCodes(id) };
+    return { recoveryCodes: await this.RecoveryCodes.issue(id, this.RecoveryCodeCount) };
   }
 
   /** Assertion options for the identity's own credentials, for `verify`. */
@@ -86,27 +84,19 @@ export class WebAuthnMfaStep extends MfaStep {
 
   /** Takes a recovery code only; single use. */
   async verifyRecovery(id: IdentityRef, code: string): Promise<boolean> {
-    const normalised = normaliseRecoveryCode(code);
-    if (!this.RecoveryCodes || normalised === null || !(await this.enrolled(id))) return false;
-    return this.RecoveryCodes.redeem(id, normalised);
+    return !!this.RecoveryCodes && (await this.enrolled(id)) && this.RecoveryCodes.redeem(id, code);
   }
 
   /** Voids the old set; the new codes are returned once. */
   async regenerateRecoveryCodes(id: IdentityRef): Promise<readonly string[]> {
     if (!(await this.enrolled(id))) throw new WebAuthnNotEnrolled('no WebAuthn credential is registered for this identity');
-    return this.issueRecoveryCodes(id);
+    if (!this.RecoveryCodes) throw new InvalidOperation('WebAuthnMfaStep: no RecoveryCodeStore is registered; import "@spinajs/authn-webauthn/db" or register one');
+    return this.RecoveryCodes.issue(id, this.RecoveryCodeCount);
   }
 
   async disable(id: IdentityRef): Promise<void> {
     const { credentials } = this.Ceremonies;
     for (const c of await credentials.listFor(id)) await credentials.remove(id, c.credentialId);
     await this.RecoveryCodes?.remove(id);
-  }
-
-  private async issueRecoveryCodes(id: IdentityRef): Promise<readonly string[]> {
-    if (!this.RecoveryCodes) throw new InvalidOperation('WebAuthnMfaStep: no WebAuthnRecoveryCodeStore is registered; import "@spinajs/authn-webauthn/db" or register one');
-    const codes = newRecoveryCodeSet(this.RecoveryCodeCount);
-    await this.RecoveryCodes.replace(id, codes);
-    return Object.freeze(codes.map(showRecoveryCode));
   }
 }

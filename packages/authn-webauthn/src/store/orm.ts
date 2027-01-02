@@ -2,7 +2,7 @@ import { isValidDate } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { DbMfaStore, identityKey, parseIdentityKey, readInstant } from '@spinajs/authn-orm';
+import { identityKey, parseIdentityKey, readInstant } from '@spinajs/authn-orm';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
@@ -15,7 +15,6 @@ import { WebAuthnChallengeStore } from '../challenge.js';
 import type { WebAuthnCeremony, WebAuthnChallenge } from '../challenge.js';
 import { AuthnWebauthnChallenge } from '../models/AuthnWebauthnChallenge.js';
 import { AuthnWebauthnCredential } from '../models/AuthnWebauthnCredential.js';
-import { WebAuthnRecoveryCodeStore } from '../step/recovery.js';
 import { CHALLENGE_ID_MAX, checkedChallenge, checkedCounter, checkedCredential, checkedCredentialId } from './checks.js';
 
 const PURGE_EVERY = 64;
@@ -161,34 +160,5 @@ export class DbWebAuthnChallengeStore extends WebAuthnChallengeStore {
     const ids = (await AuthnWebauthnChallenge.query().columns(['id']).where('expires_at', '<=', t).orderBy('id').take(PURGE_BATCH)).map((r) => r.id);
     if (ids.length === 0) return 0;
     return (await AuthnWebauthnChallenge.destroy().whereIn('id', ids).where('expires_at', '<=', t)).RowsAffected;
-  }
-}
-
-/** `WebAuthnRecoveryCodeStore` on authn-orm's `authn_recovery_code`, through its `DbMfaStore`. */
-@PerChildInstance()
-@Injectable(WebAuthnRecoveryCodeStore)
-export class DbWebAuthnRecoveryCodeStore extends WebAuthnRecoveryCodeStore {
-  @Autoinject(DbMfaStore)
-  protected DbMfaStore: DbMfaStore;
-
-  /** DI passes nothing and injects `DbMfaStore`. */
-  constructor(private readonly db?: DbMfaStore) {
-    super();
-  }
-
-  private store(): DbMfaStore {
-    return this.db ?? this.DbMfaStore;
-  }
-
-  replace(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
-    return this.store().replaceRecoveryCodes(id, rawCodes);
-  }
-
-  redeem(id: IdentityRef, raw: string): Promise<boolean> {
-    return this.store().redeemRecoveryCode(id, raw);
-  }
-
-  remove(id: IdentityRef): Promise<void> {
-    return this.store().removeRecoveryCodes(id);
   }
 }

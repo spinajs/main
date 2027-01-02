@@ -20,7 +20,8 @@ Each one is registered under its class name, so configuration can name it:
 | `SecretStore` | `DbSecretStore` | — |
 | `IdentityLinkStore` | `DbIdentityLinkStore` | — |
 | — | `DbNonceStore` (`NonceStore`, `MemoryNonceStore`) | — |
-| — | `DbMfaStore` | for MFA steps (authn-totp) |
+| `MfaSecretStore` | `DbMfaStore` | for MFA steps (authn-totp) |
+| `RecoveryCodeStore` | `DbRecoveryCodeStore` | for MFA steps (authn-totp, authn-webauthn) |
 
 Once this package is imported, the core uses `DbAuthnThrottle` when `authn.throttle.service` is unset:
 it takes the only registered throttle besides `MemoryAuthnThrottle`. An app that wants the memory
@@ -30,8 +31,8 @@ is imported, so a shipped service name would break an app that has this package 
 
 `DbMfaStore` keeps the cipher text it is given. MFA steps encrypt with the `CipherKeyRing` of
 `@spinajs/util/crypto` and the context `<identity>|<step>`. Callers must build the identity from
-`users.Uuid` exactly as it is stored (`user:<Uuid>`), or the secret will not decrypt. Recovery codes
-are stored as unsalted SHA-256, so steps must generate codes of at least 80 bits.
+`users.Uuid` exactly as it is stored (`user:<Uuid>`), or the secret will not decrypt. `DbRecoveryCodeStore` keeps
+recovery codes as unsalted SHA-256; each has 80 random bits.
 `identityKey` is also exported from the side-effect-free subpath `@spinajs/authn-orm/identity`,
 which registers nothing.
 
@@ -71,7 +72,7 @@ resolves one gets its own instance, and the throttle reads that container's conf
     still rely on the collation, so on these drivers the identity columns need a binary
     collation.
 - **Races:** two parallel `issue` calls for the same identity and purpose, or two
-  `replaceRecoveryCodes` calls for the same identity, can leave the rows of both: neither
+  calls that replace the recovery codes of the same identity, can leave the rows of both: neither
   call sees what the other is about to store.
 
 ## Throttle store

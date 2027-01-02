@@ -796,6 +796,53 @@ export declare abstract class MfaEnrolmentMarks {
     abstract mark(id: IdentityRef, step: string): Promise<boolean>;
     abstract unmark(id: IdentityRef, step: string): Promise<void>;
 }
+/** One MFA step of an identity as stored. */
+export interface MfaRecord {
+    /** Cipher text exactly as `put` was given it; a store never encrypts or decrypts. */
+    readonly secretEnc: string;
+    readonly keyId: string;
+    readonly confirmedAt: Date | null;
+    /** The last accepted time step. */
+    readonly lastStep: number | null;
+    readonly createdAt: Date;
+}
+/** The secrets of MFA steps, by identity and step name; DbMfaStore in authn-orm. */
+export declare abstract class MfaSecretStore {
+    abstract get(id: IdentityRef, step: string): Promise<MfaRecord | null>;
+    /**
+     * Inserts the step, or replaces it while unconfirmed: unconfirmed, no accepted time step, created now; true.
+     * Never overwrites a confirmed step: false means a confirmed row exists and nothing changed.
+     */
+    abstract put(id: IdentityRef, step: string, secretEnc: string, keyId: string): Promise<boolean>;
+    /**
+     * Confirms, now, an unconfirmed step that holds `expectedSecretEnc`. True only for the call that made this change;
+     * atomic, one conditional write.
+     */
+    abstract confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean>;
+    /** True once per time step, never for a step at or below the last accepted one; false without a row. */
+    abstract acceptStep(id: IdentityRef, step: string, timeStep: number): Promise<boolean>;
+    abstract remove(id: IdentityRef, step: string): Promise<void>;
+}
+/**
+ * The recovery codes of an identity, one set that every MFA step shares; DbRecoveryCodeStore in authn-orm. A code is 16
+ * base32 characters, shown as `XXXX-XXXX-XXXX-XXXX`. A store sees only the SHA-256 hex of a code.
+ */
+export declare abstract class RecoveryCodeStore {
+    /** Voids the old set and returns `count` new codes, once, in the shown form. */
+    issue(id: IdentityRef, count: number): Promise<readonly string[]>;
+    /** Takes a code as its owner types it. Single use: true for exactly one caller. */
+    redeem(id: IdentityRef, code: string): Promise<boolean>;
+    /** Leaves the identity without codes. */
+    abstract remove(id: IdentityRef): Promise<void>;
+    /** All or nothing: the old set stays when the new one cannot be stored. */
+    protected abstract replace(id: IdentityRef, hashes: readonly string[]): Promise<void>;
+    /** Marks an unused code of the identity used, in one conditional write. */
+    protected abstract spend(id: IdentityRef, hash: string): Promise<boolean>;
+}
+
+// values
+const RECOVERY_CODE_BYTES = 10;
+const RECOVERY_CODE = /^[A-Z2-7]{16}$/;
 ```
 
 ## src/contracts/nonce.ts

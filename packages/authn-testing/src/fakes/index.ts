@@ -4,6 +4,7 @@ export * from './passwords.js';
 export * from './secrets.js';
 export * from './mfa.js';
 export * from './marks.js';
+export * from './recovery-codes.js';
 export * from './strategy.js';
 export * from './sessions.js';
 export * from './links.js';

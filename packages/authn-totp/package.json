@@ -12,10 +12,6 @@
       "types": "./lib/schema.d.ts",
       "import": "./lib/schema.js"
     },
-    "./db": {
-      "types": "./lib/db.d.ts",
-      "import": "./lib/db.js"
-    },
     "./service": {
       "types": "./lib/service/index.d.ts",
       "import": "./lib/service/index.js"
@@ -25,9 +21,6 @@
     "*": {
       "schemas": [
         "lib/schema.d.ts"
-      ],
-      "db": [
-        "lib/db.d.ts"
       ],
       "service": [
         "lib/service/index.d.ts"
@@ -78,7 +71,6 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/hooks": "3.0.23",
     "@spinajs/log-common": "3.0.23",
-    "@spinajs/orm": "3.0.23",
     "@spinajs/util": "3.0.23",
     "otpauth": "9.4.0",
     "qrcode": "^1.5.4"
@@ -86,8 +78,10 @@
   "devDependencies": {
     "@spinajs/authn-testing": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/testing": "3.0.23",
+    "@spinajs/testing-orm": "3.0.23",
     "@types/qrcode": "^1.5.5"
   },
   "types": "./lib/index.d.ts",

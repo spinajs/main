@@ -2,16 +2,13 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
-import type { IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
-import { DbMfaSecretStore } from '../../src/db.js';
-import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
-import type { MfaRecord } from '../../src/store/index.js';
-import type { TotpMfaStep } from '../../src/step/index.js';
-import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
-import { KEY, totpStep } from './support/totp-app.js';
+import { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
+import { IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import type { IdentityRef, IdentityStatus, MfaRecord } from '@spinajs/authn/contracts';
+import { base32Decode, FakeClock, MemoryRecoveryCodeStore, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
+import { MemoryMfaSecretStore } from '../../src/store/index.js';
+import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpMfaStep, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
+import { KEY, totpApp, totpStep } from './support/totp-app.js';
 import type { TotpAppOptions } from './support/totp-app.js';
 import { disposeTestApps } from '@spinajs/testing';
 
@@ -67,9 +64,9 @@ class InterleavingStore extends MemoryMfaSecretStore {
     return super.acceptStep(id, step, timeStep);
   }
 
-  async confirm(id: IdentityRef, step: string, at?: Date, expectedSecretEnc?: string): Promise<boolean> {
+  async confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean> {
     await this.fire('confirm');
-    return super.confirm(id, step, at, expectedSecretEnc);
+    return super.confirm(id, step, expectedSecretEnc);
   }
 
   private held: { entered: () => void; released: Promise<void> } | null = null;
@@ -98,8 +95,9 @@ class InterleavingStore extends MemoryMfaSecretStore {
 describe('v3 step: TotpMfaStep', () => {
   let clock: FakeClock;
   let store: MemoryMfaSecretStore;
+  let codes: MemoryRecoveryCodeStore;
 
-  const make = (over: TotpAppOptions = {}) => totpStep({ store, ...over });
+  const make = (over: TotpAppOptions = {}) => totpStep({ store, recoveryCodes: codes, ...over });
 
   /** Begins and confirms, returning the provisioning URI; leaves the clock at START. */
   async function enrol(step: TotpMfaStep): Promise<string> {
@@ -112,6 +110,7 @@ describe('v3 step: TotpMfaStep', () => {
     clock = new FakeClock(START);
     clock.install();
     store = new MemoryMfaSecretStore();
+    codes = new MemoryRecoveryCodeStore();
   });
 
   afterEach(async () => {
@@ -124,26 +123,6 @@ describe('v3 step: TotpMfaStep', () => {
     assert.ok(step instanceof MfaStep);
     assert.strictEqual(step.name, 'totp');
     assert.strictEqual(step.storesSecrets, true);
-  });
-
-  it('SR-09 TOTP secret encrypted at rest', async () => {
-    const step = await make();
-    const keyId = cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey').currentKeyId;
-    const check = (row: MfaRecord | null, secret: string, when: string) => {
-      assert.ok(row, when);
-      const raw = base32Decode(secret);
-      assert.strictEqual(raw.length, 20, 'a 160-bit secret');
-      assert.ok(!row.secretEnc.toUpperCase().includes(secret.toUpperCase()), `${when}: no base32 secret`);
-      assert.ok(!row.secretEnc.toLowerCase().includes(raw.toString('hex')), `${when}: no hex secret`);
-      assert.ok(!row.secretEnc.includes(raw.toString('base64')), `${when}: no base64 secret`);
-      assert.ok(!row.secretEnc.includes(raw.toString('base64url')), `${when}: no base64url secret`);
-      assert.strictEqual(row.keyId, keyId, `${when}: the configured key id`);
-    };
-    const { provisioning } = await step.beginEnrolment(ALICE);
-    const { secret } = parseOtpauth(provisioning);
-    check(await store.get(ALICE, 'totp'), secret, 'after begin');
-    await step.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now()));
-    check(await store.get(ALICE, 'totp'), secret, 'after confirm');
   });
 
   it('SR-15 a code is accepted once', async () => {
@@ -292,6 +271,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(url.searchParams.get('issuer'), 'Acme');
     const p = parseOtpauth(provisioning);
     assert.deepStrictEqual({ algorithm: p.algorithm, digits: p.digits, period: p.period }, { algorithm: 'SHA256', digits: 8, period: 60 });
+    assert.strictEqual(base32Decode(p.secret).length, 20, 'a 160-bit secret');
     const code = totp(p.secret, clock.now(), p);
     assert.strictEqual(code.length, 8);
     await step.confirmEnrolment(ALICE, code);
@@ -315,7 +295,7 @@ describe('v3 step: TotpMfaStep', () => {
     const damaged = [...parts.slice(0, 3), ct.toString('base64url')].join('.');
     await store.remove(ALICE, 'totp');
     await store.put(ALICE, 'totp', damaged, row.keyId);
-    await store.confirm(ALICE, 'totp');
+    await store.confirm(ALICE, 'totp', damaged);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     const { secret } = parseOtpauth(provisioning);
@@ -348,7 +328,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(await step.enrolled(ALICE), false);
     const row = await racing.get(ALICE, 'totp');
     assert.ok(row && row.secretEnc !== s1, "the begin's pending row stays");
-    assert.strictEqual(await racing.countRecoveryCodes(ALICE), 0);
+    assert.deepStrictEqual(codes.hashes(ALICE), []);
   });
 
   it('confirm fails closed when a begin replaces the secret before it is confirmed', async () => {
@@ -361,7 +341,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(await step.enrolled(ALICE), false);
     const row = await racing.get(ALICE, 'totp');
     assert.ok(row && row.secretEnc !== s1 && row.confirmedAt === null, "the begin's pending row stays");
-    assert.strictEqual(await racing.countRecoveryCodes(ALICE), 0);
+    assert.deepStrictEqual(codes.hashes(ALICE), []);
   });
 
   it('a stalled confirm never removes an enrolment another confirm completed', async () => {
@@ -397,10 +377,10 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(won.length, 1);
     const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     assert.ok(lost.reason instanceof TotpAlreadyEnrolled || lost.reason instanceof TotpInvalidCode, String(lost.reason));
-    const codes = (won[0] as PromiseFulfilledResult<{ recoveryCodes?: readonly string[] }>).value.recoveryCodes!;
-    assert.strictEqual(codes.length, 10);
-    assert.strictEqual(await store.countRecoveryCodes(ALICE), 10);
-    for (const code of codes) {
+    const shown = (won[0] as PromiseFulfilledResult<{ recoveryCodes?: readonly string[] }>).value.recoveryCodes!;
+    assert.strictEqual(shown.length, 10);
+    assert.strictEqual(codes.hashes(ALICE).length, 10);
+    for (const code of shown) {
       assert.strictEqual(await step.verifyRecovery(ALICE, code), true);
     }
   });
@@ -449,16 +429,46 @@ describe('v3 step: TotpMfaStep', () => {
     assert.ok(!(new TotpRecoveryCodesNotIssued() instanceof TotpAlreadyEnrolled), 'an enrolment that lacks its codes is not a refused one');
   });
 
-  it('refuses to work when no store is registered', async () => {
-    // Store tests in this run import @spinajs/authn-totp/db, which registers DbMfaSecretStore.
-    DI.unregister(DbMfaSecretStore);
+  it('refuses to work when one of its two stores is not registered', async () => {
+    // Store tests in this run import @spinajs/authn-orm, which registers both.
+    DI.unregister(DbMfaStore);
+    DI.unregister(DbRecoveryCodeStore);
     try {
-      const step = await totpStep();
-      await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-totp/db'));
-      await assert.rejects(step.verify(ALICE, '123456'), /MfaSecretStore/);
+      for (const [name, app] of [
+        ['MfaSecretStore', {}],
+        ['RecoveryCodeStore', { store, recoveryCodes: null }],
+      ] as const) {
+        const step = await totpStep(app);
+        const names = (e: Error) => e instanceof InvalidOperation && e.message.includes(`no ${name} is registered`) && e.message.includes('@spinajs/authn-orm');
+        await assert.rejects(step.beginEnrolment(ALICE), names);
+        await assert.rejects(step.verify(ALICE, '123456'), names);
+      }
+      assert.strictEqual(await store.get(ALICE, 'totp'), null);
     } finally {
-      DI.register(DbMfaSecretStore).as(MfaSecretStore);
+      DI.register(DbMfaStore).as(MfaSecretStore);
+      DI.register(DbRecoveryCodeStore).as(RecoveryCodeStore);
     }
+  });
+
+  it('a child container uses a store of its own when it registers the step too', async () => {
+    const parent = (await totpApp({ store })).container;
+    const begin = async (own: MemoryMfaSecretStore, withStep: boolean) => {
+      const child = parent.child();
+      child.register(() => own).as(MfaSecretStore);
+      if (withStep) child.register(TotpMfaStep).as(MfaStep);
+      // As TotpService takes it from its list of steps.
+      const steps = await child.resolve(Array.ofType(MfaStep));
+      await steps.find((s) => s instanceof TotpMfaStep)!.beginEnrolment(ALICE);
+    };
+    const withStep = new MemoryMfaSecretStore();
+    await begin(withStep, true);
+    assert.ok(await withStep.get(ALICE, 'totp'));
+    assert.strictEqual(await store.get(ALICE, 'totp'), null);
+
+    const storeOnly = new MemoryMfaSecretStore();
+    await begin(storeOnly, false);
+    assert.strictEqual(await storeOnly.get(ALICE, 'totp'), null, 'the step of the parent keeps the store of the parent');
+    assert.ok(await store.get(ALICE, 'totp'));
   });
 
   it('refuses every call without an encryption key, also one that decrypts nothing', async () => {

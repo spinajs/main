@@ -12,7 +12,7 @@ The owner turns TOTP off with `TotpService.disable`, which needs fresh auth and 
 4. The `authn.mfa.disable` [action hooks](10-action-hooks.md) run. A refusal throws, counts nothing and is audited as `mfa.disable` with the reason `hook:<code>` or `hook_error`.
 5. It counts the attempt into the `mfa` throttle under the same keys as login. A refusal answers `throttled` with `retryAfterSeconds`.
 6. It tries the code as a TOTP code (`TotpMfaStep.verify`), then as a recovery code (`TotpMfaStep.verifyRecovery`). Neither passing answers `invalid_code`.
-7. On success it resets the `mfa` throttle keys and calls `TotpMfaStep.disable(identity)`: `MfaSecretStore.remove` and `MfaSecretStore.removeRecoveryCodes`.
+7. On success it resets the `mfa` throttle keys and calls `TotpMfaStep.disable(identity)`: `MfaSecretStore.remove` and `RecoveryCodeStore.remove`.
 8. It audits `mfa.disable` with outcome `success` and returns `{ ok: true }`.
 
 Over HTTP, `POST user/mfa/disable` with `{ code, reauthPassword? }` calls it.
@@ -34,6 +34,7 @@ sequenceDiagram
   participant S as TotpService
   participant T as TotpMfaStep
   participant M as MfaSecretStore
+  participant R as RecoveryCodeStore
   participant E as AuthnEventListener
   A->>G: may actor reset target?
   G-->>A: allowed
@@ -41,7 +42,7 @@ sequenceDiagram
   S->>T: enrolment(target)
   S->>T: disable(target)
   T->>M: remove(target, 'totp')
-  T->>M: removeRecoveryCodes(target)
+  T->>R: remove(target)
   S->>E: mfa.disable { reset: true, existed }
   S-->>A: { reset }
 ```

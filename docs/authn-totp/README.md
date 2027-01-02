@@ -12,26 +12,26 @@ TOTP is off until the app turns it on: see [Turning TOTP on](01-setup.md).
 npm install @spinajs/authn-totp @spinajs/authn @spinajs/authn-orm
 ```
 
-`DbMfaSecretStore` needs an ORM driver for the `default` connection, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`.
+The stores of `@spinajs/authn-orm` need an ORM driver for the `default` connection, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`.
 
 ## Entry points
 
 | Import | What it loads |
 | --- | --- |
-| `@spinajs/authn-totp` | Everything below except `DbMfaSecretStore`. Takes from `@spinajs/authn-orm` only `identityKey` (`@spinajs/authn-orm/identity`) and the recovery code functions (`@spinajs/authn-orm/recovery-codes`), two side-effect-free subpaths, so it registers no migration, DB store or DB default. |
-| `@spinajs/authn-totp/db` | `DbMfaSecretStore`, registered as the `MfaSecretStore`. Loads `@spinajs/authn-orm` with its migration and DB stores. |
+| `@spinajs/authn-totp` | Everything below except the DB stores. Takes from `@spinajs/authn-orm` only `identityKey`, through the side-effect-free subpath `@spinajs/authn-orm/identity`, so it registers no migration, DB store or DB default. |
+| `@spinajs/authn-orm` | `DbMfaStore`, registered as the `MfaSecretStore`, and `DbRecoveryCodeStore`, registered as the `RecoveryCodeStore`, with the migration and the other DB stores of that package. |
 | `@spinajs/authn-totp/service` | `TotpService`, its result types and `TotpMfaStep`. |
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Turning TOTP on](01-setup.md) | The `authn.mfa.steps` entry, the encryption key, the `/db` import and every `authn.mfa.totp` key |
+| [Turning TOTP on](01-setup.md) | The `authn.mfa.steps` entry, the encryption key, the import of the stores and every `authn.mfa.totp` key |
 | [Enrolment](02-enrolment.md) | `TotpService.begin` and `confirm`: a new secret, the `otpauth://` URI, confirmation with a first code, forced enrolment at first login |
 | [The TOTP step at login](03-login-verification.md) | `TotpMfaStep.verify` inside `AuthnService.completeMfa`: pending session, code check, replay and drift protection, session upgrade to `aal2` |
 | [Recovery codes](04-recovery-codes.md) | Ten single-use 80-bit codes at confirmation, login with a recovery code, regeneration |
 | [Disable and admin reset](05-disable-and-reset.md) | `TotpService.disable` with fresh auth and a code; `adminReset` that never returns a secret |
-| [Secret store](06-secret-store.md) | The `MfaSecretStore` extension point: `DbMfaSecretStore`, `MemoryMfaSecretStore` and custom stores |
+| [Secret store](06-secret-store.md) | The `MfaSecretStore` extension point: `DbMfaStore`, `MemoryMfaSecretStore` and custom stores |
 | [Encryption keys](07-encryption-keys.md) | `authn.mfa.encryptionKey`: AES-256-GCM secrets, key ids, key rotation |
 | [CLI and QR codes](08-cli-and-qr.md) | `authn:mfa-reset`, `authn:mfa-qr` and `buildOtpAuthUrl` |
 | [Wiring and testing](09-wiring-and-testing.md) | How `TotpMfaStep` and `TotpService` find their dependencies, and how a test replaces them |
@@ -58,10 +58,10 @@ Step-by-step guides for key rotation, a lost authenticator and deterministic TOT
    export default config;
    ```
 
-2. Import the DB store once, and start an enrolment for the signed-in user:
+2. Import the DB stores once, and start an enrolment for the signed-in user:
 
 ```ts sample
-import '@spinajs/authn-totp/db';
+import '@spinajs/authn-orm';
 import { TotpService } from '@spinajs/authn-totp';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
@@ -82,7 +82,7 @@ With `@spinajs/authn-http` loaded, the same flow runs over `POST user/mfa` and `
 ## Related packages
 
 - [`@spinajs/authn`](../authn/README.md): the `MfaStep` and `MfaPolicy` contracts, `AuthnService.completeMfa`, fresh auth, the `mfa` throttle and the audit listeners this package publishes to.
-- [`@spinajs/authn-orm`](../authn-orm/README.md): `DbMfaStore` and the `authn_mfa` and `authn_recovery_code` tables behind `DbMfaSecretStore`; see its [MFA store](../authn-orm/05-mfa-store.md).
+- [`@spinajs/authn-orm`](../authn-orm/README.md): `DbMfaStore` and its tables `authn_mfa` and `authn_recovery_code`; see its [MFA store](../authn-orm/05-mfa-store.md).
 - [`@spinajs/authn-http`](../authn-http/README.md): the `user/mfa*` enrolment routes and the `auth/mfa/verify` and `auth/mfa/recovery` login routes.
 - [`@spinajs/authn-local`](../authn-local/README.md): the password login that leaves a pending session when TOTP is required.
 - [`@spinajs/authn-session`](../authn-session/README.md): issues the pending session and elevates it to `aal2`.

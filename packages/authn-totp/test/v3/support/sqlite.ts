@@ -1,50 +1,39 @@
-/** Boots an Orm on sqlite `:memory:` in a child DI container and runs the authn-orm migrations on it. */
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import type { IConfigLike } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import '@spinajs/log';
-import { Orm, QueryContext, OrmMigrator } from '@spinajs/orm';
+import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
+import '@spinajs/orm-sqlite';
 import '@spinajs/authn-orm';
+import type { TestApp } from '@spinajs/testing';
+import { createTestDatabase } from '@spinajs/testing-orm';
+import { totpApp } from './totp-app.js';
+import type { TotpAppOptions } from './totp-app.js';
+
+const SILENT_LOGGER = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
+
+/** A `totpApp` on the stores of authn-orm, over a migrated in-memory SQLite database of its own. */
+export async function sqliteTotpApp(options: Omit<TotpAppOptions, 'store' | 'recoveryCodes' | 'config'> = {}, connection = 'default'): Promise<TestApp> {
+  const database = await createTestDatabase({ dialect: 'sqlite', connection });
+  const app = await totpApp({ ...options, recoveryCodes: null, config: { logger: SILENT_LOGGER, db: { DefaultConnection: connection, Connections: [database.config] } } });
+  try {
+    await database.migrate(app.container);
+  } catch (err) {
+    await app.dispose();
+    throw err;
+  }
+  return app;
+}
 
 export interface SqliteDb {
-  readonly container: IContainer;
   /** The `'default'` connection, which the authn-orm migrations and stores use. */
   readonly driver: OrmDriver;
   dispose(): Promise<void>;
 }
 
-export function rawQuery(driver: OrmDriver, sql: string, bindings: unknown[] = [], context: QueryContext = QueryContext.Select): Promise<any> {
-  return (driver as unknown as { executeOnDb(sql: string, bindings: unknown[], context: QueryContext): Promise<any> }).executeOnDb(sql, bindings, context);
-}
-
-export async function bootSqlite(name: string): Promise<SqliteDb> {
-  const connection = { Name: `n5-${name}`, Driver: 'orm-driver-sqlite', Filename: ':memory:' };
-
-  class SqliteConfiguration extends FrameworkConfiguration {
-    protected onLoad(): IConfigLike {
-      return {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: { DefaultConnection: connection.Name, Connections: [connection] },
-      };
-    }
-  }
-
-  const container = DI.child();
-  container.register(SqliteConfiguration).as(Configuration);
-  container.register(SqliteOrmDriver).as('orm-driver-sqlite');
-  // Without a registration here, an Orm another test registered in the root container makes the root cache this one.
-  container.register(Orm).asSelf();
-  container.register(OrmMigrator).asSelf();
-  await container.resolve(Configuration);
-  const { orm } = await migrateTestDatabase(container);
-  return { container, driver: orm.Connections.get('default')!, dispose: () => orm.dispose() };
+/** One database for a whole suite, which empties it before each case with `clearMfaTables`. */
+export async function bootSqlite(connection: string): Promise<SqliteDb> {
+  const app = await sqliteTotpApp({}, connection);
+  return { driver: (await app.resolve(Orm)).Connections.get('default')!, dispose: () => app.dispose() };
 }
 
 export async function clearMfaTables(driver: OrmDriver): Promise<void> {
-  await rawQuery(driver, 'DELETE FROM authn_mfa', [], QueryContext.Delete);
-  await rawQuery(driver, 'DELETE FROM authn_recovery_code', [], QueryContext.Delete);
+  for (const table of ['authn_mfa', 'authn_recovery_code']) await driver.del().from(table).where(true);
 }

@@ -1,6 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { PasskeyService } from '@spinajs/authn/contracts';
+import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
+import { PasskeyService, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { HttpRoutes, WebAuthnPort } from '@spinajs/authn-testing';
 
 import { STRATEGIES } from './harness.js';
@@ -42,13 +43,13 @@ async function load(): Promise<WebAuthnModule> {
   webauthn = await import('@spinajs/authn-webauthn');
   DI.register(webauthn.MemoryWebAuthnCredentialStore).as(webauthn.WebAuthnCredentialStore);
   DI.register(webauthn.MemoryWebAuthnChallengeStore).as(webauthn.WebAuthnChallengeStore);
-  DI.register(webauthn.MemoryWebAuthnRecoveryCodeStore).as(webauthn.WebAuthnRecoveryCodeStore);
+  DI.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
   return webauthn;
 }
 
 /** Fresh stores and services per case: each one holds the stores, the config and the AuthnAudit it was built with. */
 function uncache(w: WebAuthnModule): void {
-  const types: readonly (abstract new (...args: never[]) => unknown)[] = [w.MemoryWebAuthnCredentialStore, w.MemoryWebAuthnChallengeStore, w.MemoryWebAuthnRecoveryCodeStore, w.WebAuthnCredentialStore, w.WebAuthnChallengeStore, w.WebAuthnRecoveryCodeStore, w.WebAuthnCeremonyService, w.WebAuthnPasskeyService, w.PasskeyStrategy, w.WebAuthnMfaStep, PasskeyService];
+  const types: readonly (abstract new (...args: never[]) => unknown)[] = [w.MemoryWebAuthnCredentialStore, w.MemoryWebAuthnChallengeStore, MemoryRecoveryCodeStore, w.WebAuthnCredentialStore, w.WebAuthnChallengeStore, RecoveryCodeStore, w.WebAuthnCeremonyService, w.WebAuthnPasskeyService, w.PasskeyStrategy, w.WebAuthnMfaStep, PasskeyService];
   for (const type of types) uncacheType(type);
 }
 

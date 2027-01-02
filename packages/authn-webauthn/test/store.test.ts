@@ -1,7 +1,8 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 
-import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
+import { DbRecoveryCodeStore } from '@spinajs/authn-orm';
+import { PasskeyChallengesFull, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import { randomToken } from '@spinajs/util/crypto';
 
 import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../src/contracts.js';
@@ -209,3 +210,16 @@ for (const kind of KINDS)
       });
     });
   });
+
+describe('@spinajs/authn-webauthn/db', function () {
+  this.timeout(60000);
+
+  it('brings the recovery code store of authn-orm', async () => {
+    const db = await bootSqlite('recovery');
+    try {
+      assert.ok((await db.container.resolve(RecoveryCodeStore)) instanceof DbRecoveryCodeStore);
+    } finally {
+      await db.dispose();
+    }
+  });
+});

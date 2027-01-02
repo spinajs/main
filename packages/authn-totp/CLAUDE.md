@@ -16,7 +16,8 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 - `totp-step.test.ts` freezes the time with `FakeClock`. A code is valid for its time step only, and confirming spends
   that step: tick the clock before you verify again.
 - `totpApp()` of `test/v3/support/totp-app.ts` boots a child app over the store and options of a test; resolve
-  `TotpMfaStep` and `TotpService` from it. `disposeTestApps()` ends it.
+  `TotpMfaStep` and `TotpService` from it. `sqliteTotpApp()` of `sqlite.ts` beside it does the same over the stores of
+  authn-orm, on a database of its own. `disposeTestApps()` ends both.
 
 ## Invariants
 
@@ -37,15 +38,15 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
   `{ ok: true }` and keeps the real result aside ("no hook sees the provisioning URI or a recovery code").
 - **The step name `totp` is stored data.** It is part of the row key and of the authenticated data of the cipher text: a
   new name makes every stored secret unreadable.
-- **The root entry loads only `/identity` and `/recovery-codes` of authn-orm**; from its main entry it may
-  import types only. The main entry registers a migration, tables and default services in every app that loads this
-  package. `src/db.ts` is the place for it.
+- **This package loads only `/identity` of authn-orm.** The main entry of authn-orm registers a
+  migration, tables and default services, so the app imports it, not this package.
 - **`adminReset` works with the step and `AuthnAudit` alone.** `authn:mfa-reset` runs without sessions, throttle and
   `AuthnService`, so those injections stay optional.
 
 ## Where a change reaches further
 
-- **`MfaSecretStore`:** `DbMfaStore` in authn-orm, `runMfaStoreConformance` in authn-testing, stores of applications.
+- **`MfaSecretStore`** (`authn/src/contracts/mfa.ts`): `DbMfaStore` in authn-orm, `runMfaStoreConformance` in authn-testing, stores of applications.
+- **`RecoveryCodeStore`** (same file): `WebAuthnMfaStep` of authn-webauthn shares the one set of codes per identity.
 - **A result code of `TotpService`:** the contract types in `authn/src/contracts/mfa.ts` and `totpRefusal` in
   `authn-http/src/mfa/fields.ts`, which turns it into a status.
 - **An action or its input:** `HookActions` in `src/hooks.ts` and the table in `docs/authn-totp/10-action-hooks.md`.
@@ -54,4 +55,4 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 ## Old patterns
 
 They break the rules of `using-di` and "Use what the framework has". Do not copy or extend them:
-the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
+the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`.

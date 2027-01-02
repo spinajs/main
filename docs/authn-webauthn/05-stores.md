@@ -4,7 +4,8 @@
 | --- | --- | --- |
 | `WebAuthnCredentialStore` | `MemoryWebAuthnCredentialStore` | `DbWebAuthnCredentialStore`, table `authn_webauthn_credential` |
 | `WebAuthnChallengeStore` | `MemoryWebAuthnChallengeStore` | `DbWebAuthnChallengeStore`, table `authn_webauthn_challenge` |
-| `WebAuthnRecoveryCodeStore` | `MemoryWebAuthnRecoveryCodeStore` | `DbWebAuthnRecoveryCodeStore`, authn-orm's `authn_recovery_code` |
+
+Recovery codes are in the `RecoveryCodeStore` of `@spinajs/authn/contracts`: `/db` brings [`DbRecoveryCodeStore`](../authn-orm/05-mfa-store.md#recovery-code-store) of `@spinajs/authn-orm`, and tests use `MemoryRecoveryCodeStore` of `@spinajs/authn-testing`.
 
 The memory stores lose everything on restart and are not shared between processes: use them in tests and single-process tools only.
 
@@ -29,12 +30,14 @@ The ORM stores inject the `Orm`, so resolving one binds the models; it never app
 ## In tests
 
 ```ts
+import { RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
+import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore, WebAuthnChallengeStore, WebAuthnCredentialStore } from '@spinajs/authn-webauthn';
 import { DI } from '@spinajs/di';
-import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore, MemoryWebAuthnRecoveryCodeStore, WebAuthnChallengeStore, WebAuthnCredentialStore, WebAuthnRecoveryCodeStore } from '@spinajs/authn-webauthn';
 
 DI.register(MemoryWebAuthnCredentialStore).as(WebAuthnCredentialStore);
 DI.register(MemoryWebAuthnChallengeStore).as(WebAuthnChallengeStore);
-DI.register(MemoryWebAuthnRecoveryCodeStore).as(WebAuthnRecoveryCodeStore);
+DI.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
 ```
 
 `SoftAuthenticator` of `@spinajs/authn-testing` plays the browser and the authenticator: one Ed25519 discoverable credential, `none` attestation, deterministic signatures for a given seed and challenge.

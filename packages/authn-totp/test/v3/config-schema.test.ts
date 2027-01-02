@@ -1,5 +1,5 @@
 import 'mocha';
-import { expect } from 'chai';
+import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
@@ -26,31 +26,21 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
 
   describe('defaults', () => {
     it('registers the authn.mfa.totp fragment at import', () => {
-      expect(AUTHN_TOTP_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.mfa.totp');
-      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_TOTP_CONFIGURATION_SCHEMA);
+      assert.strictEqual(AUTHN_TOTP_CONFIGURATION_SCHEMA.$configurationModule, 'authn.mfa.totp');
+      assert.ok(DI.get(Array.ofType<unknown>('__configurationSchema__'))?.includes(AUTHN_TOTP_CONFIGURATION_SCHEMA));
     });
 
-    it('with no user config, the effective authn.mfa.totp equals the defaults of the former single authn schema', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 });
-    });
-
-    it('the shipped file sets no MFA step and no encryption key, the app does', async () => {
+    it('the shipped file sets no MFA step and no encryption key, the schemas fill the rest', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: shipped });
-      expect(configuration.get('authn.mfa.steps')).to.deep.eq([]);
-      expect(configuration.get('authn.mfa.encryptionKey')).to.eq(undefined);
-      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 });
-    });
-
-    it('fills authn.mfa.totp and authn.freshAuth', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ ...TOTP_DEFAULTS });
-      expect(configuration.get('authn.freshAuth.maxAgeSeconds')).to.eq(300);
+      assert.deepStrictEqual(configuration.get('authn.mfa.steps'), []);
+      assert.strictEqual(configuration.get('authn.mfa.encryptionKey'), undefined);
+      assert.deepStrictEqual(configuration.get('authn.mfa.totp'), { ...TOTP_DEFAULTS });
+      assert.strictEqual(configuration.get('authn.freshAuth.maxAgeSeconds'), 300);
     });
 
     it('keeps a configured value and fills the rest', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { totp: { issuer: 'Acme', digits: 8 } } } } });
-      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ ...TOTP_DEFAULTS, issuer: 'Acme', digits: 8 });
+      assert.deepStrictEqual(configuration.get('authn.mfa.totp'), { ...TOTP_DEFAULTS, issuer: 'Acme', digits: 8 });
     });
   });
 
@@ -74,7 +64,7 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
       ];
       for (const [totp, path] of cases) {
         it(`${JSON.stringify(totp)} at ${path}`, async () => {
-          expect(await bad({ mfa: { totp } })).to.include(path);
+          assert.ok((await bad({ mfa: { totp } })).includes(path));
         });
       }
     });
@@ -82,27 +72,27 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
     describe('accepts the limits and the three algorithms', () => {
       for (const totp of [{ digits: 6, period: 1, window: 0, recoveryCodes: 0 }, { digits: 10, period: 300, window: 10, recoveryCodes: 100 }, { algorithm: 'SHA256' }, { algorithm: 'SHA512' }]) {
         it(JSON.stringify(totp), async () => {
-          expect(await bad({ mfa: { totp } })).to.deep.eq([]);
+          assert.deepStrictEqual(await bad({ mfa: { totp } }), []);
         });
       }
     });
 
     it('names the bad encryption key, current or previous', async () => {
-      expect(await bad({ mfa: { encryptionKey: { secret: 'short' } } })).to.include('authn.mfa.encryptionKey.secret');
-      expect(await bad({ mfa: { encryptionKey: { secret: 'g'.repeat(64) } } })).to.include('authn.mfa.encryptionKey.secret');
-      expect(await bad({ mfa: { encryptionKey: { secret: KEY, previous: [OLD, 'short'] } } })).to.include('authn.mfa.encryptionKey.previous.1');
-      expect(await bad({ mfa: { encryptionKey: { secret: KEY, previous: OLD } } })).to.include('authn.mfa.encryptionKey.previous');
+      assert.ok((await bad({ mfa: { encryptionKey: { secret: 'short' } } })).includes('authn.mfa.encryptionKey.secret'));
+      assert.ok((await bad({ mfa: { encryptionKey: { secret: 'g'.repeat(64) } } })).includes('authn.mfa.encryptionKey.secret'));
+      assert.ok((await bad({ mfa: { encryptionKey: { secret: KEY, previous: [OLD, 'short'] } } })).includes('authn.mfa.encryptionKey.previous.1'));
+      assert.ok((await bad({ mfa: { encryptionKey: { secret: KEY, previous: OLD } } })).includes('authn.mfa.encryptionKey.previous'));
     });
 
     it('accepts a key as hex, base64 or base64url, and null', async () => {
       const bytes = randomBytes(32);
       for (const secret of [KEY, bytes.toString('base64'), bytes.toString('base64url'), null]) {
-        expect(await bad({ mfa: { encryptionKey: { secret, previous: [OLD] } } }), String(secret)).to.deep.eq([]);
+        assert.deepStrictEqual(await bad({ mfa: { encryptionKey: { secret, previous: [OLD] } } }), [], String(secret));
       }
     });
 
     it('names a freshAuth lifetime that is not a positive integer', async () => {
-      for (const maxAgeSeconds of [0, -5, 1.5]) expect(await bad({ freshAuth: { maxAgeSeconds } }), String(maxAgeSeconds)).to.include('authn.freshAuth.maxAgeSeconds');
+      for (const maxAgeSeconds of [0, -5, 1.5]) assert.ok((await bad({ freshAuth: { maxAgeSeconds } })).includes('authn.freshAuth.maxAgeSeconds'), String(maxAgeSeconds));
     });
   });
 
@@ -110,24 +100,24 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
     it('TotpMfaStep builds its options and key ring from the booted configuration', async () => {
       const step = await totpStep({ store: new MemoryMfaSecretStore(), totp: { issuer: 'Acme', digits: 8 } });
       const { provisioning } = await step.beginEnrolment({ type: 'user', id: 'u1' });
-      expect(new URL(provisioning).searchParams.get('issuer')).to.eq('Acme');
-      expect(new URL(provisioning).searchParams.get('digits')).to.eq('8');
+      assert.strictEqual(new URL(provisioning).searchParams.get('issuer'), 'Acme');
+      assert.strictEqual(new URL(provisioning).searchParams.get('digits'), '8');
     });
 
     it('TotpService, the registered MfaEnrolmentService, is enabled while the steps list TotpMfaStep itself and an encryption key is set', async () => {
-      expect(DI.getRegisteredTypes(MfaEnrolmentService)).to.include(TotpService);
+      assert.ok(DI.getRegisteredTypes(MfaEnrolmentService).includes(TotpService));
       const step = new TotpMfaStep();
       const subclass = new (class SpecTotpMfaStep extends TotpMfaStep {})();
       const other = new FakeMfaStep({ name: 'totp' });
       const keyed = await (await totpApp()).resolve(TotpService);
-      expect(keyed).to.be.instanceOf(MfaEnrolmentService);
-      expect(keyed.enabled([other, step]), 'listed').to.eq(true);
-      expect(keyed.enabled(new Map([['totp', step]]).values()), 'an iterator').to.eq(true);
-      expect(keyed.enabled([]), 'no step').to.eq(false);
-      expect(keyed.enabled([other]), 'another step named totp').to.eq(false);
-      expect(keyed.enabled([subclass]), 'a subclass').to.eq(false);
+      assert.ok(keyed instanceof MfaEnrolmentService);
+      assert.strictEqual(keyed.enabled([other, step]), true, 'listed');
+      assert.strictEqual(keyed.enabled(new Map([['totp', step]]).values()), true, 'an iterator');
+      assert.strictEqual(keyed.enabled([]), false, 'no step');
+      assert.strictEqual(keyed.enabled([other]), false, 'another step named totp');
+      assert.strictEqual(keyed.enabled([subclass]), false, 'a subclass');
       const unkeyed = await (await totpApp({ encryptionKey: { secret: null } })).resolve(TotpService);
-      expect(unkeyed.enabled([step]), 'no key').to.eq(false);
+      assert.strictEqual(unkeyed.enabled([step]), false, 'no key');
     });
   });
 });

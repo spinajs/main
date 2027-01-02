@@ -64,7 +64,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('an unconfirmed row of that step is not a mark, and marking confirms it', async () => {
-      await store.putPending(ALICE, 'email-code', 'x', 'none');
+      await store.put(ALICE, 'email-code', 'x', 'none');
       expect(await marks.has(ALICE, 'email-code')).to.eq(false);
       expect(await marks.mark(ALICE, 'email-code')).to.eq(true);
       expect(await marks.has(ALICE, 'email-code')).to.eq(true);
