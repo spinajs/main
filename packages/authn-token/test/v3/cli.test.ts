@@ -1,214 +1,111 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { DI } from '@spinajs/di';
 import { META_OPTION } from '@spinajs/cli';
 import type { IOption } from '@spinajs/cli';
-import { renderTemplate } from '@spinajs/log';
-import { Configuration } from '@spinajs/configuration';
 import { OrmException } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
-import { AuthnAudit } from '@spinajs/authn/audit';
 import { AuthnEventListener, IdentityStore, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, TokenCreateResult } from '@spinajs/authn/contracts';
+import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, RecordingEventListener } from '@spinajs/authn-testing';
+import { sha256 } from '@spinajs/util/crypto';
 import { DateTime } from 'luxon';
 
-import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
-import { DbTokenService, NoTokenProfilesPolicy, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
+import { DbTokenService, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import { CreateToken } from '../../src/cli/CreateToken.js';
 import { DeleteToken } from '../../src/cli/DeleteToken.js';
 import { DeleteExpiredTokens } from '../../src/cli/DeleteExpiredTokens.js';
-import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
-import { uncacheTokenServices } from './services.js';
+import { connection, insertUserRow, logged, useTokenApp } from './app.js';
+import { AllowedProfiles, DAY, MINUTE, NOW, ctx, mint, tokenRow } from './fixtures.js';
 
 const TABLE = 'rbac_access_tokens';
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const DAY = 86_400 * SECOND;
 const PLAINTEXT = /spt_[A-Za-z0-9_-]{43}/;
-const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'security', 'success'] as const;
-
-const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
-const ctx = (now: Date): AuthnContext => ({ now, purpose: 'request' });
-
-class CliTestSink extends RecordingEventListener {}
-class CliTestProfilePolicy extends TokenProfilePolicy {
-  public async allowedProfiles(_owner: IdentityRef): Promise<readonly string[]> {
-    return ['reports'];
-  }
-}
-
-class CliTestTokenService extends DbTokenService {}
-class CliTestIdentityStore extends FakeIdentityStore {}
-
-/** Asks `policy`, so a case can switch the profiles the commands' service sees. */
-class CliTestProfiles extends TokenProfilePolicy {
-  public static policy: TokenProfilePolicy = new NoTokenProfilesPolicy();
-
-  public allowedProfiles(owner: IdentityRef): Promise<readonly string[]> {
-    return CliTestProfiles.policy.allowedProfiles(owner);
-  }
-}
 
 interface Output {
-  /** Lines the command wrote to stdout. */
+  /** Lines on stdout. */
   readonly out: string[];
-  /** Messages its logger received, at any level; the service logs to the same named logger. */
+  /** Messages of the log, each error of an entry after its message, as the layout prints it. */
   readonly logs: string[];
   /** The error the command failed with, whole, as the runner logs it. */
   readonly error?: Error;
-  readonly all: string[];
+  readonly all: string;
 }
 
-const captureBox = sinon.createSandbox();
+/** Collects what a user or a log target sees of a command. */
+async function run(command: () => Promise<void>): Promise<Output> {
+  const earlier = logged().length;
+  let printed = '';
+  const stdout = sinon.stub(process.stdout, 'write').callsFake((chunk) => {
+    printed += String(chunk);
+    return true;
+  });
+  const error = await command()
+    .then(
+      () => undefined,
+      (e: unknown) => e as Error,
+    )
+    .finally(() => stdout.restore());
 
-// A fields call renders its template; the error it carries is printed after it, as the layout does.
-function text(args: unknown[]): string {
-  const [first, template, ...rest] = args;
-  if (first !== null && typeof first === 'object' && !(first instanceof Error) && typeof template === 'string') {
-    const fields = first as Record<string, unknown>;
-    const error = fields.error instanceof Error ? [fields.error.message] : [];
-    return [renderTemplate(template, fields), ...error, ...rest.map(String)].join(' ');
-  }
-  return args.map((a) => (a instanceof Error ? a.message : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+  const out = printed.split('\n').filter((line) => line !== '');
+  const logs = logged()
+    .slice(earlier)
+    .flatMap(({ Variables }) => [Variables.message, ...(Variables.error ? [inspect(Variables.error, { depth: 10 })] : [])]);
+  return { out, logs, error, all: [...out, ...logs, ...(error ? [inspect(error, { depth: 10 })] : [])].join('\n') };
 }
-
-function capture(cmd: object): (error?: Error) => Output {
-  const log = (cmd as { Log: Record<(typeof LEVELS)[number], (...args: unknown[]) => void> }).Log;
-  // The commands share one logger, so the previous command run of this test is unwrapped first.
-  captureBox.restore();
-  const spies = LEVELS.map((level) => captureBox.spy(log, level));
-  const out: string[] = [];
-  if (typeof (cmd as { write?: unknown }).write === 'function') {
-    captureBox.stub(cmd as { write(line: string): void }, 'write').callsFake((line: string) => void out.push(line));
-  }
-  return (error) => {
-    const logs = spies.flatMap((s) => s.getCalls().map((c) => text(c.args)));
-    return { out: [...out], logs, error, all: [...out, ...logs, ...(error ? [inspect(error, { depth: 10 })] : [])] };
-  };
-}
-
-type Ok = Extract<TokenCreateResult, { ok: true }>;
-
-const failureOf = (run: Promise<unknown>): Promise<Error | undefined> =>
-  run.then(
-    () => undefined,
-    (e: unknown) => e as Error,
-  );
 
 describe('token cli commands', function () {
   this.timeout(15000);
 
-  let sink: CliTestSink;
-  let savedDefaultTtl: unknown;
-  const config = () => DI.get(Configuration)!;
-
-  // The commands hold the service they were built with.
-  function uncacheService(): void {
-    uncacheTokenServices();
-    DI.uncache(CliTestTokenService);
-    DI.uncache(CreateToken);
-    DI.uncache(DeleteToken);
-    DI.uncache(DeleteExpiredTokens);
-  }
-
-  before(async () => {
-    await bootV3Db();
-    DI.register(CliTestTokenService).as(TokenService);
-    DI.register(CliTestIdentityStore).as(IdentityStore);
-    DI.register(CliTestProfiles).as(TokenProfilePolicy);
-    DI.register(CliTestSink).as(AuthnEventListener);
-    DI.uncache(AuthnAudit);
-    savedDefaultTtl = config().get('authn.token.defaultTtlDays');
-  });
-
-  after(async () => {
-    DI.unregister(CliTestTokenService);
-    DI.unregister(CliTestIdentityStore);
-    DI.uncache(CliTestIdentityStore);
-    DI.unregister(CliTestProfiles);
-    DI.uncache(CliTestProfiles);
-    DI.unregister(CliTestSink);
-    DI.uncache(CliTestSink);
-    DI.uncache(Array.ofType(AuthnEventListener));
-    DI.uncache(AuthnAudit);
-    uncacheService();
-    DI.uncache(CreateToken);
-    DI.uncache(DeleteToken);
-    DI.uncache(DeleteExpiredTokens);
-    await shutdownV3Db();
-  });
+  let sink: RecordingEventListener;
+  let profiles: AllowedProfiles;
+  const app = useTokenApp();
 
   beforeEach(async () => {
-    await v3Connection().del().from(TABLE).where(true);
-    sink = DI.resolve(Array.ofType(AuthnEventListener)).find((s) => s instanceof CliTestSink) as CliTestSink;
-    sink.clear();
+    await connection().del().from(TABLE).where(true);
+    sink = new RecordingEventListener();
+    profiles = new AllowedProfiles();
+    DI.register(FakeIdentityStore).as(IdentityStore);
+    DI.register(() => profiles).as(TokenProfilePolicy);
+    DI.register(() => sink).as(AuthnEventListener);
   });
 
-  afterEach(() => {
-    captureBox.restore();
-    sinon.restore();
-    config().set('authn.token.defaultTtlDays', savedDefaultTtl);
-  });
+  afterEach(() => sinon.restore());
 
   async function owner(): Promise<{ ref: IdentityRef; rowId: number }> {
     const uuid = randomUUID();
     return { ref: { type: 'user', id: uuid }, rowId: await insertUserRow(uuid) };
   }
 
-  async function service(): Promise<DbTokenService> {
-    return (await DI.resolve(TokenService)) as DbTokenService;
-  }
-
-  async function mint(o: IdentityRef, now = new Date()): Promise<Ok> {
-    const r = await (await service()).create(o, { name: 'minted', kind: 'pat', expiresAt: new Date(now.getTime() + DAY) }, ctx(now));
-    if (!r.ok) {
-      throw new Error(`not minted: ${JSON.stringify(r)}`);
-    }
-    return r;
-  }
-
-  async function rows(): Promise<AccessToken[]> {
-    return AccessToken.all();
-  }
-
-  async function row(uuid: string): Promise<AccessToken | undefined> {
-    return AccessToken.where('Uuid', uuid).first();
-  }
+  const service = () => DI.resolve(TokenService);
+  const minted = async (o: IdentityRef) => mint(await service(), o, {}, ctx(new Date()));
+  const rows = () => AccessToken.all();
 
   /** A row written straight through the model, bypassing TokenService's checks. */
   async function stored(rowId: number, name: string, fields: Partial<AccessToken>): Promise<AccessToken> {
-    const t = new AccessToken({ Name: name, Token: sha256(randomUUID()), Roles: [], Kind: 'pat', CreatedAt: DateTime.now() as DateTime<true>, user_id: rowId, ...fields });
+    const t = new AccessToken({ Name: name, Token: sha256(randomUUID()), Roles: [], Kind: 'pat', CreatedAt: DateTime.now(), user_id: rowId, ...fields });
     await t.insert();
     return t;
   }
 
   describe('authn:token-create', () => {
-    async function create(ownerUuid: string, options: Record<string, unknown>): Promise<Output> {
-      const cmd = await DI.resolve(CreateToken);
-      const output = capture(cmd);
-      // commander fills in the default kind.
-      return output(await failureOf(cmd.execute(ownerUuid, { kind: 'pat', ...options } as never)));
-    }
+    /** commander fills in the default kind. */
+    const create = (ownerUuid: string, options: Record<string, unknown>) => run(async () => (await DI.resolve(CreateToken)).execute(ownerUuid, { kind: 'pat', ...options } as never));
 
     async function refusedWith(ownerUuid: string, options: Record<string, unknown>, code: string): Promise<void> {
       const output = await create(ownerUuid, options);
       const label = JSON.stringify(options);
       expect(output.error?.message, label).to.include(`Token not created: ${code}`);
-      expect(
-        output.all.some((m) => PLAINTEXT.test(m)),
-        `${label}: no plaintext`,
-      ).to.equal(false);
+      expect(output.all, label).to.not.match(PLAINTEXT);
       expect(await rows(), `${label}: nothing stored`).to.have.length(0);
     }
 
     it('writes the id, the expiry and the plaintext once to stdout, never to the logger, and never the hash', async () => {
       const a = await owner();
-      const expires = DateTime.now().plus({ days: 2 }).toUTC().toISO()!;
+      const expires = DateTime.now().plus({ days: 2 }).toUTC().toISO();
 
       const { out, logs, all } = await create(a.ref.id, { name: 'ci', roles: 'user, editor', expires });
 
@@ -218,29 +115,15 @@ describe('token cli commands', function () {
       expect(token.Roles).to.deep.equal(['user', 'editor']);
       expect(token.user_id).to.equal(a.rowId);
 
-      const plaintexts = out.flatMap((m) => m.match(new RegExp(PLAINTEXT.source, 'g')) ?? []);
-      expect(plaintexts, JSON.stringify(out)).to.have.length(1);
-      expect(sha256(plaintexts[0])).to.equal(token.Token);
-      expect(
-        out.filter((m) => m.includes(plaintexts[0])),
-        'the plaintext stands on its own line',
-      ).to.deep.equal([plaintexts[0]]);
-      expect(out.some((m) => /copy the token now, it will not be shown again/i.test(m))).to.equal(true);
-      expect(out.some((m) => m.includes(token.Uuid))).to.equal(true);
-      expect(out.some((m) => m.includes(token.ExpiresAt!.toUTC().toISO()!) || m.includes(token.ExpiresAt!.toJSDate().toISOString()))).to.equal(true);
+      expect(out).to.have.length(3);
+      const [created, warning, plaintext] = out;
+      expect(created).to.include(token.Uuid).and.to.include(token.ExpiresAt!.toUTC().toISO());
+      expect(warning).to.match(/copy the token now, it will not be shown again/i);
+      expect(sha256(plaintext)).to.equal(token.Token);
 
-      expect(
-        logs.some((m) => m.includes(plaintexts[0]) || PLAINTEXT.test(m)),
-        `the plaintext is logged: ${JSON.stringify(logs)}`,
-      ).to.equal(false);
-      expect(
-        logs.some((m) => m.includes(token.Uuid) && m.includes(a.ref.id)),
-        `no audit line: ${JSON.stringify(logs)}`,
-      ).to.equal(true);
-      expect(
-        all.some((m) => m.includes(token.Token)),
-        'the hash is printed',
-      ).to.equal(false);
+      expect(logs.join('\n')).to.not.match(PLAINTEXT);
+      expect(logs).to.include(`Token ${token.Uuid} created for user ${a.ref.id}`);
+      expect(all).to.not.include(token.Token);
     });
 
     it('prints neither the hash nor the plaintext when storing the token fails', async () => {
@@ -262,14 +145,7 @@ describe('token cli commands', function () {
         insert.restore();
 
         expect(hash, 'the insert ran').to.not.equal('');
-        expect(
-          all.some((m) => m.includes(hash)),
-          `the hash is printed: ${JSON.stringify(all)}`,
-        ).to.equal(false);
-        expect(
-          all.some((m) => PLAINTEXT.test(m)),
-          `the plaintext is printed: ${JSON.stringify(all)}`,
-        ).to.equal(false);
+        expect(all).to.not.include(hash).and.to.not.match(PLAINTEXT);
         expect(error?.message).to.equal(`Token not created: ${shown}`);
       }
       expect(await rows()).to.have.length(0);
@@ -286,17 +162,13 @@ describe('token cli commands', function () {
         stub.restore();
 
         expect(error?.message).to.equal(`Token not created: ${own.includes(err) ? err.message : err.constructor.name}`);
-        expect(
-          all.some((m) => m.includes(err.message)),
-          `${err.constructor.name}: ${JSON.stringify(all)}`,
-        ).to.equal(own.includes(err));
+        expect(all.includes(err.message), `${err.constructor.name}: ${all}`).to.equal(own.includes(err));
       }
     });
 
-    // LEDGER cli row 2
     it('honours --expires', async () => {
       const a = await owner();
-      const iso = DateTime.now().plus({ days: 1 }).toISO()!;
+      const iso = DateTime.now().plus({ days: 1 }).toISO();
 
       await create(a.ref.id, { name: 'expiring', roles: 'user', expires: iso });
 
@@ -304,7 +176,6 @@ describe('token cli commands', function () {
       expect(token.ExpiresAt!.toMillis()).to.equal(DateTime.fromISO(iso).toMillis());
     });
 
-    // LEDGER cli row 1 (rewrite, row 52): no --expires means the default TTL, never an infinite token
     it('applies authn.token.defaultTtlDays from now when --expires is not given', async () => {
       const a = await owner();
 
@@ -312,9 +183,9 @@ describe('token cli commands', function () {
         [undefined, 'shipped default of 30 days'],
         [7, 'configured 7 days'],
       ] as const) {
-        await v3Connection().del().from(TABLE).where(true);
+        await connection().del().from(TABLE).where(true);
         if (days !== undefined) {
-          config().set('authn.token.defaultTtlDays', days);
+          app().config.set(['authn', 'token', 'defaultTtlDays'], days);
         }
         const before = Date.now();
         await create(a.ref.id, { name: 'default ttl', roles: 'user' });
@@ -327,13 +198,11 @@ describe('token cli commands', function () {
       }
     });
 
-    // LEDGER cli row 3
     it('refuses an unparseable --expires without creating anything', async () => {
       const a = await owner();
       await refusedWith(a.ref.id, { name: 'bad date', roles: 'user', expires: 'not-a-date' }, 'invalid_expiry');
     });
 
-    // LEDGER cli row 4
     it('refuses an empty --expires instead of applying the default', async () => {
       const a = await owner();
       await refusedWith(a.ref.id, { name: 'empty date', roles: 'user', expires: '' }, 'invalid_expiry');
@@ -341,13 +210,13 @@ describe('token cli commands', function () {
 
     it('prints the service refusal for an expiry in the past or beyond authn.token.maxTtlDays', async () => {
       const a = await owner();
-      await refusedWith(a.ref.id, { name: 'past', expires: DateTime.now().minus({ minutes: 1 }).toISO()! }, 'invalid_expiry');
-      await refusedWith(a.ref.id, { name: 'too long', expires: DateTime.now().plus({ days: 91 }).toISO()! }, 'invalid_expiry');
+      await refusedWith(a.ref.id, { name: 'past', expires: DateTime.now().minus({ minutes: 1 }).toISO() }, 'invalid_expiry');
+      await refusedWith(a.ref.id, { name: 'too long', expires: DateTime.now().plus({ days: 91 }).toISO() }, 'invalid_expiry');
     });
 
     it('refuses a default TTL above authn.token.maxTtlDays', async () => {
       const a = await owner();
-      config().set('authn.token.defaultTtlDays', 365);
+      app().config.set(['authn', 'token', 'defaultTtlDays'], 365);
       await refusedWith(a.ref.id, { name: 'default too long' }, 'invalid_expiry');
     });
 
@@ -377,22 +246,18 @@ describe('token cli commands', function () {
       const record = (await (await service()).list(a.ref)).find((r) => r.id === token.Uuid)!;
       expect(record.roles).to.equal(undefined);
 
-      await v3Connection().del().from(TABLE).where(true);
+      await connection().del().from(TABLE).where(true);
       await refusedWith(a.ref.id, { name: 'empty roles', roles: ' , ' }, 'invalid_scope');
     });
 
     describe('--profile', () => {
-      afterEach(() => {
-        CliTestProfiles.policy = new NoTokenProfilesPolicy();
-      });
-
       it('is refused when the profile policy does not allow it', async () => {
         const a = await owner();
         await refusedWith(a.ref.id, { name: 'pinned', profile: 'reports' }, 'invalid_scope');
       });
 
       it('pins the token when the profile policy allows it', async () => {
-        CliTestProfiles.policy = new CliTestProfilePolicy();
+        profiles.allowed = ['reports'];
         const a = await owner();
 
         await create(a.ref.id, { name: 'pinned', profile: 'reports' });
@@ -417,95 +282,77 @@ describe('token cli commands', function () {
   });
 
   describe('authn:token-delete', () => {
-    async function remove(uuid: string): Promise<string[]> {
-      const cmd = await DI.resolve(DeleteToken);
-      const output = capture(cmd);
-      await cmd.execute(uuid);
-      return output().all;
-    }
+    const remove = (uuid: string) => run(async () => (await DI.resolve(DeleteToken)).execute(uuid));
 
-    // LEDGER cli row 5
     it('revokes the token whoever owns it and publishes token.revoke for the owner, with the cli as actor', async () => {
       const a = await owner();
-      const t = await mint(a.ref);
+      const t = await minted(a.ref);
 
       const before = Date.now();
-      const output = await remove(t.token.id);
+      const { logs } = await remove(t.token.id);
 
-      const revokedAt = (await row(t.token.id))!.RevokedAt!.toMillis();
+      const revokedAt = (await tokenRow(t.token.id)).RevokedAt!.toMillis();
       expect(revokedAt).to.be.within(before, Date.now());
-      expect(
-        output.some((m) => m.includes(t.token.id) && /revoked/.test(m) && !/not found/.test(m)),
-        JSON.stringify(output),
-      ).to.equal(true);
+      expect(logs).to.include(`Token ${t.token.id} revoked`);
       expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data])).to.deep.equal([[a.ref, { type: 'system', id: 'cli' }, { token: t.token.id, kind: 'pat' }]]);
 
       const validation = await (await service()).validate(t.plaintext, ctx(new Date()));
       expect(validation).to.deep.equal({ ok: false, reason: 'revoked' });
     });
 
-    // LEDGER cli row 6
     it('reports an unknown or already revoked token instead of rejecting', async () => {
       const a = await owner();
-      const t = await mint(a.ref);
+      const t = await minted(a.ref);
       await remove(t.token.id);
       sink.clear();
 
       for (const uuid of ['not-a-uuid', randomUUID(), t.token.id]) {
-        const output = await remove(uuid);
-        expect(
-          output.some((m) => /not found or already revoked/.test(m)),
-          `${uuid}: ${JSON.stringify(output)}`,
-        ).to.equal(true);
+        expect((await remove(uuid)).logs).to.include(`Token ${uuid} not found or already revoked`);
       }
       expect(sink.all()).to.deep.equal([]);
     });
 
     it('leaves a failed revocation to the runner', async () => {
       sinon.stub(DbTokenService.prototype, 'revokeById').rejects(new Error('connection lost'));
-      expect((await failureOf(remove(randomUUID())))?.message).to.equal('connection lost');
+      expect((await remove(randomUUID())).error?.message).to.equal('connection lost');
     });
   });
 
   describe('authn:token-delete-expired', () => {
-    // LEDGER cli row 9
+    const sweep = () => run(async () => (await DI.resolve(DeleteExpiredTokens)).execute());
+
     it('removes only expired and revoked tokens and prints the count', async () => {
       const a = await owner();
-      const live = await mint(a.ref);
-      const future = await stored(a.rowId, 'future', { ExpiresAt: DateTime.now().plus({ days: 30 }) as DateTime<true> });
-      const noExpiry = await stored(a.rowId, 'no expiry', {});
-      const dead = await stored(a.rowId, 'dead', { ExpiresAt: DateTime.now().minus({ minutes: 1 }) as DateTime<true> });
-      const revoked = await mint(a.ref);
+      const live = await minted(a.ref);
+      const future = await stored(a.rowId, 'future', { ExpiresAt: DateTime.now().plus({ days: 30 }) });
+      await stored(a.rowId, 'no expiry', {});
+      await stored(a.rowId, 'dead', { ExpiresAt: DateTime.now().minus({ minutes: 1 }) });
+      const revoked = await minted(a.ref);
       await (await service()).revoke(a.ref, revoked.token.id, ctx(new Date()));
 
-      const cmd = await DI.resolve(DeleteExpiredTokens);
-      const output = capture(cmd);
-      await cmd.execute();
+      const { logs } = await sweep();
 
       expect((await rows()).map((t) => t.Uuid)).to.have.members([live.token.id, future.Uuid]);
-      expect(await row(dead.Uuid)).to.equal(undefined);
-      expect(await row(noExpiry.Uuid)).to.equal(undefined);
-      expect(output().all).to.include('Deleted 3 expired or revoked token(s)');
+      expect(logs).to.include('Deleted 3 expired or revoked token(s)');
     });
 
     it('leaves a failed sweep to the runner', async () => {
-      const cmd = await DI.resolve(DeleteExpiredTokens);
       sinon.stub(DbTokenService.prototype, 'deleteExpired').rejects(new Error('connection lost'));
-      expect((await failureOf(cmd.execute()))?.message).to.equal('connection lost');
+      expect((await sweep()).error?.message).to.equal('connection lost');
     });
   });
 
   describe('DbTokenService.revokeById', () => {
     it('revokes once, stamps RevokedAt from ctx.now and publishes token.revoke with the owner and actor', async () => {
       const a = await owner();
-      const t = await mint(a.ref);
+      const t = await minted(a.ref);
       const now = new Date(Date.now() + MINUTE);
       const actor = { type: 'user', id: 'operator' };
       const tokens = await service();
       sink.clear();
 
       expect(await tokens.revokeById(t.token.id, ctx(now), { actor })).to.equal(true);
-      expect((await row(t.token.id))!.RevokedAt!.toMillis()).to.equal(now.getTime());
+      expect((await tokenRow(t.token.id)).RevokedAt!.toMillis()).to.equal(now.getTime());
       expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data, e.at])).to.deep.equal([[a.ref, actor, { token: t.token.id, kind: 'pat' }, now]]);
 
       expect(await tokens.revokeById(t.token.id, ctx(now))).to.equal(false);
@@ -521,7 +368,7 @@ describe('token cli commands', function () {
         ['owner row gone', () => Promise.resolve(null)],
         ['lookup fails', () => Promise.reject(new Error('users table unreachable'))],
       ] as const) {
-        const t = await mint(a.ref);
+        const t = await minted(a.ref);
         sink.clear();
         const lookup = sinon.stub(UsersTableTokenOwnerResolver.prototype, 'refOf').callsFake(refOf);
         const now = new Date();
@@ -529,7 +376,7 @@ describe('token cli commands', function () {
         expect(await tokens.revokeById(t.token.id, ctx(now), { actor }), label).to.equal(true);
         lookup.restore();
 
-        expect((await row(t.token.id))!.RevokedAt!.toMillis(), label).to.equal(now.getTime());
+        expect((await tokenRow(t.token.id)).RevokedAt!.toMillis(), label).to.equal(now.getTime());
         const events = sink.ofType('token.revoke');
         expect(
           events.map((e) => [e.actor, e.data]),
@@ -548,20 +395,19 @@ describe('token cli commands', function () {
     });
   });
 
-  // LEDGER actions-validate row 11
   describe('DbTokenService.deleteExpired', () => {
-    const NOW = DateTime.fromISO('2026-10-03T10:00:00.000Z') as DateTime<true>;
+    const now = DateTime.fromJSDate(NOW);
 
     it('deletes rows expired at or before now, revoked rows and null-expiry rows, keeps live rows', async () => {
       const a = await owner();
-      const atNow = await stored(a.rowId, 'at now', { ExpiresAt: NOW });
-      const before = await stored(a.rowId, 'before', { ExpiresAt: NOW.minus({ days: 1 }) });
-      const after = await stored(a.rowId, 'after', { ExpiresAt: NOW.plus({ milliseconds: 1 }) });
-      const revoked = await stored(a.rowId, 'revoked', { ExpiresAt: NOW.plus({ days: 1 }), RevokedAt: NOW.minus({ hours: 1 }) });
-      const revokedNoExpiry = await stored(a.rowId, 'revoked no expiry', { RevokedAt: NOW.minus({ hours: 1 }) });
+      const atNow = await stored(a.rowId, 'at now', { ExpiresAt: now });
+      const before = await stored(a.rowId, 'before', { ExpiresAt: now.minus({ days: 1 }) });
+      const after = await stored(a.rowId, 'after', { ExpiresAt: now.plus({ milliseconds: 1 }) });
+      const revoked = await stored(a.rowId, 'revoked', { ExpiresAt: now.plus({ days: 1 }), RevokedAt: now.minus({ hours: 1 }) });
+      const revokedNoExpiry = await stored(a.rowId, 'revoked no expiry', { RevokedAt: now.minus({ hours: 1 }) });
       const noExpiry = await stored(a.rowId, 'no expiry', {});
 
-      expect(await (await service()).deleteExpired(NOW.toJSDate())).to.equal(5);
+      expect(await (await service()).deleteExpired(NOW)).to.equal(5);
 
       const left = (await rows()).map((t) => t.Uuid);
       expect(left).to.have.members([after.Uuid]);
@@ -572,21 +418,21 @@ describe('token cli commands', function () {
 
     it('compares against the given now, not the clock of the database', async () => {
       const a = await owner();
-      const wallClockExpired = await stored(a.rowId, 'expired by the wall clock', { ExpiresAt: DateTime.now().minus({ days: 1 }) as DateTime<true> });
+      const wallClockExpired = await stored(a.rowId, 'expired by the wall clock', { ExpiresAt: DateTime.now().minus({ days: 1 }) });
 
       expect(await (await service()).deleteExpired(DateTime.now().minus({ days: 2 }).toJSDate())).to.equal(0);
-      expect(await row(wallClockExpired.Uuid)).to.not.equal(undefined);
+      await tokenRow(wallClockExpired.Uuid);
 
       expect(await (await service()).deleteExpired(DateTime.now().plus({ days: 400 }).toJSDate())).to.equal(1);
     });
 
     it('deletes an expired row whose other columns no longer read back', async () => {
       const a = await owner();
-      const broken = await stored(a.rowId, 'broken scope', { ExpiresAt: NOW.minus({ days: 1 }) });
-      await v3Connection().update().in(TABLE).update({ Scope: '{not json' }).where({ Uuid: broken.Uuid });
+      const broken = await stored(a.rowId, 'broken scope', { ExpiresAt: now.minus({ days: 1 }) });
+      await connection().update().in(TABLE).update({ Scope: '{not json' }).where({ Uuid: broken.Uuid });
 
-      expect(await (await service()).deleteExpired(NOW.toJSDate())).to.equal(1);
-      expect(await v3Connection().select().from(TABLE).where({ Uuid: broken.Uuid })).to.have.length(0);
+      expect(await (await service()).deleteExpired(NOW)).to.equal(1);
+      expect(await connection().select().from(TABLE).where({ Uuid: broken.Uuid })).to.have.length(0);
     });
 
     it('refuses a now that is not a valid Date', async () => {
