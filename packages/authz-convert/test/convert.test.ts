@@ -190,6 +190,21 @@ describe('main', () => {
     expect(await main(['--nope'], () => undefined, (l) => errors.push(l))).to.equal(1);
     expect(await main([], () => undefined, (l) => errors.push(l))).to.equal(1);
     expect(await main(['--out'], () => undefined, (l) => errors.push(l))).to.equal(1);
-    expect(errors.join('\n')).to.match(/unknown option --nope[\s\S]*no config dir[\s\S]*--out needs a value/);
+    expect(await main(['lib/config', '--out', '--force'], () => undefined, (l) => errors.push(l))).to.equal(1);
+    // An unset variable in --db=$FACTS must not convert as if the option was left out.
+    const dir = configDir({ 'rbac.js': { ...HTTP, rbac: RBAC } });
+    for (const option of ['--db=', '--src=', '--out=']) expect(await main([dir, option], () => undefined, (l) => errors.push(l)), option).to.equal(1);
+    expect(errors).to.have.length(7);
+    expect(errors.slice(4).join('\n')).to.match(/cannot read --db file[\s\S]*--src dir[\s\S]*--out needs a value/);
+    expect(errors.join('\n')).to.match(/Unknown option '--nope'[\s\S]*no config dir[\s\S]*'--out <value>' argument missing[\s\S]*'--out' argument is ambiguous/);
+    for (const e of errors) expect(e).to.match(/^spinajs-authz-convert refused the configuration:/);
+  });
+
+  it('prints the usage for --help and -h', async () => {
+    for (const flag of ['--help', '-h']) {
+      const logs: string[] = [];
+      expect(await main([flag], (l) => logs.push(l), () => undefined)).to.equal(0);
+      expect(logs.join('\n')).to.match(/^Usage: spinajs-authz-convert/);
+    }
   });
 });
