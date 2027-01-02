@@ -3,16 +3,12 @@ import type { AuthenticationResult, IdentityRef } from '@spinajs/authn/contracts
 import type { Harness } from '../harness/ports.js';
 import { base32Decode } from '@spinajs/util/crypto';
 import { parseOtpauth, totpFromProvisioning } from '../helpers/index.js';
+import { FRESH_AUTH_300, SECOND, httpLogin, is2xx, pendingLogin } from './setup.js';
 import { ALICE, auth, expectFail, expectMfaRequired, expectSuccess, in4xx, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
-type Pending = Extract<AuthenticationResult, { status: 'mfa_required' }>;
-type WithMfa = Harness & Required<Pick<Harness, 'service' | 'seed' | 'mfa'>>;
 type WithStep = Harness & Required<Pick<Harness, 'mfa' | 'seed'>>;
-
-const FRESH_300 = { authn: { freshAuth: { maxAgeSeconds: 300 } } };
-const SECOND = 1000;
 
 type OidcRow = { label: string; methods?: readonly string[]; force?: boolean; enrolled: boolean; outcome: 'success' | 'mfa_required' };
 
@@ -40,17 +36,6 @@ async function externalLogin(h: Harness & Required<Pick<Harness, 'service' | 'se
 }
 
 const policyConfig = (row: { methods?: readonly string[]; force?: boolean }) => ({ authn: { mfa: { policy: { ...(row.methods ? { methods: row.methods } : {}), ...(row.force ? { force: true } : {}) } } } });
-
-const is2xx = (status: number): boolean => status >= 200 && status < 300;
-
-/** ALICE enrolled and logged in: a pending session. */
-async function pendingLogin(h: WithMfa, k: CaseKit): Promise<{ a: IdentityRef; r: Pending }> {
-  const a = await seedUser(h, ALICE);
-  await h.mfa.enrol(a);
-  const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-  expectMfaRequired(r);
-  return { a, r };
-}
 
 /** Begins and confirms an enrolment with a code computed from the provisioning URI. */
 async function enrolWithTotp(h: WithStep, k: CaseKit, a: IdentityRef) {
@@ -265,11 +250,11 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and ke
       name: `A10 enrolment needs fresh auth: ${row.label}`,
       facet: 'A10/http',
       needs: ['http', 'http.routes.login', 'http.routes.mfaEnrol', 'seed', 'fakeDate'],
-      config: FRESH_300,
+      config: FRESH_AUTH_300,
       async run(h, k) {
         await seedUser(h, ALICE);
         const jar = k.jar();
-        await send(h, routes(h).login(ALICE.login, ALICE.password), jar);
+        await httpLogin(h, jar);
         k.clock.advance(row.staleSeconds * SECOND);
         const { status } = await send(h, routes(h).mfaEnrol(), jar);
         assert.ok(row.accepted ? is2xx(status) : in4xx(status), `enrolment answered ${status}`);
@@ -281,12 +266,12 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and ke
       name: `A10 disabling needs fresh auth and a valid code: ${row.label}`,
       facet: 'A10/http',
       needs: ['http', 'http.routes.login', 'http.routes.mfaVerify', 'http.routes.mfaDisable', 'seed', 'mfa', 'fakeDate'],
-      config: FRESH_300,
+      config: FRESH_AUTH_300,
       async run(h, k) {
         const a = await seedUser(h, ALICE);
         await h.mfa.enrol(a);
         const jar = k.jar();
-        await send(h, routes(h).login(ALICE.login, ALICE.password), jar);
+        await httpLogin(h, jar);
         k.clock.advance(30 * SECOND);
         const verified = await send(h, routes(h).mfaVerify(await h.mfa.code(a)), jar);
         assert.strictEqual(verified.status, 200, 'MFA completion');

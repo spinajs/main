@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { idBits } from '../helpers/index.js';
 import { sha256 } from '@spinajs/util/crypto';
+import { SECOND, is2xx } from './setup.js';
 import { ALICE, BOB, NEW_PW, NOBODY, expectSameBody, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule } from './types.js';
-
-const SECOND = 1000;
 
 export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, hashed, bound, short-lived and opaque', [
   defineCase({
@@ -133,7 +132,7 @@ export const A11: AuthnRule = defineRule('A11', 'single-use secrets are strong, 
       const R = routes(h);
       const known = await send(h, R.passwordResetRequest(ALICE.login));
       const unknown = await send(h, R.passwordResetRequest(NOBODY));
-      assert.ok(known.status >= 200 && known.status < 300, `reset request answered ${known.status}`);
+      assert.ok(is2xx(known.status), `reset request answered ${known.status}`);
       assert.strictEqual(known.status, unknown.status, 'reset request status');
       expectSameBody(h, known, unknown, 'reset request body');
       const wrongKnown = await send(h, R.passwordReset(ALICE.login, 'kit-wrong-secret', NEW_PW));

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { httpLogin } from './setup.js';
 import { ALICE, factsAal1, in4xx, routes, seedUser, send, sessionJar } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule } from './types.js';
@@ -44,8 +45,7 @@ export const A34: AuthnRule = defineRule('A34', 'step-up raises an active sessio
       const R = routes(h);
       const a = await seedUser(h, ALICE);
       const jar = k.jar();
-      assert.strictEqual((await send(h, R.login(ALICE.login, ALICE.password), jar)).status, 200, 'an aal1 login');
-      const aal1 = jar.get(h.http.sessionCookie) ?? assert.fail('the login sets the session cookie');
+      const aal1 = await httpLogin(h, jar);
       await h.mfa.enrol(a);
 
       const refused = await send(h, R.mfaGated(), jar);

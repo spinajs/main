@@ -3,6 +3,7 @@ import type { AuthenticationResult } from '@spinajs/authn/contracts';
 import { UNTHROTTLED } from '../harness/config.js';
 import type { Harness, StatusFlags } from '../harness/ports.js';
 import { assertSameTiming, repeat } from '../helpers/timing.js';
+import { LOGIN_ACCOUNT_1S } from './setup.js';
 import { ALICE, BOB, CAROL, NOBODY, WRONG, auth, expectFailure, expectSameBody, expectThrottled, hasEvent, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
@@ -33,8 +34,6 @@ async function loginAs(h: Harness, k: CaseKit, row: LoginRow): Promise<Authentic
   await seedUser(h, ALICE, row.status);
   return auth(h, k, pw(ALICE.login, row.password ?? ALICE.password));
 }
-
-const LOGIN_ACCOUNT_1S = { authn: { throttle: { login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } };
 
 export const A02: AuthnRule = defineRule('A02', 'every authentication failure answers alike', [
   table(CORE_ROWS, (row) =>

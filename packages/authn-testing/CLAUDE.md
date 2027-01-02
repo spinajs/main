@@ -48,6 +48,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
   `docs/authn-testing/05-behaviour-rules.md`. A new port goes into `Harness`, a new route builder into `HttpRoutes`.
 - **A new check for creating, validating or revoking a token** goes into `conformance/token.ts`. A14 and A15 keep only
   what needs a case configuration, a status of the owner, the login service or HTTP.
+- **A set-up step that two rule files need** (a login, a session, a token, a period) goes into `behaviour/setup.ts`, which
+  the package does not export. `steps.ts` is public and documented in `docs/authn-testing/07-test-helpers.md`.
 - **The protected members of `FakeBackoffThrottle` and `MemorySessionIssuer`** exist for the mutants here, those of
   `FakeAuthnService` for subclasses in other packages' tests.
 - **`MemorySessionIssuer` stays**: A07, A08, A09 and A34 hold it to the same rules as the real stores. New behaviour in
@@ -59,5 +61,4 @@ They break the rules of the root guide and its skills. Do not copy or extend the
 `EnrolledMfaPolicy`, the own backoff of `FakeBackoffThrottle` (copies of classes that run in
 memory; use `createTestAuthn` of `/core` in a new test and add nothing to them); `kitHooks()` for a service
 that DI builds (it is for one built with `new`; otherwise `docs/hooks/recipes/04-test-hooks.md`); `activeClock` in
-`runner.ts`; the cast in `routes()`; `Harness & Required<Pick<...>>` instead of `HarnessWith<...>`; a set-up helper
-copied from another rule file.
+`runner.ts`; the cast in `routes()`; `Harness & Required<Pick<...>>` instead of `HarnessWith<...>`.

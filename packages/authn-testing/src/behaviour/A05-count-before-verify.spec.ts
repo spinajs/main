@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import type { ProbeBody } from '../harness/http.js';
 import { burst } from '../helpers/concurrency.js';
+import { LOGIN_ACCOUNT_1S } from './setup.js';
 import { ALICE, IP_A, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send, throttleParams } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
-
-const LOGIN_ACCOUNT_1S = { authn: { throttle: { login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } };
 
 /** More parallel requests than the default ip and account keys let through. */
 const PARALLEL = throttleParams().login.ip!.free + 10;

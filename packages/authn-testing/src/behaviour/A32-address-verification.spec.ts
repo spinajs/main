@@ -1,5 +1,5 @@
 import type { ConfigOverrides } from '../harness/config.js';
-import { ALICE, BOB, auth, expectFailure, expectSuccess, pw, seedUser } from './steps.js';
+import { ALICE, BOB, WRONG, auth, expectFailure, expectSuccess, pw, seedUser } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule } from './types.js';
 
@@ -27,7 +27,7 @@ export const A32: AuthnRule = defineRule('A32', 'a login can require a verified 
     config: REQUIRE_VERIFIED,
     async run(h, k) {
       await seedUser(h, ALICE, { addressVerified: false });
-      expectFailure(await auth(h, k, pw(ALICE.login, 'Wrong-Pass-9876')), 'invalid_credentials');
+      expectFailure(await auth(h, k, pw(ALICE.login, WRONG)), 'invalid_credentials');
     },
   }),
   defineCase({
