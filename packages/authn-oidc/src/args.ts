@@ -1,16 +1,13 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Parameter, Route, RouteArgs, parseCookieHeader } from '@spinajs/http';
-import type { IRoute, IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
-import type * as express from 'express';
+import type { IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
 
 import { flowCookieName } from './flow/cookie.js';
 import { isNavigation } from './login.js';
 import type { OidcRequest } from './login.js';
 import { OidcProviders } from './providers.js';
 
-// DI keys route args by class name, so these carry an Oidc prefix.
-
-/** Route arg of {@link FlowRequest}. */
+/** Route arg of {@link FlowRequest}. DI keys route args by class name, hence the Oidc prefix. */
 @Injectable()
 export class OidcRequestArg extends RouteArgs {
   @Autoinject(OidcProviders)
@@ -29,19 +26,6 @@ export class OidcRequestArg extends RouteArgs {
     };
     return { CallData: callData, Args: request };
   }
-}
-
-/** The whole query string, built into the parameter's DTO and validated by its schema. */
-@Injectable()
-export class OidcQueryArg extends RouteArgs {
-  public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request, _res: express.Response, route?: IRoute): Promise<IRouteArgsResult> {
-    return { CallData: callData, Args: await this.tryHydrateParam(req.query, param, route!) };
-  }
-}
-
-/** The query string as a DTO: `@Query()` reads one key, this one the whole string. */
-export function QueryObject(): ReturnType<typeof Route> {
-  return Route(Parameter('OidcQueryArg'));
 }
 
 /** The request as {@link OidcLogin} takes it: origin, flow cookie, navigation, client and restored session. */
