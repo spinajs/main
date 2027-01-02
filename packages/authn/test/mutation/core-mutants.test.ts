@@ -3,9 +3,9 @@ import 'mocha';
 import { AUTHN_RULES, planCases, settleCase, throttleParams } from '@spinajs/authn-testing';
 import type { HarnessFactory, PlannedCase } from '@spinajs/authn-testing';
 
-import { AuthnImpersonationService, DefaultAuthnService, IdentityStatusCheck, MemoryAuthnThrottle } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityRef, Principal, Session, ThrottleParams } from '../../src/index.js';
-import { buildCore, coreHarness, coreHarnessOf, useHarnessLog } from '../behaviour/harness.js';
+import { AuthnImpersonationService, AuthnThrottle, DefaultAuthnService, IdentityStatusCheck } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, Principal, Session } from '../../src/index.js';
+import { buildCore, coreHarness, coreHarnessOf, throttleIn, useHarnessLog } from '../behaviour/harness.js';
 import { Lockout, SuccessClearsIp } from './throttle-mutants.js';
 
 /** Mutant (A05): verify first, count only what failed. */
@@ -94,13 +94,14 @@ const withImpersonation =
   };
 
 const withThrottle =
-  (make: (p: ThrottleParams) => AuthnThrottle): HarnessFactory =>
-  (ctx) => {
+  (type: typeof AuthnThrottle): HarnessFactory =>
+  async (ctx) => {
     const params = throttleParams(ctx.config);
-    return { throttle: { throttle: make(params), params } };
+    const { throttle, child } = await throttleIn(params, type);
+    return { throttle: { throttle, params }, dispose: () => child.dispose() };
   };
 
-const throttle = withThrottle((p) => new MemoryAuthnThrottle(p));
+const throttle = withThrottle(AuthnThrottle);
 
 describe('N1 mutation checks', function () {
   this.timeout(600_000);
@@ -112,14 +113,14 @@ describe('N1 mutation checks', function () {
     bites(
       'A06 SR-05 attacker cannot lock the owner out',
       throttle,
-      withThrottle((p) => new Lockout(p)),
+      withThrottle(Lockout),
     ));
 
   it('a success that clears the whole ip key fails the D8 case', () =>
     bites(
       "A06 a success on an own account leaves other accounts' failures on the ip key",
       throttle,
-      withThrottle((p) => new SuccessClearsIp(p)),
+      withThrottle(SuccessClearsIp),
     ));
 
   it('an impersonation that ignores the impersonator ban fails SR-06', () => bites('A20 SR-06 banning the impersonator ends the impersonation', coreHarness, withImpersonation(IgnoresImpersonatorBan)));

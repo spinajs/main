@@ -18,7 +18,7 @@ npm install @spinajs/authn
 | [Contracts and packages](02-contracts-and-packages.md) | Every contract, the package that implements it, the entry points and the package set per app type |
 | [Strategies](03-strategies.md) | `AuthenticationStrategy`, `StrategyRegistry`, `authn.strategies` and writing a login method |
 | [MFA policy and steps](04-mfa-policy-and-steps.md) | `MfaPolicy`, `DefaultMfaPolicy`, `MfaStep`, `MfaEnrolments` and `authn.mfa.*` |
-| [Throttling](05-throttling.md) | `AuthnThrottle`, `MemoryAuthnThrottle`, `StoreAuthnThrottle`, the keys and `authn.throttle.*` |
+| [Throttling](05-throttling.md) | `AuthnThrottle`, its store, the keys and `authn.throttle.*` |
 | [Audit events](06-audit-events.md) | `AuthnEvent`, `AuthnEventListener`, `AuthnAudit`, recording with `@spinajs/audit-authn` and `authn.audit.*` |
 | [Principal and authorization](07-principal-and-authz.md) | `Principal`, `AuthnFacts`, `PrincipalFactory`, and how the principal reaches authz |
 | [Session contract](08-session-contract.md) | `SessionIssuer`, the `Session` class, `SessionKeys` and a custom session class |
@@ -46,7 +46,6 @@ export default {
       { name: 'local', service: 'LocalPasswordStrategy' },
       { name: 'token', service: 'TokenStrategy' },
     ],
-    throttle: { service: 'DbAuthnThrottle' },
   },
 };
 ```
@@ -77,7 +76,7 @@ export async function signIn(login: string, password: string, ip: string): Promi
 - [`@spinajs/authn-totp`](../authn-totp/README.md): `TotpMfaStep` and recovery codes.
 - [`@spinajs/authn-session`](../authn-session/README.md): `DefaultSessionIssuer`, the session cookie and expiration.
 - [`@spinajs/audit-authn`](../audit-authn/README.md): records every authentication event in the audit trail. Without it, nothing records them.
-- [`@spinajs/authn-orm`](../authn-orm/README.md): the database stores: `DbAuthnThrottle`, `DbIdentityLinkStore`, `DbSecretStore`, `DbNonceStore`, `DbMfaEnrolments`.
+- [`@spinajs/authn-orm`](../authn-orm/README.md): the database stores: `DbThrottleStore` for the throttle, `DbIdentityLinkStore`, `DbSecretStore`, `DbNonceStore`, `DbMfaEnrolments`.
 - [`@spinajs/session-provider-db`](../session-provider-db/README.md), [`@spinajs/session-provider-redis`](../session-provider-redis/README.md), [`@spinajs/session-provider-dynamodb`](../session-provider-dynamodb/README.md): session stores for `authn-session`.
 - [`@spinajs/authn-testing`](../authn-testing/README.md): fakes, conformance suites and the behaviour rules for strategies and stores.
 - [`@spinajs/users`](../users/README.md): `IdentityStore`, `PasswordCredentialStore`, `PrincipalFactory`, the guards and the event listener over the user model.

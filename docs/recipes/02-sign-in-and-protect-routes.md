@@ -54,10 +54,10 @@ void main();
 export default {
   db: { Aliases: { 'session-provider-connection': 'main', authz: 'main' } },
   http: { cookie: { secret: process.env.COOKIE_SECRET } },
+  // keys the login attempts in the database: 32+ characters, the same in every process
+  throttle: { secret: process.env.THROTTLE_SECRET },
   authn: {
     strategies: [{ name: 'local', service: 'LocalPasswordStrategy' }],
-    // one backoff for every instance of the app
-    throttle: { service: 'DbAuthnThrottle' },
     session: {
       service: 'DbSessionStore',
       cookie: { sameSite: 'lax' },

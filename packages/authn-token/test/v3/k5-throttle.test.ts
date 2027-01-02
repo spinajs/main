@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnEventListener, AuthnService, IdentityLinkStore, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, TokenCreateOptions } from '@spinajs/authn/contracts';
-import { MemoryAuthnThrottle } from '@spinajs/authn';
-import { FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, throttleParams } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, throttleParams } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { ConfigOverrides, KitKeyPair } from '@spinajs/authn-testing';
 
@@ -17,7 +17,7 @@ import { NoTokenProfilesPolicy } from '../../src/service/index.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
-// K5: the real DefaultAuthnService over TokenStrategy, JwtBearerStrategy and MemoryAuthnThrottle.
+// K5: the real DefaultAuthnService over TokenStrategy, JwtBearerStrategy and the backoff of the kit.
 
 const NOW = new Date('2026-10-04T10:00:00.000Z');
 const NOW_S = NOW.getTime() / 1000;
@@ -99,10 +99,10 @@ describe('authn-token per-request throttling (K5, K6, DefaultAuthnService)', fun
       { name: jwt.name, service: 'K5Jwt', instance: jwt },
     ];
     child = DI.RootContainer.child();
-    child.register(configurationOf({ authn: { strategies: listed.map(({ name, service }) => ({ name, service })), throttle: { service: 'MemoryAuthnThrottle' }, audit: {} } })).as(Configuration);
+    child.register(configurationOf({ authn: { strategies: listed.map(({ name, service }) => ({ name, service })), audit: {} } })).as(Configuration);
     // AuthnService's dependencies resolve together, and StrategyRegistry reads @Config in its resolve: the Configuration must be resolved first.
     await child.resolve(Configuration);
-    bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new MemoryAuthnThrottle(throttleParams(overrides) as ConstructorParameters<typeof MemoryAuthnThrottle>[0]));
+    bind(child, AuthnThrottle, 'KitThrottle', new FakeBackoffThrottle(throttleParams(overrides)));
     bind(child, IdentityStore, 'K5IdentityStore', identities);
     bind(child, IdentityLinkStore, 'K5Links', links);
     bind(child, PrincipalFactory, 'K5PrincipalFactory', new RecordingPrincipalFactory());

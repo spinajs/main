@@ -21,7 +21,7 @@ From `packages/authn`, one file or one test:
   count failures only. `succeed` waits until the MFA policy has answered. Tests: "... count failures only (K5)".
 - **`keysFor` builds `account-ip` itself and prefixes `login:` or `request:`.** A strategy's own `account-ip` could
   clear the failures of another address; without the prefix a login name could name a token's key. Tests: `D8b`, `K6`.
-- **Put addresses in throttle keys through `ipKey` or `throttleIp`**: an IPv6 client owns a whole prefix.
+- **Put addresses in throttle keys through `AuthnThrottle.ipKey` or `identityKeys`**: an IPv6 client owns a whole prefix.
 - **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
   new field needs its place there, or it is lost when an impersonation ends.
 - **Only `service` and `agent` skip the status check**; an unknown type is refused (`IdentityStatusCheck`).
@@ -46,10 +46,12 @@ From `packages/authn`, one file or one test:
   again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
   bare `{ ok: false }`.
-- **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
-- **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
-  package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
+- **A store checks and claims in one step and never keeps a plain value; a throttle id holds the
+  flow.** Test: `SR-05`.
+- **`MemoryNonceStore` stays out of DI; a missing named throttle store fails the boot.** Another process sees no memory
+  store.
+- **Contracts and subpath entries register nothing**, except `./hooks`, `./register-schema` and `./throttle`, which
+  loads `@spinajs/throttle` and with it the memory store. A module of another package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
 - **The name of a new injectable class starts with `Authn`**: DI caches by class name, so a class of an app with the same
   name would get this one's instance.
@@ -64,7 +66,7 @@ From `packages/authn`, one file or one test:
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
 - **`SessionPrincipals`**: every request and socket of a session in `authn-http`; it ends every session of an identity that
   `IdentityStatusCheck` refuses.
-- **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
+- **Throttle flows, key kinds and `rules()`**: the schema, and the ids `authn.<flow>|<kind>|<value>` of stored rows.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
 - **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older
   version during a deployment, and applications tag their own cached values with it. Never change it.
@@ -73,6 +75,4 @@ From `packages/authn`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
-the functions in `service/boot/`, `ipv6PrefixOf`,
-`identityThrottleKeys`, `canPeek`, `timedThrottle`, `FlowLimiter`, throttle limits by constructor, the `DEFAULT_*`
-throttle constants, `AuthnAudit.over`.
+the functions in `service/boot/`, `AuthnAudit.over`.

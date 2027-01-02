@@ -11,7 +11,6 @@ import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
 import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
 import { isRef } from '../support/guards.js';
-import { throttleIp } from '../support/ip-key.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Principal } from '../contracts/principal.js';
@@ -19,18 +18,14 @@ import { AuthnService } from '../contracts/service.js';
 import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
-import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
-import type { BackoffParams, ThrottleKey } from '../contracts/throttle.js';
+import type { ThrottleKey } from '../contracts/throttle.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthnEventBody } from '../audit/authn-audit.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { AuthnExternalIdentities } from '../link/external-identities.js';
 import type { Found } from '../link/external-identities.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
-import { canPeek } from '../throttle/peek.js';
-import { timedThrottle } from '../throttle/timing.js';
-import type { PeekableThrottle } from '../throttle/peek.js';
-import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
+import { AuthnThrottle } from '../throttle/authn-throttle.js';
 import { AUTHN_ENV_FALLBACK_WARNING, authnEnvFellBack } from './boot/env.js';
 import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
@@ -46,7 +41,6 @@ type Verified = Extract<StrategyOutcome, { ok: true }>;
 /** The answer of the first candidate that does not pass the credentials on, or why none gave one. */
 type Verification = { readonly s: AuthenticationStrategy; readonly outcome: StrategyOutcome } | { readonly s: AuthenticationStrategy; readonly broken: 'strategy_error' | 'strategy_contract'; readonly data?: Readonly<Record<string, unknown>> } | null;
 
-const NO_PEEK_WARNING = 'DefaultAuthnService: the throttle has no peek(), so token and key requests count before verify and a client with many parallel requests on a valid credential gets throttled';
 
 interface Keyed {
   /** What the attempt counts: every candidate's keys. */
@@ -99,14 +93,9 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
  *
  * One per container (D11): its dependencies are property decorators resolved in the resolving container, which also
  * gives the configuration. A `SessionIssuer` and the MFA policy (`authn.mfa.policy.service`) are resolved at every boot,
- * also when only per-request strategies are listed. The throttle is `authn.throttle.service`; when that is unset, the
- * only registered throttle, or the only one besides `MemoryAuthnThrottle` (so an app that imports authn-orm gets
- * `DbAuthnThrottle`). Boot fails when the named throttle is not registered rather than falling back to memory, which
- * would throttle each instance of a multi-instance app apart.
- * A throttle class resolves through DI (`MemoryAuthnThrottle` is one root singleton); a throttle registered as a factory
- * is called again for each service that injects it, so the factory must return a shared instance or the counts split.
+ * also when only per-request strategies are listed.
  *
- * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the throttle.
+ * Boot also fails on the secret checks (A24, `checkAuthnSecrets`).
  */
 @PerChildInstance()
 @Injectable(AuthnService)
@@ -138,13 +127,11 @@ export class DefaultAuthnService extends AuthnService {
   @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
-  @AutoinjectNamedService('authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE)
+  @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
-
-  private peeker: PeekableThrottle | undefined;
 
   @Logger('authn-boot')
   protected Log: Log;
@@ -152,30 +139,10 @@ export class DefaultAuthnService extends AuthnService {
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
 
-  @Config('authn.throttle.global')
-  protected ThrottleGlobal: BackoffParams | null;
-
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
-
-  private get ipv6Prefix(): number {
-    return ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
-  }
-
-  private get globalGate(): boolean {
-    return this.ThrottleGlobal !== null;
-  }
-
   public async resolve(): Promise<void> {
     if (authnEnvFellBack(this.Configuration)) this.warnOnce(AUTHN_ENV_FALLBACK_WARNING);
     for (const f of clientAddressFindings(this.Configuration)) this.warnOnce(f.message);
     await checkAuthnSecrets(this.Configuration, () => this.Policy.steps(), (m) => this.warnOnce(m));
-    await this.Throttle.checkConfiguration?.(this.Configuration);
-    if (canPeek(this.Throttle)) this.peeker = this.Throttle;
-    else if (this.Registry.strategies().some((s) => !s.interactive)) this.warnOnce(NO_PEEK_WARNING);
     await super.resolve();
   }
 
@@ -225,15 +192,15 @@ export class DefaultAuthnService extends AuthnService {
     }
     // Per-request credentials count only their failures (K5): counted before verify, the requests a busy client has
     // in flight with a valid token or key would add up to a backoff. A login method keeps A05's count before verify.
-    // A parallel burst of failures is then verified in full (PeekableThrottle), which only unguessable credentials allow.
-    const failuresOnly = this.peeker !== undefined && candidates.every((s) => !s.interactive);
-    const gate = await timedThrottle(() => (failuresOnly ? this.peeker!.peek(keyed.all, 'login', ctx) : this.Throttle.attempt(keyed.all, 'login', ctx)));
+    // A parallel burst of failures is then verified in full (`AuthnThrottle.peek`), which only unguessable credentials allow.
+    const failuresOnly = candidates.every((s) => !s.interactive);
+    const gate = await Perf.measure<Awaited<ReturnType<AuthnThrottle['peek' | 'attempt']>>>('authn.throttle.db', () => (failuresOnly ? this.Throttle.peek(keyed.all, 'login', ctx) : this.Throttle.attempt(keyed.all, 'login', ctx)));
     if (!gate.allowed) return this.throttled(ctx, gate.retryAfterSeconds, only);
     const clean = 'clean' in gate && gate.clean === true;
 
     const result = await this.verified(candidates, keyed, c, ctx, only, clean);
     if (!failuresOnly || result.status === 'success') return result;
-    const counted = await timedThrottle(() => this.Throttle.attempt(keyed.all, 'login', ctx));
+    const counted = await Perf.measure('authn.throttle.db', () => this.Throttle.attempt(keyed.all, 'login', ctx));
     return counted.allowed ? result : this.throttled(ctx, counted.retryAfterSeconds, only);
   }
 
@@ -286,7 +253,7 @@ export class DefaultAuthnService extends AuthnService {
       await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason: 'unsupported_credentials', ...about });
       return false;
     }
-    const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
+    const keys = this.Throttle.identityKeys(id, ctx);
     if (!(await this.Throttle.attempt(keys, 'reauth', ctx)).allowed) {
       await this.Auditor.publishThrottled(ctx, about);
       return false;
@@ -436,7 +403,7 @@ export class DefaultAuthnService extends AuthnService {
    * in a success off the ip key, so a value without this ip would clear another ip's failures. The attempt counts
    * the union; `succeed` gets only the answering strategy's keys (D8).
    *
-   * The ip in all three keys is the throttleIp form: an IPv6 client holds a whole prefix, so its addresses share one row (L3).
+   * The ip in all three keys is that of `AuthnThrottle.ipKey`: an IPv6 client holds a whole prefix, so its addresses share one row (L3).
    *
    * A per-request strategy's `account` key is `request:<account>|<ip>` (K6): its credential ids travel in clear (a key
    * id in every signed request), so a credential-wide key would let anyone keep a victim's key or token in backoff.
@@ -445,7 +412,7 @@ export class DefaultAuthnService extends AuthnService {
    */
   private keysFor(candidates: readonly AuthenticationStrategy[], c: Credentials, ctx: AuthnContext): Keyed | { strategy: AuthenticationStrategy; error: string } {
     const own = new Map<AuthenticationStrategy, ThrottleKey[]>();
-    const ip = isNonEmptyString(ctx.ip) ? throttleIp(ctx.ip, this.ipv6Prefix) : undefined;
+    const ip = this.Throttle.ipKey(ctx);
     for (const s of candidates) {
       let given: unknown;
       try {
@@ -456,15 +423,15 @@ export class DefaultAuthnService extends AuthnService {
       if (!validKeys(given)) return { strategy: s, error: 'malformed_throttle_keys' };
       const keys = given.filter((k) => k.kind !== 'account-ip').map((k) => ({ kind: k.kind, value: k.kind === 'account' ? `${s.interactive ? 'login' : 'request'}:${k.value}` : k.value }));
       const accounts = keys.filter((x) => x.kind === 'account');
-      if (ip !== undefined) {
-        for (const k of accounts) keys.push({ kind: 'account-ip', value: `${k.value}|${ip}` });
+      if (ip) {
+        for (const k of accounts) keys.push({ kind: 'account-ip', value: `${k.value}|${ip.value}` });
       }
       if (!s.interactive) {
-        for (const k of accounts) k.value = `${k.value}|${ip ?? ''}`;
+        for (const k of accounts) k.value = `${k.value}|${ip?.value ?? ''}`;
       }
       own.set(s, keys);
     }
-    const shared: ThrottleKey[] = [...(ip !== undefined ? [{ kind: 'ip', value: ip }] : []), ...(this.globalGate ? [{ kind: 'global', value: 'login' }] : [])];
+    const shared: ThrottleKey[] = [...(ip ? [ip] : []), { kind: 'global', value: 'login' }];
     return { all: dedupe([...[...own.values()].flat(), ...shared]), of: (s) => dedupe([...(own.get(s) ?? []), ...shared]) };
   }
 

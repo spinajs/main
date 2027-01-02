@@ -9,9 +9,10 @@ import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
 import { AuthnAudit, AuthnCredentialAdminService, AuthnRoleSwitchService, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, CredentialAdminRule, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import { CredentialAdminRule, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, AuthnEvent, AuthnFacts, CredentialAdminVerdict, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
-import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
+import { MemorySessionIssuer, RecordingThrottle, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
 
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
@@ -390,7 +391,7 @@ describe('action hooks on the 3.0 routes', function () {
       const registrar = new Registrar();
       const verifications: IdentityRef[] = [];
       w.services.set(IdentityRegistrar, registrar);
-      w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
+      w.services.set(AuthnThrottle, new RecordingThrottle());
       w.services.set(PasswordService, { check: async () => [], requestVerification: async (id: IdentityRef) => void verifications.push(id) });
       const controller = w.wire(new AuthnRegistrationController(), { 'authn.http.registration.notifyExisting': true });
       Object.assign(controller, { Registration: Object.assign(bindContainer(new SelfRegistration(), w.container), { Hooks: w.hooks }) });
@@ -454,7 +455,7 @@ describe('action hooks on the 3.0 routes', function () {
     it('a hook writing ctx.ip in place does not reach the throttled requestCode', async () => {
       const w = await world();
       const ips: unknown[] = [];
-      w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
+      w.services.set(AuthnThrottle, new RecordingThrottle());
       const controller = w.wire(new AuthnCodeLoginController());
       w.services.set(PasswordService, { requestCode: async (_login: string, c: AuthnContext) => (ips.push(c.ip), { status: 'accepted' }) });
       w.hook.tamper('authn.code.request', (i) => {
@@ -468,7 +469,7 @@ describe('action hooks on the 3.0 routes', function () {
     it('refused answers the accepted body and sends nothing', async () => {
       const w = await world();
       const requested: string[] = [];
-      w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
+      w.services.set(AuthnThrottle, new RecordingThrottle());
       const controller = w.wire(new AuthnCodeLoginController());
       w.services.set(PasswordService, { requestCode: async (login: string) => (requested.push(login), { status: 'accepted' }) });
       w.hook.refuse('authn.code.request', CODE);

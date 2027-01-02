@@ -98,7 +98,7 @@ describe('one SessionIssuer.restore per authenticated cookie request (PERF-1)', 
     bind(child, PrincipalFactory, 'RestoreCountPrincipalFactory', new RecordingPrincipalFactory());
     bind(child, ImpersonationGuard, 'RestoreCountImpersonationGuard', new FakeImpersonationGuard());
     bind(child, SessionIssuer, 'RestoreCountSessionIssuer', issuer);
-    bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new RecordingThrottle());
+    bind(child, AuthnThrottle, 'KitThrottle', new RecordingThrottle());
     bind(
       child,
       AuthenticationStrategy,

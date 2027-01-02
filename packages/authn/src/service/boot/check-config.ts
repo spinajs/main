@@ -6,9 +6,8 @@ import type { IConfigurationSchema } from '@spinajs/configuration';
 
 import { AuthenticationStrategy } from '../../contracts/strategy.js';
 import { MfaPolicy } from '../../contracts/mfa.js';
-import { AuthnThrottle } from '../../contracts/throttle.js';
 import { MfaEnrolments } from '../../flow/mfa-enrolments.js';
-import { AUTHN_THROTTLE_SERVICE } from '../../throttle/select.js';
+import { AuthnThrottle } from '../../throttle/authn-throttle.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '../../schemas/authn.configuration.js';
 import type { StrategyEntry } from '../../registry/strategy-registry.js';
 import { q } from '../../support/format.js';
@@ -28,19 +27,13 @@ function strategyFindings(container: IContainer, config: AuthnConfigSource): Aut
   return [{ topic: 'strategies', level: 'error', message: `authn.strategies: no AuthenticationStrategy is registered for ${names}; install the package that provides it` }];
 }
 
-// What boot refuses: a throttle that cannot be selected, or what the selected one refuses.
-async function throttleFindings(container: IContainer, config: AuthnConfigSource): Promise<AuthnConfigFinding[]> {
-  let throttle: AuthnThrottle;
+// What boot refuses: a throttle whose store cannot be selected or does not start.
+async function throttleFindings(container: IContainer): Promise<AuthnConfigFinding[]> {
   try {
-    throttle = await resolveNamedService(container, 'authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE);
-  } catch (e) {
-    return [{ topic: 'throttle', level: 'error', message: safeMessage(e, 'selecting the throttle') }];
-  }
-  try {
-    await throttle.checkConfiguration?.(config);
+    await container.resolve(AuthnThrottle);
     return [];
   } catch (e) {
-    return [{ topic: 'throttle', level: 'error', message: safeMessage(e, 'checking the throttle configuration') }];
+    return [{ topic: 'throttle', level: 'error', message: safeMessage(e, 'starting the throttle') }];
   }
 }
 
@@ -94,7 +87,7 @@ function authnSchemas(container: IContainer): IConfigurationSchema[] {
 
 /**
  * authn:check-config: what the configuration of `container` gets wrong, by topic. It reports instead of throwing,
- * and covers what boot refuses (secrets, the throttle's checkConfiguration) and what boot accepts but an operator
+ * and covers what boot refuses (secrets, the throttle) and what boot accepts but an operator
  * should fix (no strategy, no proxy setting or two that differ, an empty CORS list, an env that fell back to development,
  * users enrolled in an MFA step authn.mfa.steps does not list). Only this check asks the MfaEnrolments sources: with authn-orm loaded it
  * opens the authn store (the app database) to look for enrolled MFA steps.
@@ -136,7 +129,7 @@ export async function checkAuthnConfig(container: IContainer): Promise<AuthnConf
   }
   out.push(...(await authnSecretFindings(config, async () => (policy ? secretStoringSteps(await policy.steps()) : []))));
 
-  out.push(...(await throttleFindings(container, config)));
+  out.push(...(await throttleFindings(container)));
 
   out.push(...(await enrolmentFindings(container, config)));
 

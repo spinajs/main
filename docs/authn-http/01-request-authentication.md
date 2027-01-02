@@ -82,7 +82,7 @@ The same holds for `RealIp`: `@spinajs/http-socket`'s `SocketServer` resolves it
 | --- | --- | --- | --- | --- |
 | `authn.http.trustProxy` | `string[]` or `integer` or `null` | unset | CIDR or address list, hop count `>= 0`, `null` | Proxies `AuthnRealIp` trusts for `X-Forwarded-For`, for every reader of the client address. `null` or unset falls back to `http.trustProxy`; `0` trusts no proxy. `true` coerces to 1 hop, `false` to 0. Set together with a different `http.trustProxy`, it wins and the boot warns. |
 | `http.trustProxy` | see [Client IP](../http/17-client-ip-and-trust-proxy.md#configuration) | | | Used when `authn.http.trustProxy` is `null` or unset. Prefer setting only this key. |
-| `authn.throttle.ipv6Prefix` | `integer` | unset | 16 to 128 | The IPv6 prefix of authn's ip keys (`@IpThrottle`, the services). Unset: `http.throttle.ipv6Prefix`, else 64. Set to a value other than that, the boot warns. See [Throttling](../authn/05-throttling.md). |
+| `http.throttle.ipv6Prefix` | see [Throttling](../http/18-throttling.md#configuration) | | | The IPv6 prefix of authn's ip keys (`@IpThrottle`, the services), as of `@RateLimit`. |
 | `authn.http.publicOrigin` | `string` or `null` | unset | `scheme://host[:port]` | The app's public origin, never taken from `Host`: the origin clients put in an HTTP signature's `@target-uri`, and the origin of `@spinajs/authn-oidc`'s default `redirect_uri` and `post_logout_redirect_uri`. Unset: signed requests get no principal, and `AuthnMiddleware` warns at boot. |
 | `authn.http.hooks.request` | `boolean` | `false` | `true`, `false` | Runs the `authn.request` [action hooks](23-action-hooks.md) on every request once its principal is resolved; a refusal answers 403 `{ code }`. Any value but `true` is off. |
 | `http.cookie.secret` | `string` | `@spinajs/http` default | your own secret | Verifies the session cookie signature. Missing: boot fails. The public default: boot fails outside development and test, warns inside them. |
@@ -108,7 +108,7 @@ export default {
 
 A `trustProxy` entry that is no address or CIDR, and a malformed `publicOrigin`, fail when the middleware is built, naming the key.
 
-`authn.http.trustProxy` and `http.trustProxy` both set to different values, or an `authn.throttle.ipv6Prefix` other than the http one, each log one warning on the `authn-boot` logger at boot and show in `authn:check-config`.
+`authn.http.trustProxy` and `http.trustProxy` set to different values log one warning on the `authn-boot` logger at boot and show in `authn:check-config`.
 
 ## Services and extension points
 

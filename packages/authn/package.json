@@ -32,10 +32,6 @@
       "types": "./lib/flow/mfa-enrolments.d.ts",
       "import": "./lib/flow/mfa-enrolments.js"
     },
-    "./store-throttle": {
-      "types": "./lib/throttle/store-throttle.d.ts",
-      "import": "./lib/throttle/store-throttle.js"
-    },
     "./nonces": {
       "types": "./lib/nonces/index.d.ts",
       "import": "./lib/nonces/index.js"
@@ -44,9 +40,9 @@
       "types": "./lib/audit/authn-audit.d.ts",
       "import": "./lib/audit/authn-audit.js"
     },
-    "./ip-key": {
-      "types": "./lib/support/ip-key.d.ts",
-      "import": "./lib/support/ip-key.js"
+    "./throttle": {
+      "types": "./lib/throttle/authn-throttle.d.ts",
+      "import": "./lib/throttle/authn-throttle.js"
     },
     "./hooks": {
       "types": "./lib/hooks.d.ts",
@@ -73,17 +69,14 @@
       "mfa-enrolments": [
         "lib/flow/mfa-enrolments.d.ts"
       ],
-      "store-throttle": [
-        "lib/throttle/store-throttle.d.ts"
-      ],
       "nonces": [
         "lib/nonces/index.d.ts"
       ],
       "audit": [
         "lib/audit/authn-audit.d.ts"
       ],
-      "ip-key": [
-        "lib/support/ip-key.d.ts"
+      "throttle": [
+        "lib/throttle/authn-throttle.d.ts"
       ],
       "hooks": [
         "lib/hooks.d.ts"
@@ -134,6 +127,7 @@
     "@spinajs/hooks": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/principal": "3.0.23",
+    "@spinajs/throttle": "3.0.23",
     "@spinajs/tracing": "3.0.23",
     "@spinajs/util": "3.0.23",
     "ajv": "^8.12.0"

@@ -23,7 +23,7 @@ An implementation's **name** is its class name, or the function name of a factor
 4. An unset or `''` value takes `options.default`:
    - a string: that name;
    - a subclass of `Type`: its class name;
-   - any other function: a picker, called with the registered names, that returns a name or `undefined`.
+   - any other function: a picker, called with the registered names, that returns a name or `undefined`. A factory without a name and a value (`asValue`) are not among them, so with one of those registered it throws `InvalidOption` instead of choosing another.
    No default, or a picker that returns `undefined`, throws `InvalidOption`; with `optional: true` it gives `undefined` instead (the decorator injects `undefined`). An unknown name still throws.
 5. `container.getRegisteredNames(Type)` lists the names registered across the lineage. A name not in it throws `InvalidOption('<path> "<name>": no <Type> is registered under that name (registered: ...)')`.
 6. `container.resolveNamed(Type, name)` resolves the registration nearest to the container; its lifetime applies.
@@ -104,7 +104,7 @@ export default {
 | Any service built by `@AutoinjectService` | your `Type`; implementations registered under it, usually `@NewInstance()` | none | every registration of `Type` | Register an implementation that takes the entry as its constructor argument. |
 | Config name of a registration | the class name, or a factory's function name | class name | named factory | `DI.register(namedFactory).as(Type)` where the function's `name` is the config name. |
 
-Known users in this monorepo: `@spinajs/email` (`email.connections`, `@AutoinjectService`), `@spinajs/queue` (`queue.connections`, `queue.retention`), `@spinajs/idempotency` (`idempotency.store`), `@spinajs/authn` (`authn.strategies`, `authn.mfa.steps`, `authn.mfa.policy.service`, `authn.throttle.service`).
+Known users in this monorepo: `@spinajs/email` (`email.connections`, `@AutoinjectService`), `@spinajs/queue` (`queue.connections`, `queue.retention`), `@spinajs/idempotency` (`idempotency.store`), `@spinajs/authn` (`authn.strategies`, `authn.mfa.steps`, `authn.mfa.policy.service`), `@spinajs/throttle` (`throttle.service`).
 
 ### One service by name: custom implementation
 

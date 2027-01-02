@@ -10,7 +10,6 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 interface Snapshot {
   AuthnService: string[];
   MfaPolicy: string[];
-  AuthnThrottle: string[];
   CredentialExtractor: string[];
   AuthnPrincipalResolver: string[];
   ServerMiddleware: string[];
@@ -40,7 +39,6 @@ const BODY = `
   const snap = (di, http, contracts, pkg) => ({
     AuthnService: names(di, contracts.AuthnService),
     MfaPolicy: names(di, contracts.MfaPolicy),
-    AuthnThrottle: names(di, contracts.AuthnThrottle),
     CredentialExtractor: names(di, contracts.CredentialExtractor),
     AuthnPrincipalResolver: names(di, pkg.AuthnPrincipalResolver),
     ServerMiddleware: names(di, http.ServerMiddleware),
@@ -141,7 +139,6 @@ describe('the 3.0 authn layer is switched on when the package loads (N8c)', func
         expect(r.cliFiles, 'the shipped cli dir').to.include('AuthnCheckConfig.js');
         expect(r.loaded.AuthnService).to.include('DefaultAuthnService');
         expect(r.loaded.MfaPolicy).to.include('DefaultMfaPolicy');
-        expect(r.loaded.AuthnThrottle).to.include('MemoryAuthnThrottle');
         expect(r.loaded.CredentialExtractor).to.have.members(['HttpSignatureExtractor', 'AuthorizationBearerExtractor', 'ApiKeyHeaderExtractor']);
         expect(r.loaded.AuthnPrincipalResolver).to.have.members(['KeyPrincipalResolver', 'TokenPrincipalResolver', 'SessionPrincipalResolver']);
         expect(r.loaded.RouteArgs).to.deep.eq(ROUTE_ARG_NAMES);

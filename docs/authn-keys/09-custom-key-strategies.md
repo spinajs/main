@@ -89,7 +89,7 @@ export class PaymentsSignatureStrategy extends HttpSignatureStrategy {
 - The collaborators are `@Autoinject` properties, so a subclass needs no constructor and no `@Inject`.
 - `success()` stamps `lastUsedAt` only through a registry that implements the optional `touch`. `DefaultKeyRegistry` does; a `KeyRegistry` written from scratch without it gets no stamps.
 - A strategy registered with `@Injectable(AuthenticationStrategy)` runs only when `authn.strategies` lists it. The shipped class stays registered next to your subclass and does nothing unless listed.
-- A non-interactive strategy is counted only after a failure when the throttle supports `peek` (K5), so it must take only unguessable credentials: signatures or secrets of 128 bits or more.
+- A non-interactive strategy is counted only after a failure (K5), so it must take only unguessable credentials: signatures or secrets of 128 bits or more.
 - Strategies verify only. Sessions, MFA, identity status and events belong to the authn core. See [How a login runs](../authn/01-authentication-flow.md).
 
 ## Best practices

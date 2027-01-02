@@ -1,11 +1,9 @@
-import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Middleware, OnError, RouteMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, OnErrorHandler, Request, Response } from '@spinajs/http';
-import { canPeek } from '@spinajs/authn';
-import { AuthnThrottle, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { clientOf, contextOf } from '../v3/client.js';
@@ -31,12 +29,6 @@ export class AuthnIpThrottleMiddleware extends RouteMiddleware {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected Ipv6Prefix: unknown;
-
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
-
   constructor(
     public readonly flow: ThrottleFlow,
     public readonly answer: ThrottledAnswer,
@@ -47,17 +39,16 @@ export class AuthnIpThrottleMiddleware extends RouteMiddleware {
 
   public async onBefore({ req }: IMiddlewareContext): Promise<Response | void> {
     const ctx = contextOf(clientOf(req as Request), 'request');
-    const key = ipKey(ctx, ipv6PrefixOf(this.Ipv6Prefix, this.HttpIpv6Prefix)) ?? (this.mode === 'count' ? { kind: 'ip', value: 'unknown' } : null);
+    const throttle = await this.Container.resolve(AuthnThrottle);
+    const key = throttle.ipKey(ctx) ?? (this.mode === 'count' ? { kind: 'ip', value: 'unknown' } : null);
     // Without an address there is no ip key to gate on: the service counts what it can.
     if (!key) return;
     const gate: Gate = { flow: this.flow, key, ctx };
-    const throttle = await this.Container.resolve(AuthnThrottle);
     if (this.mode === 'count') {
       const verdict = await throttle.attempt([gate.key], gate.flow, gate.ctx);
       return verdict.allowed ? undefined : this.answer(verdict.retryAfterSeconds);
     }
     (req as unknown as Record<symbol, Gate>)[GATE] = gate;
-    if (!canPeek(throttle)) return;
     const verdict = await throttle.peek([gate.key], gate.flow, gate.ctx);
     if (!verdict.allowed) return this.answer(verdict.retryAfterSeconds);
   }

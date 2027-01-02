@@ -1,9 +1,9 @@
-import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, HTTP_STATUS_CODE, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
-import { AuthnThrottle, IdentityRegistrar, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { IdentityRegistrar } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 
 import { RequestContext } from '../../args/authn.js';
@@ -38,12 +38,6 @@ export class AuthnRegistrationController extends BaseController {
   @Autoinject(SelfRegistration)
   protected Registration!: SelfRegistration;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
-
   /**
    * Register
    * Body `{ login, email, password, confirmPassword? }`. Answers 202 `{ status: 'accepted' }` whether the account is new or
@@ -76,7 +70,8 @@ export class AuthnRegistrationController extends BaseController {
   public async register(@Body({ required: true }) body: AuthnRegistrationBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const { login, email, password } = body;
 
-    const gate = await (await this.Throttle).attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
+    const throttle = await this.Throttle;
+    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, throttle.ipKey(ctx) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
     if (!gate.allowed) return registerThrottled(gate.retryAfterSeconds);
 
     const answer = await this.Registration.register({ login, email, password }, ctx);

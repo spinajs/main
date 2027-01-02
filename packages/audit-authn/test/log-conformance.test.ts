@@ -1,7 +1,7 @@
 import 'mocha';
-import { AuthenticationStrategy, AuthnService, AuthnThrottle, IdentityStore, MemoryAuthnThrottle, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnService, AuthnThrottle, IdentityStore, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import type { AuthenticationResult, AuthnContext, Credentials, Principal, SessionHandle } from '@spinajs/authn';
-import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, runAuthnBehaviour } from '@spinajs/authn-testing';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext } from '@spinajs/authn-testing';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, NewInstance } from '@spinajs/di';
@@ -130,7 +130,7 @@ const logTrailHarness =
     const child = DI.RootContainer.child();
     try {
       child.register(appConfiguration(audit)).as(Configuration);
-      child.register(MemoryAuthnThrottle).as(AuthnThrottle);
+      bind(child, AuthnThrottle, 'KitThrottle', new FakeBackoffThrottle(DEFAULT_THROTTLE));
       bind(child, IdentityStore, 'KitIdentityStore', identities);
       bind(child, PasswordCredentialStore, 'KitPasswordCredentialStore', passwords);
       bind(child, PrincipalFactory, 'KitPrincipalFactory', new RecordingPrincipalFactory());

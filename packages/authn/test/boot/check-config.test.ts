@@ -1,9 +1,11 @@
+// Before @spinajs/authn-testing, which registers the same schema from lib/: the first one is used.
+import '../../src/register-schema.js';
 import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore, RecordingThrottle } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { AuthenticationStrategy, AuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
@@ -246,11 +248,6 @@ describe('authn:check-config', () => {
       expect(await check(merge(sound(), { authn: { http: { trustProxy: 1 } } }))).to.deep.eq([]);
     });
 
-    it('warns when authn.throttle.ipv6Prefix differs from http.throttle.ipv6Prefix', async () => {
-      expect(topics(await check(merge(sound(), { authn: { throttle: { ipv6Prefix: 56 } } })))).to.deep.eq(['throttle:warning']);
-      expect(await check(merge(sound(), { http: { throttle: { ipv6Prefix: 56 } } }))).to.deep.eq([]);
-    });
-
     it('takes either key, and 0 or a CIDR list as set', async () => {
       const noProxy = merge(sound(), { http: { trustProxy: null } });
       for (const trustProxy of [0, 2, ['10.0.0.0/8']]) {
@@ -282,34 +279,23 @@ describe('authn:check-config', () => {
   });
 
   describe('throttle', () => {
-    const throttleNamed = (service: string, checkConfiguration?: (c: { get<T>(path: string): T }) => Promise<void>) => ({
-      values: merge(sound(), { authn: { throttle: { service } } }),
-      register: (c: IContainer) => bind(c, AuthnThrottle, service, { attempt: async () => ({ allowed: true }), succeed: async () => undefined, ...(checkConfiguration ? { checkConfiguration } : {}) }),
-    });
+    class RefusingThrottle extends RecordingThrottle {
+      constructor() {
+        super();
+        throw new InvalidOption('throttle.secret is not set');
+      }
+    }
 
-    it('reports the refusal of the selected throttle as an error, with the booting configuration', async () => {
-      let env: unknown;
-      const t = throttleNamed('RefusingThrottle', async (c) => {
-        env = c.get('process.env.APP_ENV');
-        throw new InvalidOption('DbAuthnThrottle: authn.audit.hashKey.secret is not set');
-      });
-      const f = await check(t.values, { register: t.register });
+    it('reports a selected throttle that does not start as an error', async () => {
+      const f = await check(sound(), { register: (c) => void c.register(RefusingThrottle).as(AuthnThrottle) });
       expect(topics(f)).to.deep.eq(['throttle:error']);
-      expect(f[0].message).to.contain('authn.audit.hashKey.secret');
-      expect(env).to.eq('production');
+      expect(f[0].message).to.contain('throttle.secret');
     });
 
-    it('reports a throttle that cannot be selected as an error, as boot fails on it', async () => {
-      const f = await check(merge(sound(), { authn: { throttle: { service: 'MissingThrottle' } } }));
+    it('reports a throttle whose store cannot be selected as an error, as boot fails on it', async () => {
+      const f = await check(merge(sound(), { throttle: { service: 'MissingStore' } }));
       expect(topics(f)).to.deep.eq(['throttle:error']);
-      expect(f[0].message).to.contain('"MissingThrottle"');
-    });
-
-    it('finds nothing when the throttle accepts the configuration or has no check', async () => {
-      const accepting = throttleNamed('AcceptingThrottle', async () => undefined);
-      expect(await check(accepting.values, { register: accepting.register })).to.deep.eq([]);
-      const plain = throttleNamed('PlainThrottle');
-      expect(await check(plain.values, { register: plain.register })).to.deep.eq([]);
+      expect(f[0].message).to.contain('"MissingStore"');
     });
   });
 

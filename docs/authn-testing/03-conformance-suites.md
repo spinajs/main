@@ -284,13 +284,14 @@ runSessionIssuerConformance(
 
 ```ts
 for (const kind of DB_KINDS) {
-  describe(`DbAuthnThrottle conformance (${kind})`, function () {
+  describe(`AuthnThrottle over DbThrottleStore (${kind})`, function () {
     // boot the database in before(), dispose it in after()
     runThrottleConformance(
       async (ctx) => {
-        await rawQuery(db.driver, 'DELETE FROM authn_throttle', [], QueryContext.Delete);
+        await rawQuery(db.driver, 'DELETE FROM throttle', [], QueryContext.Delete);
         const params = throttleParams(ctx.config);
-        return { throttle: { throttle: new DbAuthnThrottle(params), params } };
+        // throttleOn() resolves an AuthnThrottle with the limits of the case, over the rows of this database
+        return { throttle: { throttle: await throttleOn(db.container, params), params } };
       },
       { title: `throttle conformance (${kind})`, timeoutMs: 900_000 },
     );

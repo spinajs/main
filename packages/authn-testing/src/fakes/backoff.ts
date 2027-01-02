@@ -1,7 +1,7 @@
-import { AuthnThrottle } from '@spinajs/authn/contracts';
-import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, PeekVerdict, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { backoffDelayMs } from '@spinajs/util';
 import type { BackoffParams, ThrottleParams } from '../harness/ports.js';
+import { FakeThrottle } from './throttle.js';
 
 /** One throttle key's bookkeeping. */
 export interface BackoffRow {
@@ -15,13 +15,14 @@ export interface BackoffRow {
  * refused attempts count nothing; account-ip only keeps bookkeeping; a success resets the account key and takes
  * that account's attempts off the ip key ('reset' clears nothing); a key idle for resetAfterSeconds starts over.
  * In memory and synchronous inside one await, so bursts are atomic. `peek` refuses as `attempt` would and counts
- * nothing (K5). A fake for lanes before N1's MemoryAuthnThrottle.
+ * nothing (K5). It shares no code with `AuthnThrottle`, so the conformance suite can check one against the other.
  */
-export class FakeBackoffThrottle extends AuthnThrottle {
+export class FakeBackoffThrottle extends FakeThrottle {
   protected readonly rows = new Map<string, BackoffRow>();
 
-  constructor(protected readonly params: ThrottleParams) {
-    super();
+  /** `ipv6Prefix`: `http.throttle.ipv6Prefix`; 64 when unset. */
+  constructor(protected readonly params: ThrottleParams, ipv6Prefix?: number) {
+    super(ipv6Prefix);
   }
 
   protected delayMs(p: BackoffParams, n: number): number {
@@ -63,9 +64,9 @@ export class FakeBackoffThrottle extends AuthnThrottle {
     return waitMs;
   }
 
-  async peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
+  async peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<PeekVerdict> {
     const waitMs = this.waitMs(this.gating(keys, flow), ctx.now.getTime());
-    return waitMs > 0 ? { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) } : { allowed: true };
+    return waitMs > 0 ? { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) } : { allowed: true, clean: false };
   }
 
   async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {

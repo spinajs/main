@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import * as sinon from 'sinon';
 import { FakeStrategy, KIT_ATTRIBUTES, RecordingPrincipalFactory, fakeHash } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
 import { ActionHook, DefaultHooks } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 
-import { MemoryAuthnThrottle, PrincipalFactory } from '../../src/index.js';
+import { AuthnThrottle, PrincipalFactory } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, Credentials, ExternalSubject, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { bind, buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -18,7 +16,7 @@ const OTHER_IP = '203.0.113.9';
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
 const BOB = { login: 'bob@example.test', password: 'Bob-Pass-2345x' };
 
-class RecordingThrottle extends MemoryAuthnThrottle {
+class RecordingThrottle extends AuthnThrottle {
   readonly attempts: { keys: string[]; flow: ThrottleFlow }[] = [];
   readonly succeeds: { keys: string[]; flow: ThrottleFlow }[] = [];
 
@@ -84,7 +82,8 @@ describe('action hooks: authn.login and authn.login.identified', function () {
   });
 
   async function boot(hooks: readonly ActionHook[], opts: CoreOptions = {}): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)), hooks, ...opts });
+    parts = await buildCore({}, { throttle: RecordingThrottle, hooks, ...opts });
+    throttle = parts.throttle as RecordingThrottle;
     return parts;
   }
 

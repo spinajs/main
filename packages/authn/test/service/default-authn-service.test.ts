@@ -1,23 +1,21 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { FakeClock, FakeStrategy, fakeHash } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
+import { DEFAULT_THROTTLE, FakeClock, FakeStrategy, fakeHash } from '@spinajs/authn-testing';
 import { errorClassOf } from '@spinajs/exceptions';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
+import type { MemoryThrottleStore } from '@spinajs/throttle';
 
-import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, DefaultAuthnService, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
+import { AuthnThrottle, DefaultAuthnService, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog, violationPaths } from '../behaviour/harness.js';
-import { TestLog } from '../audit/test-log.js';
+import { KIT_MFA_STEP, bind, buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
 const WRONG = 'Wrong-Pass-9876';
 
-class RecordingThrottle extends MemoryAuthnThrottle {
+class RecordingThrottle extends AuthnThrottle {
   readonly attempts: { keys: ThrottleKey[]; flow: ThrottleFlow }[] = [];
   readonly succeeds: { keys: ThrottleKey[]; flow: ThrottleFlow }[] = [];
   readonly peeks: { keys: ThrottleKey[]; flow: ThrottleFlow }[] = [];
@@ -38,7 +36,8 @@ class RecordingThrottle extends MemoryAuthnThrottle {
   }
 
   ipAttempts(ip: string): number {
-    return this.limiter('login').row(this.keyId('login', { kind: 'ip', value: ip }))?.attempts ?? 0;
+    const store = this.Store as MemoryThrottleStore;
+    return store.table('authn.login').row(store.rowKey(`authn.login|ip|${ip}`))?.attempts ?? 0;
   }
 }
 
@@ -126,10 +125,11 @@ describe('DefaultAuthnService', function () {
 
   async function boot(strategies: FakeStrategy[] | undefined, opts: CoreOptions = {}, config = {}): Promise<CoreParts> {
     parts = await buildCore(config, {
-      throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)),
+      throttle: RecordingThrottle,
       ...(strategies ? { strategies: strategies.map((s) => spec(s)) } : {}),
       ...opts,
     });
+    throttle = parts.throttle as RecordingThrottle;
     return parts;
   }
 
@@ -200,7 +200,7 @@ describe('DefaultAuthnService', function () {
       failure(await p.service.authenticate(bearer('h.bad.s'), ctx({ purpose: 'request' })), 'invalid_credentials');
       assert.deepStrictEqual(throttle!.peeks.map((x) => x.keys), throttle!.attempts.map((x) => x.keys));
       assert.strictEqual(throttle!.attempts.length, 1);
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId).sort(), ['account-ip=request:jwt:1|' + IP, 'account=request:jwt:1|' + IP, 'ip=' + IP].sort());
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId).sort(), ['account-ip=request:jwt:1|' + IP, 'account=request:jwt:1|' + IP, 'ip=' + IP, 'global=login'].sort());
       assert.strictEqual(throttle!.attempts[0].flow, 'login');
     });
 
@@ -210,7 +210,7 @@ describe('DefaultAuthnService', function () {
       const b = strategy('b', { keys: () => [...shared(), { kind: 'account', value: 'other' }], verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
       const p = await boot([a, b]);
       await p.service.authenticate(bearer('x'), ctx({ ip: undefined }));
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=request:same|', 'account=request:other|']);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=request:same|', 'account=request:other|', 'global=login']);
     });
 
     it('does not pass an invalid_credentials answer on to the next candidate', async () => {
@@ -224,7 +224,7 @@ describe('DefaultAuthnService', function () {
       failure(await p.service.authenticate(bearer('opaque'), ctx()), 'unsupported_credentials');
       assert.strictEqual(token.verifyCalls.length + jwt.verifyCalls.length, 2);
       assert.strictEqual(throttle!.attempts.length, 1);
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['ip=' + IP]);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['ip=' + IP, 'global=login']);
       assert.strictEqual(throttle!.succeeds.length, 0);
       assert.ok(loginFailures(p).some((e) => e.reason === 'unsupported_credentials'));
     });
@@ -275,20 +275,9 @@ describe('DefaultAuthnService', function () {
       const s = strategy('acct', { interactive: true, keys: () => [{ kind: 'account', value: 'acct-1' }], verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
       const p = await boot([s]);
       await p.service.authenticate(bearer('x'), ctx());
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:acct-1', `account-ip=login:acct-1|${IP}`, `ip=${IP}`]);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:acct-1', `account-ip=login:acct-1|${IP}`, `ip=${IP}`, 'global=login']);
       await p.service.authenticate(bearer('x'), ctx({ ip: undefined }));
-      assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=login:acct-1']);
-    });
-
-    it('adds the global key only when authn.throttle.global is set', async () => {
-      const s = strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-      let p = await boot([s]);
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.ok(!throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
-      await p.dispose();
-      p = await boot([strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) })], { raw: { authn: { throttle: { global: { free: 100, baseDelayMs: 1, maxDelayMs: 1 } } } } });
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.ok(throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
+      assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=login:acct-1', 'global=login']);
     });
   });
 
@@ -313,7 +302,7 @@ describe('DefaultAuthnService', function () {
 
     it('lets parallel requests with one valid credential through, past the account and ip free counts', async () => {
       const { p, s } = await bootKeys();
-      const n = DEFAULT_THROTTLE_PARAMS.login.ip!.free + 10;
+      const n = DEFAULT_THROTTLE.login.ip!.free + 10;
       const all = await Promise.all(Array.from({ length: n }, () => p.service.authenticate(bearer('a:good'), at(0))));
       assert.strictEqual(all.filter((r) => r.status === 'success').length, n);
       assert.strictEqual(s.verifyCalls.length, n);
@@ -324,7 +313,7 @@ describe('DefaultAuthnService', function () {
 
     it('lets parallel requests with many valid credentials from one ip through', async () => {
       const { p } = await bootKeys();
-      const n = DEFAULT_THROTTLE_PARAMS.login.ip!.free + 5;
+      const n = DEFAULT_THROTTLE.login.ip!.free + 5;
       const all = await Promise.all(Array.from({ length: n }, (_, i) => p.service.authenticate(bearer(`k${i}:good`), at(0))));
       assert.strictEqual(all.filter((r) => r.status === 'success').length, n);
     });
@@ -403,7 +392,7 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(throttle!.ipAttempts(IP), 3);
       success(await p.service.authenticate(bearer('own:good'), at(3)));
       assert.strictEqual(throttle!.ipAttempts(IP), 1);
-      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), [`account=request:key:own|${IP}`, `account-ip=request:key:own|${IP}`, `ip=${IP}`]);
+      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), [`account=request:key:own|${IP}`, `account-ip=request:key:own|${IP}`, `ip=${IP}`, 'global=login']);
     });
 
     describe('backoff per credential and ip (K6)', () => {
@@ -413,9 +402,9 @@ describe('DefaultAuthnService', function () {
       it("gives a per-request strategy's account key the ip, and keeps its account-ip bookkeeping", async () => {
         const { p } = await bootKeys();
         failure(await p.service.authenticate(bearer('a:bad'), at(0)), 'invalid_credentials');
-        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), [`account=request:key:a|${IP}`, `account-ip=request:key:a|${IP}`, `ip=${IP}`]);
+        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), [`account=request:key:a|${IP}`, `account-ip=request:key:a|${IP}`, `ip=${IP}`, 'global=login']);
         failure(await p.service.authenticate(bearer('a:bad'), at(1, { ip: undefined })), 'invalid_credentials');
-        assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=request:key:a|'], 'requests without an ip share one key');
+        assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=request:key:a|', 'global=login'], 'requests without an ip share one key');
       });
 
       it("failures from another ip never delay the credential's owner, and still back the attacker off", async () => {
@@ -456,7 +445,7 @@ describe('DefaultAuthnService', function () {
       it('keeps a credential-wide account key for interactive strategies', async () => {
         const { p } = await bootKeys(ONE_FREE, keyLike(true));
         failure(await p.service.authenticate(bearer('a:bad'), at(0, { purpose: 'login', ip: OTHER_IP })), 'invalid_credentials');
-        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:key:a', `account-ip=login:key:a|${OTHER_IP}`, `ip=${OTHER_IP}`]);
+        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:key:a', `account-ip=login:key:a|${OTHER_IP}`, `ip=${OTHER_IP}`, 'global=login']);
         failure(await p.service.authenticate(bearer('a:good'), at(1, { purpose: 'login' })), 'throttled');
       });
     });
@@ -464,7 +453,7 @@ describe('DefaultAuthnService', function () {
     it('counts before verify when an interactive strategy is among the candidates', async () => {
       const p = await boot([keyLike(), strategy('login', { interactive: true, verify: () => ({ ok: false, reason: 'unsupported_credentials' }) })]);
       p.identities.add({ id: OWNER.id, login: 'owner@example.test' });
-      const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
+      const free = DEFAULT_THROTTLE.login.account!.free;
       const all = await Promise.all(Array.from({ length: free + 3 }, () => p.service.authenticate(bearer('a:good'), at(0))));
       assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
       assert.strictEqual(throttle!.peeks.length, 0);
@@ -472,32 +461,11 @@ describe('DefaultAuthnService', function () {
 
     it('keeps counting interactive logins before verify', async () => {
       const { p, s } = await bootKeys({}, keyLike(true));
-      const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
+      const free = DEFAULT_THROTTLE.login.account!.free;
       const all = await Promise.all(Array.from({ length: free + 3 }, () => p.service.authenticate(bearer('a:good'), at(0, { purpose: 'login' }))));
       assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
       assert.strictEqual(all.filter((r) => r.status === 'failure' && r.reason === 'throttled').length, 3);
       assert.strictEqual(s.verifyCalls.length, free);
-    });
-
-    it('counts before verify, and warns at boot, when the throttle cannot peek', async () => {
-      class NoPeek extends AuthnThrottle {
-        constructor(private readonly inner: MemoryAuthnThrottle) {
-          super();
-        }
-        attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, c: AuthnContext) {
-          return this.inner.attempt(keys, flow, c);
-        }
-        succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow) {
-          return this.inner.succeed(keys, flow);
-        }
-      }
-      parts = await buildCore({}, { strategies: [spec(keyLike())], throttle: (_c, k) => new NoPeek(pinConfiguration(new MemoryAuthnThrottle(), k)) });
-      const p = parts;
-      p.identities.add({ id: OWNER.id, login: 'owner@example.test' });
-      const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
-      const all = await Promise.all(Array.from({ length: free + 3 }, () => p.service.authenticate(bearer('a:good'), at(0))));
-      assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
-      assert.ok(TestLog.of('authn-boot').some((e) => e.level === 'warn' && e.message.includes('the throttle has no peek()')), TestLog.lines.join('\n'));
     });
   });
 
@@ -605,8 +573,8 @@ describe('DefaultAuthnService', function () {
       const p = await boot([passwordLike('ldap', (l) => `ldap:${l}`, null, false), passwordLike('local', (l) => l, null, true)]);
       p.identities.add({ id: 'mallory', login: 'mallory' });
       success(await p.service.authenticate(pw('mallory', 'right'), ctx()));
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:ldap:mallory', `account-ip=login:ldap:mallory|${IP}`, 'account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`]);
-      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), ['account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`]);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:ldap:mallory', `account-ip=login:ldap:mallory|${IP}`, 'account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`, 'global=login']);
+      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), ['account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`, 'global=login']);
     });
   });
 
@@ -1689,44 +1657,8 @@ describe('DefaultAuthnService', function () {
   describe('boot', () => {
     const failing = () => strategy('f', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
 
-    it('uses the throttle named by authn.throttle.service', async () => {
-      const other = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS);
-      const p = await boot([failing()], { raw: { authn: { throttle: { service: 'OtherThrottle' } } }, register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', other) });
-      let called = 0;
-      const attempt = other.attempt.bind(other);
-      other.attempt = async (...a) => {
-        called++;
-        return attempt(...a);
-      };
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.strictEqual(called, 1);
-      assert.strictEqual(throttle!.attempts.length, 0);
-    });
-
-    it('fails boot when authn.throttle.service names a throttle that is not registered', async () => {
-      const message = await bootFails([failing()], { raw: { authn: { throttle: { service: 'DbAuthnThrottle' } } } }, 'authn.throttle.service', 'DbAuthnThrottle', 'MemoryAuthnThrottle');
-      assert.ok(!message.includes('undefined'));
-    });
-
-    it('fails boot on a registered throttle factory that returns nothing, naming it as no throttle', async () => {
-      const voidThrottle = { raw: { authn: { throttle: { service: 'VoidThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'VoidThrottle', undefined) };
-      await bootFails([failing()], voidThrottle, 'authn.throttle.service "VoidThrottle" is not an AuthnThrottle');
-    });
-
-    it('takes the only throttle besides MemoryAuthnThrottle when authn.throttle.service is unset (K6)', async () => {
-      const other = new RecordingThrottle(DEFAULT_THROTTLE_PARAMS);
-      const p = await boot([failing()], { register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', other) });
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.strictEqual(other.attempts.length, 1);
-      assert.strictEqual(throttle!.attempts.length, 0);
-    });
-
-    it('fails boot when authn.throttle.service is unset and two throttles besides the memory one are registered', async () => {
-      const register = (c: IContainer) => {
-        bind(c, AuthnThrottle, 'OtherThrottle', new RecordingThrottle(DEFAULT_THROTTLE_PARAMS));
-        bind(c, AuthnThrottle, 'ThirdThrottle', new RecordingThrottle(DEFAULT_THROTTLE_PARAMS));
-      };
-      await bootFails([failing()], { register }, 'authn.throttle.service', 'OtherThrottle', 'ThirdThrottle');
+    it('fails boot when throttle.service names a store that is not registered', async () => {
+      await bootFails([failing()], { raw: { throttle: { service: 'NoSuchStore' } } }, 'throttle.service', 'NoSuchStore', 'MemoryThrottleStore');
     });
 
     it('fails boot when a required neighbour is not registered', async () => {
@@ -1777,19 +1709,12 @@ describe('DefaultAuthnService', function () {
         [{ linking: { jit: 'maybe' } }, 'authn.linking.jit'],
         [{ linking: 'on' }, 'authn.linking'],
         [{ mfa: { policy: { service: '' } } }, 'authn.mfa.policy.service'],
-        [{ throttle: { service: '' } }, 'authn.throttle.service'],
+        [{ throttle: { service: 'DbThrottleStore' } }, 'authn.throttle.service'],
       ];
       for (const [authn, path] of cases) {
         const paths = await violationPaths(boot([failing()], { raw: { authn } }));
         assert.ok(paths.includes(path), `${JSON.stringify(authn)}: ${paths.join(', ')}`);
       }
-    });
-
-    it('adds the global key as soon as authn.throttle.global is set', async () => {
-      const p = await boot([strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) })]);
-      p.configuration.set('authn.throttle.global', { free: 100, baseDelayMs: 1, maxDelayMs: 1 });
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.ok(throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
     });
 
     it('is one instance per container (D11)', async () => {

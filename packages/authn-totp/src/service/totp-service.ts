@@ -8,7 +8,8 @@ import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnService, AuthnThrottle, MfaEnrolmentService, MfaStep, SessionIssuer, identityThrottleKeys, ipv6PrefixOf, isFresh } from '@spinajs/authn/contracts';
+import { AuthnService, MfaEnrolmentService, MfaStep, SessionIssuer, isFresh } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, Credentials, IdentityRef, MfaBeginResult, MfaConfirmResult, MfaDisableResult, MfaRegenerateResult, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpNotEnrolled, TotpRecoveryCodesNotIssued } from '../step/errors.js';
 import { TotpMfaStep } from '../step/totp-step.js';
@@ -31,8 +32,6 @@ export interface TotpServiceDeps {
   readonly listeners?: readonly AuthnEventListener[];
   /** `authn.freshAuth.maxAgeSeconds`. */
   readonly maxAgeSeconds?: number;
-  /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`. */
-  readonly ipv6Prefix?: number;
   /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
   readonly hooks?: Hooks;
 }
@@ -59,12 +58,6 @@ export class TotpService extends MfaEnrolmentService {
   @Config('authn.freshAuth.maxAgeSeconds')
   protected MaxAgeSeconds: number;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: number | undefined;
-
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: number | undefined;
-
   @Config('authn.mfa.encryptionKey.secret')
   protected EncryptionKey: string | null | undefined;
 
@@ -81,8 +74,8 @@ export class TotpService extends MfaEnrolmentService {
   @Autoinject(AuthnService, { optional: true })
   protected Authn: AuthnService | undefined;
 
-  @Autoinject(AuthnThrottle, { optional: true })
-  protected Throttle: AuthnThrottle | undefined;
+  @Autoinject(AuthnThrottle)
+  protected Throttle: AuthnThrottle;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
@@ -170,7 +163,7 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   protected async confirmNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Current, code: string, ctx: AuthnContext): Promise<TotpConfirmResult> {
-    const keys = identityThrottleKeys(c.identity, ctx, this.ipv6Prefix());
+    const keys = throttle.identityKeys(c.identity, ctx);
     const gate = await throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, c, { type: 'throttle.block', outcome: 'failure', reason: 'throttled' });
@@ -222,7 +215,7 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   protected async disableNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Current, code: string, ctx: AuthnContext): Promise<TotpDisableResult> {
-    const keys = identityThrottleKeys(c.identity, ctx, this.ipv6Prefix());
+    const keys = throttle.identityKeys(c.identity, ctx);
     const gate = await throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, c, { type: 'throttle.block', outcome: 'failure', reason: 'throttled' });
@@ -395,10 +388,6 @@ export class TotpService extends MfaEnrolmentService {
 
   private auditor(): AuthnAuditor {
     return this.listenerAudit ?? this.Audit ?? missing('AuthnAudit');
-  }
-
-  private ipv6Prefix(): number {
-    return this.deps.ipv6Prefix ?? ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
   }
 
   private maxAgeSeconds(): number {

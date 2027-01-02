@@ -114,7 +114,7 @@ async function buildSuite(): Promise<Suite> {
   bind(child, PrincipalFactory, 'PolicySuitePrincipalFactory', new RecordingPrincipalFactory());
   bind(child, ImpersonationGuard, 'PolicySuiteImpersonationGuard', new FakeImpersonationGuard());
   bind(child, SessionIssuer, 'PolicySuiteSessionIssuer', issuer);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
+  bind(child, AuthnThrottle, 'KitThrottle', throttle);
   bind(child, AuthenticationStrategy, 'PolicySuitePasswordStrategy', passwordStrategy);
   bind(child, AuthenticationStrategy, 'PolicySuiteTokenStrategy', tokenStrategy);
   bind(child, MfaPolicy, 'PolicySuiteMfaPolicy', new EnrolledMfaPolicy([step]));

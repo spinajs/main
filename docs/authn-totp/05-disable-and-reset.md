@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## Important behaviour
 
-- `adminReset` uses only the step and `AuthnAudit`. `SessionIssuer`, `AuthnService` and `AuthnThrottle` are optional injections, so a CLI process needs none of them.
+- `adminReset` uses only the step and `AuthnAudit`. `SessionIssuer` and `AuthnService` are optional injections, so a CLI process needs neither.
 - `adminReset` never returns or logs a secret, a code or a recovery code.
 - A failed `disable` changes nothing: the enrolment and the codes stay.
 - A recovery code used to disable is spent, then removed with the rest.

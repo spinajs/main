@@ -105,6 +105,7 @@ async function main() {
   await load('@spinajs/log');
   const { fsService } = await load('@spinajs/fs');
   const contracts = await load('@spinajs/authn/contracts');
+  const { AuthnThrottle } = await load('@spinajs/authn/throttle');
   const kit = await load('@spinajs/authn-testing');
   const express = (await load('express')).default ?? (await load('express'));
   const cookieParser = (await load('cookie-parser')).default ?? (await load('cookie-parser'));
@@ -135,7 +136,6 @@ async function main() {
         authn: {
           session: { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 120, maxLifetime: 1440 }, pendingTtlSeconds: 300 },
           strategies: [{ name: 'local', service: 'RouteGroupsPasswordStrategy' }],
-          throttle: { service: 'RouteGroupsThrottle' },
           freshAuth: { maxAgeSeconds: 1 },
           ...(PACKAGES.includes('totp') ? { mfa: { steps: [{ name: 'totp', service: 'TotpMfaStep' }], encryptionKey: { secret: 'ab'.repeat(32) } } } : {}),
           ...(blocklist ? { local: { policy: { blocklist } } } : {}),
@@ -158,7 +158,7 @@ async function main() {
   bind(contracts.IdentityStore, 'RouteGroupsIdentityStore', identities);
   bind(contracts.PasswordCredentialStore, 'RouteGroupsPasswordStore', passwords);
   bind(contracts.PrincipalFactory, 'RouteGroupsPrincipalFactory', principals);
-  bind(contracts.AuthnThrottle, 'RouteGroupsThrottle', throttle);
+  bind(AuthnThrottle, 'RouteGroupsThrottle', throttle);
   bind(contracts.AuthnEventListener, 'RouteGroupsEventSink', events);
   bind(contracts.AuthenticationStrategy, 'RouteGroupsPasswordStrategy', strategy);
   await (await loadFile(join(PKG_ROOT, 'lib', 'v3', 'register.js'))).registerAuthnHttpV3();

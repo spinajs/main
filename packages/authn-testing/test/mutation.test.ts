@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import type { AuthenticationResult, AuthnContext, AuthnFacts, AuthnThrottle, Credentials, IdentityRef, IdentityStatus, SessionHandle, SessionIssueOptions, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, AuthnFacts, Credentials, IdentityRef, IdentityStatus, SessionHandle, SessionIssueOptions, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnThrottle } from '@spinajs/authn/throttle';
 import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
 import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
@@ -99,6 +100,14 @@ class SuccessClearsIp extends ReferenceBackoffThrottle {
   async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void> {
     await super.succeed(keys, flow);
     keys.filter((k) => k.kind === 'ip').forEach((k) => this.rows.delete(`${flow}|ip|${k.value}`));
+  }
+}
+
+/** M05d: the peek counts, as an attempt before verify would. */
+class PeekCounts extends ReferenceBackoffThrottle {
+  async peek(...args: Parameters<AuthnThrottle['attempt']>): ReturnType<AuthnThrottle['peek']> {
+    const verdict = await this.attempt(...args);
+    return verdict.allowed ? { allowed: true, clean: false } : verdict;
   }
 }
 
@@ -267,11 +276,11 @@ describe('mutation checks (design §10.4)', function () {
       throttle,
       withThrottle((p) => new SuccessClearsIp(p)),
     ));
-  it('M05d per-request calls count before verify (no peek)', () =>
+  it('M05d per-request calls count before verify (a peek that counts)', () =>
     bites(
       'A05 parallel per-request calls with a valid credential all verify',
       reference,
-      withFlowThrottle((p) => Object.assign(new ReferenceBackoffThrottle(p), { peek: undefined })),
+      withFlowThrottle((p) => new PeekCounts(p)),
     ));
   it('M05e per-request failures not counted', () =>
     bites(

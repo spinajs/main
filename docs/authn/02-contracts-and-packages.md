@@ -8,7 +8,7 @@ Use this page to find which package implements a contract and which packages an 
 
 1. A contract is an abstract class (a DI token) or an interface in `@spinajs/authn/contracts`.
 2. A package implements it and registers the class with `@Injectable(<Contract>)` when the app imports the package.
-3. The core resolves the implementation: by type, by name from config (`authn.strategies`, `authn.mfa.policy.service`, `authn.throttle.service`), or as the list of every registration (`AuthnEventListener`, `MfaEnrolments`). An `ActionHook` (`@spinajs/hooks`) is a list registration too, read once by `Hooks` at boot; see [Action hooks](14-action-hooks.md).
+3. The core resolves the implementation: by type, by name from config (`authn.strategies`, `authn.mfa.policy.service`), or as the list of every registration (`AuthnEventListener`, `MfaEnrolments`). An `ActionHook` (`@spinajs/hooks`) is a list registration too, read once by `Hooks` at boot; see [Action hooks](14-action-hooks.md).
 
 Three families keep one direction:
 
@@ -24,14 +24,14 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 
 | Import | Holds | Side effects |
 | --- | --- | --- |
-| `@spinajs/authn` | Everything below except `@spinajs/authn/boot`, plus the services | Registers `DefaultAuthnService`, `DefaultMfaPolicy`, `MemoryAuthnThrottle` and `AUTHN_CONFIGURATION_SCHEMA` |
+| `@spinajs/authn` | Everything below except `@spinajs/authn/boot`, plus the services | Registers `DefaultAuthnService`, `DefaultMfaPolicy` and `AUTHN_CONFIGURATION_SCHEMA`; loads `@spinajs/throttle`, which registers `MemoryThrottleStore` |
 | `@spinajs/authn/contracts` | The contracts, `Session`, `SessionKeys`, `isFresh`, `SYSTEM`, `UNATTENDED`, `principalKey`, `parsePrincipalKey`, `ceilingHash` (these five re-exported from `@spinajs/principal`), and the [shared constants and helpers](#shared-constants-and-helpers) | None |
 | `@spinajs/authn/schemas` | `AUTHN_CONFIGURATION_SCHEMA` | None |
 | `@spinajs/authn/register-schema` | Registers `AUTHN_CONFIGURATION_SCHEMA` at import | For modules that read `authn.*` and may load where the root never does |
-| `@spinajs/authn/env` | `authnAppEnv`, `authnEnvFellBack`, the throttle param checks | None |
+| `@spinajs/authn/env` | `authnAppEnv`, `authnEnvFellBack` | None |
 | `@spinajs/authn/boot` | The boot checks and their helpers: `checkAuthnConfig`, `checkAuthnSecrets`, `authnSecretFindings`, `safeMessage`, `secretStoringSteps`, `AUTHN_ENV_FALLBACK_WARNING`, `AUTHN_PUBLIC_COOKIE_SECRET`, and the `env` names | None |
 | `@spinajs/authn/mfa-enrolments` | `MfaEnrolments`, `MfaStepNotListed`, `MfaEnrolmentMismatch` | None |
-| `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
+| `@spinajs/authn/throttle` | `AuthnThrottle`, the login throttle: `attempt`, `peek`, `succeed`, and the keys `ipKey(ctx)` and `identityKeys(id, ctx)` | Registers `AUTHN_CONFIGURATION_SCHEMA`; loads `@spinajs/throttle`, which registers `MemoryThrottleStore` and the `throttle` schema |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
 | `@spinajs/authn/audit` | `AuthnAudit`, `AuthnEventBody`, `AuthnAuditor` | None |
 | `@spinajs/authn/hooks` | The authn action input types and their `HookActions` declaration, `hookFailure`, `hookRefusalOf`, `HookFailure`, `HookRefusal`; see [Action hooks](14-action-hooks.md#running-an-action-from-another-package) | Loads `@spinajs/hooks`, which registers `DefaultHooks` as `Hooks` and the `hooks.*` schema |
@@ -47,7 +47,6 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `AUTHN_FAILURE_BODY` | The 401 body of every authentication failure: `{ error: { code: 'E_AUTH_FAILED', message }, message }`. The login routes, re-authentication and the OIDC callback answer it. |
 | `PASSWORD_HARD_CAP` | 1024. A longer password never verifies; HTTP routes cap credential fields at it. |
 | `CLI_ACTOR`, `cliContext()` | The audit actor (`{ type: 'system', id: 'cli' }`) and context of every operator command. |
-| `identityThrottleKeys(id, ctx)` | The `account`, `account-ip` and `ip` keys of the `mfa` and `reauth` flows, shared by `AuthnService`, `PasswordService.change` and MFA enrolment. |
 | `sameRef(a, b)` | Same type and id. |
 | `credentialTag`, `identityTag`, `ALL_CREDENTIALS_TAG`, `AUTHN_TAG_PREFIX` | The tags of a credential in caches and on the message bus. See [Credential changes on every process](16-credential-changes.md). |
 | `BackoffParams`, `backoffDelayMs` | Re-exported from `@spinajs/util`. |
@@ -62,7 +61,7 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `IdentityStore`, `PasswordCredentialStore` | Find an identity, read its status; store its password hash | `UserIdentityStore`, `UserPasswordStore` (users) | [`@spinajs/users`](../users/README.md) |
 | `SessionIssuer` | Issue, restore, rotate and revoke sessions | `DefaultSessionIssuer` (authn-session) | [Session contract](08-session-contract.md) |
 | `MfaPolicy`, `MfaStep`, `MfaEnrolments` | Which factors a login needs; one factor; stored enrolments | `DefaultMfaPolicy` (core); `TotpMfaStep` (authn-totp); `DbMfaEnrolments` (authn-orm) | [MFA](04-mfa-policy-and-steps.md) |
-| `AuthnThrottle` | Backoff per key | `MemoryAuthnThrottle` (core); `DbAuthnThrottle` (authn-orm) | [Throttling](05-throttling.md) |
+| `AuthnThrottle` | Backoff per key | `AuthnThrottle` (core), over the `ThrottleStore` of `@spinajs/throttle` | [Throttling](05-throttling.md) |
 | `AuthnEventListener` | Receives every authentication event | None in the core; `AuthnAuditRecorder` (audit-authn), which records events in the `security` trail; the listeners `QueueAuthnEventListener` (users), `SseSessionEndListener` (authz-http) and `WebhookAuthnEventListener` (authn-http) | [Audit events](06-audit-events.md) |
 | `IdentityLinkStore` | External subjects of an identity | `DbIdentityLinkStore` (authn-orm) | [Account linking](10-account-linking.md) |
 | `SecretStore` | Single-use secrets: reset, invite, key challenge | `DbSecretStore` (authn-orm) | [`@spinajs/authn-orm`](../authn-orm/README.md) |

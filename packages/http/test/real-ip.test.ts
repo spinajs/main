@@ -1,11 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import sinon from 'sinon';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { RealIp, parseTrustProxy, parseTrustProxyOverride, requestProxyTrust, trustedClientAddress, isTrustedPeer, requestOrigin } from '../src/middlewares/RealIp.js';
 import type { ClientAddressSource, ProxyTrust } from '../src/middlewares/RealIp.js';
-import { MemoryThrottleStore, ThrottleMiddleware } from '../src/middlewares/Throttle.js';
+import { ThrottleMiddleware } from '../src/middlewares/Throttle.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -293,10 +292,7 @@ describe('trusted client address (RealIp)', () => {
   describe('ThrottleMiddleware key', () => {
     async function throttle(limit: number, path = '/auth') {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules: [{ path, methods: ['POST'], limit, windowSeconds: 60 }] } } } });
-      const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
-      Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
-      Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
-      return mw;
+      return child.resolve(ThrottleMiddleware);
     }
 
     /** The status the throttle answers `req` with; 200 when it lets the request through. */

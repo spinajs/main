@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import * as sinon from 'sinon';
 import { fakeHash } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
 import { DefaultHooks } from '@spinajs/hooks';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 
-import { AccountLinkService, AuthnImpersonationService, MemoryAuthnThrottle } from '../../src/index.js';
+import { AccountLinkService, AuthnImpersonationService, AuthnThrottle } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 import { TestLog } from '../audit/test-log.js';
 
@@ -23,7 +21,7 @@ const BOB = { login: 'bob@example.test', password: 'Bob-Pass-2345x' };
 const G1: ExternalSubject = { provider: 'kit-g', subject: 'g-alice' };
 const INVALID = { status: 'failure', reason: 'invalid_credentials' };
 
-class RecordingThrottle extends MemoryAuthnThrottle {
+class RecordingThrottle extends AuthnThrottle {
   readonly attempts: { flow: ThrottleFlow }[] = [];
   readonly succeeds: { flow: ThrottleFlow }[] = [];
 
@@ -59,7 +57,8 @@ describe('action hooks: authn flows', function () {
   });
 
   async function boot(hooks: readonly ActionHook[], opts: CoreOptions = {}): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)), hooks, ...opts });
+    parts = await buildCore({}, { throttle: RecordingThrottle, hooks, ...opts });
+    throttle = parts.throttle as RecordingThrottle;
     return parts;
   }
 

@@ -114,31 +114,14 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
     throttle: {
       type: 'object',
       default: {},
-      propertyNames: { enum: ['service', 'login', 'mfa', 'reset', 'reauth', 'register', 'resetAfterSeconds', 'global', 'maxRows', 'memory', 'ipv6Prefix'] },
+      propertyNames: { enum: ['login', 'mfa', 'reset', 'reauth', 'register', 'global'] },
       properties: {
-        service: { type: 'string', minLength: 1, description: 'Unset: the only registered throttle, or the only one besides MemoryAuthnThrottle.' },
         login: flow({ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
         mfa: flow({ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
         reset: flow({ free: 1, baseDelayMs: 60000, maxDelayMs: 3600000 }, { free: 5, baseDelayMs: 10000, maxDelayMs: 900000 }),
         reauth: flow({ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }),
         register: flow({ free: 3, baseDelayMs: 60000, maxDelayMs: 3600000 }, { free: 10, baseDelayMs: 30000, maxDelayMs: 3600000 }),
-        resetAfterSeconds: { type: 'integer', minimum: 1, default: 86400, description: 'A key with no counted attempt for this long starts from zero.' },
         global: { ...backoff(), type: ['object', 'null'], default: null, description: 'Off (null) by default: one attacker could slow every login. Counted per flow: each flow keeps its own global row.' },
-        maxRows: { type: 'integer', minimum: 4, maximum: 16000000, default: 1000000, description: 'Rows a MemoryAuthnThrottle keeps per flow (memory grows with 4 × maxRows).' },
-        // No default: unset, authn takes http.throttle.ipv6Prefix, so authn and the http limiters count one network.
-        ipv6Prefix: { type: 'integer', minimum: 16, maximum: 128, description: 'IPv6 clients share the ip throttle keys of their prefix of this many bits (L3); IPv4 is keyed whole. Unset: http.throttle.ipv6Prefix, else 64.' },
-        memory: {
-          type: 'object',
-          default: {},
-          additionalProperties: false,
-          // The app validator removes additional properties instead of refusing them; a typo must fail the boot.
-          propertyNames: { enum: ['sweepBatch', 'fullRetrySeconds', 'holdOffMs'] },
-          properties: {
-            sweepBatch: { type: 'integer', minimum: 1, maximum: 1000, default: 8, description: 'Expired rows a MemoryAuthnThrottle checks per attempt.' },
-            fullRetrySeconds: { type: 'integer', minimum: 1, maximum: 3600, default: 60, description: 'Retry-After of a full memory table with no delay to wait for.' },
-            holdOffMs: { type: 'integer', minimum: 0, maximum: 60000, default: 1000, description: 'Pause before the next scan of a nearly full memory table.' },
-          },
-        },
       },
     },
     freshAuth: {
@@ -216,13 +199,8 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
     audit: {
       type: 'object',
       default: {},
-      propertyNames: { enum: ['hashKey', 'listenerTimeoutMs'] },
+      propertyNames: { enum: ['listenerTimeoutMs'] },
       properties: {
-        hashKey: {
-          ...secretRefSchema('HMAC key of DbAuthnThrottle for its row keys; null: a random key per process, which DbAuthnThrottle refuses outside development and test.'),
-          propertyNames: { enum: ['secret'] },
-          properties: { secret: { type: ['string', 'null'], minLength: 32 } },
-        },
         listenerTimeoutMs: { type: 'integer', minimum: 1, maximum: 60000, default: 2000, description: 'How long one listener may take with an event, or with a flush.' },
       },
     },

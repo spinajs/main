@@ -251,10 +251,10 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
     },
   }),
   defineCase({
-    name: 'A06 authn.throttle.ipv6Prefix widens the shared prefix',
+    name: 'A06 http.throttle.ipv6Prefix widens the shared prefix',
     facet: 'A06/core',
     needs: ['service'],
-    config: { authn: { throttle: { ipv6Prefix: 56, login: { ip: { free: 2, baseDelayMs: 1000, maxDelayMs: 300000 } } } } },
+    config: { http: { throttle: { ipv6Prefix: 56 } }, authn: { throttle: { login: { ip: { free: 2, baseDelayMs: 1000, maxDelayMs: 300000 } } } } },
     async run(h, k) {
       const from = (n: number, ip: string) => auth(h, k, pw(`ghost${n}@example.test`, WRONG), { ip });
       expectFailure(await from(0, '2001:db8::1'), 'invalid_credentials');
