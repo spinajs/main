@@ -7,7 +7,7 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 
 - The command of the root `CLAUDE.md` works as it is. No server is needed: the database is in-memory sqlite.
 - `keysApp(authn, fakes)` (`test/support/keys-app.ts`) resolves the registry in a child container with the given
-  `authn` configuration; `keysParts()` (`test/harness.ts`) adds the strategies and a fake core, and
+  `authn` configuration and the cache `authn-keys`; `keysParts()` (`test/harness.ts`) adds the strategies and a fake core, and
   `keysWorld()` a service that registers keys and signs its requests with them. End the describe with
   `afterEach(disposeTestApps)`. `bootSqlite()` (`test/db.ts`) starts an app in the root container over a new database:
   call it in each test, before `keysApp()`.
@@ -28,14 +28,16 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   makes a revoked key valid. A `scope` it cannot read ends the key too: without a scope a key has no limits. A new
   nullable datetime or JSON column needs its own flag in `withValueFlags` (`orm-store.ts`).
 - **`OrmKeyStore.get` compares the `kid` again after the query**, because MySQL ignores case by default.
-- **Announce a change through `store.afterCommit`.** Published inside a caller's transaction, other caches read the old
+- **Announce a change through `Store.afterCommit`.** Published inside a caller's transaction, other caches read the old
   row again (`key-revoke-after-commit.test.ts`). A store with transactions must override `afterCommit`.
-- **`CachedKeyStore` evicts a revoked key itself**, before the bus is asked: that waits for its members first, and
-  rejects once it is disposed.
-- **Every eviction in `CachedKeyStore` also raises `epoch`**, or a read that began before a revoke stores the old key.
-  Unknown kids stay out of the cache ("finds a key registered right after a lookup missed it").
-- **The key cache is an `LruTtlCache`, not `cache()`.** The store of a named cache is set by configuration and may be
-  shared; who can write there could add a key that verifies.
+- **The registry drops a revoked key itself (`Caches.apply`)**, before the bus is asked: that waits for its members
+  first, and rejects once it is disposed. The publish does not wait for `apply()`, which waits for the stores of all
+  caches ("a revoke holds on both while the store of another cache hangs").
+- **`lookup()` comes before `Store.get` in `byId`**, and `fill()` gets the tag of the owner, or a revoke that overtakes
+  the read is lost ("a read that the tag of the key overtook stores nothing"). Unknown kids stay out of the cache
+  ("finds a key registered right after a lookup missed it").
+- **Keys stay in the memory of the process**: the registry refuses another store than `MemoryCacheStore` when it
+  resolves. Who can write to a shared store could add a key that verifies.
 - **The order of the checks in `StrictJwsVerifier` is its error code**, and `parseStrictJson` refuses what the Rust
   verifier of the canvas project refuses. `c8.test.ts` pins both with its tickets, and the signer byte for byte.
 - **`Signature-Input` goes into the signature base as sent**, so its parser must keep accepting one spelling only.

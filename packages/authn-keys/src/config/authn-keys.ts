@@ -8,6 +8,9 @@ const authnKeys = {
       cli: packageLibDirs('authn-keys', 'cli'),
     },
   },
+  cache: {
+    caches: { 'authn-keys': { maxEntries: 10_000 } },
+  },
 };
 
 export default authnKeys;

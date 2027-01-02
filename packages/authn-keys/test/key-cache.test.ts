@@ -6,7 +6,6 @@ import { FakeClock, MemoryKeyStore, generateKeyPair } from '@spinajs/authn-testi
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import type { KeyCacheOptions } from '../src/registry/index.js';
 import { keysApp } from './support/keys-app.js';
 
 const SECOND = 1000;
@@ -37,11 +36,11 @@ describe('DefaultKeyRegistry key cache', () => {
     await disposeTestApps();
   });
 
-  async function world(cache: KeyCacheOptions = { ttlSeconds: 10, maxEntries: 10_000 }) {
+  async function world(ttlSeconds = 10) {
     const store = new CountingKeyStore();
     const bus = new ProcessBus(new FakeTransport(new FakeWire()));
     await bus.live();
-    const { registry } = await keysApp({ keys: { cache } }, { store, bus });
+    const { registry } = await keysApp({ keys: { cache: { ttlSeconds } } }, { store, bus });
     const register = async (owner: KeyOwner & { type: 'service' } = SVC): Promise<KeyRecord> => {
       const r = await registry.register({ owner, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
       assert.ok(r.ok, 'the key is registered');
@@ -82,7 +81,7 @@ describe('DefaultKeyRegistry key cache', () => {
   });
 
   it('keeps a key 300 s with ttlSeconds 300, the schema maximum', async () => {
-    const w = await world({ ttlSeconds: 300, maxEntries: 10_000 });
+    const w = await world(300);
     const key = await w.register();
     await w.byId(key.kid);
 
@@ -143,8 +142,37 @@ describe('DefaultKeyRegistry key cache', () => {
     assert.strictEqual((await w.byId('k-later')).key?.kid, 'k-later');
   });
 
+  it('reads a key again after touch, with its lastUsedAt', async () => {
+    const w = await world();
+    const key = await w.register();
+    await w.byId(key.kid);
+
+    await w.registry.touch(key.kid, clock.now());
+
+    const after = await w.byId(key.kid);
+    assert.strictEqual(after.reads, 1);
+    assert.strictEqual(after.key?.lastUsedAt?.getTime(), clock.now().getTime());
+  });
+
+  it('a caller that changes its key changes no later answer', async () => {
+    const w = await world();
+    const key = await w.register();
+    await w.byId(key.kid);
+    const mine = (await w.byId(key.kid)).key as { expiresAt?: Date };
+    mine.expiresAt = new Date(0);
+
+    const after = await w.byId(key.kid);
+
+    assert.strictEqual(after.reads, 0);
+    assert.strictEqual(after.key?.expiresAt, undefined);
+  });
+
+  it('does not start with a cache that leaves the memory of the process', async () => {
+    await assert.rejects(keysApp({}, { cache: { store: 'TieredCacheStore' } }), /cache\.caches\.authn-keys\.store is 'TieredCacheStore'/);
+  });
+
   it('ttlSeconds 0 turns the cache off', async () => {
-    const w = await world({ ttlSeconds: 0, maxEntries: 10_000 });
+    const w = await world(0);
     const key = await w.register();
     for (let i = 0; i < 3; i++) {
       assert.strictEqual((await w.byId(key.kid)).reads, 1);

@@ -18,7 +18,7 @@ const DEFAULTS = {
   assertion: { typ: 'spinajs-client+jwt', audience: null, maxLifetimeSeconds: 300, skewSeconds: 30 },
   httpSignature: { maxAgeSeconds: 300, skewSeconds: 30, requiredComponents: ['@method', '@target-uri', 'content-digest'] },
   signer: null,
-  cache: { ttlSeconds: 10, maxEntries: 10000 },
+  cache: { ttlSeconds: 10 },
 };
 
 async function rejectsNaming(promise: Promise<unknown>, key: string): Promise<void> {
@@ -71,14 +71,13 @@ describe('authn.keys through the schema', () => {
         [{ cache: { ttlSeconds: -1 } }, 'authn.keys.cache.ttlSeconds'],
         [{ cache: { ttlSeconds: 1.5 } }, 'authn.keys.cache.ttlSeconds'],
         [{ cache: { ttlSeconds: 301 } }, 'authn.keys.cache.ttlSeconds'],
-        [{ cache: { maxEntries: 0 } }, 'authn.keys.cache.maxEntries'],
       ];
       for (const [keys, path] of cases) expect(await bad(keys), JSON.stringify(keys)).to.include(path);
     });
 
     it('accepts the limits', async () => {
       expect(await bad({ challenge: { ttlSeconds: 3600 }, assertion: { maxLifetimeSeconds: 300, skewSeconds: 300 }, httpSignature: { maxAgeSeconds: 1, skewSeconds: 0 } })).to.deep.eq([]);
-      expect(await bad({ cache: { ttlSeconds: 300, maxEntries: 1 } })).to.deep.eq([]);
+      expect(await bad({ cache: { ttlSeconds: 300 } })).to.deep.eq([]);
       expect(await bad({ cache: { ttlSeconds: 0 } })).to.deep.eq([]);
     });
   });

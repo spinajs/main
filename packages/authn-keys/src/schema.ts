@@ -50,7 +50,6 @@ export const AUTHN_KEYS_CONFIGURATION_SCHEMA = {
       default: {},
       properties: {
         ttlSeconds: { type: 'integer', minimum: 0, maximum: 300, default: 10, description: 'Seconds KeyRegistry.byId serves a key from memory; 0 turns the cache off. It bounds how long another process accepts a revoked key.' },
-        maxEntries: { type: 'integer', minimum: 1, default: 10000 },
       },
     },
   },

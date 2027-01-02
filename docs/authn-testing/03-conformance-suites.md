@@ -126,12 +126,9 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 runKeyStoreConformance('MemoryKeyStore conformance', async () => new MemoryKeyStore());
 
 describe('OrmKeyStore conformance', function () {
-  before(async () => {
-    await bootSqlite();
-  });
-
   runKeyStoreConformance('OrmKeyStore conformance (sqlite)', async () => {
-    await clearKeys();
+    // A new, empty database for each case.
+    await bootSqlite();
     return new OrmKeyStore();
   });
 });

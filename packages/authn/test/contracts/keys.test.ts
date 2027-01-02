@@ -2,6 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto';
 
+import { SyncService } from '@spinajs/di';
 import { KeyRegistry } from '../../src/contracts/keys.js';
 import type { Ed25519PublicJwk, KeyAlgorithm, KeyChallenge, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyProof, KeyRecord, KeyRegisterResult, KeyRegistration, NewKey, P256PublicJwk, PublicJwk } from '../../src/contracts/keys.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
@@ -88,10 +89,10 @@ const issued = async (r: KeyRegistry, req: KeyChallengeRequest, at = ctx): Promi
 
 describe('key registry contract', () => {
   describe('runtime', () => {
-    it('exports KeyRegistry from the contracts index as a plain abstract class', () => {
+    it('exports KeyRegistry from the contracts index as a service class', () => {
       expect(index.KeyRegistry).to.eq(KeyRegistry);
       expect(KeyRegistry).to.be.a('function');
-      expect(Object.getPrototypeOf(KeyRegistry)).to.eq(Function.prototype);
+      expect(Object.getPrototypeOf(KeyRegistry)).to.eq(SyncService);
     });
 
     it('a user registers a key only with a signature over a register challenge', async () => {
@@ -155,7 +156,7 @@ describe('key registry contract', () => {
     it('keys.ts holds KeyRegistry with the design methods', () => {
       expect(shapeOf(classMembers('keys.ts'))).to.deep.eq({
         KeyRegistry: {
-          base: null,
+          base: 'SyncService',
           members: [
             { name: 'register', modifiers: ['abstract'], optional: false, params: ['reg', 'ctx'] },
             { name: 'list', modifiers: ['abstract'], optional: false, params: ['owner'] },
