@@ -53,7 +53,6 @@ const JWT_FORMAT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
 const MAX_PROVIDER = 128;
 const MAX_SUBJECT = 255;
 const MAX_EMAIL = 255;
-const CLIENT_ASSERTION_TYP = 'spinajs-client+jwt';
 
 /** Design §22.9: an unknown `kid` refreshes the JWKS at most once a minute. */
 const JWKS_REFRESH_MS = 60_000;
@@ -122,13 +121,8 @@ function algorithmFits(alg: string, kty: unknown, crv: unknown): boolean {
 }
 
 /** A typ compares case-insensitively and may omit `application/` (RFC 7515 §4.1.9). */
-function isClientAssertionTyp(typ: unknown): boolean {
-  if (typeof typ !== 'string') {
-    return false;
-  }
-  const t = typ.toLowerCase();
-  return (t.startsWith('application/') ? t.slice('application/'.length) : t) === CLIENT_ASSERTION_TYP;
-}
+const sameTyp = (a: string, b: string): boolean => normalTyp(a) === normalTyp(b);
+const normalTyp = (typ: string): string => typ.toLowerCase().replace(/^application\//, '');
 
 /**
  * Optional JWT bearer from configured issuers (design §22.9, A16). Answers the token's subject as an external
@@ -143,6 +137,9 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
 
   @Config('authn.jwt.issuers')
   protected Issuers: ConfiguredIssuer[];
+
+  @Config('authn.keys.assertion.typ')
+  protected ClientAssertionTyp: string;
 
   @Logger('authn-token')
   protected Log: Log;
@@ -266,7 +263,8 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
         return { ok: false, reason: 'invalid_credentials' };
       }
       // Client assertions belong to authn-keys; one must never pass as a bearer.
-      if (isClientAssertionTyp(decodeProtectedHeader(token).typ)) {
+      const { typ } = decodeProtectedHeader(token);
+      if (typeof typ === 'string' && sameTyp(typ, this.ClientAssertionTyp)) {
         return { ok: false, reason: 'invalid_credentials' };
       }
 

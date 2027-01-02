@@ -12,7 +12,7 @@ It does **not** issue JWTs and does **not** accept HMAC-signed or unsigned token
 4. `JwtBearerStrategy.verify`:
    1. `ctx.now` must be a valid `Date`, else `invalid_credentials`.
    2. It decodes the unverified `iss` and picks that issuer from `authn.jwt.issuers`. An unknown issuer fails with no key fetch.
-   3. A token whose protected header `typ` is `spinajs-client+jwt` (any case, with or without `application/`) fails: client assertions never pass as a bearer.
+   3. A token whose protected header `typ` is `authn.keys.assertion.typ` (default `spinajs-client+jwt`; any case, with or without `application/`) fails: client assertions never pass as a bearer.
    4. `jose`'s `jwtVerify` checks the signature with the issuer's keys, `iss`, `aud`, the issuer's `algorithms`, a required `exp`, and `nbf`, at the instant `ctx.now`, with `clockSkewSeconds` of tolerance.
    5. The subject is the issuer's `subjectClaim` (default `sub`), read as an own property of the payload. It must be a string of 1 to 255 characters.
    6. The answer is `{ ok: true, method: 'jwt', external: { provider, subject, email?, claims } }`. `email` is copied when it is a string of at most 255 characters; `emailVerified` is never set.
@@ -74,6 +74,7 @@ To rotate a signing key at a JWKS issuer, publish the new key in the set before 
 | `authn.jwt.issuers[].provider` | `string` | `'jwt:<issuer>'` | 1 to 128 characters, unique across issuers | Provider name of the identity links. |
 | `authn.jwt.issuers[].linking.jit` | `boolean` | `false` | | Lets this issuer's unlinked subjects be provisioned, together with `authn.linking.jit`. |
 | `authn.linking.jit` | `boolean` | `false` | | Global JIT switch. Owned by `@spinajs/authn`. |
+| `authn.keys.assertion.typ` | `string` | `'spinajs-client+jwt'` | non-empty | Header `typ` of a client assertion, which this strategy refuses. Owned by `@spinajs/authn`. |
 
 ```ts
 authn: {
