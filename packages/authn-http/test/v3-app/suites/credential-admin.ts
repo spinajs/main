@@ -5,14 +5,14 @@ import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-te
 import type { ConfigOverrides, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
-import { Client, clearLog, config, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
+import { Client, clearLog, config, events, logLines, loggedIn, probe, seedUser, throttle, withToken } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
+import { impersonating, newUser, tokenOf } from './users.js';
 
 export const ADMIN_ROUTES_V3 = ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'];
 
@@ -24,8 +24,6 @@ const ACTION: Record<AdminRoute, string> = { adminPasswordReset: 'password-reset
 
 /** Events that only an effect of an admin route publishes. */
 const EFFECTS = ['password.change', 'password.reset.request', 'mfa.disable', 'session.revoke', 'token.revoke'];
-
-const DAY = 86_400_000;
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
@@ -62,8 +60,6 @@ export function credentialAdminOffSuite(): void {
   });
 }
 
-let users = 0;
-
 /** The routes over authn-local, authn-totp, authn-token, authn-session and N1, behind the lane's CredentialAdminRule. */
 export function credentialAdminRoutesSuite(): void {
   let h: LaneHarness;
@@ -77,35 +73,12 @@ export function credentialAdminRoutesSuite(): void {
     await h?.dispose?.();
   });
 
-  const user = async () => {
-    users++;
-    const login = `admin-lane-${users}@example.test`;
-    const password = `Admin-Lane-Pass-${users}`;
-    return { ref: await h.seed!.user({ login, password }), login, password };
-  };
-
-  const login = async (u: { login: string; password: string }) => {
-    const c = new Client();
-    const res = await c.send(ROUTES.login!(u.login, u.password));
-    expect(res.status, JSON.stringify(res.body)).to.eq(200);
-    return c;
-  };
+  const user = () => newUser(h);
 
   /** An admin with or without users:credentials, signed in now. */
   const admin = async (credentialsRight = true) => {
     const a = await h.actors!.admin({ credentialsRight });
-    return { ...a, c: await login(a) };
-  };
-
-  const principalId = async (c: Client): Promise<string | null> => {
-    const res = await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
-    return res.status === 200 ? body<{ principal: { id: string } | null }>(res).principal?.id ?? null : null;
-  };
-
-  const mint = async (owner: IdentityRef) => {
-    const t = await h.tokens!.create(owner, { name: 'admin lane', kind: 'pat', expiresAt: new Date(Date.now() + DAY) }, { now: new Date(), purpose: 'request' });
-    if (!t.ok) throw new Error(`token create: ${t.code}`);
-    return t.plaintext;
+    return { ...a, c: await loggedIn(a) };
   };
 
   const tokenOk = async (raw: string) => (await h.tokens!.validate(raw, { now: new Date(), purpose: 'request' })).ok;
@@ -118,14 +91,14 @@ export function credentialAdminRoutesSuite(): void {
    */
   const armed = async () => {
     const t = await user();
-    const sessions = [await login(t), await login(t)];
-    const token = await mint(t.ref);
+    const sessions = [await loggedIn(t), await loggedIn(t)];
+    const token = (await tokenOf(h, t.ref)).plaintext;
     await h.mfa!.enrol(t.ref);
     return {
       ...t,
       sessions,
       async untouched() {
-        for (const s of sessions) expect(await principalId(s), "the target's session is alive").to.eq(t.ref.id);
+        for (const s of sessions) expect(await probe(s), "the target's session is alive").to.have.nested.property('principal.id', t.ref.id);
         expect(await tokenOk(token), "the target's token is valid").to.eq(true);
         expect(await h.mfa!.step.enrolled(t.ref), 'the target is still enrolled').to.eq(true);
         expect(effects(), 'no effect was audited').to.deep.eq([]);
@@ -143,27 +116,22 @@ export function credentialAdminRoutesSuite(): void {
     });
 
     it('a password reset leaves the old password unusable, ends every session of the target (its impersonations included) and every token, and mails the owner a reset', async () => {
-      await h.guard!.allowAll();
       const bob = await user();
       const carol = await user();
-      const bobs = [await login(bob), await login(bob)];
-      const token = await mint(bob.ref);
-      // Bob impersonates Carol from an aal2 session.
-      await h.mfa!.enrol(bob.ref);
-      const impersonating = await login(bob);
-      await later(30, async () => expect((await impersonating.send(ROUTES.mfaVerify!(await h.mfa!.code(bob.ref)))).status).to.eq(200));
-      expect((await impersonating.send(ROUTES.impersonateStart!(carol.ref, bob.password))).status).to.eq(200);
-      expect(await principalId(impersonating)).to.eq(carol.ref.id);
+      const bobs = [await loggedIn(bob), await loggedIn(bob)];
+      const token = (await tokenOf(h, bob.ref)).plaintext;
+      const asCarol = await impersonating(h, bob, carol.ref);
+      expect(await probe(asCarol)).to.have.nested.property('principal.id', carol.ref.id);
       const a = await admin();
 
       const res = await a.c.send(request('adminPasswordReset', bob.ref));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body).to.deep.eq({ expired: true, resetMailRequested: true });
       expect(res.headers['cache-control']).to.eq('no-store');
-      for (const s of [...bobs, impersonating]) expect(await principalId(s)).to.eq(null);
+      for (const s of [...bobs, asCarol]) expect(await probe(s)).to.have.property('principal', null);
       expect(await tokenOk(token)).to.eq(false);
       expect((await new Client().send(ROUTES.login!(bob.login, bob.password))).status, 'the old password').to.eq(401);
-      expect(await principalId(a.c), "the admin's own session").to.eq(a.ref.id);
+      expect(await probe(a.c), "the admin's own session").to.have.nested.property('principal.id', a.ref.id);
 
       const changed = h.recorded.find((e) => e.type === 'password.change');
       expect(changed).to.deep.include({ outcome: 'success', identity: bob.ref, actor: { type: 'user', id: a.ref.id } });
@@ -217,7 +185,7 @@ export function credentialAdminRoutesSuite(): void {
 
     it('SR-10 admin MFA reset returns no secret', async () => {
       const bob = await user();
-      const own = await login(bob);
+      const own = await loggedIn(bob);
       const begun = await own.send(MFA_ROUTES.mfaEnrol!());
       const provisioning = body<{ provisioning: string }>(begun).provisioning;
       const confirmed = await own.send(MFA_ROUTES.mfaConfirm!(totpFromProvisioning(provisioning, new Date())));
@@ -246,15 +214,15 @@ export function credentialAdminRoutesSuite(): void {
 
     it("a sessions revoke ends the target's sessions only, counts them and audits the admin as actor", async () => {
       const bob = await user();
-      const bobs = [await login(bob), await login(bob)];
-      const token = await mint(bob.ref);
+      const bobs = [await loggedIn(bob), await loggedIn(bob)];
+      const token = (await tokenOf(h, bob.ref)).plaintext;
       const a = await admin();
       const res = await a.c.send(request('adminSessionsRevoke', bob.ref));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body).to.deep.eq({ revoked: 2 });
       expect(res.headers['cache-control']).to.eq('no-store');
-      for (const s of bobs) expect(await principalId(s)).to.eq(null);
-      expect(await principalId(a.c)).to.eq(a.ref.id);
+      for (const s of bobs) expect(await probe(s)).to.have.property('principal', null);
+      expect(await probe(a.c)).to.have.nested.property('principal.id', a.ref.id);
       expect(await tokenOk(token), 'tokens stay').to.eq(true);
       const revoked = h.recorded.filter((e) => e.type === 'session.revoke');
       expect(revoked.map((e) => ({ outcome: e.outcome, identity: e.identity, actor: e.actor, reason: e.reason, data: e.data }))).to.deep.eq([{ outcome: 'success', identity: bob.ref, actor: { type: 'user', id: a.ref.id }, reason: 'admin', data: { count: 2 } }]);
@@ -264,9 +232,9 @@ export function credentialAdminRoutesSuite(): void {
     it("a tokens revoke ends every token of the target and no other's, and keeps its sessions", async () => {
       const bob = await user();
       const carol = await user();
-      const bobs = await login(bob);
-      const tokens = [await mint(bob.ref), await mint(bob.ref)];
-      const carols = await mint(carol.ref);
+      const bobs = await loggedIn(bob);
+      const tokens = [(await tokenOf(h, bob.ref)).plaintext, (await tokenOf(h, bob.ref)).plaintext];
+      const carols = (await tokenOf(h, carol.ref)).plaintext;
       const a = await admin();
       const res = await a.c.send(request('adminTokensRevoke', bob.ref));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
@@ -274,7 +242,7 @@ export function credentialAdminRoutesSuite(): void {
       expect(res.headers['cache-control']).to.eq('no-store');
       for (const t of tokens) expect(await tokenOk(t)).to.eq(false);
       expect(await tokenOk(carols)).to.eq(true);
-      expect(await principalId(bobs)).to.eq(bob.ref.id);
+      expect(await probe(bobs)).to.have.nested.property('principal.id', bob.ref.id);
       expect(h.recorded.filter((e) => e.type === 'token.revoke').map((e) => ({ identity: e.identity, actor: e.actor }))).to.deep.eq([{ identity: bob.ref, actor: { type: 'user', id: a.ref.id } }]);
     });
 
@@ -315,12 +283,12 @@ export function credentialAdminRoutesSuite(): void {
     it('a password reset keeps the tokens and still ends the sessions', async () => {
       await h.targetGuard!.allowAll();
       const bob = await user();
-      const bobs = await login(bob);
-      const token = await mint(bob.ref);
+      const bobs = await loggedIn(bob);
+      const token = (await tokenOf(h, bob.ref)).plaintext;
       const a = await admin();
       expect((await a.c.send(request('adminPasswordReset', bob.ref))).status).to.eq(200);
       expect(await tokenOk(token)).to.eq(true);
-      expect(await principalId(bobs)).to.eq(null);
+      expect(await probe(bobs)).to.have.property('principal', null);
     });
   });
 
@@ -434,14 +402,14 @@ export function credentialAdminRoutesSuite(): void {
 
     it('the right reauthPassword lets a stale admin session act for that request only; the password reaches no log line', async () => {
       const bob = await user();
-      const bobs = await login(bob);
+      const bobs = await loggedIn(bob);
       const a = await admin();
       await later(301, async () => {
         const res = await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: a.password }));
         expect(res.status, JSON.stringify(res.body)).to.eq(200);
         expectRefused(await a.c.send(request('adminSessionsRevoke', bob.ref)), 403, 'fresh_auth_required');
       });
-      expect(await principalId(bobs)).to.eq(null);
+      expect(await probe(bobs)).to.have.property('principal', null);
       expect(
         h
           .events!.all()
@@ -464,7 +432,7 @@ export function credentialAdminRoutesSuite(): void {
       for (const route of ROUTE_NAMES) expectRefused(await anonymous.send(request(route, bob.ref)), 401, 'unauthenticated');
       const a = await h.actors!.admin({ credentialsRight: true });
       await h.mfa!.enrol(a.ref);
-      const pending = await login(a);
+      const pending = await loggedIn(a);
       for (const route of ROUTE_NAMES) expectRefused(await pending.send(request(route, bob.ref)), 401, 'unauthenticated');
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
@@ -473,21 +441,17 @@ export function credentialAdminRoutesSuite(): void {
     it("a token principal is refused 403 session_required on every route, even the admin's own token", async () => {
       const bob = await armed();
       const a = await h.actors!.admin({ credentialsRight: true });
-      const viaToken = new Client(null, { authorization: `Bearer ${await mint(a.ref)}` });
+      const viaToken = withToken((await tokenOf(h, a.ref)).plaintext);
       for (const route of ROUTE_NAMES) expectRefused(await viaToken.send(request(route, bob.ref)), 403, 'session_required');
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
     it('an impersonating admin is refused 403 impersonating on every route', async () => {
-      await h.guard!.allowAll();
       const bob = await armed();
       const carol = await user();
       const a = await h.actors!.admin({ credentialsRight: true });
-      await h.mfa!.enrol(a.ref);
-      const c = await login(a);
-      await later(30, async () => expect((await c.send(ROUTES.mfaVerify!(await h.mfa!.code(a.ref)))).status).to.eq(200));
-      expect((await c.send(ROUTES.impersonateStart!(carol.ref, a.password))).status).to.eq(200);
+      const c = await impersonating(h, a, carol.ref);
       for (const route of ROUTE_NAMES) expectRefused(await c.send(request(route, bob.ref)), 403, 'impersonating');
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();

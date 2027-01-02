@@ -2,21 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { isNonEmptyString } from '@spinajs/util';
 
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
-import type { KitUser } from '../app.js';
-
-const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
-
-async function pending(u: KitUser): Promise<Client> {
-  step.enrol(u.ref);
-  const c = new Client();
-  const res = await c.post('/auth/login', { login: u.login, password: u.password }, { 'User-Agent': 'v3-app-mfa' });
-  expect(res.status).to.eq(200);
-  expect(res.body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
-  return c;
-}
+import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, loggedInPending, probe, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 
 /** DefaultMfaPolicy reads authn.mfa.policy.force on every login. */
 function setForce(on: boolean): void {
@@ -33,7 +20,7 @@ describe('MFA completion of a pending session', function () {
 
   it('release gate (N8a-D8): an MFA-enrolled user never logs in with the password alone', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     expect(c.cookie, 'the pending session cookie').to.not.eq(null);
     expect(await probe(c), 'a pending session yields no principal').to.have.property('principal', null);
     expect((await c.get('/user/sessions')).status).to.eq(401);
@@ -46,7 +33,9 @@ describe('MFA completion of a pending session', function () {
 
   it('A09 verify: elevates to aal2, rotates the id, keeps the stored client data, answers the mfa extensions', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    step.enrol(u.ref);
+    const c = new Client();
+    await c.post('/auth/login', { login: u.login, password: u.password }, { 'User-Agent': 'v3-app-mfa' });
     const before = c.cookie;
     resetRecorders();
     const res = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
@@ -68,7 +57,7 @@ describe('MFA completion of a pending session', function () {
 
   it('passes ctx purpose login with the pending session to completeMfa (counted in the mfa flow)', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     resetRecorders();
     await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
     const mfa = throttle.attempts.filter((a) => a.flow === 'mfa');
@@ -80,7 +69,7 @@ describe('MFA completion of a pending session', function () {
 
   it('a wrong code answers the one failure body and the session stays pending', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     const before = c.cookie;
     const res = await c.post('/auth/mfa/verify', { code: '000000x' });
     expectFailureBody(res);
@@ -90,7 +79,7 @@ describe('MFA completion of a pending session', function () {
 
   it('an answer of a security key with an RSA key, about 1300 characters, reaches the step', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     const calls = step.verifyCalls.length;
     await c.post('/auth/mfa/verify', { code: JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } }) });
     expect(step.verifyCalls.length).to.eq(calls + 1);
@@ -98,7 +87,7 @@ describe('MFA completion of a pending session', function () {
 
   it('a code that is not a string, empty or over 65536 characters fails without reaching the step', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     const calls = step.verifyCalls.length;
     for (const code of [undefined, '', 42, ['1'], 'x'.repeat(65537)]) {
       const res = await c.post('/auth/mfa/verify', { code });
@@ -109,7 +98,7 @@ describe('MFA completion of a pending session', function () {
 
   it('a throttled completion answers the one failure body with Retry-After', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     throttle.refuse(5);
     const res = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
     expectFailureBody(res, { retryAfter: '5' });
@@ -117,16 +106,16 @@ describe('MFA completion of a pending session', function () {
 
   it('takes the step from the body when it is a pending step, else the first pending step', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     expect((await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref), step: 'no-such-step' })).status).to.eq(200);
     const v = await seedUser();
-    const d = await pending(v);
+    const d = await loggedInPending(v);
     expect((await d.post('/auth/mfa/verify', { code: step.nextCode(v.ref), step: 'totp' })).status).to.eq(200);
   });
 
   it('a recovery code completes the login once (A10)', async () => {
     const u = await seedUser();
-    const c = await pending(u);
+    const c = await loggedInPending(u);
     const [code] = await step.regenerateRecoveryCodes!(u.ref);
     const before = c.cookie;
     const res = await c.post('/auth/mfa/recovery', { code });
@@ -134,7 +123,7 @@ describe('MFA completion of a pending session', function () {
     expect(c.cookie).to.not.eq(before);
     expect(await probe(c)).to.have.nested.property('principal.authn.assurance', 'aal2');
 
-    const again = await pending(u);
+    const again = await loggedInPending(u);
     const reuse = await again.post('/auth/mfa/recovery', { code });
     expectFailureBody(reuse);
   });
@@ -144,7 +133,7 @@ describe('MFA completion of a pending session', function () {
 
     it('asks the pending step to send its code for the session identity and answers 202 without caching', async () => {
       const u = await seedUser();
-      const c = await pending(u);
+      const c = await loggedInPending(u);
       step.challenges.length = 0;
       const res = await c.post('/auth/mfa/challenge', {});
       expect(res.status, JSON.stringify(res.body)).to.eq(202);
@@ -160,7 +149,7 @@ describe('MFA completion of a pending session', function () {
 
     it('takes the step from the body when it is pending, else the first pending step', async () => {
       const u = await seedUser();
-      const c = await pending(u);
+      const c = await loggedInPending(u);
       step.challenges.length = 0;
       expect((await c.post('/auth/mfa/challenge', { step: 'totp' })).status).to.eq(202);
       expect((await c.post('/auth/mfa/challenge', { step: 'no-such-step' })).status).to.eq(202);
@@ -169,7 +158,7 @@ describe('MFA completion of a pending session', function () {
 
     it('answers 202 and calls nothing for a step that offers no challenge', async () => {
       const u = await seedUser();
-      const c = await pending(u);
+      const c = await loggedInPending(u);
       const offered = step.challenge;
       step.challenges.length = 0;
       step.challenge = undefined;
@@ -185,7 +174,7 @@ describe('MFA completion of a pending session', function () {
 
     it('a step that throws still answers 202, with nothing of the error in the answer', async () => {
       const u = await seedUser();
-      const c = await pending(u);
+      const c = await loggedInPending(u);
       const offered = step.challenge;
       step.challenge = async () => {
         throw new Error(`mail down for ${u.login}`);
@@ -320,7 +309,7 @@ describe('MFA completion of a pending session', function () {
 
     it('a pending session of an enrolled user does not reach the enrolment routes: 403 enrolment_closed', async () => {
       const u = await seedUser();
-      const c = await pending(u);
+      const c = await loggedInPending(u);
       const res = await c.post('/v3-app-enrol-stub');
       expectRefused(res, 403, 'enrolment_closed');
     });

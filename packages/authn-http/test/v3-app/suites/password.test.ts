@@ -17,9 +17,8 @@ import type {
 } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
-import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, read, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
+import { Client, bind, clearLog, fakeTokenOf, guard, logLines, loggedIn, loggedInAal2, loggedInPending, probe, read, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
 import { FREE, backoffOn } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -89,7 +88,7 @@ const fake = new RouteFakePasswordService();
 
 const RESET_ACK = { Ok: true };
 
-const clientIp = async () => read((await new Client().get(`/${AUTHN_PROBE_PATH}`)).body, isNonEmptyString, 'clientIp');
+const clientIp = async () => read(await probe(new Client()), isNonEmptyString, 'clientIp');
 
 /** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
 describe('password routes over a recording PasswordService', function () {
@@ -300,9 +299,7 @@ describe('password routes over a recording PasswordService', function () {
     it('needs an authenticated caller: anonymous and pending sessions get 401', async () => {
       expect((await new Client().patch('/user/password', body())).status).to.eq(401);
       const u = await seedUser();
-      step.enrol(u.ref);
-      const pending = new Client();
-      expect((await pending.post('/auth/login', { login: u.login, password: u.password })).body).to.have.property('MfaRequired');
+      const pending = await loggedInPending(u);
       expect((await pending.patch('/user/password', body({ oldPassword: u.password }))).status).to.eq(401);
       expect(fake.of('change')).to.deep.eq([]);
     });
@@ -321,9 +318,7 @@ describe('password routes over a recording PasswordService', function () {
 
     it('a token principal is refused with session_required', async () => {
       const u = await seedUser();
-      const token = `spt_${randomUUID()}`;
-      tokens.set(token, u.ref);
-      const res = await new Client().patch('/user/password', body(), { Authorization: `Bearer ${token}` });
+      const res = await withToken(fakeTokenOf(u.ref)).patch('/user/password', body());
       expectRefused(res, 403, 'session_required');
       expect(fake.of('change')).to.deep.eq([]);
     });

@@ -4,7 +4,7 @@ import { CSRF_REFUSED_BODY } from '@spinajs/http';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
-import { Client, events, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
+import { Client, events, loggedIn, loggedInAal2, loggedInPending, passwordStrategy, reauthAttempts, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 
@@ -127,7 +127,7 @@ describe('account routes: input the DTOs refuse', function () {
         const c = await loggedIn(await seedUser());
         throttle.attempts.length = 0;
         expectFailureBody(await c.post('/auth/reauth', body), { label });
-        expect(throttle.attempts.filter((a) => a.flow === 'reauth')).to.have.length(0);
+        expect(reauthAttempts()).to.have.length(0);
       });
     }
 
@@ -135,7 +135,7 @@ describe('account routes: input the DTOs refuse', function () {
       const c = await loggedIn(await seedUser());
       resetRecorders();
       expectFailureBody(await c.post('/auth/reauth', { password: OVER }), { label: 'over the cap' });
-      expect(throttle.attempts.filter((a) => a.flow === 'reauth')).to.have.length(0);
+      expect(reauthAttempts()).to.have.length(0);
       expect(events.ofType('reauth').map((e) => [e.outcome, e.reason])).to.deep.eq([['failure', 'password_too_long']]);
     });
 
@@ -143,9 +143,7 @@ describe('account routes: input the DTOs refuse', function () {
       const anonymous = await new Client().post('/auth/reauth', {});
       expectRefused(anonymous, 401, 'unauthenticated');
       const u = await seedUser();
-      step.enrol(u.ref);
-      const pending = new Client();
-      await pending.post('/auth/login', { login: u.login, password: u.password });
+      const pending = await loggedInPending(u);
       const res = await pending.post('/auth/reauth', {});
       expectRefused(res, 403, 'mfa_pending');
     });
@@ -184,16 +182,8 @@ describe('account routes: input the DTOs refuse', function () {
   });
 
   describe('the MFA completion and step-up routes', () => {
-    const pendingClient = async () => {
-      const u = await seedUser();
-      step.enrol(u.ref);
-      const c = new Client();
-      await c.post('/auth/login', { login: u.login, password: u.password });
-      return c;
-    };
-
     it('a pending session: a body the schema refuses answers the uniform failure and the session stays pending', async () => {
-      const c = await pendingClient();
+      const c = await loggedInPending(await seedUser());
       for (const body of [{}, { code: 123456 }, { code: 'x'.repeat(65537) }, { code: '1', extra: 1 }, { code: '1', step: 's'.repeat(65) }]) {
         expectFailureBody(await c.post('/auth/mfa/verify', body), { label: JSON.stringify(body).slice(0, 30) });
       }
@@ -208,7 +198,7 @@ describe('account routes: input the DTOs refuse', function () {
       const active = await loggedIn(await seedUser());
       const verify = await active.post('/auth/mfa/verify', {});
       expectRefused(verify, 403, 'mfa_not_pending');
-      const pending = await pendingClient();
+      const pending = await loggedInPending(await seedUser());
       const stepUp = await pending.post('/auth/mfa/step-up', {});
       expectRefused(stepUp, 403, 'mfa_pending');
     });
@@ -220,7 +210,7 @@ describe('account routes: input the DTOs refuse', function () {
     });
 
     it('a challenge answers its one 202 to a body the schema refuses, and sends nothing', async () => {
-      const c = await pendingClient();
+      const c = await loggedInPending(await seedUser());
       const sent = step.challenges.length;
       for (const body of [{ step: 42 }, { step: 'totp', extra: 1 }]) {
         const res = await c.post('/auth/mfa/challenge', body);

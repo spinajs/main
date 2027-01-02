@@ -5,15 +5,15 @@ import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testi
 import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
-import { Client, clearLog, logLines, sessionSetCookie } from '../app.js';
+import { Client, clearLog, logLines, loggedIn, probe, sessionSetCookie, withToken } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
+import { impersonating, newUser, tokenOf } from './users.js';
 
 export const KEY_ROUTES_V3 = ['GET /user/keys', 'POST /user/keys', 'DELETE /user/keys/:kid', 'POST /auth/keys/challenge', 'POST /auth/keys/login'];
 
@@ -35,8 +35,6 @@ const asChallenge = (w: WireChallenge): KeyChallenge => ({ id: w.id, nonce: w.no
 /** A proof that is well formed but names no challenge. */
 const FAKE_PROOF = { challengeId: 'x', signature: 'y' };
 
-let users = 0;
-
 /** The routes over authn-keys' DefaultKeyRegistry and KeyChallengeStrategy, authn-session and N1 (the behaviour harness's app). */
 export function keyRoutesSuite(): void {
   let h: LaneHarness;
@@ -55,18 +53,7 @@ export function keyRoutesSuite(): void {
 
   const ctx = () => ({ now: new Date(), purpose: 'request' as const });
 
-  const user = async () => {
-    users++;
-    const login = `key-lane-${users}@example.test`;
-    const password = `Key-Lane-Pass-${users}`;
-    return { ref: await h.seed!.user({ login, password }), login, password };
-  };
-
-  const login = async (u: { login: string; password: string }, c = new Client()) => {
-    const res = await c.send(ROUTES.login!(u.login, u.password));
-    expect(res.status, JSON.stringify(res.body)).to.eq(200);
-    return c;
-  };
+  const user = () => newUser(h);
 
   const challenge = (c: Client, payload: unknown) => c.send({ method: 'POST', path: '/auth/keys/challenge', body: payload });
   const register = (c: Client, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/keys', body: payload, headers });
@@ -111,10 +98,8 @@ export function keyRoutesSuite(): void {
   const asKey = (owner: IdentityRef, kp: KitKeyPair, kid: string) => {
     const now = Math.floor(Date.now() / 1000);
     const jws = signCompactJws({ alg: kp.alg, kid, typ: 'spinajs-client+jwt' }, { iss: h.assertion!.issuerOf({ type: 'user', id: owner.id }), aud: KEYS_AUDIENCE, iat: now, exp: now + 120, jti: randomUUID() }, kp);
-    return new Client(null, { authorization: `Bearer ${jws}` });
+    return withToken(jws);
   };
-
-  const probe = async (c: Client) => body<{ principal: { id: string; type: string } | null }>(await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` })).principal;
 
   const keyEvents = (type: 'key.register' | 'key.revoke') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => h.keys!.list({ type: 'user', id: owner.id });
@@ -133,7 +118,7 @@ export function keyRoutesSuite(): void {
   describe('registration', () => {
     it('POST /user/keys registers a key over a register challenge of the same session, answers it with no-store and lists it', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       const res = await registerKey(c, kp);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
@@ -146,7 +131,7 @@ export function keyRoutesSuite(): void {
 
     it('takes a P-256 key, a kid, a name and an expiry', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('ES256');
       const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
       const res = await registerKey(c, kp, { kid: 'laptop-1', name: 'Laptop', expiresAt });
@@ -157,7 +142,7 @@ export function keyRoutesSuite(): void {
 
     it('a signature over the register challenge as a login, or a login challenge, is refused 400 invalid_proof (A17)', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       const reg = await wireChallenge(c, { purpose: 'register' });
       expectBadRequest(await register(c, { jwk: kp.publicJwk, proof: { challengeId: reg.id, signature: await sign(reg, 'login', kp) } }), 'invalid_proof');
@@ -169,8 +154,8 @@ export function keyRoutesSuite(): void {
     it("another user's register challenge is refused 400 invalid_proof and stays usable by that user", async () => {
       const alice = await user();
       const bob = await user();
-      const a = await login(alice);
-      const b = await login(bob);
+      const a = await loggedIn(alice);
+      const b = await loggedIn(bob);
       const bobs = await wireChallenge(b, { purpose: 'register' });
       const kp = generateKeyPair('EdDSA');
       expectBadRequest(await register(a, { jwk: kp.publicJwk, proof: { challengeId: bobs.id, signature: await sign(bobs, 'register', kp) } }), 'invalid_proof');
@@ -182,7 +167,7 @@ export function keyRoutesSuite(): void {
 
     it('a register challenge is single use; a wrong signature burns nothing', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       const other = generateKeyPair('EdDSA');
       const ch = await wireChallenge(c, { purpose: 'register' });
@@ -194,7 +179,7 @@ export function keyRoutesSuite(): void {
 
     it('the same key twice or a taken kid answers 409 key_taken', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       expect((await registerKey(c, kp)).status).to.eq(200);
       const again = await registerKey(c, kp);
@@ -208,7 +193,7 @@ export function keyRoutesSuite(): void {
 
     it('a malformed or over-long field answers 400 with a stable code before the registry sees it', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const jwk = generateKeyPair('EdDSA').publicJwk;
       const valid = (over: Record<string, unknown>) => ({ jwk, proof: FAKE_PROOF, ...over });
       const rows: [string, unknown][] = [
@@ -243,7 +228,7 @@ export function keyRoutesSuite(): void {
 
     it('a key the registry refuses answers 400 invalid_key: another key type, another curve, a private part', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const { generateKeyPairSync } = await import('node:crypto');
       const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' });
       const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' }).publicKey.export({ format: 'jwk' });
@@ -258,7 +243,7 @@ export function keyRoutesSuite(): void {
 
     it('a cookie POST from a foreign origin is refused before the route (A22)', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const res = await register(c, await proofBody(c, generateKeyPair('EdDSA')), { origin: 'https://evil.example' });
       expect(res.status).to.eq(403);
       expect(await stored(u.ref)).to.deep.eq([]);
@@ -268,7 +253,7 @@ export function keyRoutesSuite(): void {
   describe('input the DTOs refuse (V2)', () => {
     it('an unknown field answers 400 invalid_field on registration and challenges, a scope still invalid_scope (D5)', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const jwk = generateKeyPair('EdDSA').publicJwk;
       expectBadRequest(await register(c, { jwk, proof: FAKE_PROOF, label: 'x' }), 'invalid_field');
       expectBadRequest(await register(c, { jwk, proof: FAKE_PROOF, label: 'x', scope: {} }), 'invalid_scope');
@@ -279,7 +264,7 @@ export function keyRoutesSuite(): void {
 
     it('a malformed body answers before fresh auth: a stale session gets 400, not 403, and no re-authentication is counted', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       await later(301, async () => {
         expectBadRequest(await register(c, { jwk: 'jwk', proof: FAKE_PROOF }), 'invalid_key');
         expectFailureBody(await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF, reauthPassword: 42 }));
@@ -297,7 +282,7 @@ export function keyRoutesSuite(): void {
   describe('fresh authentication (A13)', () => {
     it('a stale session: without reauthPassword 403 fresh_auth_required, a wrong one the login failure body without Retry-After, the right one registers for that request only', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       await later(301, async () => {
         const payload = await proofBody(c, kp);
@@ -320,7 +305,7 @@ export function keyRoutesSuite(): void {
 
     it('a reauthPassword over the cap answers the login failure body and verifies nothing', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       await later(301, async () => expectFailureBody(await register(c, { ...(await proofBody(c, generateKeyPair('EdDSA'))), reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
       expect(
         h
@@ -333,7 +318,7 @@ export function keyRoutesSuite(): void {
 
     it('listing and revoking need no fresh auth', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const { kid } = await mintKey(u.ref);
       await later(301, async () => {
         expect((await list(c)).status).to.eq(200);
@@ -347,7 +332,7 @@ export function keyRoutesSuite(): void {
     it('GET /user/keys lists the own keys with no-store, revoked and expired ones marked, public material only, never a foreign one', async () => {
       const u = await user();
       const bob = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const live = await mintKey(u.ref);
       const gone = await mintKey(u.ref);
       await h.keys!.revoke({ type: 'user', id: u.ref.id }, gone.kid, ctx());
@@ -372,7 +357,7 @@ export function keyRoutesSuite(): void {
 
     it('DELETE /user/keys/:kid revokes the own key: 200 with no-store, listed as revoked, it no longer logs in (A17)', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const { kp, kid } = await mintKey(u.ref);
       expect((await loginWithKey(kid, kp)).res.status, 'the key logs in').to.eq(200);
       const res = await revoke(c, kid);
@@ -389,7 +374,7 @@ export function keyRoutesSuite(): void {
     it('a foreign, an unknown and a malformed kid answer one 404 key_not_found and revoke nothing (IDOR)', async () => {
       const alice = await user();
       const bob = await user();
-      const c = await login(alice);
+      const c = await loggedIn(alice);
       const bobs = await mintKey(bob.ref);
       const answers = [await revoke(c, bobs.kid), await revoke(c, 'no-such-kid'), await revoke(c, 'k'.repeat(65)), await revoke(c, 'bad kid')];
       for (const res of answers) {
@@ -449,7 +434,7 @@ export function keyRoutesSuite(): void {
       const u = await user();
       expectRefused(await challenge(new Client(), { purpose: 'register' }), 401, 'unauthenticated');
       await h.mfa!.enrol(u.ref);
-      const pending = await login(u);
+      const pending = await loggedIn(u);
       expect(pending.cookie, 'a pending session').to.be.a('string');
       expectRefused(await challenge(pending, { purpose: 'register' }), 401, 'unauthenticated');
     });
@@ -467,14 +452,14 @@ export function keyRoutesSuite(): void {
       expect(body(res).Identity).to.deep.eq({ type: 'user', id: u.ref.id });
       expect(body(res).Authn).to.deep.include({ method: 'key-challenge', strategy: 'keys-challenge', assurance: 'aal1' });
       expect(Object.keys(body(res)).sort()).to.deep.eq(Object.keys(body(byPassword)).sort());
-      expect((await probe(c))?.id).to.eq(u.ref.id);
+      expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
       expect((await c.send(ROUTES.whoami!())).status).to.eq(200);
     });
 
     it('a key login ends the session the client held and sets a new one', async () => {
       const u = await user();
       const { kp, kid } = await mintKey(u.ref);
-      const c = await login(u);
+      const c = await loggedIn(u);
       const held = c.cookie!;
       const { res } = await loginWithKey(kid, kp, c);
       expect(res.status).to.eq(200);
@@ -517,7 +502,7 @@ export function keyRoutesSuite(): void {
 
     it('a failed key login ends the session the client held, as a failed password login does', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const held = c.cookie!;
       expectFailureBody(await keyLogin(c, { keyId: 'no-such-kid', challengeId: 'x', signature: 'y' }));
       const old = new Client();
@@ -548,7 +533,7 @@ export function keyRoutesSuite(): void {
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(body(res).MfaRequired).to.eq(undefined);
       expect(body(res).Authn).to.deep.include({ assurance: 'aal1', mfa: [] });
-      expect((await probe(c))?.id).to.eq(u.ref.id);
+      expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     });
 
     it('under an MFA policy that asks key logins for TOTP: 200 MfaRequired with a pending session, which the TOTP code completes', async () => {
@@ -561,11 +546,11 @@ export function keyRoutesSuite(): void {
       expect(res.body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(c.cookie, 'the pending session cookie').to.be.a('string');
-      expect(await probe(c), 'a pending session is no principal').to.eq(null);
+      expect(await probe(c), 'a pending session is no principal').to.have.property('principal', null);
       const done = await c.send(ROUTES.mfaVerify!(await h.mfa!.code(u.ref)));
       expect(done.status, JSON.stringify(done.body)).to.eq(200);
       expect(body(done).Authn).to.deep.include({ assurance: 'aal2', mfa: ['totp'] });
-      expect((await probe(c))?.id).to.eq(u.ref.id);
+      expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     });
   });
 
@@ -577,14 +562,14 @@ export function keyRoutesSuite(): void {
 
     it('the key routes are off: every route answers as no route, to a session and to anyone', async () => {
       await open({ 'authn.keys.assertion.audience': null, 'authn.strategies': strategiesWithout('keys-challenge', 'keys-jws') });
-      const session = await login(await user());
+      const session = await loggedIn(await user());
       for (const c of [session, new Client()]) for (const res of await all(c, 'some-kid')) expectNoRoute(res);
     });
 
     it('authn.keys.challenge.audience alone turns them on', async () => {
       await open({ 'authn.keys.assertion.audience': null, 'authn.keys.challenge.audience': KEYS_AUDIENCE, 'authn.strategies': strategiesWithout('keys-jws') });
       const u = await user();
-      const res = await list(await login(u));
+      const res = await list(await loggedIn(u));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
     });
   });
@@ -597,7 +582,7 @@ export function keyRoutesSuite(): void {
       const { kid } = await mintKey(u.ref);
       for (const res of await manage(new Client(), kid)) expectRefused(res, 401, 'unauthenticated');
       await h.mfa!.enrol(u.ref);
-      const pending = await login(u);
+      const pending = await loggedIn(u);
       for (const res of await manage(pending, kid)) expectRefused(res, 401, 'unauthenticated');
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
     });
@@ -605,31 +590,25 @@ export function keyRoutesSuite(): void {
     it('a token principal is refused 403 session_required and changes nothing', async () => {
       const u = await user();
       const { kid } = await mintKey(u.ref);
-      const t = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, ctx());
-      if (!t.ok) throw new Error(t.code);
-      for (const res of await manage(new Client(null, { authorization: `Bearer ${t.plaintext}` }), kid)) expectRefused(res, 403, 'session_required');
+      const { plaintext } = await tokenOf(h, u.ref);
+      for (const res of await manage(withToken(plaintext), kid)) expectRefused(res, 403, 'session_required');
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
     });
 
     it('a key principal (a JWS assertion) is refused 403 session_required: no key manages keys', async () => {
       const u = await user();
       const { kp, kid } = await mintKey(u.ref);
-      expect((await probe(asKey(u.ref, kp, kid)))?.id, 'the assertion authenticates').to.eq(u.ref.id);
+      expect(await probe(asKey(u.ref, kp, kid)), 'the assertion authenticates').to.have.nested.property('principal.id', u.ref.id);
       const answers = [await list(asKey(u.ref, kp, kid)), await register(asKey(u.ref, kp, kid), { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(asKey(u.ref, kp, kid), kid), await challenge(asKey(u.ref, kp, kid), { purpose: 'register' })];
       for (const res of answers) expectRefused(res, 403, 'session_required');
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
     });
 
     it('an impersonated session is refused 403 impersonating: a key added there would outlive the impersonation', async () => {
-      await h.guard!.allowAll();
       const admin = await user();
       const target = await user();
       const { kid } = await mintKey(target.ref);
-      await h.mfa!.enrol(admin.ref);
-      const c = await login(admin);
-      await later(30, async () => expect((await c.send(ROUTES.mfaVerify!(await h.mfa!.code(admin.ref)))).status).to.eq(200));
-      const started = await c.send(ROUTES.impersonateStart!(target.ref, admin.password));
-      expect(started.status, JSON.stringify(started.body)).to.eq(200);
+      const c = await impersonating(h, admin, target.ref);
       for (const res of await manage(c, kid)) expectRefused(res, 403, 'impersonating');
       expect((await stored(target.ref))[0].revokedAt).to.eq(undefined);
     });
@@ -638,7 +617,7 @@ export function keyRoutesSuite(): void {
   describe('secrets and wiring', () => {
     it('no challenge, signature or reauthPassword reaches a log line or an audit event', async () => {
       const u = await user();
-      const c = await login(u);
+      const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       // A stale session, so the password is verified.
       const { reg, regSignature } = await later(301, async () => {

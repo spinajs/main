@@ -1,18 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, startApp, step, stopApp, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, fakeTokenOf, loggedIn, loggedInAal2, loggedInPending, probe, reauthAttempts, resetRecorders, roles, seedUser, startApp, stopApp, throttle, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
-
-const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
 async function withRoles(): Promise<{ u: KitUser; c: Client }> {
   const u = await seedUser();
@@ -25,8 +21,6 @@ async function withRoles(): Promise<{ u: KitUser; c: Client }> {
 
 /** Just past authn.freshAuth.maxAgeSeconds. */
 const STALE_MS = 301_000;
-
-const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth');
 
 /** A refused switch leaves the cookie and the principal as they were. */
 async function unchanged(c: Client, cookie: string | null): Promise<void> {
@@ -188,9 +182,7 @@ describe('active role', function () {
       const { u, c } = await withRoles();
       const login = await new Client().post('/auth/login', { login: u.login, password: 'Wrong-Pass-9876' });
       const p = await seedUser();
-      step.enrol(p.ref);
-      const pending = new Client();
-      await pending.post('/auth/login', { login: p.login, password: p.password });
+      const pending = await loggedInPending(p);
       const mfa = await pending.post('/auth/mfa/verify', { code: 'nope' });
       clock.tick(STALE_MS);
       const reauth = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
@@ -215,9 +207,7 @@ describe('active role', function () {
 
   it('a pending session, an impersonation and a per-request credential cannot switch', async () => {
     const p = await seedUser();
-    step.enrol(p.ref);
-    const pending = new Client();
-    await pending.post('/auth/login', { login: p.login, password: p.password });
+    const pending = await loggedInPending(p);
     expect((await pending.post('/auth/active-role', { role: 'editor' })).status).to.eq(401);
 
     const admin = await seedUser();
@@ -228,9 +218,7 @@ describe('active role', function () {
     const imp = await c.post('/auth/active-role', { role: 'editor' });
     expectRefused(imp, 403, 'impersonating');
 
-    const token = `spt_${randomUUID()}`;
-    tokens.set(token, target.ref);
-    const byToken = await new Client().post('/auth/active-role', { role: 'editor' }, { Authorization: `Bearer ${token}` });
+    const byToken = await withToken(fakeTokenOf(target.ref)).post('/auth/active-role', { role: 'editor' });
     expectRefused(byToken, 403, 'session_required');
   });
 });

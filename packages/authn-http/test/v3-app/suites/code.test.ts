@@ -4,9 +4,8 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
-import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
+import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, probe, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
 import { mountedRoutes } from './route-table.js';
 
 const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
@@ -64,8 +63,6 @@ class CodingPasswordService extends PasswordService {
 const fake = new CodingPasswordService();
 
 const ACK = { Ok: true };
-const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body as { principal: { id: string } };
-
 /** The routes over a recording PasswordService that offers code requests. */
 describe('email code routes over a recording PasswordService', function () {
   this.timeout(60000);
@@ -144,7 +141,7 @@ describe('email code routes over a recording PasswordService', function () {
       expect(body.Authn).to.include({ method: 'email-code', strategy: 'email-code', assurance: 'aal1' });
       expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['login']);
       expect(res.headers['cache-control']).to.eq('no-store');
-      expect((await probe(c)).principal.id).to.eq(u.ref.id);
+      expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     });
 
     it('answers the one failure body for a wrong code, an unknown login and a banned account', async () => {

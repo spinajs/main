@@ -2,19 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { expectFailureBody, rateLimitHeaders } from './answers.js';
-import { Client, resetRecorders, seedUser, startApp, step, stopApp } from './app.js';
-import type { KitUser } from './app.js';
+import { loggedInPending, resetRecorders, seedUser, startApp, step, stopApp } from './app.js';
 
 const KEY = 'authn.http.rateLimit.mfaVerify';
 const WINDOW = 57;
-
-async function pending(u: KitUser): Promise<Client> {
-  step.enrol(u.ref);
-  const c = new Client();
-  const res = await c.post('/auth/login', { login: u.login, password: u.password });
-  expect(res.body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
-  return c;
-}
 
 // The app config raises every session limit; this suite lowers mfaVerify.
 describe('3.0 shipped rate limits of the routes with a session over HTTP (RL-4)', function () {
@@ -27,7 +18,7 @@ describe('3.0 shipped rate limits of the routes with a session over HTTP (RL-4)'
 
   it('mfa/verify over the limit of one pending session answers the uniform failure, while another pending session from the same address still verifies', async () => {
     const a = await seedUser();
-    const first = await pending(a);
+    const first = await loggedInPending(a);
     for (let i = 0; i < 2; i++) expect((await first.post('/auth/mfa/verify', { code: 'wrong-code' })).status, `wrong code ${i + 1}`).to.eq(401);
 
     const limited = await first.post('/auth/mfa/verify', { code: step.nextCode(a.ref) });
@@ -37,7 +28,7 @@ describe('3.0 shipped rate limits of the routes with a session over HTTP (RL-4)'
 
     // Counted per pending session, not per address: every client here is the loopback.
     const b = await seedUser();
-    const second = await pending(b);
+    const second = await loggedInPending(b);
     const verified = await second.post('/auth/mfa/verify', { code: step.nextCode(b.ref) });
     expect(verified.status, JSON.stringify(verified.body)).to.eq(200);
   });

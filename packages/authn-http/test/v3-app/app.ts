@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import * as cs from 'cookie-signature';
+import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, normalize, resolve } from 'node:path';
@@ -385,8 +386,6 @@ export class Client {
 /** The signed cookie value for a raw session id, as the server sets it. */
 export const signed = (rawId: string): string => 's:' + cs.sign(rawId, COOKIE_SECRET);
 
-let users = 0;
-
 export interface KitUser {
   ref: IdentityRef;
   login: string;
@@ -394,30 +393,58 @@ export interface KitUser {
 }
 
 export async function seedUser(o: { status?: Parameters<FakeIdentityStore['add']>[0]['status']; email?: boolean } = {}): Promise<KitUser> {
-  users++;
-  const login = `user${users}-${Date.now()}@example.test`;
-  const password = `Pass-${users}-word`;
+  const name = randomUUID();
+  const login = `${name}@example.test`;
+  const password = `Pass-${name}`;
   const ref = identities.add({ login, ...(o.email === false ? {} : { email: login }), ...(o.status ? { status: o.status } : {}) });
   await passwords.set(ref, fakeHash(password));
   return { ref, login, password };
 }
 
 /** Logs `u` in through POST /auth/login and returns the client holding the cookie. */
-export async function loggedIn(u: KitUser): Promise<Client> {
-  const c = new Client();
+export async function loggedIn(u: KitUser): Promise<Client>;
+export async function loggedIn<C extends Client>(u: KitUser, c: C): Promise<C>;
+export async function loggedIn(u: KitUser, c = new Client()): Promise<Client> {
   const res = await c.post('/auth/login', { login: u.login, password: u.password });
   if (res.status !== 200 || c.cookie === null) throw new Error(`login answered ${res.status} ${JSON.stringify(res.body)}`);
   return c;
 }
 
-/** Logs in an MFA-enrolled `u` and completes the step: an aal2 session. */
-export async function loggedInAal2(u: KitUser): Promise<Client> {
+/** Enrols `u` in the second factor and logs in with the password alone: a pending session. */
+export async function loggedInPending(u: KitUser): Promise<Client> {
   step.enrol(u.ref);
   const c = await loggedIn(u);
+  const [{ body }] = c.answers;
+  if (getOwnPath(body, 'MfaRequired') === undefined) throw new Error(`the login asked for no second factor: ${JSON.stringify(body)}`);
+  return c;
+}
+
+/** Logs in an MFA-enrolled `u` and completes the step: an aal2 session. */
+export async function loggedInAal2(u: KitUser): Promise<Client> {
+  const c = await loggedInPending(u);
   const res = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
   if (res.status !== 200) throw new Error(`mfa verify answered ${res.status} ${JSON.stringify(res.body)}`);
   return c;
 }
+
+/** A token of `owner` that the fake token strategy takes. */
+export function fakeTokenOf(owner: IdentityRef): string {
+  const token = `spt_${randomUUID()}`;
+  tokens.set(token, owner);
+  return token;
+}
+
+/** A caller without a cookie whose requests carry `token`. */
+export const withToken = (token: string): Client => new Client(null, { authorization: `Bearer ${token}` });
+
+/** Who the app takes `c` for: the body of the probe route. */
+export async function probe(c: Client): Promise<unknown> {
+  const res = await c.get(`/${AUTHN_PROBE_PATH}`);
+  if (res.status !== 200) throw new Error(`the probe answered ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body;
+}
+
+export const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth');
 
 export function resetRecorders(): void {
   throttle.attempts.length = 0;
