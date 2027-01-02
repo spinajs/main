@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
-import { AuthzConfigError, AuthzDomains, DecisionAudit, DefaultAuthzDomains } from '@spinajs/authz';
+import { AuthzConfigError, AuthzDomains } from '@spinajs/authz';
+import type { DecisionAudit } from '@spinajs/authz';
 
 type AuditEntry = Parameters<DecisionAudit['record']>[0];
 
