@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, Middleware, MountWhen, NoStore, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Del, Get, Middleware, MountWhen, NoStore, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, PasskeyCeremony, PasskeyEntry, Session } from '@spinajs/authn/contracts';
@@ -7,7 +7,7 @@ import type { AuthnContext, Credentials, PasskeyCeremony, PasskeyEntry, Session 
 import { ActiveSession, ClientContext, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { refused } from '../../policies/v3/errors.js';
+import { conflict, malformed, notFound, refused } from '../../policies/v3/errors.js';
 import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
@@ -18,7 +18,7 @@ import { contextOf } from '../context.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
-import { OnHookRefusal, badRequest, instant } from '../responses.js';
+import { OnHookRefusal, instant } from '../responses.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
@@ -31,7 +31,7 @@ const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, 
 /** The method of a passkey login and the name of its MFA step. */
 const PASSKEY_FACTOR = 'webauthn';
 
-const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found', message: 'No such passkey' });
+const passkeyNotFound = () => notFound('passkey_not_found', 'No such passkey');
 
 /**
  * Passkeys over the PasskeyService contract (authn-webauthn's WebAuthnPasskeyService; A02, A13, A33). Off (404) unless
@@ -169,8 +169,8 @@ export class AuthnPasskeyController extends BaseController {
     const { challengeId, response, name } = body;
     const result = await (await this.Passkeys).register(session.identity, { challengeId, response, ...(name !== undefined ? { name } : {}) }, ctx);
     if (!result.ok) {
-      if (result.code === 'duplicate') return new Conflict({ error: 'passkey_taken', message: 'this passkey is already registered' });
-      return badRequest('invalid_response', 'the registration does not verify against a registration challenge of this user');
+      if (result.code === 'duplicate') throw conflict('passkey_taken', 'this passkey is already registered');
+      throw malformed('invalid_response', 'the registration does not verify against a registration challenge of this user');
     }
     return new Ok(passkeyEntry(result.passkey));
   }
@@ -201,7 +201,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(passkeyNotFound)
   public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
     const removed = await (await this.Passkeys).remove(session.identity, id, ctx);
-    if (!removed) return passkeyNotFound();
+    if (!removed) throw passkeyNotFound();
     return new Ok(null);
   }
 }

@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, HTTP_STATUS_CODE, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, HTTP_STATUS_CODE, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn';
 import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
@@ -17,7 +17,7 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
-import { hookRefusedAnswer } from '../responses.js';
+import { hookRefused, malformed } from '../../policies/v3/errors.js';
 import type { RegistrationInput, RegistrationOutput } from '../../hooks.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
@@ -112,7 +112,7 @@ export class AuthnRegistrationController extends BaseController {
 
     const passwords = await this.Passwords;
     const violations = await passwords.check(password, { login, email });
-    if (violations.length > 0) return passwordRejected(violations);
+    if (violations.length > 0) throw passwordRejected(violations);
 
     let result: RegistrationOutput;
     try {
@@ -128,11 +128,11 @@ export class AuthnRegistrationController extends BaseController {
 
   /** The answer to a registration that threw; an error that is no refusal is rethrown. */
   private async refused(ctx: AuthnContext, err: unknown) {
-    if (err instanceof RejectedForHookedValues) return passwordRejected(err.violations);
+    if (err instanceof RejectedForHookedValues) throw passwordRejected(err.violations);
     const refusal = hookRefusalOf(err, 'authn.registration');
     if (refusal) {
       await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: refusal.reason });
-      return hookRefusedAnswer(refusal.code, 400);
+      throw hookRefused(refusal.code, 400);
     }
     // Only a new address reaches what the registrar runs inside it, so its refusals answer as a taken one does.
     const nested = nestedRefusalOf(err);
@@ -140,7 +140,7 @@ export class AuthnRegistrationController extends BaseController {
       await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
       return registrationAccepted();
     }
-    if (err instanceof InvalidArgument) return new BadRequestResponse({ error: 'invalid_registration', message: 'the registration was refused', ...(err.fieldName ? { field: err.fieldName } : {}) });
+    if (err instanceof InvalidArgument) throw malformed('invalid_registration', 'the registration was refused', err.fieldName ? { field: err.fieldName } : {});
     throw err;
   }
 

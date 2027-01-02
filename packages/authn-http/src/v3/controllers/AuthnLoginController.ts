@@ -12,14 +12,14 @@ import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
 import { ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
-import { unauthenticated } from '../../policies/v3/errors.js';
+import { hookRefused, unauthenticated } from '../../policies/v3/errors.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { authnClearedSessionCookie } from '../responses.js';
 import { runLogoutExtensions } from '../logout-extension.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
@@ -117,7 +117,7 @@ export class AuthnLoginController extends BaseController {
       if (!refusal) throw err;
       const { sessionHandle } = session.facts;
       await (await this.Audit).publishIn(ctx, { type: 'logout', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
-      return hookRefusedAnswer(refusal.code);
+      throw hookRefused(refusal.code);
     }
     const redirect = await runLogoutExtensions(this._container, session, req, this.Log);
     const directives = this.ClearSiteData;

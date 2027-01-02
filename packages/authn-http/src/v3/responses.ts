@@ -1,6 +1,6 @@
 import type { Configuration } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
-import { BadRequestResponse, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, Ok, OnError, Unauthorized } from '@spinajs/http';
+import { HTTP_STATUS_CODE, NO_STORE, Ok, OnError, Unauthorized } from '@spinajs/http';
 import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
@@ -10,19 +10,13 @@ import type { SessionHandle } from '@spinajs/authn/contracts';
 import { appEnvOf, clearSessionCookie, sessionCookie } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 
+import { hookRefused } from '../policies/v3/errors.js';
+
 // Also the body @spinajs/http makes of a thrown authnFailed() in production.
 export { AUTHN_FAILURE_BODY };
 
 /** 202 `{ Ok: true }`, the same whether or not anything was sent. */
 export const accepted = (): Ok => new Ok({ Ok: true }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
-
-export const badRequest = (error: string, message: string): BadRequestResponse => new BadRequestResponse({ error, message });
-
-/** 403 (400 for a refused password or registration) `{ error: 'action_refused', code }`. */
-export function hookRefusedAnswer(code: string, status: 400 | 403 = 403): ForbiddenResponse | BadRequestResponse {
-  const body = { error: 'action_refused', code, message: 'the action was refused' };
-  return status === 400 ? new BadRequestResponse(body) : new ForbiddenResponse(body);
-}
 
 /**
  * Answers a refusal by `action`'s own hooks with 403 `action_refused`; any other error, a nested action's refusal
@@ -34,7 +28,7 @@ export const OnHookRefusal = (action: string): ReturnType<typeof OnError> =>
     [ActionRefused, ActionHookFailed],
     (err) => {
       const refusal = hookRefusalOf(err, action as ActionName);
-      return refusal ? hookRefusedAnswer(refusal.code) : undefined;
+      return refusal ? hookRefused(refusal.code) : undefined;
     },
     { stages: ['action'] },
   );

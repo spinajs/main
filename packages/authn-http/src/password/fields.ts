@@ -1,23 +1,24 @@
 import { BadRequestResponse, HTTP_STATUS_CODE, documentedAnswer } from '@spinajs/http';
+import type { BadRequest } from '@spinajs/exceptions';
 import type { PasswordViolation } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../policies/v3/fresh-auth.js';
 import type { InputAnswer } from '../validation/answers.js';
-import { badRequest } from '../v3/responses.js';
+import { malformed } from '../policies/v3/errors.js';
 
 // Answers of the 3.0 password routes. The DTOs cap every string at PASSWORD_HARD_CAP before a service sees it; no
 // answer and no error message carries a password, a secret or a login.
 
 /** 400 `invalid_login`: no login, or one longer than any account has. */
-export const invalidLogin = (): BadRequestResponse => badRequest('invalid_login', `login must be a non-empty string of at most ${PASSWORD_HARD_CAP} characters`);
+export const invalidLogin = (): BadRequest => malformed('invalid_login', `login must be a non-empty string of at most ${PASSWORD_HARD_CAP} characters`);
 
 /** 400 with the policy violations; they say nothing about the account. */
-export const passwordRejected = (violations: readonly PasswordViolation[]): BadRequestResponse => new BadRequestResponse({ error: 'password_rejected', message: 'the new password does not meet the password policy', violations: [...violations] });
+export const passwordRejected = (violations: readonly PasswordViolation[]): BadRequest => malformed('password_rejected', 'the new password does not meet the password policy', { violations: [...violations] });
 
-export const passwordMismatch = (): BadRequestResponse => badRequest('password_mismatch', 'the password and its confirmation differ');
+export const passwordMismatch = (): BadRequest => malformed('password_mismatch', 'the password and its confirmation differ');
 
 /** A refused new `password`: one over PASSWORD_HARD_CAP breaks the policy's `too_long`, anything else is no password. */
-export const newPasswordRefused: InputAnswer = (input) => (input.rules.get('password') === 'maxLength' ? passwordRejected(['too_long']) : badRequest('invalid_password', 'password must be a non-empty string'));
+export const newPasswordRefused: InputAnswer = (input) => (input.rules.get('password') === 'maxLength' ? passwordRejected(['too_long']) : malformed('invalid_password', 'password must be a non-empty string'));
 
 /** @spinajs/http has no 429 response; like its ForbiddenResponse, a client error over the badRequest template. */
 export class TooManyRequestsResponse<T = unknown> extends BadRequestResponse<T> {

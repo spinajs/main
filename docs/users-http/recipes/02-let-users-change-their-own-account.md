@@ -79,7 +79,7 @@ export async function changeIdentity(api: Api, uuid: string, change: { Email?: s
   const body = (await res.json().catch(() => ({}))) as {
     error?: string;
     code?: string;
-    message?: string;
+    detail?: string;
   };
 
   if (body.error === 'fresh_mfa_required') {
@@ -95,7 +95,7 @@ export async function changeIdentity(api: Api, uuid: string, change: { Email?: s
     case 429:
       return { ok: false, field: 'Email', reason: `too many requests, try again in ${res.headers.get('retry-after') ?? '60'} s` };
     case 400:
-      return { ok: false, reason: body.message ?? 'invalid value' };
+      return { ok: false, reason: body.detail ?? 'invalid value' };
     default:
       // 403: fresh_auth_required, session_required (API token caller), impersonating, or action_refused with a hook's code.
       return { ok: false, reason: body.code ?? body.error ?? `refused (${res.status})` };

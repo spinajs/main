@@ -12,8 +12,9 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
+import { hookRefused } from '../../policies/v3/errors.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { authnFailureResponse, authnSessionCookie } from '../responses.js';
 
 /**
  * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off
@@ -100,9 +101,9 @@ export class AuthnPasswordController extends BaseController {
       case 'reset':
         return new Ok({ Ok: true });
       case 'rejected':
-        return passwordRejected(result.violations);
+        throw passwordRejected(result.violations);
       case 'refused':
-        return hookRefusedAnswer(result.code, 400);
+        throw hookRefused(result.code, 400);
       case 'throttled':
         return authnFailureResponse(result.retryAfterSeconds);
       default:
@@ -134,9 +135,9 @@ export class AuthnPasswordController extends BaseController {
       case 'changed':
         return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)] });
       case 'rejected':
-        return passwordRejected(result.violations);
+        throw passwordRejected(result.violations);
       case 'refused':
-        return hookRefusedAnswer(result.code, 400);
+        throw hookRefused(result.code, 400);
       default:
         return authnFailureResponse();
     }

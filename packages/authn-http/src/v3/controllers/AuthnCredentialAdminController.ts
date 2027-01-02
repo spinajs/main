@@ -16,7 +16,7 @@ import { OnInvalidInput, byField, bySchema, unknownField } from '../../validatio
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { hookRefusedAnswer } from '../responses.js';
+import { hookRefused } from '../../policies/v3/errors.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
@@ -162,12 +162,12 @@ export class AuthnCredentialAdminController extends BaseController {
       return new Ok(await runCredentialAdmin(this.Hooks, { actor: principal, target, action }, () => run(target, actor)));
     } catch (err) {
       const own = hookRefusalOf(err, 'authn.admin.credentials');
-      if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) return guardRefusal(own.code);
+      if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) throw guardRefusal(own.code);
       // The expiry audits its own refusal.
       const refusal = own ?? hookRefusalOf(err, PASSWORD_EXPIRE as ActionName);
       if (!refusal) throw err;
       if (own) await (await this.Audit).publishIn(ctx, { type: REFUSED_EVENT.get(action) ?? 'session.revoke', outcome: 'failure', reason: refusal.reason, identity: target, actor, data: { action } });
-      return hookRefusedAnswer(refusal.code);
+      throw hookRefused(refusal.code);
     }
   }
 }
