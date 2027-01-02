@@ -68,7 +68,7 @@ describe('LocalPasswordService in a process that cannot end sessions or tokens',
   let root: ContainerSnapshot;
   before(() => {
     root = DI.snapshot();
-    for (const issuer of DI.getRegisteredTypes(SessionIssuer) ?? []) DI.unregister(SessionIssuer, issuer);
+    for (const issuer of [...(DI.getRegisteredTypes(SessionIssuer) ?? [])]) DI.unregister(SessionIssuer, issuer);
   });
   after(() => DI.restore(root));
   afterEach(disposeTestApps);
