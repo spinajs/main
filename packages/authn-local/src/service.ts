@@ -10,7 +10,7 @@ import { isValidField, loginField, secretField } from '@spinajs/authn/schemas';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, DEFAULT_IPV6_PREFIX, identityThrottleKeys, ipKey, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
 import type {
   AddressVerificationRequestResult,
@@ -936,9 +936,9 @@ export class LocalPasswordService extends PasswordService {
   }
 
   /** Hooks get copies of `input` and of the result; without hooks (a service built with deps and no `hooks`), `impl` runs alone. */
-  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: Omit<RunOptions<A, R>, 'onRefused'>): Promise<R> {
+  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A, R>): Promise<R> {
     const hooks = this.Deps ? (this.Deps.hooks ?? null) : this.Hooks;
-    return hooks ? runHookedAction(hooks, action, input, impl, opts) : impl(input);
+    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
   }
 
   protected async audit(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
