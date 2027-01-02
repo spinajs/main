@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
+import { DecisionReplay, DecisionReplayBusy, PolicyHashSource, ReplayInTransaction } from '@spinajs/authz';
 import type { DecisionRecord, ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, TupleSubjectRef } from '@spinajs/authz-ir';
@@ -109,7 +109,7 @@ describe('AuthzDecisionReplay', function () {
         expect(await DI.resolve(DecisionReplay).replay(idOf(999))).to.equal(undefined);
         return;
       } catch (e) {
-        if (!(e instanceof ReplayBusy) || Date.now() > deadline) throw e;
+        if (!(e instanceof DecisionReplayBusy) || Date.now() > deadline) throw e;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     }
@@ -161,7 +161,7 @@ describe('AuthzDecisionReplay', function () {
     expect(report.limits.maxChanges).to.equal(1);
   });
 
-  it('refuses inside a transaction on the authz connection, and past replay.concurrency with the ReplayBusy of authz', async () => {
+  it('refuses inside a transaction on the authz connection, and past replay.concurrency with DecisionReplayBusy', async () => {
     const id = await logged(decisionOf({ id: idOf(6) }));
     const refused = await driverOf(orm, 'authz').transaction(() => failure(DI.resolve(DecisionReplay).replay(id)));
     expect(refused).to.be.instanceOf(ReplayInTransaction);
@@ -172,7 +172,7 @@ describe('AuthzDecisionReplay', function () {
     const replays = DI.resolve(DecisionReplay);
     const results = await Promise.allSettled([replays.replay(id), replays.replay(id)]);
     expect(results.filter((r) => r.status === 'fulfilled')).to.have.length(1);
-    expect(results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason).to.be.instanceOf(ReplayBusy);
+    expect(results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason).to.be.instanceOf(DecisionReplayBusy);
   });
 
   it('rejects with the reason of a caller that aborts, before or during the replay, and the evaluation stops at it', async () => {
@@ -211,7 +211,7 @@ describe('AuthzDecisionReplay', function () {
     expect(report.limits).to.deep.include({ changes: 0, keys: 0 });
     expect(report.decision).to.deep.include({ id, domain: 'root' }).and.not.have.any.keys('facts', 'inputs');
     // Fix pass 7 (built R-01b): the service answered without the evaluation, which holds the one slot until it settles.
-    expect(await failure(DI.resolve(DecisionReplay).replay(id))).to.be.instanceOf(ReplayBusy);
+    expect(await failure(DI.resolve(DecisionReplay).replay(id))).to.be.instanceOf(DecisionReplayBusy);
     let late = 0;
     world.reader.beforeRead = () => {
       late++;

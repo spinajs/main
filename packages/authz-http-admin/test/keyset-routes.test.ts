@@ -250,6 +250,18 @@ describe('authz-http-admin keyset pagination', function () {
     });
   });
 
+  describe('limit', () => {
+    it('is refused by the query schema at 0, and above 100 for the holders', async () => {
+      const holders = '/authz/holders?scope=project:p1&permission=file:edit';
+      for (const path of ['/authz/assignments?limit=0', '/authz/links?limit=0', '/authz/rules?limit=0', '/authz/policies?limit=0', `${holders}&limit=0`, `${holders}&limit=101`]) {
+        const res = await call('GET', path);
+        expect(res.status, path).to.equal(400);
+        expect(res.body.error, path).to.deep.include({ code: 'invalid_query', field: 'limit' });
+      }
+      expect((await call('GET', '/authz/assignments?limit=101')).status).to.equal(200);
+    });
+  });
+
   describe('policies', () => {
     it('refuses a cursor: the policy reader pages by offset only', async () => {
       const res = await call('GET', '/authz/policies?after=abc');
