@@ -1,6 +1,5 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
-import { AuthzConfigError, AuthzDomains, DefaultAuthzDomains, authzStorage, compileFieldGlobs, filterObject, redact, rowFieldsOf, subtractFieldGlobs } from '@spinajs/authz';
+import { AuthzConfigError, AuthzDomains, DefaultAuthzDomains, authzStorage, compileFieldGlobs, filterObject, redact, subtractFieldGlobs } from '@spinajs/authz';
 import type { Decision } from '@spinajs/authz';
 import { BadRequest } from '@spinajs/exceptions';
 import { asPlainObject, isObjectLike, isPlainObject } from '@spinajs/util';
@@ -9,7 +8,6 @@ import type { IController, IMiddlewareContext, IReplyContext, IRoute, IRoutePara
 import type * as express from 'express';
 
 import { routeAccess, routeDomain } from './access/descriptor.js';
-import { domainConfig } from './domains.js';
 import type { AuthzHttpRouteMark } from './storage.js';
 
 const PRIMITIVES = new Set(['String', 'Number', 'BigInt', 'Boolean']);
@@ -27,12 +25,12 @@ export interface DecisionFields {
 /**
  * The decision's field sets without the domain's `fields.neverRead`, and the domain's write mode
  * (design §11.3, B17). Without a decision (a route another policy group admitted) only
- * `neverRead` applies, in the route's domain. `authz` is the `authz` section its caller reads through @Config.
+ * `neverRead` applies, in the route's domain.
  */
-export function decisionFields(authz: unknown, domains: AuthzDomains, decision: Decision | undefined, domain: string = decision?.domain ?? 'root'): DecisionFields {
+export function decisionFields(domains: AuthzDomains, decision: Decision | undefined, domain: string = decision?.domain ?? 'root'): DecisionFields {
   // Only the host's AuthzDomains tells a domain's config lineage, and its fields.neverRead must not be skipped.
   if (!(domains instanceof DefaultAuthzDomains)) throw new AuthzConfigError('field filtering needs the host AuthzDomains to read the domain fields config');
-  const { neverRead, writeMode } = domainConfig(authz, domains, domain).fields;
+  const { neverRead, writeMode } = domains.effectiveConfig(domain).fields;
   const without = (globs: readonly string[]) => (neverRead.length === 0 ? globs : subtractFieldGlobs(globs, neverRead));
   return { read: without(decision?.fields.read ?? ['*']), write: without(decision?.fields.write ?? ['*']), writeMode, neverRead };
 }
@@ -62,9 +60,6 @@ function notWritable(fields: readonly string[]): BadRequest {
  */
 @Injectable(ArgInputFilter)
 export class AuthzInputFieldFilter extends ArgInputFilter {
-  @Config('authz')
-  protected Authz: unknown;
-
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
 
@@ -76,7 +71,7 @@ export class AuthzInputFieldFilter extends ArgInputFilter {
     // Untouched: a route without @Access (login and password routes carry passwords), or one that opted out.
     if ((!mark && !decision) || mark?.unfilteredInput !== undefined) return input;
 
-    const { write, writeMode } = decisionFields(this.Authz, this.Domains, decision, decision?.domain ?? mark?.domain);
+    const { write, writeMode } = decisionFields(this.Domains, decision, decision?.domain ?? mark?.domain);
 
     // A list holding anything but records is a field of the record, checked by the parameter name (a client
     // must not turn ['admin'] into a record list by adding {}). Objects and lists of records are records.
@@ -95,13 +90,11 @@ export class AuthzInputFieldFilter extends ArgInputFilter {
   }
 }
 
-/** Limits a record, or each record of a list, to what the decision lets the caller read. */
-function readable(authz: unknown, domains: AuthzDomains, decision: Decision | undefined, domain: string | undefined): (data: unknown) => unknown {
-  if (!decision && domain === undefined) return (data) => data;
-  const { read, neverRead } = decisionFields(authz, domains, decision, decision?.domain ?? domain);
-  // read is already without neverRead; a row's own set is not. Subtracting costs more than the filter, so a single row
-  // without a set of its own, as an export has thousands of, skips it.
-  return (data) => (isObjectLike(data) ? redact(data, { read, neverRead: Array.isArray(data) || rowFieldsOf(data) ? neverRead : [] }) : data);
+function readable(domains: AuthzDomains, data: unknown, decision: Decision | undefined, domain: string | undefined): unknown {
+  if ((!decision && domain === undefined) || !isObjectLike(data)) return data;
+  // read is already without neverRead; a row's own set is not, so redact() subtracts it once more.
+  const { read, neverRead } = decisionFields(domains, decision, decision?.domain ?? domain);
+  return redact(data, { read, neverRead });
 }
 
 /** `x-data-transform: authz-fields`: the response data limited to what the route's decision lets the caller read. */
@@ -109,9 +102,6 @@ function readable(authz: unknown, domains: AuthzDomains, decision: Decision | un
 export class AuthzFieldTransformer extends DataTransformer {
   /** Read by `@spinajs/cache-http`: a reply this transformer filtered belongs to the caller it was filtered for. */
   public static readonly PerPrincipalReply = true;
-
-  @Config('authz')
-  protected Authz: unknown;
 
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
@@ -122,7 +112,7 @@ export class AuthzFieldTransformer extends DataTransformer {
 
   public transform(data: unknown, request: express.Request): unknown {
     const storage = (request as Request).storage;
-    return readable(this.Authz, this.Domains, storage?.AuthzDecision, (storage?.AuthzHttpRoute as AuthzHttpRouteMark | undefined)?.domain)(data);
+    return readable(this.Domains, data, storage?.AuthzDecision, (storage?.AuthzHttpRoute as AuthzHttpRouteMark | undefined)?.domain);
   }
 }
 
@@ -131,9 +121,6 @@ export class AuthzFieldTransformer extends DataTransformer {
 export class AuthzFieldsMiddleware extends RouteMiddleware {
   /** Read by `@spinajs/cache-http`: a reply this middleware filtered belongs to the caller it was filtered for. */
   public static readonly PerPrincipalReply = true;
-
-  @Config('authz')
-  protected Authz: unknown;
 
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
@@ -156,12 +143,8 @@ export class AuthzFieldsMiddleware extends RouteMiddleware {
     if (error !== undefined) return;
     const decision = authzStorage().getStore()?.AuthzDecision;
     const domain = (authzStorage().getStore()?.AuthzHttpRoute as AuthzHttpRouteMark | undefined)?.domain ?? routeDomain(routeAccess(controller!, route!.Method));
-    const limit = readable(this.Authz, this.Domains, decision, domain);
-    if (response instanceof ExportResponse) {
-      response.mapRows((row) => asPlainObject(limit(row)) ?? {});
-      return;
-    }
+    const domains = this.Domains;
     const data = response.data;
-    response.data = Promise.all(Array.isArray(data) ? data : [data]).then((resolved) => limit(Array.isArray(data) ? resolved : resolved[0]));
+    response.data = Promise.all(Array.isArray(data) ? data : [data]).then((resolved) => readable(domains, Array.isArray(data) ? resolved : resolved[0], decision, domain));
   }
 }

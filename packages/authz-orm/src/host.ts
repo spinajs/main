@@ -32,17 +32,12 @@ export function domainContainer(domain: string): IContainer {
   return d !== undefined && d.names().includes(domain) ? d.container(domain) : DI.RootContainer;
 }
 
-/**
- * The domain's config as its service booted with it; before that boot, merged over the host's lineage once it has
- * created the domain, else over the configured parents.
- */
+/** The domain's effective config once the host created the domain, else merged over the configured parents. */
 export function domainConfig(domain: string): DomainConfig {
-  const booted = bootedDomains(domain);
-  if (booted) return booted.config(domain);
-  const tree = DI.get(Configuration)?.get<unknown>(['authz']);
   const d = hostDomains();
-  const lineage = d !== undefined && d.names().includes(domain) ? d.lineage(domain) : configuredLineage(tree, domain);
-  return readDomainConfig(tree, lineage);
+  if (d?.names().includes(domain)) return d.effectiveConfig(domain);
+  const tree = DI.get(Configuration)?.get<unknown>(['authz']);
+  return readDomainConfig(tree, configuredLineage(tree, domain));
 }
 
 // The audit the domain's service picked at boot; before that boot, picked the way the host picks it.

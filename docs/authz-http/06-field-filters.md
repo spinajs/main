@@ -6,7 +6,7 @@ Routes without `@Access` are not filtered: login and password routes carry passw
 
 ## How it works
 
-Field sets, `decisionFields(authz, decision, domain)`:
+Field sets, `decisionFields(domains, decision, domain)`:
 
 1. Takes `decision.fields.write` and `decision.fields.read`, or `['*']` when the route has no decision (another policy group admitted the request).
 2. Subtracts the domain's `fields.neverRead` from both.
@@ -62,7 +62,7 @@ The `authz.fields.neverRead` lists of all config files and sources are joined (s
 | `AuthzInputFieldFilter` | `ArgInputFilter` list, `@Injectable(ArgInputFilter)` | `AuthzInputFieldFilter` | | Remove with `DI.unregister(AuthzInputFieldFilter)`; see [Argument input filters](../http/07-argument-input-filters.md). |
 | `AuthzFieldsMiddleware` | route middleware added by `@Access(..., { fields: 'filter' })`; `@NewInstance` | `AuthzFieldsMiddleware` | | Not meant to be replaced. |
 | `AuthzFieldTransformer` | `DataTransformer` list, `@Injectable(DataTransformer)`, `Type` `'authz-fields'` | `AuthzFieldTransformer` | | See [Data transformers](../http/12-data-transformers.md). |
-| `decisionFields(authz, decision, domain?)` | exported function | | | Call it in your own filters to get `{ read, write, writeMode }` for a decision. |
+| `decisionFields(domains, decision, domain?)` | exported function | | | Call it in your own filters to get `{ read, write, writeMode, neverRead }` for a decision. `domains` is the injected `AuthzDomains`; without `domain` the domain of the decision is used. |
 
 ## Important behaviour
 
