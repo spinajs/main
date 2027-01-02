@@ -22,7 +22,6 @@ import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/
 import type { BackoffParams, ThrottleKey } from '../contracts/throttle.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthnEventBody } from '../audit/authn-audit.js';
-import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { AuthnExternalIdentities } from '../link/external-identities.js';
 import type { Found } from '../link/external-identities.js';
@@ -135,7 +134,7 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 
-  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
   @AutoinjectNamedService('authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE)

@@ -61,7 +61,7 @@ export class FlaggedAccountsMfaPolicy extends DefaultMfaPolicy {
 
   public async required(id: IdentityRef, facts: Pick<AuthnFacts, 'method' | 'strategy'>): Promise<readonly string[]> {
     const steps = await super.required(id, facts);
-    if (steps.length > 0 || !this.methods.includes(facts.method)) return steps;
+    if (steps.length > 0 || !this.Methods.includes(facts.method)) return steps;
     const first = [...(await this.steps()).keys()][0];
     return first !== undefined && (await this.Flagged.isFlagged(id)) ? [first] : [];
   }

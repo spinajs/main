@@ -14,7 +14,6 @@ import type { Session } from '../contracts/session-state.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
 import type { ThrottleKey } from '../contracts/throttle.js';
 import { RECOVERY_STEP } from '../flow/default-mfa-policy.js';
-import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
@@ -49,7 +48,7 @@ export class AuthnSecondFactor extends AsyncService {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
-  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
   @AutoinjectNamedService('authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE)
@@ -153,7 +152,7 @@ export class AuthnSecondFactor extends AsyncService {
    * needed no step, so the policy may require none for its method.
    */
   private async mfaRefusal(id: IdentityRef, facts: AuthnFacts, step: string, response: string, login: boolean): Promise<string | null> {
-    const allowed = login ? await this.Policy.required(id, { method: facts.method, strategy: facts.strategy }) : await this.enrolledSteps(id);
+    const allowed = login ? await this.Policy.required(id, { method: facts.method, strategy: facts.strategy }) : await this.Policy.enrolledSteps(id);
     if (allowed.length === 0) return 'no_steps';
     const steps = await this.Policy.steps();
     if (step === RECOVERY_STEP) {
@@ -168,11 +167,5 @@ export class AuthnSecondFactor extends AsyncService {
     // Under force the required step may be one the identity has not enrolled; the MfaStep contract does not oblige verify to refuse that.
     if (!(await s.enrolled(id))) return 'not_enrolled';
     return (await s.verify(id, response)) === true ? null : 'invalid_code';
-  }
-
-  private async enrolledSteps(id: IdentityRef): Promise<string[]> {
-    const enrolled: string[] = [];
-    for (const s of (await this.Policy.steps()).values()) if (await s.enrolled(id)) enrolled.push(s.name);
-    return enrolled;
   }
 }

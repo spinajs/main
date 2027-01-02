@@ -13,7 +13,6 @@ import { AuthnService } from '../contracts/service.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
-import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 
 export type FreshAuthCode = 'session_required' | 'fresh_mfa_required' | 'fresh_auth_required' | 'reauth_failed';
 
@@ -34,7 +33,7 @@ export class FreshAuthCheck extends AsyncService {
   @Config('authn.freshAuth.requireMfa')
   protected RequireMfa: boolean;
 
-  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
   @Autoinject(SessionIssuer, { check: true })
@@ -60,8 +59,7 @@ export class FreshAuthCheck extends AsyncService {
    */
   public async lacksRecentMfa(id: IdentityRef, facts: AuthnFacts, now: Date, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<boolean> {
     if (isMfaFresh(facts, now, maxAgeSeconds)) return false;
-    for (const step of (await this.Policy.steps()).values()) if (await step.enrolled(id)) return true;
-    return false;
+    return (await this.Policy.enrolledSteps(id)).length > 0;
   }
 
   /** `lacksRecentMfa` under `authn.freshAuth.requireMfa`, else false. */
