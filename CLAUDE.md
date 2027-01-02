@@ -78,7 +78,8 @@ the topic. To write or run tests: also "Tests", with the exact command for one f
 
 ## Tests
 
-Run the smallest test that covers the change; CI runs the package suites on every PR.
+Run the smallest test that covers the change; CI runs every suite it can reach on the PR, and all
+suites after the merge.
 
 - One file, from `packages/<name>`:
   `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
