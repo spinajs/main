@@ -1,17 +1,18 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AuthnEventListener, AuthnListenerFailed, IdentityStore, RoleSource, TokenService, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
-import type { AuthnContext, AuthnEvent, IdentityRef, IdentityStatus, Principal, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, IdentityRef, Principal, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, RecordingEventListener } from '@spinajs/authn-testing';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook } from '@spinajs/hooks/testing';
 import { LogLevel } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
+import { sha256 } from '@spinajs/util/crypto';
 import { DateTime } from 'luxon';
 
 import { AccessTokenGenerationProvider } from '../../src/generation.js';
@@ -21,31 +22,12 @@ import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, NoTokenProfilesPolicy, TokenOwnerResolver, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import type { TokenWithOwner } from '../../src/service/index.js';
 import { connection, insertUserRow, logged, useTokenApp } from './app.js';
+import { AllowedProfiles, DAY, HOUR, MINUTE, NOW, SECOND, addOwner, at, ctx, mint, tokenRow as row } from './fixtures.js';
+import type { Minted } from './fixtures.js';
 import { tokenServiceOver } from './services.js';
 import { setPastSchema } from '@spinajs/testing';
 
 const TABLE = 'rbac_access_tokens';
-const NOW = new Date('2026-10-03T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 86_400 * SECOND;
-
-const at = (ms: number): Date => new Date(NOW.getTime() + ms);
-const ctx = (now: Date = NOW, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
-const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
-
-class TokenTestSink extends RecordingEventListener {}
-
-class StubProfilePolicy extends TokenProfilePolicy {
-  public allowed: string[] = [];
-
-  public async allowedProfiles(_owner: IdentityRef): Promise<readonly string[]> {
-    return [...this.allowed];
-  }
-}
-
-class TokenTestIdentityStore extends FakeIdentityStore {}
 
 class ThrowingTokenSink extends AuthnEventListener {
   public async on(_event: AuthnEvent): Promise<void> {
@@ -128,24 +110,21 @@ class FixedTokenProvider extends AccessTokenGenerationProvider {
   }
 }
 
-type Ok = Extract<TokenCreateResult, { ok: true }>;
-
 describe('DbTokenService', function () {
   this.timeout(15000);
 
   let identities: FakeIdentityStore;
-  let profiles: StubProfilePolicy;
+  let profiles: AllowedProfiles;
   let tokens: DbTokenService;
-  let sink: TokenTestSink;
-  const rowIds = new Map<string, number>();
+  let sink: RecordingEventListener;
 
   const app = useTokenApp();
   const setToken = (key: string, value: unknown) => app().config.set(['authn', 'token', key], value);
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
-    profiles = new StubProfilePolicy();
-    sink = new TokenTestSink();
+    profiles = new AllowedProfiles();
+    sink = new RecordingEventListener();
     tokens = await build();
   });
 
@@ -158,38 +137,16 @@ describe('DbTokenService', function () {
     return tokenServiceOver({ identities, profiles: over.profiles ?? profiles, auditor: over.auditor ?? AuthnAudit.over([sink]) });
   }
 
-  async function owner(status?: Partial<Omit<IdentityStatus, 'exists'>>): Promise<IdentityRef> {
-    const ref = identities.add({ login: randomUUID(), ...(status ? { status } : {}) });
-    rowIds.set(ref.id, await insertUserRow(ref.id));
-    return ref;
-  }
+  const owner = (status?: Parameters<typeof addOwner>[1]): Promise<IdentityRef> => addOwner(identities, status);
+  const pat = (o: IdentityRef, over?: Record<string, unknown>): Promise<Minted> => mint(tokens, o, over);
+  const agent = (o: IdentityRef, over: Record<string, unknown> = {}): Promise<Minted> => mint(tokens, o, { name: 'agent', kind: 'agent', scope: { agent: true }, expiresAt: at(HOUR), ...over });
 
   function create(o: IdentityRef, opts: Record<string, unknown>, c: AuthnContext = ctx()): Promise<TokenCreateResult> {
     return tokens.create(o, opts as unknown as TokenCreateOptions, c);
   }
 
-  async function pat(o: IdentityRef, over: Record<string, unknown> = {}): Promise<Ok> {
-    const r = await create(o, { name: 'pat', kind: 'pat', expiresAt: at(DAY), ...over });
-    if (!r.ok) {
-      throw new Error(`not minted: ${JSON.stringify(r)}`);
-    }
-    return r;
-  }
-
-  async function agent(o: IdentityRef, over: Record<string, unknown> = {}): Promise<Ok> {
-    const r = await create(o, { name: 'agent', kind: 'agent', scope: { agent: true }, expiresAt: at(60 * MINUTE), ...over });
-    if (!r.ok) {
-      throw new Error(`not minted: ${JSON.stringify(r)}`);
-    }
-    return r;
-  }
-
   async function count(): Promise<number> {
     return ((await connection().select().from(TABLE)) as unknown[]).length;
-  }
-
-  async function row(uuid: string): Promise<AccessToken> {
-    return AccessToken.where('Uuid', uuid).firstOrFail();
   }
 
   async function refused(o: IdentityRef, opts: Record<string, unknown>, reason: 'invalid_expiry' | 'invalid_scope', label = JSON.stringify(opts)): Promise<void> {
@@ -240,7 +197,8 @@ describe('DbTokenService', function () {
     it('binds the token to the owner row found by users.Uuid', async () => {
       const a = await owner();
       const t = await pat(a);
-      expect((await row(t.token.id)).user_id).to.equal(rowIds.get(a.id));
+      const [user] = (await connection().select().from('users').where({ Uuid: a.id })) as Array<{ Id: number }>;
+      expect((await row(t.token.id)).user_id).to.equal(user.Id);
     });
 
     it('SR-08 token without expiry refused', async () => {
@@ -249,16 +207,12 @@ describe('DbTokenService', function () {
       await refused(a, { name: 'null expiry', kind: 'pat', expiresAt: null }, 'invalid_expiry');
 
       // A row without an expiry never validates.
-      const plaintext = `spt_${'l'.repeat(43)}`;
-      const uuid = randomUUID();
-      await connection()
-        .insert()
-        .into(TABLE)
-        .values({ Uuid: uuid, Name: 'no expiry', Token: sha256(plaintext), Roles: 'user', CreatedAt: DateTime.fromJSDate(at(-DAY)), user_id: rowIds.get(a.id) });
+      const t = await pat(a);
+      await connection().update().in(TABLE).update({ ExpiresAt: null }).where({ Uuid: t.token.id });
 
-      expect(await validate(plaintext)).to.deep.equal({ ok: false, reason: 'expired' });
+      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'expired' });
       const listed = await tokens.list(a);
-      expect(listed.map((r) => [r.id, r.expiresAt.getTime()])).to.deep.equal([[uuid, at(-DAY).getTime()]]);
+      expect(listed.map((r) => [r.id, r.expiresAt.getTime()])).to.deep.equal([[t.token.id, NOW.getTime()]]);
     });
 
     it('refuses an expiry that is not a valid Date strictly after ctx.now', async () => {
@@ -818,7 +772,7 @@ describe('DbTokenService', function () {
       const ref = { type: 'service', id: (await owner()).id };
       const service = await tokenServiceOver({ identities, owners: new ServiceOwnerResolver() });
       const t = await service.create(ref, { name: 'ci', kind: 'service', expiresAt: at(DAY) }, ctx());
-      const { plaintext } = t as Ok;
+      const { plaintext } = t as Minted;
 
       expect(await service.validate(plaintext, ctx()), 'unknown to the store').to.deep.equal({ ok: false, reason: 'invalid_credentials' });
       identities.add({ ...ref, login: 'ci' });
@@ -1410,25 +1364,25 @@ describe('DbTokenService', function () {
     });
 
     it('publishes through the AuthnAudit of its container', async () => {
-      DI.register(TokenTestIdentityStore).as(IdentityStore);
+      DI.register(FakeIdentityStore).as(IdentityStore);
       const service = await DI.resolve(TokenService);
       expect((service as unknown as { Audit: unknown }).Audit).to.equal(await DI.resolve(AuthnAudit));
     });
 
     it('resolves as the TokenService with the default resolver, profile policy and the registered IdentityStore', async () => {
-      DI.register(TokenTestIdentityStore).as(IdentityStore);
+      DI.register(FakeIdentityStore).as(IdentityStore);
       const service = await DI.resolve(TokenService);
       expect(service).to.be.instanceOf(DbTokenService);
       expect(DI.resolve(TokenOwnerResolver)).to.be.instanceOf(UsersTableTokenOwnerResolver);
       expect(DI.resolve(TokenProfilePolicy)).to.be.instanceOf(NoTokenProfilesPolicy);
 
-      const store = DI.resolve(IdentityStore) as TokenTestIdentityStore;
-      expect(store).to.be.instanceOf(TokenTestIdentityStore);
+      const store = DI.resolve(IdentityStore) as FakeIdentityStore;
+      expect(store).to.be.instanceOf(FakeIdentityStore);
       const a = store.add({ login: 'wired' });
       await insertUserRow(a.id);
       const t = await service.create(a, { name: 'wired', kind: 'pat', expiresAt: at(DAY) }, ctx());
       expect(t.ok).to.equal(true);
-      expect((await service.validate((t as Ok).plaintext, ctx())).ok).to.equal(true);
+      expect((await service.validate((t as Minted).plaintext, ctx())).ok).to.equal(true);
       expect(store.calls.status).to.deep.equal([a]);
     });
 

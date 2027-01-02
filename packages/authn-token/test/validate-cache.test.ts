@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { credentialTag, identityTag } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
 import { FakeClock, FakeIdentityStore } from '@spinajs/authn-testing';
 import { LogLevel } from '@spinajs/log-common';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
@@ -14,12 +14,10 @@ import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testin
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
 import type { TokenCacheConfig } from '../src/service/index.js';
-import { connection, insertUserRow, logged, useTokenApp } from './v3/app.js';
+import { connection, logged, useTokenApp } from './v3/app.js';
+import { HOUR, SECOND, addOwner, mint } from './v3/fixtures.js';
 import { tokenServiceOver } from './v3/services.js';
 
-const SECOND = 1000;
-const HOUR = 3600 * SECOND;
-const DAY = 24 * HOUR;
 const CACHE_PATH = ['authn', 'token', 'cache'];
 
 type Executor = { executeOnDb(stmt: unknown, params: unknown[], context: unknown): Promise<unknown> };
@@ -85,16 +83,8 @@ describe('DbTokenService validation cache', function () {
     const service = await tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
     const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
 
-    const owner = async (): Promise<IdentityRef> => {
-      const ref = identities.add({ login: randomUUID() });
-      await insertUserRow(ref.id);
-      return ref;
-    };
-    const mint = async (of: IdentityRef, over: Partial<TokenCreateOptions> = {}) => {
-      const r = await service.create(of, { name: 'cached', kind: 'pat', expiresAt: new Date(clock.now().getTime() + DAY), ...over } as TokenCreateOptions, ctx());
-      assert.ok(r.ok, 'the token is minted');
-      return r;
-    };
+    const owner = (): Promise<IdentityRef> => addOwner(identities);
+    const mintFor = (of: IdentityRef, over?: Record<string, unknown>) => mint(service, of, over, ctx());
     /** Validates and reports the statements and status reads it cost. */
     const validate = async (plaintext: string) => {
       recorder.reset();
@@ -103,7 +93,7 @@ describe('DbTokenService validation cache', function () {
       return { result, statements: [...recorder.statements], statusReads: identities.statusCalls - statusBefore };
     };
 
-    return { identities, bus, service, ctx, owner, mint, validate };
+    return { identities, bus, service, ctx, owner, mint: mintFor, validate };
   }
 
   it('two validates within the ttl issue one token query, and the second reads neither the token nor the status', async () => {
@@ -451,10 +441,8 @@ describe('DbTokenService revocation inside an application transaction', function
     const over = (bus: ProcessBus) => tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
     const [here, there] = [await over(hereBus), await over(thereBus)];
     const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
-    const owner = identities.add({ login: randomUUID() });
-    await insertUserRow(owner.id);
-    const t = await here.create(owner, { name: 'revoked', kind: 'pat', expiresAt: new Date(clock.now().getTime() + DAY) }, ctx());
-    assert.ok(t.ok);
+    const owner = await addOwner(identities);
+    const t = await mint(here, owner, {}, ctx());
     /** Each side's verdict, validated from outside the transaction, as another request would. */
     const verdicts = async () => Promise.all([here, there].map(async (s) => s.validate(t.plaintext, ctx()).then((v) => (v.ok ? 'ok' : v.reason))));
     assert.deepStrictEqual(await verdicts(), ['ok', 'ok'], 'cached on both sides');

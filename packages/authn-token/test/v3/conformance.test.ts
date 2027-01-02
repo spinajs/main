@@ -10,16 +10,15 @@ import type { FakeClock, KitKeyPair, StrategySubject } from '@spinajs/authn-test
 import '../../src/generator.js';
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
-import { insertUserRow, useTokenApp } from './app.js';
+import { useTokenApp } from './app.js';
+import { addOwner, bearer, mint } from './fixtures.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
-const DAY_MS = 86_400_000;
 const POOL_SIZE = 4;
 const ISSUER = 'https://idp.conformance.test';
 const AUDIENCE = 'conformance-api';
 const ISSUERS_PATH = ['authn', 'jwt', 'issuers'];
 
-const bearer = (token: string): Credentials => ({ kind: 'bearer', token } as Credentials);
 const tokenOf = (c: Credentials): string => (c as { token: string }).token;
 const sessionsOf = (issuer: MemorySessionIssuer) => ({ count: async () => (await issuer.storage.storedKeys()).length });
 /** In the format the generator mints, so the strategy hashes it and looks it up like a real token. */
@@ -31,17 +30,12 @@ async function tokenSubject({ clock }: { clock: FakeClock }): Promise<StrategySu
   const strategy = tokenStrategyOver(tokens);
   await strategy.resolve();
 
-  const owner = identities.add({ login: randomUUID() });
-  await insertUserRow(owner.id);
+  const owner = await addOwner(identities);
 
   // Minted before the case body: create publishes token.create, and the case asserts verify publishes nothing.
   const pool: string[] = [];
   for (let i = 0; i < POOL_SIZE; i++) {
-    const r = await tokens.create(owner, { name: `conformance-${i}`, kind: 'pat', expiresAt: new Date(clock.now().getTime() + DAY_MS) }, clock.ctx({ purpose: 'request' }));
-    if (!r.ok) {
-      throw new Error(`could not mint a conformance token: ${r.reason}`);
-    }
-    pool.push(r.plaintext);
+    pool.push((await mint(tokens, owner, {}, clock.ctx({ purpose: 'request' }))).plaintext);
   }
   let next = 0;
 

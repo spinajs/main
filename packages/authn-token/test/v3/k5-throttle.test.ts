@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, TokenCreateOptions } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, Credentials } from '@spinajs/authn/contracts';
 import { MemoryAuthnThrottle } from '@spinajs/authn';
 import { FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, throttleParams } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
@@ -14,19 +14,16 @@ import { NoTokenProfilesPolicy } from '../../src/service/index.js';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { insertUserRow, useTokenApp } from './app.js';
+import { useTokenApp } from './app.js';
+import { NOW, addOwner, at, bearer, ctx, mint } from './fixtures.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 // K5: the real DefaultAuthnService over TokenStrategy, JwtBearerStrategy and MemoryAuthnThrottle.
 
-const NOW = new Date('2026-10-04T10:00:00.000Z');
 const NOW_S = NOW.getTime() / 1000;
-const DAY = 86_400_000;
 const IP = '192.0.2.10';
 const ISSUER = 'https://idp.k5.test';
 const AUDIENCE = 'k5-api';
-
-const bearer = (token: string): Credentials => ({ kind: 'bearer', token });
 
 const statuses = (rs: readonly AuthenticationResult[]): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -87,16 +84,13 @@ describe('authn-token per-request throttling (K5, K6, DefaultAuthnService)', fun
     });
     const service = await flow.resolve<AuthnService>(AuthnService);
 
-    const owner: IdentityRef = identities.add({ login: randomUUID() });
-    await insertUserRow(owner.id);
-    const ctx = (ms = 0, ip = IP): AuthnContext => ({ now: new Date(NOW.getTime() + ms), ip, purpose: 'request' });
-    const minted = await tokens.create(owner, { name: 'k5', kind: 'pat', expiresAt: new Date(NOW.getTime() + DAY) } as TokenCreateOptions, ctx());
-    if (!minted.ok) throw new Error(`not minted: ${JSON.stringify(minted)}`);
+    const owner = await addOwner(identities);
+    const pat = await mint(tokens, owner);
     const subject = `sub-${randomUUID()}`;
     await links.link(owner, { provider: `jwt:${ISSUER}`, subject });
     const jws = (): string => signCompactJws({ alg: kp.alg, kid: kp.kid, typ: 'JWT' }, { iss: ISSUER, aud: AUDIENCE, sub: subject, iat: NOW_S, exp: NOW_S + 300, jti: randomUUID() }, kp);
-    const auth = (c: Credentials, ms = 0, ip = IP) => service.authenticate(c, ctx(ms, ip));
-    return { pat: minted.plaintext, jws, auth, identities, owner };
+    const auth = (c: Credentials, ms = 0, ip = IP) => service.authenticate(c, ctx(at(ms), { ip }));
+    return { pat: pat.plaintext, jws, auth, identities, owner };
   }
 
   it('lets 30 parallel requests with one valid API token through', async () => {

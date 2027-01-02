@@ -13,6 +13,7 @@ From this directory, no server needed (in-memory sqlite):
   the test registered in DI or set in `authn` configuration; the rows stay.
 - `tokenServiceOver()` (`test/v3/services.ts`) gives a service built by DI over doubles. Register a new double in that
   child container.
+- `test/v3/fixtures.ts` has the fixed time, `addOwner()`, `mint()` and a profile policy with a list of allowed profiles.
 - `logged()` (`test/v3/app.ts`) gives the log entries of the test. Do not replace the `Log` of a service.
 - A test that bans or changes an owner publishes `identityTag(owner)` on the `MessageBus`; else `validate()` answers from
   cache.
