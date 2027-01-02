@@ -114,7 +114,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
       assert.strictEqual(h.spy.verifyCalls(), v);
     },
   }),
-  // K5: a per-request strategy (token, key) counts only its failures, so a busy client with a valid credential is not
+  // A per-request strategy (token, key) counts only its failures, so a busy client with a valid credential is not
   // throttled; login methods keep the count before verify.
   defineCase({
     name: 'A05 parallel per-request calls with a valid credential all verify',

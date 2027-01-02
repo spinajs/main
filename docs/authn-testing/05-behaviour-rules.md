@@ -30,8 +30,6 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 
 Claim facets, not rule ids. Claiming a rule id claims every facet of the rule: an `AuthnService` that claims `A21` also claims `A21/log`, which fails without a `logs` port. Claim `A21/core`.
 
-The repository's `packages/authn-testing/README.md` lists which SpinaJS package claims which facet today.
-
 ## The rules
 
 | Rule | What the cases check | Facets | Ports and needs |

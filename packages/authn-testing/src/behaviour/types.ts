@@ -29,7 +29,7 @@ export type HarnessWith<N extends Need> = Harness &
   };
 
 export interface AuthnCase<N extends Need = Need> {
-  /** The it title: starts with '<id> '; SR cases: '<id> SR-xx <name from plan §3c>'. */
+  /** The it title; starts with '<id> '. */
   readonly name: string;
   readonly facet: Facet;
   readonly needs: readonly N[];
@@ -55,7 +55,7 @@ export interface HarnessContext {
 
 /**
  * Builds a fresh harness per case. Every port shares one container; `dispose` releases what the factory created.
- * Throw `UnsupportedConfig` for a config the lane cannot apply: the case is pending, or fails when claimed.
+ * Throw `UnsupportedConfig` for a config the harness cannot apply: the case is pending, or fails when claimed.
  */
 export type HarnessFactory = (ctx: HarnessContext) => Harness | Promise<Harness>;
 
@@ -72,7 +72,7 @@ export interface BddApi {
 }
 
 export interface RunOptions {
-  /** Facets or whole rules this lane owns: a missing port or UnsupportedConfig there FAILS. */
+  /** Facets or whole rules this run owns: a missing port or UnsupportedConfig there FAILS. */
   readonly claim?: readonly (Facet | RuleId)[];
   /** Register only these facets (others not registered at all). Default: all facets of the ids. */
   readonly facets?: readonly Facet[];

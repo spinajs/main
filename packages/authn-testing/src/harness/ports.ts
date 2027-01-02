@@ -31,7 +31,7 @@ export interface Harness {
   readonly external?: ExternalPort;
   readonly oidc?: OidcPort;
   readonly impersonation?: ImpersonationPort;
-  /** The ImpersonationGuard the lane uses (A09, A20). */
+  /** The ImpersonationGuard of the service (A09, A20). */
   readonly guard?: GuardPort;
   /** A23 attribute cases. */
   readonly attributed?: AttributedPort;
@@ -55,24 +55,24 @@ export interface GuardPort {
   deny(code: 'forbidden' | 'protected_role' | 'escalation', target?: IdentityRef): Promise<void>;
 }
 
-/** The lane registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); FakeStrategy with a custom verify does it. */
+/** The harness registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); FakeStrategy with a custom verify does it. */
 export interface AttributedPort {
   credentials(mode: 'interactive' | 'per-request', id: IdentityRef): Promise<Credentials>;
 }
 
 export interface SeedPort {
-  /** An identity the lane's IdentityStore finds by login (and email); password stored through the lane's own hashing. */
+  /** An identity the IdentityStore finds by login (and email); the password is stored through the hashing under test. */
   user(spec: { login: string; email?: string; password?: string; status?: StatusFlags }): Promise<IdentityRef>;
   /** Flags only: no revocation or other side effect. */
   setStatus(id: IdentityRef, status: StatusFlags): Promise<void>;
 }
 
 export interface SessionStoragePort {
-  /** Every storage key (ISession.SessionId) the lane's store holds, live or not yet swept. */
+  /** Every storage key (ISession.SessionId) the store holds, live or not yet swept. */
   storedKeys(): Promise<readonly string[]>;
 }
 
-/** params: what the lane configured after applying HarnessContext.config (equal to DEFAULT_THROTTLE_PARAMS without overrides). */
+/** params: what the harness configured after applying HarnessContext.config (equal to DEFAULT_THROTTLE_PARAMS without overrides). */
 export interface ThrottlePort {
   readonly throttle: AuthnThrottle;
   readonly params: ThrottleParams;
@@ -128,7 +128,7 @@ export interface KitKeyPair {
 }
 
 export interface KeyProofPort {
-  /** The lane's signature format over a challenge (domain separated by purpose). */
+  /** The signature format under test over a challenge (domain separated by purpose). */
   sign(challenge: KeyChallenge, purpose: 'register' | 'login', key: KitKeyPair): Promise<string>;
 }
 
@@ -155,7 +155,7 @@ export interface ExternalPort {
 export interface OidcPort {
   /** The :provider route segment. */
   readonly provider: string;
-  /** The `provider` value the lane stores in IdentityLink rows for this provider (e.g. 'oidc:<name>'). */
+  /** The `provider` value stored in IdentityLink rows for this provider (e.g. 'oidc:<name>'). */
   readonly linkProvider: string;
   /** Plays the fake IdP for the authorization request at `location`: authenticates `subject` and returns the callback query (code, state). */
   authorize(location: string, subject: ExternalSubject): Promise<Readonly<Record<string, string>>>;
@@ -179,6 +179,6 @@ export interface BootSpec {
 export type BootResult = { readonly ok: true; readonly service: AuthnService; dispose(): Promise<void> } | { readonly ok: false; readonly error: unknown };
 
 export interface BootPort {
-  /** A fresh app boot: registers `instance` under `service` when given (else the lane's own class of that name) and lists `listed` ones in authn.strategies. */
+  /** A fresh app boot: registers `instance` under `service` when given (else the harness's own class of that name) and lists `listed` ones in authn.strategies. */
   start(spec: BootSpec): Promise<BootResult>;
 }

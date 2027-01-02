@@ -1,151 +1,18 @@
 # `@spinajs/authn-testing`
 
-Test kit for SpinaJS authentication: fakes, conformance suites, behaviour fixtures.
-
-## Running the behaviour rules in a lane
+The test kit for [`@spinajs/authn`](../authn/README.md): in-memory fakes, conformance suites for your own strategies and
+stores, and the behaviour rules that every authn package runs against itself. The suites register mocha tests (peer
+dependency `mocha >= 10`).
 
 ```ts
-import { runAuthnBehaviour, UnsupportedConfig } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, fakeSeedPort, runIdentityStoreConformance } from '@spinajs/authn-testing';
 
-runAuthnBehaviour(['A02'], localHarness, {
-  claim: ['A02/local'],
+// Your own IdentityStore goes in the place of FakeIdentityStore.
+runIdentityStoreConformance(() => {
+  const store = new FakeIdentityStore();
+  const passwords = new MemoryPasswordCredentialStore();
+  return { store, passwords, seed: fakeSeedPort(store, passwords), jit: false };
 });
 ```
 
-Call it at the top level of a mocha spec file (`mocha` is a peer dependency;
-the kit uses the `describe` and `it` globals).
-
-### Harness factory
-
-`(ctx: HarnessContext) => Harness | Promise<Harness>`, called once per case.
-
-- `ctx`: `rule`, `facet`, `caseName`, `clock` (a `FakeClock`), `config` (the
-  case's `ConfigOverrides`, `{}` when none).
-- Apply `ctx.config`: `authn.*` keys mean what the `authn.*` config means;
-  secrets are the values themselves; `throttle` merges over the defaults of
-  `authn.throttle` (`throttleParams`). Without overrides, run those defaults. A config you cannot apply: throw
-  `new UnsupportedConfig(keys)`.
-- Return only the ports you have; every port shares one container (the
-  `seed` users are the ones `service` authenticates, `events` sees what
-  `service` publishes, and so on).
-- `dispose()` releases everything the factory made. Fresh state per case
-  comes from `DI.uncache(<your types>)`; never `DI.clearCache()`, and not
-  `DI.child()` alone (a root singleton resolved through a child stays in
-  root).
-- HTTP: implement `HttpPort` over supertest or express yourself; keep
-  request ids and timestamps out of 401 bodies or list them in
-  `volatileBodyFields`. Route builders (`routes.login`, …) are optional;
-  a case needing one you lack is pending.
-
-### Facets, claims, pending
-
-- Every case has a facet `<rule>/<kind>` (e.g. `A07/store`) and `needs`
-  (ports, `fakeDate`, `mfa.recovery`, `http.routes.<name>`).
-- A case whose needs your harness lacks (or whose config throws
-  `UnsupportedConfig`) is **pending**: its title gets
-  ` [pending: missing <needs>]`. Never a silent pass.
-- `claim`: facets (or whole rule ids) your lane owns. A claimed case with a
-  missing need or an unsupported config **fails**, naming what is missing.
-- `facets`: register only these facets. Unknown ids, A28/A29, duplicates
-  and claims/facets outside the given ids throw at registration.
-- `timeoutMs` raises every case to at least that value (timing cases set
-  600 s themselves; lanes with slow hashing raise them here, see
-  `timingTimeoutMs`).
-
-### Time rules
-
-Each case installs a `FakeClock` that fakes `Date` only (timers,
-`performance.now()` and `process.hrtime` stay real). Code under test must:
-
-1. take "now" from `ctx.now` wherever a contract passes `ctx`;
-2. elsewhere read `Date` (directly or through luxon) at call time; never
-   let SQL compute "now" for secret, session or throttle decisions: pass
-   the Node time as a parameter;
-3. never capture `Date` at module load in code that decides expiry;
-4. accept that pool idle timers on `Date.now()` stop aging while frozen;
-5. bound retry loops by count, not by elapsed time.
-
-`fakeDate: false` turns the clock off; cases needing `fakeDate` are then
-pending (or fail when claimed).
-
-### Store and strategy conformance
-
-`runSessionIssuerConformance`, `runSecretStoreConformance`,
-`runLinkStoreConformance`, `runThrottleConformance` run the store facets
-(A07–A09, A11, A19, A05–A06) claimed. `runStrategyConformance(subjectFactory,
-{ title })` checks one `AuthenticationStrategy`; pass a `title`, the default
-names no strategy. `runIdentityStoreConformance` covers `IdentityStore`.
-
-### The `service` port
-
-Take the `service` port from `createTestAuthn` of
-`@spinajs/authn-testing/core`: the real service over your strategies, with
-sessions and throttle in memory. Some harnesses still build it from kit
-fakes: `FakeAuthnService` (the login, MFA and
-re-authentication flow over the contracts) with `FakeBackoffThrottle`,
-`MemorySessionIssuer`, `FakeIdentityStore`, `MemoryLinkStore`,
-`EnrolledMfaPolicy`, `RecordingEventListener`, `RecordingPrincipalFactory` and
-the lane's own strategy. `throttleParams(ctx.config)` gives the params to
-build the throttle with and to report in the `throttle` port. These are
-fakes, not N1's implementation.
-
-### C8 golden tickets
-
-`loadC8Fixtures(dir?)` returns the canvas C8 test keys and golden JWS tickets
-(`{ keys, tickets }`: 3 valid, 23 invalid with their `error` code). It
-checks each file against the sha256 in `C8_SOURCE` and throws on a mismatch.
-The files are `fixtures/c8/keys.json` and `tickets.json` (also importable as
-`@spinajs/authn-testing/fixtures/c8/*`); `fixtures/c8/SOURCE.md` records the
-canvas commit, hashes and how to refresh. The keys are public test keys.
-
-### Lane → facets
-
-| Lane | Facets it claims |
-|---|---|
-| N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core |
-| N2 | A07/store, A08/store, A09/store |
-| N3 | A02/local |
-| N4 | A05/store, A06/store, A11/store, A19/store |
-| N5 | A10/step, A10/totp |
-| N6 | A14/token, A15/token |
-| N7 | A17/keys, A17/jws, A17/core |
-| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http |
-| N8b | A10/core, A10/http, A11/http, A13/http, A14/http, A17/core, A17/http, A30/http |
-| N10 | A02/external, A13/oidc |
-| audit-authn | A21/log |
-
-Some of these are not yet in the lane's plan list (see below). Ports per
-facet: the `needs` of each case in `src/behaviour/A*.spec.ts`. Shared names
-and helpers for spec files: `src/behaviour/steps.ts`.
-
-## Known gaps for lanes
-
-Open hand-offs (no frozen contract changes; the owning lane decides):
-
-| Topic | Gap | Who |
-|---|---|---|
-| Plan lists | A08/http has no lane (add to N8a); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a | controller |
-| A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
-| Time in stores | `SessionIssuer`, `SecretStore`, `MfaStep` and `AuthnThrottle.succeed` take no `ctx`: compute "now" in Node and pass it to SQL, never SQL `now()` | N2, N4 |
-| A13 inline re-auth | the re-auth field of `POST /user/tokens` is not frozen; supply `routes.tokenCreate({ reauthPassword })` | N8b |
-| Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy | N1, N6: first-listed-wins or unique kinds |
-| `impersonation.requireMfa` | no defined meaning; every A20 case pins it true and uses an aal2 admin session | N1, N8a |
-| http paths | A30/http needs the route builders `passwordChange` and `login`; A13/oidc needs an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
-
-Per lane, today:
-
-| Lane | Runs today | Gaps |
-|---|---|---|
-| N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23 | add A20 |
-| N2 | A07/A08/A09 store via `runSessionIssuerConformance` | none |
-| N3 | A02/local | none |
-| N4 | A05/A06 store, A11/store, A19/store wrappers | none |
-| N5 | A10/step, A10/totp | none |
-| N6 | A14/token, A15/token, strategy conformance | two `bearer` strategies |
-| N7 | A17/keys, A17/jws, A17/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats |
-| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
-| N8b | A10, A11, A13, A14, A17 http/core facets, A30/http | none |
-| N10 | A02/external (service from `/core`), A13/oidc | none |
-
-All lanes: follow the time rules above; never `DI.clearCache()`; list
-per-request 401 body keys in `volatileBodyFields`; claim the facets you own.
+Guides: [`docs/authn-testing`](../../docs/authn-testing/README.md).

@@ -225,7 +225,7 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
       expectThrottled(await h.service.authenticate(good, request()), 1, 'a valid credential waits on the ip key too');
     },
   }),
-  // K6: a per-request credential id travels in clear (a key id), so its backoff is per credential and ip.
+  // A per-request credential id travels in clear (a key id), so its backoff is per credential and ip.
   defineCase({
     name: "A06 per-request failures from another ip never delay the credential's owner, and still back off the attacker",
     facet: 'A06/core',
@@ -243,7 +243,7 @@ export const A06: AuthnRule = defineRule('A06', 'backoff per key, never a lock',
       expectThrottled(await h.service.authenticate(c, at(IP_B)), 1, 'the attacker still waits');
     },
   }),
-  // L3: one IPv6 client holds a whole prefix, so its addresses must not each get a fresh ip key.
+  // One IPv6 client holds a whole prefix, so its addresses must not each get a fresh ip key.
   defineCase({
     name: 'A06 IPv6 addresses of one /64 share the ip key',
     facet: 'A06/core',

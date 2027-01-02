@@ -33,7 +33,7 @@ export interface StrategyConformanceOptions {
   readonly title?: string;
   readonly timing?: TimingOptions | false;
   readonly fakeDate?: boolean;
-  /** Timeout of the timing case (default 600 s); a lane with slower hashing raises it, e.g. with timingTimeoutMs. */
+  /** Timeout of the timing case (default 600 s); slower hashing needs more, e.g. with timingTimeoutMs. */
   readonly timeoutMs?: number;
   readonly bdd?: BddApi;
 }
