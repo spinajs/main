@@ -19,7 +19,7 @@ export class ExpirePasswords extends CliCommand {
     // Per call: the CLI boots only this command, so `--help` must not build services that can fail on a bad policy.
     const expiration = await this.Container.resolve(PasswordExpiration);
     const result = await expiration.run();
-    // The bin exits when the command returns, which would cut off a mail of delivery 'inline'. Not built: nothing was mailed.
+    // The bin exits when the command returns, which would cut off a mail delivered inline. Not built: nothing was mailed.
     await this.Container.get(AuthnMailRequests)?.drain();
 
     if (result.idle === 'disabled') {
