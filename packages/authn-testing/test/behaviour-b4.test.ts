@@ -131,6 +131,41 @@ describe('A19 no-op account link port mutant', () => {
   }
 });
 
+describe('A19 jit mutant', () => {
+  const NAME = 'A19 an unknown external subject gets an identity and a link with jit on';
+
+  it('fails when authn.linking.jit is not applied', () => assertBites('A19', 'A19/core', NAME, coreFactory(), (ctx) => coreFactory()({ ...ctx, config: {} })));
+});
+
+describe('A23 session attribute mutants', () => {
+  const NAME = 'A23 sessions do not keep strategy attributes';
+  const MANY = Array.from({ length: 200 }, (_, i) => i);
+  const LONG = 'x'.repeat(20_000);
+
+  const keeping =
+    (value: unknown) =>
+    (ctx: HarnessContext): ReferenceExtras =>
+    (base, parts) => {
+      const restore = parts.sessions.restore.bind(parts.sessions);
+      parts.sessions.restore = async (raw) => {
+        const s = await restore(raw);
+        return s && Object.assign(Object.create(s), { data: new Map([...s.data, ['kit', value]]) });
+      };
+      return logSinkExtras()(ctx)(base, parts);
+    };
+
+  // Values that a shortened print of the data would hide.
+  for (const [label, value] of [
+    ['after many array entries', [...MANY, 'kit-p']],
+    ['after many map entries', new Map<number, unknown>([...MANY.map((i) => [i, i] as const), [-1, 'kit-p']])],
+    ['after many set entries', new Set([...MANY, 'kit-p'])],
+    ['at the end of a long string', `${LONG}kit-p`],
+    ['deep in an object', { a: { b: { c: { d: { e: 'kit-p' } } } } }],
+  ] as const) {
+    it(`fails when a session keeps the value ${label}`, () => assertBites('A23', 'A23/core', NAME, coreFactory(), coreFactory(keeping(value))));
+  }
+});
+
 describe('A20 SR-06 expiry mutant', () => {
   const NAME = 'A20 SR-06 impersonation expires after maxMinutes';
 

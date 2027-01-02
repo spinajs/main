@@ -86,7 +86,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
       const r = await auth(h, k, await h.attributed.credentials('interactive', a));
       const stored = await h.sessions.restore(sessionOf(r).id);
       assert.ok(stored, 'the session restores');
-      assert.ok(!inspect(stored.data, { depth: null }).includes('kit-p'), 'no session data holds the attribute value');
+      assert.ok(!inspect(stored.data, { depth: null, maxArrayLength: null, maxStringLength: null }).includes('kit-p'), 'no session data holds the attribute value');
     },
   }),
   defineCase({
