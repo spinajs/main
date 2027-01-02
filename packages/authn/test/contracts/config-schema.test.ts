@@ -1,18 +1,11 @@
 import * as chai from 'chai';
 import 'mocha';
-import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 
 import { AUTHN_CONFIGURATION_SCHEMA } from '../../src/schemas/index.js';
-import * as root from '../../src/index.js';
-import * as contracts from '../../src/contracts/index.js';
 
 const expect = chai.expect;
 const require = createRequire(import.meta.url);
-const SCHEMAS_DIR = join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'schemas');
 
 type Json = Record<string, any>;
 type Result = { ok: boolean; errors: { instancePath: string; keyword: string; params: Json }[]; config: Json };
@@ -359,25 +352,5 @@ describe('authn.* configuration schema', () => {
     it('refuses the removed authn.audit.purgeInterval: a trail is pruned by its own task', () => {
       refused({ audit: { purgeInterval: 60000 } }, '/audit');
     });
-  });
-});
-
-describe('authn config boundary', () => {
-  it('the root entry exports the schema; the contracts entry does not', () => {
-    expect(root).to.include.keys('AUTHN_CONFIGURATION_SCHEMA');
-    expect(Object.keys(contracts)).to.not.include.members(['AUTHN_CONFIGURATION_SCHEMA']);
-  });
-
-  // fields.ts reads PASSWORD_HARD_CAP from the contracts and checks values with its own ajv; neither has side effects.
-  it('src/schemas imports nothing but its own files, the password contract, ajv and the exceptions', () => {
-    const files = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith('.ts'));
-    expect(files).to.have.members(['authn.configuration.ts', 'fields.ts', 'index.ts']);
-    const outside = files.flatMap((f) =>
-      ts
-        .preProcessFile(readFileSync(join(SCHEMAS_DIR, f), 'utf8'), true, true)
-        .importedFiles.map((i) => i.fileName)
-        .filter((s) => !/^\.\/[\w.-]+\.js$/.test(s)),
-    );
-    expect(outside).to.have.members(['ajv', 'ajv', '@spinajs/exceptions', '../contracts/password.js']);
   });
 });

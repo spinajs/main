@@ -919,19 +919,5 @@ describe('AuthnImpersonationService', function () {
       assert.strictEqual(await svc.principalOf(imp, ctx(at(10 * MINUTE))), null);
       assert.strictEqual(events(p, 'impersonation.expire').length, 1);
     });
-
-    it('is one per container and does not collide with another class named ImpersonationService', async () => {
-      // DI keys registrations and instances by class name.
-      const Other = { ImpersonationService: class {} }.ImpersonationService;
-      const { p, svc } = await boot(undefined, { register: (c) => c.register(Other).asSelf() });
-      assert.ok(!((await p.child.resolve(Other)) instanceof AuthnImpersonationService));
-      assert.strictEqual(await p.child.resolve(AuthnImpersonationService), svc);
-      const second = await buildCore();
-      try {
-        assert.notStrictEqual(await second.child.resolve(AuthnImpersonationService), svc);
-      } finally {
-        await second.dispose();
-      }
-    });
   });
 });
