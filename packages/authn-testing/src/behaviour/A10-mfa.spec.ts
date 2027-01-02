@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import type { AuthenticationResult, IdentityRef } from '@spinajs/authn/contracts';
-import type { Harness } from '../harness/ports.js';
 import { base32Decode } from '@spinajs/util/crypto';
 import { parseOtpauth, totpFromProvisioning } from '../helpers/index.js';
 import { FRESH_AUTH_300, SECOND, httpLogin, is2xx, pendingLogin } from './setup.js';
 import { ALICE, auth, expectFail, expectMfaRequired, expectSuccess, in4xx, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit } from './types.js';
-
-type WithStep = Harness & Required<Pick<Harness, 'mfa' | 'seed'>>;
+import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 type OidcRow = { label: string; methods?: readonly string[]; force?: boolean; enrolled: boolean; outcome: 'success' | 'mfa_required' };
 
@@ -27,7 +24,7 @@ const PASSWORD_ROWS = [
 ] as const;
 
 /** ALICE linked to one subject of the external provider, enrolled in the kit step when `enrolled`. */
-async function externalLogin(h: Harness & Required<Pick<Harness, 'service' | 'seed' | 'mfa' | 'links' | 'external'>>, k: CaseKit, enrolled: boolean): Promise<AuthenticationResult> {
+async function externalLogin(h: HarnessWith<'service' | 'seed' | 'mfa' | 'links' | 'external'>, k: CaseKit, enrolled: boolean): Promise<AuthenticationResult> {
   const a = await seedUser(h, ALICE);
   const subject = { provider: h.external.provider, subject: 'kit-mfa-1' };
   await h.links.link(a, subject);
@@ -38,7 +35,7 @@ async function externalLogin(h: Harness & Required<Pick<Harness, 'service' | 'se
 const policyConfig = (row: { methods?: readonly string[]; force?: boolean }) => ({ authn: { mfa: { policy: { ...(row.methods ? { methods: row.methods } : {}), ...(row.force ? { force: true } : {}) } } } });
 
 /** Begins and confirms an enrolment with a code computed from the provisioning URI. */
-async function enrolWithTotp(h: WithStep, k: CaseKit, a: IdentityRef) {
+async function enrolWithTotp(h: HarnessWith<'mfa' | 'seed'>, k: CaseKit, a: IdentityRef) {
   const { provisioning } = await h.mfa.step.beginEnrolment(a);
   const confirmed = await h.mfa.step.confirmEnrolment(a, totpFromProvisioning(provisioning, k.clock.now()));
   return { provisioning, confirmed };
@@ -87,12 +84,12 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and ke
       const step = h.mfa.step;
       const a = await seedUser(h, ALICE);
       await h.mfa.enrol(a);
-      const [c1, c2] = await step.regenerateRecoveryCodes!(a);
-      assert.strictEqual(await step.verifyRecovery!(a, c1), true);
-      assert.strictEqual(await step.verifyRecovery!(a, c1), false, 'a recovery code a second time');
-      const fresh = await step.regenerateRecoveryCodes!(a);
-      assert.strictEqual(await step.verifyRecovery!(a, c2), false, 'an older code after regeneration');
-      assert.strictEqual(await step.verifyRecovery!(a, fresh[0]), true);
+      const [c1, c2] = await step.regenerateRecoveryCodes(a);
+      assert.strictEqual(await step.verifyRecovery(a, c1), true);
+      assert.strictEqual(await step.verifyRecovery(a, c1), false, 'a recovery code a second time');
+      const fresh = await step.regenerateRecoveryCodes(a);
+      assert.strictEqual(await step.verifyRecovery(a, c2), false, 'an older code after regeneration');
+      assert.strictEqual(await step.verifyRecovery(a, fresh[0]), true);
     },
   }),
   defineCase({
@@ -103,9 +100,9 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and ke
       const step = h.mfa.step;
       const a = await seedUser(h, ALICE);
       await h.mfa.enrol(a);
-      const [c1] = await step.regenerateRecoveryCodes!(a);
+      const [c1] = await step.regenerateRecoveryCodes(a);
       assert.strictEqual(await step.verify(a, c1), false);
-      assert.strictEqual(await step.verifyRecovery!(a, c1), true, 'the failed verify did not use the code up');
+      assert.strictEqual(await step.verifyRecovery(a, c1), true, 'the failed verify did not use the code up');
     },
   }),
   defineCase({
@@ -190,7 +187,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and ke
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       await h.mfa.enrol(a);
-      const [c1] = await h.mfa.step.regenerateRecoveryCodes!(a);
+      const [c1] = await h.mfa.step.regenerateRecoveryCodes(a);
       const r1 = await auth(h, k, pw(ALICE.login, ALICE.password));
       expectMfaRequired(r1);
       const s = await h.service.completeMfa(r1.pending, 'recovery', c1, k.ctx());

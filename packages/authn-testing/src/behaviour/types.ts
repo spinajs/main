@@ -1,6 +1,7 @@
-import type { AuthnContext } from '@spinajs/authn/contracts';
+import type { AuthnContext, MfaStep } from '@spinajs/authn/contracts';
 import type { FakeClock } from '../fakes/clock.js';
 import type { ConfigOverrides } from '../harness/config.js';
+import type { HttpRoutes } from '../harness/http.js';
 import type { Harness, Need, PortName } from '../harness/ports.js';
 import type { CookieJar } from '../helpers/cookies.js';
 
@@ -18,7 +19,14 @@ export interface CaseKit {
   jar(): CookieJar;
 }
 
-export type HarnessWith<N extends Need> = Harness & Required<Pick<Harness, Extract<N, PortName>>>;
+type RouteName<N extends Need> = N extends `http.routes.${infer R extends keyof HttpRoutes}` ? R : never;
+
+/** The harness a case with these needs gets: its ports, route builders and recovery methods are there. */
+export type HarnessWith<N extends Need> = Harness &
+  Required<Pick<Harness, Extract<N, PortName>>> & {
+    readonly http?: { readonly routes: Pick<HttpRoutes, RouteName<N>> };
+    readonly mfa?: { readonly step: 'mfa.recovery' extends N ? Required<Pick<MfaStep, 'verifyRecovery' | 'regenerateRecoveryCodes'>> : unknown };
+  };
 
 export interface AuthnCase<N extends Need = Need> {
   /** The it title: starts with '<id> '; SR cases: '<id> SR-xx <name from plan §3c>'. */

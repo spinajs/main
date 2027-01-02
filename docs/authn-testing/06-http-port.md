@@ -10,7 +10,7 @@ The `http` port lets the HTTP facets of the [behaviour rules](05-behaviour-rules
 4. `send` stores the response's `Set-Cookie` values in the jar; a cleared or expired cookie is removed.
 5. The case asserts on `status`, `headers`, `setCookie` and `body`. Failure bodies are compared after dropping `volatileBodyFields`.
 
-A case that needs a route builder lists it as `http.routes.<name>`; without that builder the case goes pending.
+A case that needs a route builder lists it as `http.routes.<name>`; without that builder the case goes pending. In `run`, the builders of `needs` are there; any other one may be `undefined`, so a case that forgets to list a builder does not compile.
 
 ## `HttpPort`
 
@@ -53,7 +53,7 @@ Each builder returns an `HttpRequest`. The kit does not fix paths or body shapes
 | `send(h, req, jar?)` | Adds `Origin` like a browser, applies and stores cookies; a fresh jar when omitted |
 | `sendRaw(h, req, jar?)` | Like `send`, without adding `Origin`; the CSRF rule uses it |
 | `withOrigin(http, req)` | The request with `Origin: http.origin` added when `send` would add it |
-| `routes(h)` | The route builders, typed as complete |
+| `routes(h)` | The route builders; those in the `needs` of the case are typed as present |
 | `probe(h, method)` | A request to `probePath` |
 | `in4xx(status)` | `true` for 401 or 403 |
 | `stripBody(h, body)` | The body without `volatileBodyFields` |

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import type { AuthenticationResult } from '@spinajs/authn/contracts';
 import { UNTHROTTLED } from '../harness/config.js';
-import type { Harness, StatusFlags } from '../harness/ports.js';
+import type { StatusFlags } from '../harness/ports.js';
 import { assertSameTiming, repeat } from '../helpers/timing.js';
 import { LOGIN_ACCOUNT_1S } from './setup.js';
 import { ALICE, BOB, CAROL, NOBODY, WRONG, auth, expectFailure, expectSameBody, expectThrottled, hasEvent, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit } from './types.js';
+import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 /** No `status`: unknown account; `password` WRONG: wrong password; otherwise the right password of a user in that status. */
 interface LoginRow {
@@ -27,7 +27,7 @@ const CORE_ROWS: readonly LoginRow[] = [
 
 const HTTP_ROWS = CORE_ROWS.slice(0, 3);
 
-async function loginAs(h: Harness, k: CaseKit, row: LoginRow): Promise<AuthenticationResult> {
+async function loginAs(h: HarnessWith<'service' | 'seed'>, k: CaseKit, row: LoginRow): Promise<AuthenticationResult> {
   if (!row.seeded) {
     return auth(h, k, pw(NOBODY, WRONG));
   }
