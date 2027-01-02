@@ -1,6 +1,10 @@
-import { DefaultHooks } from '@spinajs/hooks';
-import type { ActionHook, ActionName, AfterContext, BeforeContext, Hooks } from '@spinajs/hooks';
+import { Configuration } from '@spinajs/configuration';
+import { CONFIGURATION_SCHEMA, ConfigurationSource } from '@spinajs/configuration-common';
+import { Container } from '@spinajs/di';
+import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks } from '@spinajs/hooks';
+import type { ActionName, AfterContext, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, matches } from '@spinajs/hooks/testing';
+import { configurationOf } from '@spinajs/testing';
 import type { FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
 
 /** Writes into what a hook is handed, in place, as a careless hook might. */
@@ -76,27 +80,18 @@ export class ScriptedActionHook extends RecordingActionHook implements FlowHooks
   }
 }
 
-export interface KitHooksOptions {
-  readonly timeoutMs?: number;
-  readonly maxDepth?: number;
-  /** Gets the runner's warnings; without it they go nowhere. */
-  readonly log?: { warn(...args: unknown[]): void };
-}
-
 /**
- * A DefaultHooks over `hooks` alone, built without a container: the kit sets the fields DI injects (the container,
- * hooks.timeoutMs, hooks.maxDepth and the log).
+ * The Hooks of an application with no hook but `hooks`. The container has no parent: in a child of the root the hooks
+ * of every package the process imports would run too. Nothing disposes it; it holds nothing open.
  */
-export async function kitHooks(hooks: readonly ActionHook[], opts: KitHooksOptions = {}): Promise<Hooks> {
-  const runner = new DefaultHooks();
-  // Factories, so the runner takes these instances instead of resolving the hook types.
-  const types = hooks.map((hook) => () => hook);
-  Object.defineProperties(runner, {
-    Container: { value: { getRegisteredTypes: () => types } },
-    TimeoutMs: { value: opts.timeoutMs ?? 5000 },
-    MaxDepth: { value: opts.maxDepth ?? 8 },
-    Log: { value: opts.log ?? { warn: () => undefined } },
-  });
-  await runner.resolve();
-  return runner;
+export async function kitHooks(hooks: readonly ActionHook[]): Promise<Hooks> {
+  const container = new Container();
+  // Configuration resolves only where a source is registered; this one reads none.
+  container.register(ConfigurationSource).asSelf();
+  container.register(configurationOf({})).as(Configuration);
+  container.register(HOOKS_CONFIGURATION_SCHEMA).asValue(CONFIGURATION_SCHEMA.key);
+  container.register(DefaultHooks).as(Hooks);
+  for (const hook of hooks) container.register(() => hook).as(ActionHook);
+  await container.resolve(Configuration);
+  return container.resolve(Hooks);
 }

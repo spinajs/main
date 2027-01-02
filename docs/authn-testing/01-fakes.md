@@ -37,7 +37,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `FakeRoleSource` | `RoleSource` | Roles you grant per identity | none |
 | `fakeSeedPort(identities, passwords)` | `SeedPort` | Seeds users into the two fakes; passwords stored with `fakeHash` | none |
 | `ScriptedActionHook` | `ActionHook` (`@spinajs/hooks`), `FlowHooksPort` | One hook on every action; refuses, fails or changes the input as a case scripts it | `calls`, `landed()` |
-| `kitHooks(hooks, opts?)` | `Hooks` (`@spinajs/hooks`) | A `DefaultHooks` runner over the given hooks, built without a container | none |
+| `kitHooks(hooks)` | `Hooks` (`@spinajs/hooks`) | A `DefaultHooks` runner over the given hooks and no other | none |
 
 ### `FakeClock`
 
@@ -120,7 +120,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 ### `ScriptedActionHook` and `kitHooks`
 
-`ScriptedActionHook` is the kit's [`flowHooks` port](04-behaviour-runner.md#the-flowhooks-port): a [`RecordingActionHook`](../hooks/01-writing-a-hook.md#testing-kit) on every action that also refuses, fails or changes the input as a case scripts it. `kitHooks` builds the `Hooks` runner a service built with `new` takes, so the hook runs without a booted container.
+`ScriptedActionHook` is the kit's [`flowHooks` port](04-behaviour-runner.md#the-flowhooks-port): a [`RecordingActionHook`](../hooks/01-writing-a-hook.md#testing-kit) on every action that also refuses, fails or changes the input as a case scripts it. `kitHooks` builds the `Hooks` runner a service built with `new` takes, so the hook runs without a booted application.
 
 | Member | Effect |
 | --- | --- |
@@ -136,13 +136,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 - A `before` call records a shallow copy of the input first, then runs the matching `tamper` scripts, then the other scripts in the order the case added them.
 - `tamper` and `landed` are not part of `FlowHooksPort`. Use them in a package's own tests to prove a hook writing into what it is handed changes nothing the action acts on.
 
-| `kitHooks` option | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `timeoutMs` | `number` | `5000` | The runner's `hooks.timeoutMs` |
-| `maxDepth` | `number` | `8` | The runner's `hooks.maxDepth` |
-| `log` | `{ warn(...args) }` | none; warnings are dropped | Receives the runner's warnings |
-
-`kitHooks(hooks, opts)` is async: it resolves the runner before returning it. The runner uses the given instances as they are; it resolves no hook types from DI.
+`kitHooks(hooks)` resolves `DefaultHooks` in a container without a parent, with the default `hooks.*` configuration. The hooks that imported packages register in the root container do not run. Use it for a service built with `new` only. For a service that DI builds, register the hook in the child container of the test: [Test hooks and hookable actions](../hooks/recipes/04-test-hooks.md).
 
 ## Services and extension points
 

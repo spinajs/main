@@ -24,6 +24,12 @@
       "path": "../testing/tsconfig.json"
     },
     {
+      "path": "../configuration/tsconfig.json"
+    },
+    {
+      "path": "../configuration-common/tsconfig.json"
+    },
+    {
       "path": "../exceptions/tsconfig.json"
     },
     {
