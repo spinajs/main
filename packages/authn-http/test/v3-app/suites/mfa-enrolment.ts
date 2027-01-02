@@ -131,7 +131,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     beforeEach(() => open());
 
     it('the TotpService of the subpath export is the registered MfaEnrolmentService', async () => {
-      expect(await DI.resolve(MfaEnrolmentService)).to.be.instanceOf(h.TotpService);
+      expect(await DI.resolve(MfaEnrolmentService)).to.be.instanceOf((await import('@spinajs/authn-totp/service')).TotpService);
     });
 
     it('GET /user/mfa reports each configured step and whether the caller is enrolled, with no-store', async () => {
@@ -228,8 +228,10 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('a store failure is a 500, not a wrong code', async () => {
       const c = await login(await user());
       const begun = read((await c.begin()).body, isNonEmptyString, 'provisioning');
-      h.failMfaStore();
+      const { DbMfaStore } = await import('@spinajs/authn-orm');
+      const accept = sinon.stub(DbMfaStore.prototype, 'acceptStep').rejects(new Error('the database is down'));
       const res = await c.confirm(totpFromProvisioning(begun, new Date()));
+      accept.restore();
       expect(res.status).to.eq(500);
       expect(JSON.stringify(res.body)).to.not.include(parseOtpauth(begun).secret);
     });

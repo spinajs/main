@@ -43,9 +43,6 @@ const SUPPORTED_CONFIG: readonly string[] = [
   'http.cors',
 ];
 
-// Only the modules the harness needs, loaded from the authn-token build rather than through its root.
-const TOKEN_LIB = new URL('../../../../authn-token/lib/', import.meta.url);
-const TOKEN_MODULES = ['generator.js', 'models/AccessToken.js', 'service/index.js', 'strategy/TokenStrategy.js', 'migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js', 'migrations/AuthnTokenRotation_2026_10_21_00_00_00.js'];
 const DB_CONNECTION = 'sqlite';
 
 export const ROUTES: Partial<HttpRoutes> = {
@@ -163,8 +160,8 @@ const DB_CONFIG = { DefaultConnection: DB_CONNECTION, Connections: [{ Driver: 'o
  * Loads authn-token. What a module registers as it loads stays for the rest of the process, so this runs outside an app,
  * whose end takes back every registration made meanwhile.
  */
-async function loadTokenModules(): Promise<void> {
-  for (const file of TOKEN_MODULES) await import(new URL(file, TOKEN_LIB).href);
+async function loadTokens(): Promise<void> {
+  await import('@spinajs/authn-token');
   // users' bootstrapper registers on import, and this harness runs without @spinajs/users.
   const users = (DI.getRegisteredTypes(Bootstrapper) ?? []).some((t) => t.name === 'RbacBootstrapper');
   const stores = DI.getRegisteredTypes(SessionProvider) ?? [];
@@ -255,7 +252,7 @@ export interface HarnessExtension<P extends object> {
   readonly routes: Partial<HttpRoutes>;
   /** Set below the case's config, by dotted path. */
   readonly config: Readonly<Record<string, unknown>>;
-  /** Imports the packages, which has to happen before the app boots (see loadTokenModules), and sets up one case. */
+  /** Imports the packages, which has to happen before the app boots (see loadTokens), and sets up one case. */
   open(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<P>>;
 }
 
@@ -272,7 +269,7 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
   const fakes = freshFakes();
   // The hooks runner reads its hooks once, so a case adds its own through this one.
   const kitHooks = new KitActionHooks();
-  await loadTokenModules();
+  await loadTokens();
   const added = await extension.open(ctx, fakes);
   const savedAppEnv = process.env.APP_ENV;
   const release = async () => {
