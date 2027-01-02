@@ -1,6 +1,5 @@
 import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
-import { Log, Logger } from '@spinajs/log';
 import { CLI_ACTOR, KeyRegistry, cliContext } from '@spinajs/authn/contracts';
 import type { KeyRegistration } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -24,9 +23,6 @@ interface AddKeyOptions {
 @Option('--name <name>', false, 'label, up to 128 characters')
 @Option('--expires <iso>', false, 'ISO 8601 expiry instant with Z or an offset')
 export class AddKey extends CliCommand {
-  @Logger('authn-keys')
-  protected Log: Log;
-
   @Autoinject(KeyRegistry)
   protected Registry: KeyRegistry;
 
@@ -52,6 +48,6 @@ export class AddKey extends CliCommand {
     if (!r.ok) {
       throw new InvalidArgument(`key not registered: ${r.code}`);
     }
-    this.Log.success({ kid: r.key.kid, alg: r.key.alg, thumbprint: r.key.thumbprint }, 'Key registered: kid ${kid}, ${alg}, thumbprint ${thumbprint}');
+    console.log(`Key registered: kid ${r.key.kid}, ${r.key.alg}, thumbprint ${r.key.thumbprint}`);
   }
 }

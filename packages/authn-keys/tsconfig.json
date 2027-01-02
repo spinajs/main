@@ -30,6 +30,9 @@
       "path": "../exceptions/tsconfig.json"
     },
     {
+      "path": "../log-common/tsconfig.json"
+    },
+    {
       "path": "../log/tsconfig.json"
     },
     {

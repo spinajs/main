@@ -1,6 +1,5 @@
 import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
-import { Log, Logger } from '@spinajs/log';
 import { CLI_ACTOR, KeyRegistry, cliContext } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { OWNER_TYPES, ownerArg } from './common.js';
@@ -10,9 +9,6 @@ import { OWNER_TYPES, ownerArg } from './common.js';
 @Argument('ownerId', true, 'id of the owner (users.Uuid for users)')
 @Argument('kid', true, 'key id')
 export class RevokeKey extends CliCommand {
-  @Logger('authn-keys')
-  protected Log: Log;
-
   @Autoinject(KeyRegistry)
   protected Registry: KeyRegistry;
 
@@ -20,6 +16,6 @@ export class RevokeKey extends CliCommand {
     if (!(await this.Registry.revoke(ownerArg(ownerType, ownerId), kid, cliContext(), { actor: CLI_ACTOR }))) {
       throw new InvalidArgument(`no key ${kid} of ${ownerType} ${ownerId}`);
     }
-    this.Log.success({ kid }, 'Key ${kid} revoked');
+    console.log(`Key ${kid} revoked`);
   }
 }

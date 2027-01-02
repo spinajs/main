@@ -1,5 +1,5 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Orm, modelDriver, rowsAffected } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
