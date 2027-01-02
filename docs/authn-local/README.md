@@ -29,10 +29,10 @@ A working login also needs an `IdentityStore` and a `PasswordCredentialStore` (`
 | [Password services](11-password-service.md) | `LocalPasswordService` and `LocalPasswordResetService`: their collaborators, the test seam, and how to replace or extend them |
 | [Audit events](12-audit-events.md) | The `AuthnEvent`s the password flows publish, with their reasons |
 | [Address verification](14-address-verification.md) | `LocalAddressVerificationService`: a single-use link proves the address, and `authn.login.requireVerifiedAddress` can require it |
-| [Migrating password hashes](15-migrating-password-hashes.md) | `authn.local.legacyHashes`: bcrypt and PBKDF2 hashes verify through the hasher's limiter and are replaced by argon2 on the first login |
-| [Email codes](15-email-codes.md) | `EmailCodeMfaStep` and `EmailCodeStrategy`: a mailed 6-digit code as a second factor and as a way to log in |
+| [Email codes](15-email-codes.md) | `LocalEmailCodeService`, `EmailCodeMfaStep` and `EmailCodeStrategy`: a mailed 6-digit code as a second factor and as a way to log in |
 | [Mail delivery](13-mail-delivery.md) | `AuthnMailDelivery`, `AuthnMailDispatcher`, `AuthnMailJob` and `authn.local.mail.delivery`: reset and invite mails delivered from a queue or inline, with no secret waiting anywhere |
 | [Action hooks](16-action-hooks.md) | The `authn.password.*` and `authn.address.verify*` actions: refuse or observe a change, set, reset, invite, expiry or address verification with an `ActionHook` |
+| [Migrating password hashes](17-migrating-password-hashes.md) | `authn.local.legacyHashes`: bcrypt and PBKDF2 hashes verify through the hasher's limiter and are replaced by argon2 on the first login |
 
 ## Recipes
 
@@ -82,15 +82,17 @@ Importing `@spinajs/authn-local` registers `LocalPasswordStrategy`, `Argon2Passw
 
 ## Configuration
 
-Every key lives under `authn.local` and is validated by the `@spinajs/authn` config schema. Each feature page lists its keys:
+Every key lives under `authn.local` and is validated by the schema of this package. Each feature page lists its keys:
 
 | Keys | Page |
 | --- | --- |
 | `authn.local.hasher.*`, `authn.local.pepper.*` | [Password hashing](02-password-hashing.md#configuration) |
-| `authn.local.legacyHashes` | [Migrating password hashes](15-migrating-password-hashes.md#configuration) |
+| `authn.local.legacyHashes` | [Migrating password hashes](17-migrating-password-hashes.md#configuration) |
 | `authn.local.policy.*`, `authn.local.generator.*` | [Password policy](03-password-policy.md#configuration) |
 | `authn.local.hibp.*` | [Password blocklist](04-password-blocklist.md#configuration) |
 | `authn.local.reset.*`, `authn.local.invite.*` | [Reset and invite](06-reset-and-invite.md#configuration) |
+| `authn.local.verify.*` | [Address verification](14-address-verification.md#configuration) |
+| `authn.local.emailCode.*` | [Email codes](15-email-codes.md#configuration) |
 | `authn.local.expiration.*` | [Password expiry](08-password-expiry.md#configuration) |
 | `authn.local.mail.*`, `queue.routing.AuthnMailJob` | [Mail delivery](13-mail-delivery.md#configuration) |
 

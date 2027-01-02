@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. The flow runs its own checks first: the policy check of a new password, the session of a change, the throttle of a reset or a verification request. An `inviteLink()` checks that the account waits for its invitation. An `invite()`, an expiry and a verification redeem have none.
+1. The flow runs its own checks first: the policy check of a new password, the session of a change, the throttle of a reset or a verification, request and redeem alike. An `inviteLink()` checks that the account waits for its invitation. An `invite()` and an expiry have none.
 2. The service calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md) with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
 3. A refused flow gives the refused answer in the table below and audits the real reason: `hook:<code>` for a refusal, `hook_error` for a hook that threw or timed out.
 4. Otherwise the flow runs, and the `after` hooks see its result, failures included (`status: 'invalid'` is a result, not an error).
@@ -41,7 +41,7 @@ The input and output types are exported from `@spinajs/authn-local`: `PasswordCh
 | `authn.password.invite` | nothing for `invite`; the check of the reset URL and of the account for `inviteLink` | the secret and the mail |
 | `authn.password.expire` | nothing | the expired marker, the revokes and the reset mail |
 | `authn.address.verify.request` | the throttle | the status lookup and the mail |
-| `authn.address.verify` | nothing | the secret is read |
+| `authn.address.verify` | the throttle and the length of the secret | the secret is read |
 
 A refused change counts nothing in the reauth throttle. A refused reset redemption or verification leaves the secret usable.
 

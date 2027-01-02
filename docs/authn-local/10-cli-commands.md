@@ -53,7 +53,7 @@ The command classes (`SetUserPassword`, `ExpirePasswords`) are not exported from
 
 - **Passwords are never trimmed.** Only the trailing `\n` or `\r\n` is removed from the input line; spaces stay.
 - **A generated password is shown once,** on standard output only. Log targets never receive it.
-- **`authn:password` ends the user's sessions.** It goes through `set()`, which is not a voluntary change.
+- **`authn:password` ends the user's sessions,** and the tokens unless `authn.local.reset.revokeTokens` is `false`. It goes through `set()`, which is not a voluntary change.
 - **Failures exit non-zero.** `authn:password`: an unknown login, a policy violation and a refusal by an action hook throw `InvalidArgument`. `authn:password-expire`: at least one password that could not be expired gives exit code 1. A disabled expiry and a missing `PasswordAgeSource` exit with 0.
 
 ## Best practices

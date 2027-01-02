@@ -95,7 +95,7 @@ export default {
 - **Order makes the job retry-safe.** For `aged`, sessions are revoked before the marker is stored. A failed revoke leaves the password unmarked, so the next run tries again. For `admin`, the password dies first and the admin sees any error.
 - **Identities without a password are skipped,** with no marker and no mail. An OIDC-only identity listed by mistake gets no reset mail.
 - **One failing identity does not stop the run.** Its error is logged by name only, as a store error may carry the hash. [`authn:password-expire`](10-cli-commands.md#authnpassword-expire) then exits with code 1.
-- **A non-positive `maxAgeDays` stops the run** instead of expiring every password at once.
+- **A non-positive `maxAgeDays` stops the start** of the process, before a run could expire every password at once.
 
 ## Best practices
 
@@ -106,7 +106,7 @@ export default {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: maxAgeDays 0 is refused by the schema and stops the job; it would expire everyone at once.
+// Don't: maxAgeDays 0 is refused by the schema, so the process does not start; it would expire everyone at once.
 authn: { local: { expiration: { enabled: true, maxAgeDays: 0 } } }
 
 // Do: a real age, and a mailer so users get their reset link.

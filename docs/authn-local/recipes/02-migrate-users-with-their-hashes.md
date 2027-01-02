@@ -10,7 +10,7 @@ Import the bcrypt or PBKDF2 hashes of your old system as they are. Users log in 
 ## What you need
 
 - Packages: `@spinajs/authn-local`, `@spinajs/authn`, `@spinajs/users`, `@spinajs/di`.
-- The old hashes in one of the accepted forms: bcrypt `$2a$`, `$2b$` or `$2y$`, or `$pbkdf2-sha256$<iterations>$<salt>$<hash>`. See [Accepted formats](../15-migrating-password-hashes.md#accepted-formats).
+- The old hashes in one of the accepted forms: bcrypt `$2a$`, `$2b$` or `$2y$`, or `$pbkdf2-sha256$<iterations>$<salt>$<hash>`. See [Accepted formats](../17-migrating-password-hashes.md#accepted-formats).
 - For another format, a hasher of your own; see [Hasher: custom implementation](../02-password-hashing.md#hasher-custom-implementation).
 
 ## Steps
@@ -92,7 +92,7 @@ export async function retireLegacyHashes(imported: readonly IdentityRef[], admin
 
 `Argon2PasswordHasher.verify()` recognises a legacy value by its shape. When its format is listed, the check runs in the hasher's limiter; otherwise the hasher spends a dummy argon2 verify and answers `false`. `needsRehash()` is `true` for every value that is not argon2id, so the login strategy rewrites it after a correct password. A reset, change or expiry that stored something newer in the meantime wins the compare-and-set.
 
-See [Migrating password hashes](../15-migrating-password-hashes.md) and [Password login](../01-password-login.md).
+See [Migrating password hashes](../17-migrating-password-hashes.md) and [Password login](../01-password-login.md).
 
 ## Variations
 
@@ -110,7 +110,7 @@ See [Migrating password hashes](../15-migrating-password-hashes.md) and [Passwor
 
 ## See also
 
-- [Migrating password hashes](../15-migrating-password-hashes.md)
+- [Migrating password hashes](../17-migrating-password-hashes.md)
 - [Password expiry](../08-password-expiry.md)
 - [Create user accounts and invite people](../../users/recipes/01-create-and-invite-users.md)
 - [Add a pepper to password hashes and rotate it](03-add-and-rotate-a-pepper.md)

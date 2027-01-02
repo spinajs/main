@@ -1,14 +1,14 @@
 # Password mailer
 
-`PasswordMailer` sends the reset and invite messages that carry a single-use secret. `AuthnMailDelivery.deliver()` calls it right after it issues the secret, when a dispatched mail request is delivered ([Mail delivery](13-mail-delivery.md)). `inviteLink()` with `mail: true` sends its link through the same class, in the call. The package ships only the abstract class; `@spinajs/users` registers `EmailPasswordMailer` from `@spinajs/email` unless the app registered its own.
+`PasswordMailer` sends every mail of this package: reset, invite, address verification, login and second-factor codes, and the notice to the owner of a taken address. `AuthnMailDelivery.deliver()` calls it right after it issues the secret of the mail, when a dispatched mail request is delivered ([Mail delivery](13-mail-delivery.md)). `inviteLink()` with `mail: true` sends its link through the same class, in the call. The package ships only the abstract class; `@spinajs/users` registers `EmailPasswordMailer` from `@spinajs/email` unless the app registered its own.
 
 ## How it works
 
-1. A flow needs a mail: `requestReset()` (deferred), `invite()`, or `expire()` with `cause: 'aged'` or `sendReset: true`.
+1. A flow needs a mail: `requestReset()` (deferred), `invite()`, `notifyAccountExists()`, `expire()` with `cause: 'aged'` or `sendReset: true`, an [address verification or change](14-address-verification.md), or an [email code](15-email-codes.md).
 2. `AuthnMailDelivery` takes the mailer that is registered when it is built. None: a warning is logged, **nothing is dispatched and no secret is issued**, and the event records the failure reason `no_mailer`.
 3. The flow dispatches an `AuthnMailRequest`, which holds no secret. When it is delivered, `deliver()` drops a request older than its lifetime.
 4. `IdentityStore.display(id)` gives the recipient's `email` and `name`. No `email`: nothing is issued or sent.
-5. `SecretStore.issue(id, purpose, ttlSeconds)` returns the raw secret. Without a `SecretStore` this step throws `InvalidOperation`.
+5. `SecretStore.issue(id, purpose, ttlSeconds)` returns the raw secret; an `account-exists` mail needs none. Without a `SecretStore` this step throws `InvalidOperation`.
 6. `PasswordMailer.send(mail)` runs at once with a `PasswordMail`.
 
 | Field | Type | Meaning |
@@ -16,11 +16,11 @@
 | `identity` | `IdentityRef` | Whose secret it is. |
 | `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code' \| 'account-exists' \| 'email-change'` | Which message. |
 | `to` | `{ email?: string; name?: string }` | From `IdentityStore.display()`; for `email-change` the pending address. |
-| `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
+| `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself; for `account-exists`, `''`. |
 | `code` | `string`, optional | The 6-digit code of purpose `code` ([Email codes](15-email-codes.md)). That mail has no link: `url` is `''`. |
-| `url` | `string` | `authn.local.reset.url`, the page that redeems the secret, for a reset and an invite; `authn.local.verify.url` for `verify` and `email-change`. May be `''`. |
+| `url` | `string` | `authn.local.reset.url`, the page that redeems the secret, for a reset, an invite and `account-exists`; `authn.local.verify.url` for `verify` and `email-change`. May be `''`. |
 | `link` | `string` | `url` with the query parameters `token` (the secret) and `email`, ready to send. For `account-exists`, which has no secret, `url` as it is. `''` for a `code` and when `url` is empty or not absolute. |
-| `ttlSeconds` | `number` | `authn.local.reset.ttlSeconds` or `authn.local.invite.ttlSeconds`. |
+| `ttlSeconds` | `number` | The `ttlSeconds` of `authn.local.reset` (also for `account-exists`), `invite`, `verify` (also for `email-change`) or `emailCode`. |
 | `lang` | `string`, optional | The language of the request, when it named one. |
 
 What happens to an error from `send()` depends on the delivery, never on the flow, which has already answered:

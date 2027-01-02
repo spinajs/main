@@ -8,7 +8,9 @@ A user who forgot their password asks for a reset link, then redeems the secret 
 
 `POST /auth/password/reset-request` in [`@spinajs/authn-http`](../authn-http/12-password-routes.md) calls it.
 
-1. `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
+1. A login that is empty or longer than 128 characters answers `{ status: 'accepted' }` and does nothing else.
+
+   `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, an IPv6 address by its prefix, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
 
    The `authn.password.reset.request` [action hooks](16-action-hooks.md) run around step 2. A refusal answers the same `{ status: 'accepted' }` and schedules nothing.
 2. The rest is scheduled as deferred work (`TaskTracker` of `@spinajs/util`), after `setImmediate`.
@@ -30,8 +32,8 @@ An error in the deferred work or in an inline delivery is logged by error name a
    The `authn.password.reset.redeem` [action hooks](16-action-hooks.md) run around steps 2 to 9. A refusal answers `{ status: 'refused', code }` before the lookup, and the secret stays usable.
 
    When the process cannot end the sessions or tokens, it throws `InvalidOperation` here, for every login alike, and the secret stays usable. See [Sessions and tokens that cannot be ended](11-password-service.md#sessions-and-tokens-that-cannot-be-ended).
-2. `LocalPasswordPolicy.check(newPassword)`. A violation answers `{ status: 'rejected', violations }`, and the secret stays usable.
-3. `IdentityStore.findByLogin(login)` and `IdentityStore.status()`. An unknown login is checked as a fresh random ref.
+2. `IdentityStore.findByLogin(login)` and `IdentityStore.status()`. An unknown login is checked as a fresh random ref.
+3. `LocalPasswordPolicy.check(newPassword)`, with the identifiers of an eligible account. A violation answers `{ status: 'rejected', violations }`, and the secret stays usable.
 4. Two `SecretStore.redeem()` calls run on every path: purpose `reset`, then purpose `invite` while the identity is invite-pending. Where no real redeem is due, they run on random refs.
 5. An unknown or ineligible identity, or no matching secret: `{ status: 'invalid' }`.
 6. The new hash is written unconditionally.

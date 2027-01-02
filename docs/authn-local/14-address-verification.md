@@ -10,13 +10,13 @@ The flow uses the same pieces as reset and invite: a `SecretStore` for the secre
 2. When the identity can verify (it exists, is not deleted or banned, and is active or invite-pending) and its address is not verified yet, it dispatches an `AuthnMailRequest` of purpose `verify`. Like every authn mail, the request holds no secret.
 3. Either way it answers `{ status: 'accepted' }`. An address already verified gets no mail.
 4. When the mail is delivered, `deliver()` issues a `SecretStore` secret of purpose `verify` with a lifetime of `authn.local.verify.ttlSeconds`. It mails it with `authn.local.verify.url`, from the `authn/verify.mjml` template of `@spinajs/email`.
-5. `redeemVerification(secret, ctx)` reads the identity's address, redeems the secret once and calls `IdentityAddressVerifier.markVerified(id, ctx.now, address)`: `{ status: 'verified' }`. Every refusal answers `{ status: 'invalid' }`: a wrong, used or expired secret, a reset or invite secret, or an identity that can no longer verify or has no address.
+5. `redeemVerification(secret, ctx)` counts the attempt on the IP key of the `reset` throttle flow. A throttled one answers `{ status: 'throttled', retryAfterSeconds }`. Then it reads the identity's address, redeems the secret once and calls `IdentityAddressVerifier.markVerified(id, ctx.now, address)`: `{ status: 'verified' }`. Every refusal answers `{ status: 'invalid' }`: a wrong, used or expired secret, a reset or invite secret, or an identity that can no longer verify or has no address.
 
 The mailed secret is `base64url(JSON [type, id]).<raw secret>`. `POST /auth/verify` takes the secret alone, and a `SecretStore` redeems per identity, so the link carries its identity. The identity part is not secret. Only the SHA-256 of the raw part is stored.
 
 An identity whose store does not track verification (`IdentityStatus.addressVerified` undefined) is never refused at login.
 
-The `authn.address.verify.request` [action hooks](16-action-hooks.md) run after the throttle of step 1, around steps 2 and 3; a refusal answers `{ status: 'accepted' }` and mails nothing. The `authn.address.verify` hooks run around step 5, before the secret is read; a refusal answers `{ status: 'invalid' }` and leaves the secret usable.
+The `authn.address.verify.request` [action hooks](16-action-hooks.md) run after the throttle of step 1, around steps 2 and 3; a refusal answers `{ status: 'accepted' }` and mails nothing. The `authn.address.verify` hooks run after the throttle of step 5, before the secret is read; a refusal answers `{ status: 'invalid' }` and leaves the secret usable.
 
 ## Email change
 
@@ -97,6 +97,7 @@ The page at `authn.local.verify.url` reads the `token` query parameter and posts
 | Type | Outcome | Reason | Fields | When |
 | --- | --- | --- | --- | --- |
 | `throttle.block` | `failure` | `throttled` | `identity`, `data: { flow: 'verify' }` | `requestVerification()` |
+| `throttle.block` | `failure` | `throttled` | `data: { flow: 'verify' }` | `redeemVerification()` |
 | `address.verify.request` | `failure` | `status` or `verified` | `identity` | `requestVerification()`: no mail |
 | `address.verify.request` | `success` or `failure` | `no_mailer` on failure | `identity` | `requestVerification()` |
 | `address.verify` | `failure` | `malformed`, `unknown_identity`, `status`, `secret` or `no_address` | `identity` when it exists | `redeemVerification()` |
