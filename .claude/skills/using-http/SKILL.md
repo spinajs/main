@@ -46,11 +46,20 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
     route that uses it. Between two built-in arguments only the place decides: the last parameter runs first.
   - A check stays in the action only when some requests of the route need the value and others do not, or when the
     operation itself gives the answer, such as a record the service does not find.
+- A controller holds no logic that a command, a job or a second route would need: that is a service.
+- What holds for every route of a controller stands once on the class, such as `@Middleware(NoStore)` or `@Policy`. A
+  setting that switches all its routes off is `@MountWhen` on the class, not a check in each action.
 - Return a `Response` or throw. A direct write to `res` skips the `onAfter` hooks. In `onAround`, use `sendReply`.
 - Throw the exceptions of `@spinajs/exceptions`, or subclasses, from services: the status follows from the class. Do not
-  catch and convert in the action. Give an exception class a name no other package uses: the error map keys by name.
+  catch and convert in the action: `@HandleException` on a `Response` maps an exception class, `@OnError` answers an error
+  of one controller or route, such as `ActionRefused` of `@spinajs/hooks`. Give an exception class a name no other
+  package uses: the error map keys by name.
+- All errors of a package have one body shape, normally the problem document that `http` writes, with
+  `CodedHttpException` for a stable code. Write `@response <code>` in the JSDoc of the action for every error that it
+  throws on purpose, so that the API document shows it (`docs/http-swagger/02-documenting-routes.md`).
 - Policies run before arguments are validated. A policy checks the raw values it reads from `req`.
-- `@Policy([A, B])` needs both; two `@Policy` decorators need only one of them.
+- `@Policy([A, B])` needs both; two `@Policy` decorators on one class or one route need only one of them. Policies of the
+  class and of the route must both hold.
 - Policies and middlewares are shared by all requests. Per-request state is a typed member of `req.storage`, added by
   declaration merging. A route middleware with options or per-route state is `@NewInstance()`; a server middleware
   marked so never runs.

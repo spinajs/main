@@ -16,7 +16,7 @@ For editing `packages/orm`, `packages/orm-sql` or a driver, read the `CLAUDE.md`
 | A method on marked models only | Decorator that calls `extendModel`; copy `packages/intl-orm/src/row.ts` | `02-models.md` |
 | A list of the models that opted in | Descriptor field and a DI service that extends `DeclaredModels`; copy `packages/cache-orm/src/decorators.ts`, `cacheable-models.ts` | `02-models.md` |
 | Keep the rows of a select | `@Cacheable`, `.cache()` of `@spinajs/cache-orm` | skill `using-cache` |
-| Named conditions of one model | `_queryScopes` | `recipes/07-reuse-query-conditions.md` |
+| Named conditions of one model, or a condition that two queries share | `_queryScopes` | `recipes/07-reuse-query-conditions.md` |
 | Filter, rewrite or react to statements | `@Injectable(QueryMiddleware, { when: forQueries({ ... }) })` | `30-query-middlewares.md` |
 | Run code when a row is saved | `ModelHook`, model hook decorators | `26-model-hooks.md` |
 | Rows before and after a bulk write | `WriteObserver` | `25-write-capture.md` |
@@ -33,6 +33,10 @@ Tests use an in-memory SQLite or PGlite connection: `docs/testing-orm/01-test-da
 - The timestamped class name of a migration is its identity: never rename a released one. `up()` uses only the driver it
   gets. Rows that need a model go to `data()`, which can run again and must be repeatable.
 - Request data goes to `new Model(data)`, `fill()` or `update()`, never to `hydrate()`, which accepts guarded columns.
+- Dates, booleans, JSON and 64-bit numbers get their decorator on the model: `@DateTime`, `@Bool`, `@Json`, `@Int64`. The
+  first two take `{ nullable: true }`. No converter and no cast helper in the code that reads the rows.
+- One conditional statement and its affected rows decide about a limit or a single use. A read before it may only refuse
+  early: two requests can both pass it.
 - `afterQueryCreation` sees no table, conditions or values. Add filters in `beforeQueryExecution`, and
   in `onJoin` for joined tables. First put the conditions of the caller in one group (`groupWhere()` on a select), or
   an `orWhere()` among them escapes the filter.

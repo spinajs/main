@@ -26,12 +26,25 @@ Take the smallest boot that reaches the code:
 | A store on DynamoDB, without AWS | `FakeDynamo` of `@spinajs/dynamodb/testing` | `dynamodb/README.md` |
 | A session store you write | `runSessionProviderConformance` of `@spinajs/authn-session/testing` | `authn-session/05-writing-a-session-store.md` |
 | Time in schedules and leases | `FakeClock` of the package's own `testing` export | `scheduler/recipes/08-test-with-a-fake-clock.md`, `durable/recipes/05-test-with-a-fake-clock.md` |
+| Assert on the calls of hooks | `RecordingActionHook` of `@spinajs/hooks/testing` | `hooks/recipes/04-test-hooks.md` |
 | Assert on log lines | Recording target | `log/recipes/07-capture-logs-in-tests.md` |
 | Code that calls the client | A `fetch` double | `client/recipes/05-test-without-a-server.md` |
+
+## What a test proves
+
+- An assertion must be able to fail: break the code once and see it red. Usual traps: a check that a value is empty when
+  it always is, two refusals with the same code, a test that awaits what it should prove.
+- Test a rule once, on the highest level that reaches it without a detour. Test a route with a request, not with a
+  dispatcher of your own.
+- A service that DI builds in production is built by DI in at least one test. Where every test uses `new`, nobody notices
+  an injection that is missing.
+- Delete a test only when it is a copy, and name the living one in the PR body, or when it proves nothing.
+- A case that cannot run calls `this.skip()`: it is reported as pending, never as passed.
 
 ## Rules
 
 - Always `await app.dispose()` in `afterEach`; `useTestApp` does it. One root app at a time.
+- Every test gets a fresh app. A list of services to reset between tests misses the next service that somebody adds.
 - Never call `DI.clear()` or `DI.clearRegistry()` between tests: they remove what packages register on import, and
   nothing registers it again. `DI.clearCache()` keeps the registrations but drops the services without disposing them,
   so their timers and connections stay open.
@@ -39,6 +52,10 @@ Take the smallest boot that reaches the code:
 - `config` replaces configuration files and goes through JSON. For functions, classes or dates pass `configuration`.
 - `dispose()` does not undo `process.env`, timers, patched prototypes, files or listeners on `process`. Restore them,
   timers before `dispose()`.
-- Create the database before the app; dispose the app first. Fakes go in `register`, before the first resolve.
+- Create the database before the app; dispose the app first. Fakes go in `register`, before the first resolve, and
+  not onto a real object with `Object.defineProperty`.
+- Give the helper that sends a request the type of the reply, instead of a cast in each test.
+- Export nothing from the main entry of a package only for its tests. A fake that other packages need goes in its
+  `testing` entry.
 - Tests load the compiled `lib/` of other packages: rebuild a changed dependency first.
 - Run one file. Where `.mocharc.json` has a `spec` glob, a file argument runs the whole suite: see the package's guide.

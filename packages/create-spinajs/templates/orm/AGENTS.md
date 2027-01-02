@@ -20,6 +20,11 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 - Configuration lives in `src/config/*.ts`: one default-exported object per file, merged into one tree.
 - Local imports end in `.js` (ESM with `nodenext`).
 
+## Rules for new code
+
+- A service gets its dependencies (`@Autoinject`), its configuration (`@Config`) and its log (`@Logger`) by injection.
+- A controller action takes its values as arguments. A value of the request that must be checked first, such as the caller or a header, is a [route argument](https://github.com/spinajs/main/blob/master/docs/http/05-custom-route-arguments.md) that gives the valid value or throws, not a function call in the first line of the action.
+
 ## Before you write your own
 
 SpinaJS has a package for most infrastructure. Before you write a registry, cache, timer, retry loop or client wrapper, find the need below and read its page. The page lists the packages to install: use the exact version the other `@spinajs` packages have in `package.json`, and import each one in `src/app.ts`.
