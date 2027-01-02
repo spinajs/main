@@ -69,15 +69,25 @@
     "fast-check": "^4.10.2"
   },
   "peerDependencies": {
-    "@spinajs/cache": "3.0.23"
+    "@spinajs/cache": "3.0.23",
+    "@spinajs/orm-mysql": "3.0.23",
+    "@spinajs/orm-postgres": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/cache": {
+      "optional": true
+    },
+    "@spinajs/orm-mysql": {
+      "optional": true
+    },
+    "@spinajs/orm-postgres": {
       "optional": true
     }
   },
   "devDependencies": {
     "@spinajs/cache": "3.0.23",
+    "@spinajs/orm-mysql": "3.0.23",
+    "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "chai": "^4.3.7",
     "chai-as-promised": "^7.1.1",
