@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import 'mocha';
+import sinon from 'sinon';
 import { fakeHash } from '@spinajs/authn-testing';
 
-import { FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
+import { AuthnService, FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
@@ -153,6 +154,22 @@ describe('fresh auth', function () {
         assert.deepStrictEqual(await fresh.confirm(stored, 'Wrong-Pass-9876', ctx(at301, s)), { ok: false, code: 'reauth_failed' });
       });
 
+      it('hands the request on to the re-authentication as it got it', async () => {
+        const { p, fresh, s, stored } = await stale();
+        const reauthenticate = sinon.spy(await p.child.resolve(AuthnService), 'reauthenticate');
+        const request = { ...ctx(at301, s), userAgent: 'curl/8' };
+
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, request), { ok: true, credentials: pw(ALICE.password) });
+
+        assert.deepStrictEqual(reauthenticate.args, [[stored.handle, pw(ALICE.password), { ...request, session: stored.handle }]]);
+      });
+
+      it('answers a throttled password as a refused one, and rejects for neither', async () => {
+        const { fresh, s, stored } = await stale();
+        for (let i = 0; i < 20; i++) assert.deepStrictEqual(await fresh.confirm(stored, 'Wrong-Pass-9876', ctx(at301, s)), { ok: false, code: 'reauth_failed' });
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, ctx(at301, s)), { ok: false, code: 'reauth_failed' }, 'the right password, throttled');
+      });
+
       it('audits a password that no strategy sees: too long, or an identity without a login', async () => {
         const { p, fresh, s, stored } = await stale();
         assert.deepStrictEqual(await fresh.confirm(stored, 'x'.repeat(1025), ctx(at301, s)), { ok: false, code: 'reauth_failed' });
@@ -169,6 +186,16 @@ describe('fresh auth', function () {
         p.step.enrol(a);
         assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, ctx(at301, s)), { ok: false, code: 'fresh_mfa_required' });
         assert.deepStrictEqual(reauths(p), []);
+      });
+
+      it('takes the age of the caller for the second factor too', async () => {
+        const { p, fresh, a } = await boot({ requireMfa: true });
+        p.step.enrol(a);
+        const h = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: at(60 * SECOND), mfaAt: T0 });
+        const stored = (await p.sessions.restore(h.id))!;
+        const later = ctx(at(61 * SECOND), h);
+        assert.deepStrictEqual(await fresh.confirm(stored, undefined, later, 60), { ok: false, code: 'fresh_mfa_required' });
+        assert.deepStrictEqual(await fresh.confirm(stored, undefined, later, 61), { ok: true });
       });
 
       it('refuses a pending session and an impersonation, even with a recent login', async () => {

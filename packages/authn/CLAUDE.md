@@ -40,6 +40,8 @@ From `packages/authn`, one file or one test:
 - **Impersonation `start` and `stop` issue the new session, then revoke the old one, and keep the new one only when
   `revoke` answered `true`.** That is the only lock between processes. Test: "lets one of two parallel starts ... (M2)".
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
+- **`SessionPrincipals` builds the principal a request of a live session acts as, `AuthnSessionStart` only the one of an
+  authentication result.** Do not join them: through impersonation and `FreshAuthCheck` each would need the other.
 - **Without an `ImpersonationGuard` every impersonation start is refused**; the guard is asked before the hooks run, and
   again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
