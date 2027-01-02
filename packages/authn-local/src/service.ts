@@ -3,12 +3,11 @@ import { Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
-import { errorClassOf, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { isValidField, loginField } from '@spinajs/authn/schemas';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, identityThrottleKeys, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, identityThrottleKeys, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
 import type {
   AuthnContext,
   IdentityRef,
@@ -23,19 +22,16 @@ import type {
   PasswordViolation,
   PrincipalRef,
   SessionHandle,
-  ThrottleKey,
 } from '@spinajs/authn/contracts';
 
-import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
-import { throwaway } from './throwaway.js';
+import type { PasswordChangeOutput } from './hooks.js';
 import { eligible } from './eligible.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
-import { AuthnMailDelivery } from './mail/delivery.js';
+import { identifiersOf } from './identifiers.js';
 import { AuthnMailRequests } from './mail/requests.js';
+import { LocalPasswordResetService } from './password-reset.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 import { CredentialRevocation } from './revocation.js';
-import { normalizeLogin } from './strategy.js';
-import { resetIpKey } from './throttle-keys.js';
 
 const INVALID = { status: 'invalid' } as const;
 
@@ -49,12 +45,6 @@ export class LocalPasswordService extends PasswordService {
 
   @Config('authn.local.reset.ttlSeconds')
   protected ResetTtlSeconds: number;
-
-  @Config('authn.local.reset.url')
-  protected ResetUrl: string;
-
-  @Config('authn.local.invite.ttlSeconds')
-  protected InviteTtlSeconds: number;
 
   @Logger('authn-local')
   protected Log: Log;
@@ -80,26 +70,18 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(LocalPasswordPolicy)
   protected Policy: LocalPasswordPolicy;
 
-  @Autoinject(SecretStore, { optional: true })
-  protected Secrets: SecretStore | undefined;
-
   @Autoinject(Hooks)
   protected Hooks: Hooks;
-
-  @Autoinject(AuthnMailDelivery)
-  protected Delivery: AuthnMailDelivery;
 
   @Autoinject(AuthnMailRequests)
   protected Mails: AuthnMailRequests;
 
-  /** Resolves once the deferred lookups and every mail requested so far are done. */
-  public drain(): Promise<void> {
-    return this.Mails.drain();
-  }
+  @Autoinject(LocalPasswordResetService)
+  protected Resets: LocalPasswordResetService;
 
   /** D9. Keeps every API and agent token (H32). */
   public async change(id: IdentityRef, oldPassword: string, newPassword: string, session: SessionHandle, ctx: AuthnContext): Promise<PasswordChangeResult> {
-    const violations = await this.Policy.check(newPassword, await this.policyContext(id));
+    const violations = await this.Policy.check(newPassword, await identifiersOf(this.Identities, id));
     if (violations.length > 0) {
       await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, reason: 'policy' });
       return { status: 'rejected', violations };
@@ -166,7 +148,7 @@ export class LocalPasswordService extends PasswordService {
 
   /** D14. Not a voluntary change: every session and, with reset.revokeTokens, every token goes. */
   public async set(id: IdentityRef, newPassword: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly newIdentity?: boolean }): Promise<PasswordSetResult> {
-    const violations = await this.Policy.check(newPassword, await this.policyContext(id));
+    const violations = await this.Policy.check(newPassword, await identifiersOf(this.Identities, id));
     if (violations.length > 0) {
       return { status: 'rejected', violations };
     }
@@ -201,190 +183,28 @@ export class LocalPasswordService extends PasswordService {
     return this.Policy.policy();
   }
 
-  /**
-   * D11. Counts first; then the lookup, issue, mail and audit run as deferred work, so the answer and its timing are the same for
-   * known and unknown logins (A11, SR-04).
-   */
-  public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
-    // No account has such a login: the answer of an unknown one, without a throttle key or a lookup.
-    if (!isValidField(loginField, login)) {
-      return { status: 'accepted' };
-    }
-    const keys: ThrottleKey[] = [{ kind: 'account', value: normalizeLogin(login) }, resetIpKey(ctx, this.ipv6Prefix)];
-    const gate = await this.Throttle.attempt(keys, 'reset', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'reset' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-
-    try {
-      return await this.Hooks.run(
-        'authn.password.reset.request',
-        { login, ctx },
-        async () => {
-          this.Mails.defer(() => this.sendReset(login, ctx));
-          return { status: 'accepted' } as const;
-        },
-        { mutable: [] },
-      );
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.reset.request');
-      if (!refusal) throw err;
-      await this.audit(ctx, { type: 'password.reset.request', outcome: 'failure', reason: refusal.reason });
-      // The answer of any other login: only the audit tells.
-      return { status: 'accepted' };
-    }
+  public requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
+    return this.Resets.requestReset(login, ctx);
   }
 
-  /** D12. Every refusal answers `invalid`; the reason goes to audit only (SR-17). */
-  public async redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
-    const gate = await this.Throttle.attempt([resetIpKey(ctx, this.ipv6Prefix)], 'reset', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'reset' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-
-    // Before the lookup and the redeems: a refusal tells nothing about the login and spends no secret.
-    const redeemed: { id?: IdentityRef; address?: string } = {};
-    try {
-      return await this.Hooks.run('authn.password.reset.redeem', { login, ctx }, () => this.redeemNow(login, secret, newPassword, ctx, redeemed), {
-        mutable: [],
-        output: (r: PasswordResetResult): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef, ...(redeemed.address ? { address: redeemed.address } : {}) } : r),
-      });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.reset.redeem');
-      if (!refusal) throw err;
-      await this.audit(ctx, { type: 'password.reset', outcome: 'failure', reason: refusal.reason });
-      return { status: 'refused', code: refusal.code };
-    }
+  public redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
+    return this.Resets.redeemReset(login, secret, newPassword, ctx);
   }
 
-  /** `redeemed` gets the identity whose password the redeem set and the address read before it, for the after hooks. */
-  protected async redeemNow(login: string, secret: string, newPassword: string, ctx: AuthnContext, redeemed?: { id?: IdentityRef; address?: string }): Promise<PasswordResetResult> {
-    // Before the lookup and the redeems, so it tells nothing about the login and spends no secret.
-    this.Revocation.assertRevocable();
-    const secrets = this.secrets();
-    const id = await this.Identities.findByLogin(login);
-    const status = await this.Identities.status(id ?? throwaway());
-    const target = id && eligible(status) ? id : null;
-    const pending = target !== null && status.invitePending === true;
-
-    // After the lookup, so the similarity rule sees the account's identifiers; before the redeems, so a violation does not
-    // use up the secret. A refused account shows the rule a throwaway ref, as an unknown login does.
-    const shown = await this.policyContext(target ?? throwaway(), login);
-    const violations = await this.Policy.check(newPassword, shown);
-    if (violations.length > 0) {
-      return { status: 'rejected', violations };
-    }
-
-    // Always two redeems, on throwaway refs where no real one is due: otherwise the time tells a pending invite from a missing
-    // login (A02).
-    const asReset = await secrets.redeem(target ?? throwaway(), 'reset', secret);
-    const asInvite = await secrets.redeem(!asReset && pending ? target : throwaway(), 'invite', secret);
-
-    if (!target) {
-      await this.audit(ctx, { type: 'password.reset', outcome: 'failure', ...(id ? { identity: id } : {}), reason: id ? 'status' : 'unknown_login' });
-      return INVALID;
-    }
-    if (!asReset && !asInvite) {
-      await this.audit(ctx, { type: 'password.reset', outcome: 'failure', identity: target, reason: 'secret' });
-      return INVALID;
-    }
-    const purpose = asReset ? 'reset' : 'invite';
-
-    await this.storePassword(target, newPassword);
-    if (redeemed) Object.assign(redeemed, { id: target, address: shown.email });
-    await this.Revocation.revoke(target, ctx);
-
-    if (purpose === 'reset') {
-      await this.audit(ctx, { type: 'password.reset', outcome: 'success', identity: target });
-    }
-    // users activates an invited identity on invite.redeem, also when the invite expired and a reset link completed it.
-    if (pending) {
-      await this.audit(ctx, { type: 'invite.redeem', outcome: 'success', identity: target, ...(purpose === 'reset' ? { data: { via: 'reset' } } : {}) });
-    }
-    return { status: 'reset', purpose };
+  public invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
+    return this.Resets.invite(id, ctx, opts);
   }
 
-  /** D13: an admin action, in the call and not throttled. */
-  public async invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
-    const actor = opts?.actor ? { actor: opts.actor } : {};
-    try {
-      await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteNow(id, ctx, opts), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.invite');
-      if (refusal) {
-        await this.audit(ctx, { type: 'password.reset.request', outcome: 'failure', identity: id, ...actor, reason: refusal.reason, data: { purpose: 'invite' } });
-      }
-      throw err;
-    }
+  public inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
+    return this.Resets.inviteLink(id, ctx, opts);
   }
 
-  protected async inviteNow(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
-    const sent = await this.Mails.request(id, 'invite', this.InviteTtlSeconds);
-    // No event type exists for issuing an invite; it is recorded as a request of purpose invite.
-    await this.audit(ctx, {
-      type: 'password.reset.request',
-      outcome: sent ? 'success' : 'failure',
-      identity: id,
-      ...(opts?.actor ? { actor: opts.actor } : {}),
-      ...(sent ? {} : { reason: 'no_mailer' }),
-      data: { purpose: 'invite' },
-    });
-  }
-
-  /** An admin action like `invite`, for an account whose owner gets no mail. The mail skips the dispatcher: a queued one could not hold this secret. */
-  public async inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
-    const actor = opts?.actor ? { actor: opts.actor } : {};
-    const event = { type: 'password.reset.request', identity: id, ...actor } as const;
-    const data = { purpose: 'invite', via: 'link' };
-    // Before the secret is issued, which voids the link handed out before.
-    this.assertInviteLinkUrl();
-    const status = await this.Identities.status(id);
-    if (!eligible(status) || status.invitePending !== true) {
-      await this.audit(ctx, { ...event, outcome: 'failure', reason: 'status', data });
-      throw new InvalidArgument('The account does not wait for an invitation', 'id');
-    }
-
-    try {
-      return await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteLinkNow(id, ctx, opts), { mutable: [], output: (_link: InviteLink) => undefined });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.invite');
-      if (refusal) {
-        await this.audit(ctx, { ...event, outcome: 'failure', reason: refusal.reason, data });
-      }
-      throw err;
-    }
-  }
-
-  /** Throws, naming the key, when `inviteLink` has no page to link to. For a caller that writes something before it asks for the link. */
   public assertInviteLinkUrl(): void {
-    if (!URL.canParse(this.ResetUrl)) {
-      throw new InvalidOperation('An invitation link needs authn.local.reset.url: the absolute URL of the page that sets the password');
-    }
+    this.Resets.assertInviteLinkUrl();
   }
 
-  protected async inviteLinkNow(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
-    const ttlSeconds = this.InviteTtlSeconds;
-    const to = await this.Delivery.recipient(id, 'invite');
-    if (!to.email) {
-      throw new InvalidArgument('The account has no email address, which an invitation link names', 'id');
-    }
-    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-    const issued = await this.Delivery.issueTo(id, 'invite', ttlSeconds, to.email);
-    if (!issued) {
-      throw new InvalidOperation('The address of the account changed while its invitation link was made; ask for the link again');
-    }
-    const mailed = opts?.mail === true && (await this.Delivery.sendIssued({ identity: id, purpose: 'invite', to, ...issued, ttlSeconds }));
-    await this.audit(ctx, { type: 'password.reset.request', outcome: 'success', identity: id, ...(opts?.actor ? { actor: opts.actor } : {}), data: { purpose: 'invite', via: 'link', mailed } });
-    return { url: issued.link, expiresAt, mailed };
-  }
-
-  /** Dispatched without a secret: the mail points at the reset page. An identity that cannot sign in gets none. */
-  public async notifyAccountExists(id: IdentityRef, _ctx: AuthnContext): Promise<void> {
-    if (eligible(await this.Identities.status(id))) {
-      await this.Mails.request(id, 'account-exists', this.ResetTtlSeconds);
-    }
+  public notifyAccountExists(id: IdentityRef, ctx: AuthnContext): Promise<void> {
+    return this.Resets.notifyAccountExists(id, ctx);
   }
 
   /** D15. `admin` revokes tokens under reset.revokeTokens and mails only with `sendReset`; `aged` keeps tokens (H32) and mails. */
@@ -436,20 +256,6 @@ export class LocalPasswordService extends PasswordService {
     }
   }
 
-  protected async sendReset(login: string, ctx: AuthnContext): Promise<void> {
-    const id = await this.Identities.findByLogin(login);
-    if (!id) {
-      await this.audit(ctx, { type: 'password.reset.request', outcome: 'failure', reason: 'unknown_login' });
-      return;
-    }
-    if (!eligible(await this.Identities.status(id))) {
-      await this.audit(ctx, { type: 'password.reset.request', outcome: 'failure', identity: id, reason: 'status' });
-      return;
-    }
-    const sent = await this.Mails.request(id, 'reset', this.ResetTtlSeconds);
-    await this.audit(ctx, { type: 'password.reset.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
-  }
-
   /**
    * The stored hash `password` matches, or null. One argon2 verify on every path, like the login strategy: the fixed login bound,
    * then the stored hash or the dummy.
@@ -463,12 +269,6 @@ export class LocalPasswordService extends PasswordService {
     return (await this.Hasher.verify(stored, password)) ? stored : null;
   }
 
-  /** What the similarity rule compares a new password with: `login` as typed, and what the store shows for `id`. */
-  protected async policyContext(id: IdentityRef, login?: string): Promise<PasswordPolicyContext> {
-    const shown = await this.Identities.display(id);
-    return { ...(login !== undefined ? { login } : {}), ...(shown.email ? { email: shown.email } : {}), ...(shown.name ? { name: shown.name } : {}) };
-  }
-
   /** With `expected`, writes only over that stored hash and answers whether it wrote; without it, writes unconditionally. */
   protected async storePassword(id: IdentityRef, password: string, expected?: string): Promise<boolean> {
     return this.Passwords.set(id, await this.Hasher.hash(password), expected);
@@ -476,13 +276,6 @@ export class LocalPasswordService extends PasswordService {
 
   protected async audit(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
     await this.Audit.publishIn(ctx, e);
-  }
-
-  protected secrets(): SecretStore {
-    if (!this.Secrets) {
-      throw new InvalidOperation('The reset and invite flows need a SecretStore, and none is registered');
-    }
-    return this.Secrets;
   }
 
   protected get ipv6Prefix(): number {

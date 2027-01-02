@@ -45,7 +45,7 @@ const changeMails = (x: Parts) => x.mailer.mails.filter((m) => m.purpose === 'em
 
 async function mailed(x: Parts) {
   expect(await x.verification.requestAddressChange(x.alice, from())).to.deep.equal({ status: 'accepted' });
-  await x.service.drain();
+  await x.mails.drain();
   return changeMails(x).at(-1)!;
 }
 
@@ -98,7 +98,7 @@ describe('LocalAddressVerificationService email change', function () {
         [none, 'no_pending'],
         [banned, 'status'],
       ] as const) {
-        await x.service.drain();
+        await x.mails.drain();
         expect(x.dispatcher!.requests, reason).to.have.length(0);
         expect(audited(x, 'address.verify.request').map((e) => [e.outcome, e.reason])).to.deep.equal([['failure', reason]]);
       }

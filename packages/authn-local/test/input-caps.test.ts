@@ -37,14 +37,14 @@ describe('authn-local input caps (VAL V9)', function () {
     it('requestReset accepts a login longer than the cap and mails nothing', async () => {
       const x = await withLongLogin();
       expect(await x.service.requestReset(LONG_LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.deep.equal([]);
     });
 
     it('requestCode accepts a login longer than the cap and mails nothing', async () => {
       const x = await withLongLogin();
       expect(await x.emailCodes.requestCode(LONG_LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.deep.equal([]);
     });
 

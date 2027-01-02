@@ -86,7 +86,7 @@ describe('reset and invite mails (SR-09, C9 EmailPasswordMailer)', function () {
   });
 
   it('puts the secret of an invite and of a reset only into the mail sent at once, never into a queued payload', async () => {
-    const { service: real } = await startAuthnLocal({
+    const { service: real, mails } = await startAuthnLocal({
       local: { reset: { url: RESET_URL, revokeTokens: false } },
       register: (c) => c.register(() => DI.resolve(PasswordMailer)).as(PasswordMailer),
     });
@@ -97,7 +97,7 @@ describe('reset and invite mails (SR-09, C9 EmailPasswordMailer)', function () {
 
     const { User: invited } = await create({ Email: 'mail-invite@spinajs.pl', Login: 'mail-invite' });
     await ((await DI.resolve(PasswordService)) as PasswordService).requestReset('test@spinajs.pl', { now: new Date(), purpose: 'request' });
-    await real.drain();
+    await mails.drain();
     await expirePassword(await storedUser(invited.Uuid));
 
     expect(sent.map((m) => [m.to, m.model?.Purpose])).to.deep.eq([

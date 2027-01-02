@@ -23,7 +23,7 @@ const enrol = (x: Setup, id: IdentityRef = x.alice) => x.marks.mark(id, 'email-c
 
 /** The code of the newest `code` mail, once the dispatched requests are delivered. */
 async function deliveredCode(x: Setup): Promise<string> {
-  await x.service.drain();
+  await x.mails.drain();
   const mails = x.mailer.mails.filter((m) => m.purpose === 'code');
   const mail = mails[mails.length - 1];
   expect(mail, 'a code mail was sent').to.not.equal(undefined);
@@ -63,7 +63,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       await enrol(x);
       await x.step.challenge(x.alice, ctx());
       expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
-      await x.service.drain();
+      await x.mails.drain();
 
       expect(x.dispatcher!.requests).to.have.length(1);
       const [request] = x.dispatcher!.requests;
@@ -98,7 +98,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
     it('sends nothing for an identity that is not enrolled', async () => {
       const x = await stepSetup();
       await x.step.challenge(x.alice, ctx());
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.dispatcher!.requests).to.have.length(0);
       expect(x.mailer.mails).to.have.length(0);
     });
@@ -108,7 +108,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       await enrol(x);
       x.identities.setStatus(x.alice, { banned: true });
       await x.step.challenge(x.alice, ctx());
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(0);
     });
 
@@ -117,7 +117,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       await enrol(x);
       const now = new Date();
       for (let i = 1; i <= 7; i++) await x.step.challenge(x.alice, ctx({ now, ip: `203.0.113.${i}` }));
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.dispatcher!.requests).to.have.length(3);
       expect(x.events.all().some((e) => e.type === 'throttle.block' && e.data?.flow === 'code')).to.equal(true);
     });
@@ -132,7 +132,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
         await enrol(x, user);
         await x.step.challenge(user, ctx({ now }));
       }
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.dispatcher!.requests).to.have.length(40);
     });
 
@@ -269,7 +269,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
         x.identities.setStatus(x.alice, { addressVerified });
         const err = await rejection(x.step.beginEnrolment(x.alice));
         expect(err.name).to.equal('EmailCodeAddressUnverified');
-        await x.service.drain();
+        await x.mails.drain();
         expect(x.mailer.mails, `addressVerified ${String(addressVerified)}`).to.have.length(0);
         expect(await x.step.enrolled(x.alice)).to.equal(false);
       }

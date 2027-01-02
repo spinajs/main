@@ -9,7 +9,7 @@ import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
-import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
+import type { AuthnMailRequests, LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
 
@@ -97,7 +97,7 @@ interface PasswordState {
   readonly identities: FakeIdentityStore;
   readonly mailer: LaneMailer;
   readonly secrets: SecretStore;
-  service?: LocalPasswordService;
+  mails?: AuthnMailRequests;
 }
 
 let local: typeof import('@spinajs/authn-local') | undefined;
@@ -157,6 +157,7 @@ export const passwordPart: LanePart = {
       l.LocalEmailCodeService,
       PasswordService,
       l.LocalPasswordService,
+      l.LocalPasswordResetService,
       l.CredentialRevocation,
       l.PasswordHasher,
       l.Argon2PasswordHasher,
@@ -181,7 +182,8 @@ export const passwordPart: LanePart = {
     const hasher = await DI.resolve(l.PasswordHasher);
     const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
     if (!(service instanceof l.LocalPasswordService)) throw new Error(`PasswordService resolves to ${(service as object | null)?.constructor?.name}, not authn-local's`);
-    state.service = service;
+    const mails = await DI.resolve(l.AuthnMailRequests);
+    state.mails = mails;
     return {
       seed: {
         async user(spec) {
@@ -202,18 +204,18 @@ export const passwordPart: LanePart = {
       },
       outbox: {
         async secretFor(id, purpose) {
-          await service.drain();
+          await mails.drain();
           return state.mailer.secretFor(id, purpose);
         },
         async sent(id, purpose) {
-          await service.drain();
+          await mails.drain();
           return state.mailer.sentTo(id, purpose);
         },
       },
     };
   },
   async close() {
-    await passwordState?.service?.drain();
+    await passwordState?.mails?.drain();
     passwordState = undefined;
   },
 };

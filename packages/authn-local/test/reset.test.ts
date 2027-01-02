@@ -99,7 +99,7 @@ const { ip: _ip, ...NO_IP } = ctx();
 
 async function requestAndTake(x: Setup, at: AuthnContext = ctx()): Promise<string> {
   expect(await x.service.requestReset(LOGIN, at)).to.deep.equal({ status: 'accepted' });
-  await x.service.drain();
+  await x.mails.drain();
   const secret = x.mailer.secretFor(x.alice, 'reset');
   expect(secret, 'the reset mail holds a secret').to.be.a('string');
   return secret!;
@@ -122,7 +122,7 @@ describe('LocalPasswordService reset and invite', function () {
       const x = await setup();
       await x.service.requestReset(LOGIN, ctx());
       expect(x.mailer.mails).to.have.length(0);
-      await x.service.drain();
+      await x.mails.drain();
 
       expect(x.mailer.mails).to.have.length(1);
       const m = x.mailer.mails[0];
@@ -138,7 +138,7 @@ describe('LocalPasswordService reset and invite', function () {
     it('mails nothing for an unknown login', async () => {
       const x = await setup();
       await x.service.requestReset('nobody@example.com', ctx());
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(0);
     });
 
@@ -152,7 +152,7 @@ describe('LocalPasswordService reset and invite', function () {
         const x = await setup();
         x.identities.setStatus(x.alice, status);
         expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-        await x.service.drain();
+        await x.mails.drain();
         expect(x.mailer.mails).to.have.length(mailed ? 1 : 0);
       });
     }
@@ -185,7 +185,7 @@ describe('LocalPasswordService reset and invite', function () {
         { kind: 'account', value: 'user-0@example.com' },
         { kind: 'ip', value: 'unknown' },
       ]);
-      await x.service.drain();
+      await x.mails.drain();
     });
 
     it('normalises the login for the account key', async () => {
@@ -210,14 +210,14 @@ describe('LocalPasswordService reset and invite', function () {
       expect(answer).to.deep.equal({ status: 'accepted' });
       expect(x.mailer.mails).to.have.length(0);
       identities.release();
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(1);
     });
 
     it('without a mailer logs a warning, issues and sends nothing', async () => {
       const x = await setup({ mailer: null });
       expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.secrets.rows()).to.have.length(0);
       expect(x.warnings.some((w) => w.includes('PasswordMailer'))).to.equal(true);
     });
@@ -230,7 +230,7 @@ describe('LocalPasswordService reset and invite', function () {
       }
       const x = await setup({ mailer: new BrokenMailer() });
       expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.warnings).to.have.length(1);
       expect(x.warnings[0]).to.contain('"errorName":"Error"');
       expect(x.warnings[0]).to.not.contain('smtp refused');
@@ -240,7 +240,7 @@ describe('LocalPasswordService reset and invite', function () {
       const x = await setup();
       const secret = await requestAndTake(x);
       await x.service.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }));
-      await x.service.drain();
+      await x.mails.drain();
       const requests = x.events.ofType('password.reset.request');
       expect(requests.map((e) => e.outcome)).to.deep.equal(['success', 'failure']);
       expect(requests[0].identity).to.deep.equal(x.alice);
@@ -256,7 +256,7 @@ describe('LocalPasswordService reset and invite', function () {
       // While the job waits in the queue no secret exists yet, so nothing queued can carry one.
       expect(x.secrets.rows(), 'issued before the job ran').to.have.length(0);
       expect(x.mailer.mails).to.have.length(0);
-      await x.service.drain();
+      await x.mails.drain();
       const secret = x.mailer.secretFor(x.alice, 'reset')!;
       expect(secret).to.be.a('string');
 
@@ -278,7 +278,7 @@ describe('LocalPasswordService reset and invite', function () {
       }
       const y = await setup({ mailer: new LeakingMailer() });
       await y.service.requestReset(LOGIN, ctx());
-      await y.service.drain();
+      await y.mails.drain();
       expect(leaked).to.not.equal('');
       const logged = JSON.stringify([y.warnings, y.events.all()]);
       expect(logged).to.not.contain(leaked);
@@ -462,7 +462,7 @@ describe('LocalPasswordService reset and invite', function () {
       const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
       await x.service.invite(dave, ctx());
 
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(1);
       expect(x.mailer.mails[0]).to.include({ purpose: 'invite', ttlSeconds: 900, url: 'https://app.example.com/password-reset' });
       const secret = x.mailer.secretFor(dave, 'invite')!;
@@ -477,7 +477,7 @@ describe('LocalPasswordService reset and invite', function () {
       const x = await setup();
       const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: true } });
       await x.service.invite(dave, ctx());
-      await x.service.drain();
+      await x.mails.drain();
       const secret = x.mailer.secretFor(dave, 'invite')!;
       expect(await x.service.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
     });
@@ -491,7 +491,7 @@ describe('LocalPasswordService reset and invite', function () {
         const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
         await x.service.invite(dave, ctx());
         x.identities.setStatus(dave, status);
-        await x.service.drain();
+        await x.mails.drain();
         const secret = x.mailer.secretFor(dave, 'invite')!;
         expect(await x.service.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
       });
@@ -501,7 +501,7 @@ describe('LocalPasswordService reset and invite', function () {
       const x = await setup();
       const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
       await x.service.invite(dave, ctx(), { actor: { type: 'user', id: 'admin-1' } });
-      await x.service.drain();
+      await x.mails.drain();
       const secret = x.mailer.secretFor(dave, 'invite')!;
       expect(JSON.stringify(x.events.all())).to.not.contain(secret);
     });
