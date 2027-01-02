@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { A01 } from './A01-strategy-dispatch.spec.js';
 import { A02 } from './A02-one-failure-answer.spec.js';
 import { A03 } from './A03-password-hashing.spec.js';
@@ -29,7 +30,7 @@ import { A33 } from './A33-webauthn.spec.js';
 import { A34 } from './A34-step-up.spec.js';
 import { A35 } from './A35-registration.spec.js';
 import { A36 } from './A36-email-code.spec.js';
-import { planCasesIn, runBehaviourIn } from './runner.js';
+import { planCasesIn, runBehaviourIn, settleCase } from './runner.js';
 import type { PlannedCase } from './runner.js';
 import type { AuthnRule, HarnessFactory, RuleId, RunOptions } from './types.js';
 
@@ -57,4 +58,16 @@ export function planCases(ids: readonly RuleId[], opts: RunOptions = {}): Planne
  */
 export function runAuthnBehaviour(ids: readonly RuleId[], factory: HarnessFactory, opts: RunOptions = {}): void {
   runBehaviourIn(AUTHN_RULES, ids, factory, opts);
+}
+
+/** A mutation check: the case `name` passes on `good` and fails on `mutant`, on an assertion of the case. */
+export async function bites(name: string, good: HarnessFactory, mutant: HarnessFactory): Promise<void> {
+  const found = planCases([...AUTHN_RULES.keys()]).filter((p) => p.kase.name === name);
+  assert.strictEqual(found.length, 1, `exactly one case named ${name}`);
+  const unchanged = await settleCase(found[0], good);
+  assert.strictEqual(unchanged.status, 'passed', `${name} on the good harness: ${String(unchanged.error)}`);
+  const mutated = await settleCase(found[0], mutant);
+  assert.strictEqual(mutated.status, 'failed', `${name} on the mutant`);
+  // A crash in the mutant's harness would fail the case too, and prove nothing.
+  assert.ok(mutated.error instanceof assert.AssertionError, `${name} on the mutant: ${String(mutated.error)}`);
 }

@@ -1,29 +1,13 @@
-import assert from 'node:assert/strict';
 import 'mocha';
 import type { AuthenticationResult, AuthnContext, AuthnThrottle, BackoffParams, Credentials, IdentityStatus, SessionHandle, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
-import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
-import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
+import { bites } from '../src/behaviour/index.js';
+import type { HarnessFactory } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
 import type { FakeIdentityStore, FakeStrategy, MemorySessionOptions } from '../src/fakes/index.js';
 import { sha256 } from '@spinajs/util/crypto';
 import { fakeStoreHarness, referenceHarness, throttleHarness } from './reference/harness.js';
 import { ReferenceAuthnService } from './reference/service.js';
 import { ReferenceBackoffThrottle } from './reference/throttle.js';
-
-const byName = (name: string): PlannedCase => {
-  const hits = [...AUTHN_RULES.keys()].flatMap((id) => planCases([id])).filter((p) => p.kase.name === name || p.kase.name.startsWith(name));
-  assert.strictEqual(hits.length, 1, `exactly one case named ${name}`);
-  return hits[0];
-};
-
-/** The case passes on the good harness and fails on the mutant. */
-async function bites(name: string, good: HarnessFactory, mutant: HarnessFactory): Promise<void> {
-  const p = byName(name);
-  const g = await settleCase(p, good);
-  assert.strictEqual(g.status, 'passed', `${name} on the reference: ${String(g.error)}`);
-  const m = await settleCase(p, mutant);
-  assert.strictEqual(m.status, 'failed', `${name} on the mutant`);
-}
 
 // Service mutants (A02, A05)
 
@@ -203,7 +187,7 @@ describe('mutation checks (design §10.4)', function () {
   this.timeout(120_000);
 
   it('M02a unknown account answers not_linked', () => bites('A02 failures answer alike: unknown account', reference, (ctx) => referenceHarness(ctx, undefined, { password: unknownIsNotLinked })));
-  it('M02b throttled failure without retryAfterSeconds', () => bites('A02 a throttled answer carries the same Retry-After', reference, withService(NoRetryAfter)));
+  it('M02b throttled failure without retryAfterSeconds', () => bites('A02 a throttled answer carries the same Retry-After for known and unknown logins', reference, withService(NoRetryAfter)));
   it('M02c status failures audited with one reason', () => bites('A02 banned, inactive and deleted keep distinct reasons in audit', reference, withService(OneAuditReason)));
   it('M05a count after verify', () => bites('A05 a parallel burst of logins verifies only free attempts', reference, withService(CountAfterVerify)));
   it('M05b non-atomic throttle', () =>

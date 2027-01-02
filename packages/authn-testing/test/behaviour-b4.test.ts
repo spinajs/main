@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
-import { planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
-import type { Facet, HarnessContext, HarnessFactory, RuleId } from '../src/behaviour/index.js';
+import { bites, planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
+import type { Facet, HarnessContext } from '../src/behaviour/index.js';
 import { FakeIdentityStore, FakeImpersonationGuard, MemoryLinkStore, MemoryPasswordCredentialStore, fakeSeedPort } from '../src/fakes/index.js';
 import { UnsupportedConfig } from '../src/harness/index.js';
 import type { EventsPort, Harness } from '../src/harness/index.js';
@@ -98,21 +98,8 @@ describe('A21 SR-19 events mutant', () => {
       return { ...extras, events };
     };
 
-  it('fails when a failed login publishes its login string', () => assertBites('A21', 'A21/core', NAME, coreFactory(), coreFactory(echoing)));
+  it('fails when a failed login publishes its login string', () => bites(NAME, coreFactory(), coreFactory(echoing)));
 });
-
-const named = (rule: RuleId, facet: Facet, name: string) => {
-  const found = planCases([rule], { facets: [facet] }).filter((p) => p.kase.name === name);
-  assert.strictEqual(found.length, 1, `one case named ${name}`);
-  return found[0];
-};
-
-async function assertBites(rule: RuleId, facet: Facet, name: string, good: HarnessFactory, bad: HarnessFactory): Promise<void> {
-  const ok = await settleCase(named(rule, facet, name), good);
-  assert.strictEqual(ok.status, 'passed', `unmutated: ${String(ok.error)}`);
-  const failed = await settleCase(named(rule, facet, name), bad);
-  assert.strictEqual(failed.status, 'failed', 'mutated');
-}
 
 describe('A19 no-op account link port mutant', () => {
   const noop =
@@ -127,7 +114,7 @@ describe('A19 no-op account link port mutant', () => {
   const bad = (ctx: HarnessContext) => coreFactory(noop)(ctx);
 
   for (const name of ["A19 linking needs the identity's own fresh session: fresh", 'A19 unlinking the last usable credential is refused: password and one link']) {
-    it(`${name} fails`, () => assertBites('A19', 'A19/core', name, coreFactory(), bad));
+    it(`${name} fails`, () => bites(name, coreFactory(), bad));
   }
 });
 
@@ -171,5 +158,5 @@ describe('A20 SR-06 expiry mutant', () => {
       });
     };
 
-  it('fails when expiry only drops the impersonator marker', () => assertBites('A20', 'A20/core', NAME, factory(false), factory(true)));
+  it('fails when expiry only drops the impersonator marker', () => bites(NAME, factory(false), factory(true)));
 });

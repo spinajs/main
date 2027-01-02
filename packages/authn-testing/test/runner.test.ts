@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { UnsupportedConfig } from '../src/harness/index.js';
 import type { Harness, HttpRequest, HttpResponse } from '../src/harness/index.js';
-import { RecordingEventListener } from '../src/fakes/index.js';
-import { defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, settleCase } from '../src/behaviour/index.js';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, RecordingEventListener, fakeSeedPort } from '../src/fakes/index.js';
+import { bites, defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, settleCase } from '../src/behaviour/index.js';
 import type { AuthnCase, AuthnRule, BddApi, HarnessFactory, RuleId, RunOptions, TestThis } from '../src/behaviour/index.js';
 import { MOCHA_SLACK_MS, planCasesIn, runBehaviourIn } from '../src/behaviour/runner.js';
 import type { FakeClock } from '../src/fakes/index.js';
@@ -332,6 +332,17 @@ describe('runAuthnBehaviour: execution', () => {
     assert.strictEqual((await settleCase(p, factory())).status, 'pending');
     const failing = await settleCase(p, () => ({ service: {} as never, seed: {} as never, events: new RecordingEventListener() }));
     assert.strictEqual(failing.status, 'failed');
+  });
+
+  it('bites takes only a failed assertion on the mutant as proof', async () => {
+    const title = 'A11 a secret redeems once';
+    const good: HarnessFactory = () => ({ seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()), secrets: new MemorySecretStore() });
+    const crashes: HarnessFactory = () => {
+      throw new Error('no harness');
+    };
+    await assert.rejects(bites(title, good, good), /on the mutant/);
+    await assert.rejects(bites(title, good, crashes), /no harness/);
+    await assert.rejects(bites('A11 no such case', good, crashes), /exactly one case/);
   });
 
   it('runAuthnBehaviour binds the kit registry', async () => {

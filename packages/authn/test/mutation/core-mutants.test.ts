@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import 'mocha';
-import { AUTHN_RULES, planCases, settleCase, throttleParams } from '@spinajs/authn-testing';
-import type { HarnessFactory, PlannedCase } from '@spinajs/authn-testing';
+import { bites, throttleParams } from '@spinajs/authn-testing';
+import type { HarnessFactory } from '@spinajs/authn-testing';
 
 import { AuthnImpersonationService, DefaultAuthnService, IdentityStatusCheck, MemoryAuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityRef, Principal, Session, ThrottleParams } from '../../src/index.js';
@@ -39,23 +38,6 @@ class IgnoresImpersonatorBan extends AuthnImpersonationService {
       this.Status = real;
     }
   }
-}
-
-const byName = (name: string): PlannedCase => {
-  const hits = [...AUTHN_RULES.keys()].flatMap((id) => planCases([id])).filter((p) => p.kase.name === name);
-  assert.strictEqual(hits.length, 1, `exactly one kit case named ${name}`);
-  return hits[0];
-};
-
-/** The kit case passes on the real code and fails on the mutant. */
-async function bites(name: string, good: HarnessFactory, mutant: HarnessFactory): Promise<void> {
-  const p = byName(name);
-  const g = await settleCase(p, good);
-  assert.strictEqual(g.status, 'passed', `${name} on the real code: ${String(g.error)}`);
-  const m = await settleCase(p, mutant);
-  assert.strictEqual(m.status, 'failed', `${name} on the mutant`);
-  // A crash in the mutant's harness would also fail the case; only a failed assertion counts.
-  assert.ok(m.error instanceof assert.AssertionError, `${name} on the mutant: ${String(m.error)}`);
 }
 
 const withService =
