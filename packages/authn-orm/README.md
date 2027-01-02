@@ -77,7 +77,7 @@ resolves one gets its own instance, and the throttle reads that container's conf
 
 ## Throttle store
 
-`DbAuthnThrottle` is a `StoreAuthnThrottle` (`@spinajs/authn`) over `DbThrottleStore`, a util `ThrottleStore` on
+`DbAuthnThrottle` is a `StoreAuthnThrottle` (`@spinajs/authn`) over `DbThrottleStore`, which keeps its rows in
 `authn_throttle`. The flow rules, keys and config are in `packages/authn/src/throttle/README.md`. `DbThrottleStore`
 is exported for reuse and tests; `DbAuthnThrottle.createStore(options)` is the protected seam that builds it (override it to wrap or replace the store).
 Writes are compare-and-set statements without a transaction (the sqlite driver shares one handle), so a lost race

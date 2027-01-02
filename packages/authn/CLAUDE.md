@@ -45,9 +45,10 @@ From `packages/authn`, one file or one test:
   again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
   bare `{ ok: false }`.
-- **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
+- **A store checks and claims in one step and never keeps a plain value; `keyId` holds the flow.** Test: `SR-05`.
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
+- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`; `./store-throttle` loads
+  `@spinajs/throttle`, which registers its memory store, but no `AuthnThrottle`. A module of another
   package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `scripts/__tests__/authn-schema-reach.test.mjs`.
 - **The name of a new injectable class starts with `Authn`**: DI caches by class name, so a class of an app with the same

@@ -98,4 +98,4 @@ Importing `@spinajs/authn-orm` registers the stores, the six models and the migr
 - [`@spinajs/authn-keys`](../authn-keys/README.md): key challenges in `authn_secret`; its `jti` and signature nonce claims go through `DbNonceStore` into `authn_nonce`.
 - [`@spinajs/authn-token`](../authn-token/README.md): JWT bearer subjects that the core maps through `authn_identity`.
 - [`@spinajs/orm`](../orm/README.md): models, [connections](../orm/01-connections.md) and [migrations](../orm/10-migrations.md) the stores run on.
-- [`@spinajs/util` throttle](../util/10-throttle.md): the `Throttle` and `ThrottleStore` mechanics `DbThrottleStore` implements.
+- [`@spinajs/throttle`](../throttle/README.md): the `Throttle` that `DbThrottleStore` keeps the rows of.

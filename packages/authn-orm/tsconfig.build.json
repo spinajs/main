@@ -31,6 +31,9 @@
     },
     {
       "path": "../util/tsconfig.build.json"
+    },
+    {
+      "path": "../throttle/tsconfig.build.json"
     }
   ]
 }

@@ -1,10 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
+import { Configuration } from '@spinajs/configuration';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RateLimitMiddleware } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
-import { DataValidator } from '@spinajs/validation';
 
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/index.js';
 import { OidcController } from '../src/controllers/OidcController.js';
@@ -51,10 +50,7 @@ interface Hit {
 async function mounted(controller: Ctor, method: string, config: Record<string, unknown> = {}) {
   const [options] = limitsOf(controller, method);
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config });
-  const mw = bindConfigurationContainer(new RateLimitMiddleware(options), container);
-  Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
-  Object.defineProperty(mw, 'Configuration', { value: await container.resolve(Configuration) });
-  Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });
+  const mw = await container.resolve(RateLimitMiddleware, [options]);
   const route = routeOf(controller, method);
   if (mw.isEnabled(route, CONTROLLER)) await mw.onRegister(route, `/${method}`);
 

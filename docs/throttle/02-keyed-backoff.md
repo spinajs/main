@@ -2,7 +2,7 @@
 
 `KeyedBackoff` is an in-memory table of keys that each back off on their own, for one process. Use it to slow down repeated attempts per account, IP or token: each counted attempt past a free allowance doubles the wait. It never locks a key; a key only waits longer.
 
-It is not a pipeline strategy. For several flows, pluggable storage or several app instances use [Throttle](10-throttle.md), which runs on top of it.
+It is not a pipeline strategy. For several flows, pluggable storage or several app instances use [Throttle](01-throttle.md), which runs on top of it.
 
 ## How it works
 
@@ -16,7 +16,7 @@ It is not a pipeline strategy. For several flows, pluggable storage or several a
    6. Returns `{ allowed: true }`.
 3. `peek(gates, nowMs)` runs step 2.3 only: it counts nothing and a full table does not refuse.
 
-The default delay is `backoffDelayMs(p, n)`: `0` while `n < free`, then `min(baseDelayMs × 2^(n − free), maxDelayMs)`. With `free: 5`, attempts 1 to 4 pass freely, attempt 5 starts a `baseDelayMs` wait, attempt 6 a doubled one.
+The default delay is `backoffDelayMs(p, n)` of `@spinajs/util`: `0` while `n < free`, then `min(baseDelayMs × 2^(n − free), maxDelayMs)`. With `free: 5`, attempts 1 to 4 pass freely, attempt 5 starts a `baseDelayMs` wait, attempt 6 a doubled one.
 
 ### Expiry and capacity
 
@@ -66,7 +66,7 @@ const verdict = signins.attempt([gate], [], Date.now());
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `KeyedBackoff` | Not registered by util; built with `new` | `KeyedBackoff` | Your subclass | Subclass it and override the public methods, calling `super`; hand instances to `MemoryThrottleStore` through its `limiter` factory, see [Custom throttle stores](11-custom-throttle-stores.md#memorythrottlestore-limiter-factory) |
+| `KeyedBackoff` | Not registered; built with `new` | `KeyedBackoff` | Your subclass | Subclass it and override the public methods, calling `super`; `MemoryThrottleStore` takes one per flow from its [`createTable(flow)`](03-throttle-stores.md#memorythrottlestore) |
 | Delay curve, `delay(p, n)` | Option | `backoffDelayMs` | Linear, stepped, test clocks | Pass a function returning milliseconds; `0` means no delay |
 | Full-table notification, `onFull()` | Option | none | | Pass a function that logs or counts; keep it fast and non-throwing |
 
@@ -75,7 +75,9 @@ const verdict = signins.attempt([gate], [], Date.now());
 The `delay` option changes the curve for every gate. A subclass adds behaviour around the public methods; here it reports refusals, and uses a stepped curve: free attempts, then a fixed ladder.
 
 ```ts sample
-import { BackoffParams, KeyedBackoff, KeyedBackoffGate, KeyedBackoffOptions, KeyedBackoffVerdict } from '@spinajs/util';
+import { KeyedBackoff } from '@spinajs/throttle';
+import type { KeyedBackoffGate, KeyedBackoffOptions, KeyedBackoffVerdict } from '@spinajs/throttle';
+import type { BackoffParams } from '@spinajs/util';
 
 const LADDER_MS = [1_000, 5_000, 30_000, 120_000];
 
@@ -120,7 +122,7 @@ console.log(passwordResets.refusals, passwordResets.row(gate.key));
 - Within one attempt, gates are created before counted keys, so a counted key created with them has a later `run`. `MemoryThrottleStore.succeed` relies on this order.
 - `peek` does not sweep and ignores a full table.
 - Evicting a row in backoff resets that key's count: under a flood of new keys, an attacker's old count can be lost, but never while its delay runs.
-- It is per process: in a cluster each instance has its own table. Use a shared [`ThrottleStore`](11-custom-throttle-stores.md) instead.
+- It is per process: in a cluster each instance has its own table. Use a shared [`ThrottleStore`](03-throttle-stores.md) instead.
 
 ## Best practices
 
@@ -130,6 +132,6 @@ console.log(passwordResets.refusals, passwordResets.row(gate.key));
 
 ## Related
 
-- [Throttle](10-throttle.md): flow rules and pluggable storage on top of this table.
-- [Custom throttle stores](11-custom-throttle-stores.md): replacing the table per flow in `MemoryThrottleStore`.
+- [Throttle](01-throttle.md): flow rules and pluggable storage on top of this table.
+- [Throttle stores](03-throttle-stores.md): the store that keeps one such table per flow.
 - [`@spinajs/authn`](../authn/README.md): `MemoryAuthnThrottle` keeps one table per login flow.

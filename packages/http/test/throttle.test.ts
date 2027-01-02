@@ -2,11 +2,12 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { MemoryThrottleStore } from '@spinajs/throttle';
+import type { ThrottleStore } from '@spinajs/throttle';
 
 import { BaseController, BasePath, Ok, Post } from '../src/index.js';
-import { MemoryThrottleStore, ThrottleMiddleware, IThrottleRule, ThrottleStore } from '../src/middlewares/Throttle.js';
+import { ThrottleMiddleware, IThrottleRule } from '../src/middlewares/Throttle.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { CONTROLLER_CONFIG } from './support/route-index.js';
@@ -22,9 +23,9 @@ interface IFakeResult {
 /** A ThrottleMiddleware reading `http.throttle` (absent when undefined) from a Configuration the http schema checked. */
 async function makeMiddleware(cfg: { enabled?: boolean; rules?: IThrottleRule[]; ipv6Prefix?: number } | undefined, store?: ThrottleStore) {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: cfg === undefined ? {} : { http: { throttle: cfg } } });
-  const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
+  const mw = await child.resolve(ThrottleMiddleware);
   // decorator-injected properties are getter-only; redefine them for the unit test
-  Object.defineProperty(mw, 'Store', { value: store ?? new MemoryThrottleStore() });
+  if (store) Object.defineProperty(mw, 'Store', { value: store });
   Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
   return mw;
 }
@@ -91,28 +92,6 @@ describe('ThrottleMiddleware', () => {
     await disposeTestApps();
   });
 
-  describe('MemoryThrottleStore', () => {
-    it('counts hits within one window', () => {
-      const store = new MemoryThrottleStore();
-
-      expect(store.increment('k', 60).count).to.eq(1);
-      expect(store.increment('k', 60).count).to.eq(2);
-      expect(store.increment('other', 60).count).to.eq(1);
-    });
-
-    it('starts a fresh window once the previous one expires', () => {
-      const clock = sinon.useFakeTimers();
-      const store = new MemoryThrottleStore();
-
-      expect(store.increment('k', 10).count).to.eq(1);
-      expect(store.increment('k', 10).count).to.eq(2);
-
-      clock.tick(10_001);
-
-      expect(store.increment('k', 10).count).to.eq(1);
-    });
-  });
-
   describe('configuration gate', () => {
     it('is a no-op when disabled or unconfigured', async () => {
       expect((await makeMiddleware(undefined)).isEnabled()).to.eq(false);
@@ -121,10 +100,7 @@ describe('ThrottleMiddleware', () => {
 
     it('refuses every matching request with a limit of 0', async () => {
       const rules = [{ path: '/auth', limit: 0, windowSeconds: 60 }];
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { throttle: { enabled: true, rules } } } });
-      const mw = bindConfigurationContainer(new ThrottleMiddleware(), child);
-      Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
-      Object.defineProperty(mw, 'Log', { value: { warn: sinon.stub() } });
+      const mw = await makeMiddleware({ enabled: true, rules });
 
       expect((await run(mw, request())).status).to.eq(429);
     });
@@ -255,9 +231,7 @@ describe('ThrottleMiddleware', () => {
     });
 
     it('hands a counter store failure to the error handler', async () => {
-      const broken: ThrottleStore = {
-        increment: () => Promise.reject(new Error('store down')),
-      } as ThrottleStore;
+      const broken = Object.assign(new MemoryThrottleStore(), { increment: () => Promise.reject(new Error('store down')) });
       const handler = (await makeMiddleware({ enabled: true, rules: RULES }, broken));
 
       const result = await run(handler, request());

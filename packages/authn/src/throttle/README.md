@@ -2,8 +2,7 @@
 
 Backoff for failed authentication, behind the `AuthnThrottle` contract. It never locks an account (H31): a key
 only waits longer. The mechanics (`Throttle`, `ThrottleStore`, `KeyedBackoff`, writing a store) are in
-`@spinajs/util`: `docs/util/09-keyed-backoff.md`, `docs/util/10-throttle.md` and
-`docs/util/11-custom-throttle-stores.md`. This package supplies the authn parts: key kinds, the flow rules,
+`@spinajs/throttle`: `docs/throttle/`. This package supplies the authn parts: key kinds, the flow rules,
 configuration and DI.
 
 - `MemoryAuthnThrottle` (this package) serves one process, on `MemoryThrottleStore`.
@@ -21,7 +20,7 @@ configuration and DI.
 - `succeed(keys, flow)` is the success rule, below.
 
 Flows are `login`, `mfa`, `reset`, `reauth` and `register`. They never share rows. Any other flow is an `InvalidArgument`, and
-so is a key whose `value` is not a string. The util `Throttle` checks only the keys an operation uses, so a key of
+so is a key whose `value` is not a string. `Throttle` checks only the keys an operation uses, so a key of
 a kind the flow ignores may carry anything; `DbAuthnThrottle` checks every key of `attempt` and `succeed`
 (`checkKeys`), also in `reset`.
 
@@ -39,12 +38,12 @@ A kind with no params in a flow gates nothing there (for example `reauth` has no
 keeps the count that the success rule needs.
 
 Rows are keyed by an HMAC of `flow|kind|value` in base64url (D7, SR-19), so no table holds a login or an address.
-`MemoryAuthnThrottle` uses a random per-instance secret, so ids do not survive a restart; `DbAuthnThrottle` uses
+The store of `MemoryAuthnThrottle` uses a random secret of its own, so ids do not survive a restart; `DbAuthnThrottle` uses
 `authn.audit.hashKey.secret`.
 
 ## Flow rules
 
-`StoreAuthnThrottle.rules(params)` turns `ThrottleParams` into util `ThrottleFlowRules`, the same for every store:
+`StoreAuthnThrottle.rules(params)` turns `ThrottleParams` into `ThrottleFlowRules`, the same for every store:
 
 | Flow                     | `gates`                                        | `counted`                         | `onSuccess`                                                                 |
 | ------------------------ | ---------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------- |
@@ -66,7 +65,7 @@ Rows are keyed by an HMAC of `flow|kind|value` in base64url (D7, SR-19), so no t
 After counted attempt `n` on a key, the next attempt waits `0` while `n < free`, and
 `min(baseDelayMs × 2^(n − free), maxDelayMs)` once `n ≥ free`. A row expires when it has had no counted attempt
 for `resetAfterSeconds` and no delay is running. Table mechanics (sweeping, eviction, the full-table refusal) are
-`KeyedBackoff`'s, see the util documentation.
+`KeyedBackoff`'s, see `docs/throttle/02-keyed-backoff.md`.
 
 `MemoryAuthnThrottle` gives each flow its own table of at most `authn.throttle.maxRows` rows (default 1,000,000;
 memory grows with 4 × `maxRows`). A fresh login attempt adds 3 rows (`account`, `ip`, `account-ip`), 4 with
@@ -104,13 +103,13 @@ balancer or with several instances, use `DbAuthnThrottle`, or a store of your ow
 
 ## A throttle on a new store
 
-Extend `StoreAuthnThrottle` (also at `@spinajs/authn/store-throttle`, which registers nothing in DI) and implement:
+Extend `StoreAuthnThrottle` (also at `@spinajs/authn/store-throttle`, which registers no `AuthnThrottle`) and implement:
 
 - `params`: the `ThrottleParams`, read once. They are available while `store()` builds the store, and the store must
   apply `params.resetAfterSeconds` as its expiry: the `ThrottleStore` interface does not pass it;
-- `store()`: the `ThrottleStore` (see "Writing a store" in the util documentation), built lazily, once; a failed
+- `store()`: the store (see `docs/throttle/03-throttle-stores.md`), built lazily, once; a failed
   build is not kept;
-- `keyId(flow, key)`: an opaque id that never holds the plain key value (SR-19). It must include the flow: ids are
+- `keyId(flow, key)`: an id a `ThrottleStore` hashes before it keeps it (SR-19). It must include the flow: ids are
   unique per flow, and `DbThrottleStore` ignores its `flow` argument because it relies on that.
 
 Optionally override `rules(params)`, `checkKeys`, `nowMs` and `throttleName`. Register the class with

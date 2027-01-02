@@ -2,7 +2,7 @@
 
 `AuthnThrottle` slows down guessing. It never locks an account: after a few free attempts, each key waits longer before the next one, up to a cap. `MemoryAuthnThrottle` serves one process; `DbAuthnThrottle` from [`@spinajs/authn-orm`](../authn-orm/README.md) serves several instances.
 
-The generic mechanics (`Throttle`, `ThrottleStore`, `KeyedBackoff`) are in [`@spinajs/util`](../util/10-throttle.md). This page covers the authn parts: key kinds, flows, configuration and DI.
+The generic mechanics (`Throttle`, `ThrottleStore`, `KeyedBackoff`) are in [`@spinajs/throttle`](../throttle/README.md). This page covers the authn parts: key kinds, flows, configuration and DI.
 
 ## How it works
 
@@ -25,7 +25,7 @@ After counted attempt `n` on a key, the next attempt waits `0` while `n < free`,
 | `account-ip` | Never; counted when the flow has `ip` | None |
 | Other kinds | Ignored | None |
 
-Rows are keyed by an HMAC of `flow\|kind\|value`, so no table holds a login or an address. `MemoryAuthnThrottle` uses a random key per instance; `DbAuthnThrottle` uses `authn.audit.hashKey.secret`.
+Rows are keyed by an HMAC of `flow\|kind\|value`, so no table holds a login or an address. The store of `MemoryAuthnThrottle` uses a random key of its own; `DbAuthnThrottle` uses `authn.audit.hashKey.secret`.
 
 ### Keys the service builds
 
@@ -108,58 +108,47 @@ Boot never falls back to memory: in an app with several instances each would cou
 
 ### StoreAuthnThrottle: custom implementation
 
-Write a throttle over a store the shipped ones do not cover, such as Redis. `StoreAuthnThrottle` (also at `@spinajs/authn/store-throttle`, which registers nothing) supplies the flow rules; you supply:
+Write a throttle over a store the shipped ones do not cover, such as the [shared store](../throttle/03-throttle-stores.md#write-a-shared-store) your rate limits count in. `StoreAuthnThrottle` (also at `@spinajs/authn/store-throttle`, which registers no `AuthnThrottle`) supplies the flow rules; you supply:
 
-- `params`: the `ThrottleParams`, read once. The store must apply `params.resetAfterSeconds` as its expiry.
-- `store()`: the util `ThrottleStore`, built lazily, once. A failed build is retried on the next call.
-- `keyId(flow, key)`: an opaque id that includes the flow and never holds the plain key value.
+- `params`: the `ThrottleParams`, read once.
+- `store()`: a `ThrottleStore`, of which growing waits use `attempt`, `peek` and `succeed`, built lazily, once. A failed build is retried on the next call. It must forget a key after `params.resetAfterSeconds`; a store picked by `throttle.service` takes that from `throttle.resetAfterSeconds`, so set both alike.
+- `keyId(flow, key)`: an id that includes the flow, and `authn` when other services use the store too. A `ThrottleStore` of `@spinajs/throttle` hashes it; the `DbThrottleStore` of `@spinajs/authn-orm` does not, so hash it here for that one.
 
 You may override `rules(params)`, `checkKeys`, `nowMs` and `throttleName`.
 
 ```ts sample
-import { createHmac } from 'node:crypto';
-import { Autoinject, Injectable, Singleton } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { Injectable, Singleton } from '@spinajs/di';
+import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { AuthnThrottle, StoreAuthnThrottle } from '@spinajs/authn';
 import type { ThrottleConfig, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn';
-import type { ThrottleStore } from '@spinajs/util';
-
-export abstract class RedisThrottleStores {
-  abstract open(expireAfterMs: number): Promise<ThrottleStore>;
-}
+import { THROTTLE_STORE, ThrottleStore } from '@spinajs/throttle';
 
 @Singleton()
 @Injectable(AuthnThrottle)
-export class RedisAuthnThrottle extends StoreAuthnThrottle {
+export class SharedAuthnThrottle extends StoreAuthnThrottle {
   @Config('authn.throttle')
   protected Throttle: ThrottleConfig;
 
-  @Config('authn.audit.hashKey.secret')
-  protected HashKey: string;
-
-  @Autoinject(RedisThrottleStores)
-  protected Stores: RedisThrottleStores;
+  @AutoinjectNamedService('throttle.service', ThrottleStore, THROTTLE_STORE)
+  protected Store: ThrottleStore;
 
   protected get params(): ThrottleParams {
     const { service: _service, maxRows: _maxRows, ...params } = this.Throttle;
     return params;
   }
 
-  protected store(): Promise<ThrottleStore> {
-    return this.Stores.open(this.params.resetAfterSeconds * 1000);
+  protected async store(): Promise<ThrottleStore> {
+    return this.Store;
   }
 
   protected keyId(flow: ThrottleFlow, key: ThrottleKey): string {
-    return createHmac('sha256', this.HashKey).update(`${flow}|${key.kind}|${key.value}`).digest('base64url');
+    return `authn.${flow}|${key.kind}|${key.value}`;
   }
 }
 ```
 
 ```ts
-authn: {
-  throttle: { service: 'RedisAuthnThrottle' },
-  audit: { hashKey: { secret: '<32+ characters, from a secret reference>' } },
-}
+authn: { throttle: { service: 'SharedAuthnThrottle' } }
 ```
 
 Register a throttle as a class, not a factory: a factory is called again for each service that injects the throttle, and each would count apart.
@@ -184,4 +173,4 @@ Register a throttle as a class, not a factory: a factory is called again for eac
 
 - [Authentication flow](01-authentication-flow.md): when `attempt`, `peek` and `succeed` run.
 - [`@spinajs/authn-orm`](../authn-orm/README.md): `DbAuthnThrottle` and its table.
-- [`@spinajs/util` throttle](../util/10-throttle.md) and [custom throttle stores](../util/11-custom-throttle-stores.md): the store contract.
+- [`@spinajs/throttle`](../throttle/README.md): the mechanics, and the [contract of a store](../throttle/03-throttle-stores.md#the-contract).

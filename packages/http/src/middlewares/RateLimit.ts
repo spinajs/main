@@ -1,7 +1,8 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { principalKey, type Principal } from '@spinajs/principal';
+import { THROTTLE_STORE, ThrottleStore } from '@spinajs/throttle';
 import { omitUndefined, throttleIp } from '@spinajs/util';
 import { DataValidator } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
@@ -10,7 +11,6 @@ import { Middleware } from '../decorators.js';
 import { RouteMiddleware } from '../interfaces.js';
 import type { IController, IDocumentedAnswer, IMiddlewareContext, IRoute, IRouteMiddlewareDoc, MiddlewareStage, Response } from '../interfaces.js';
 import { answerDocOf, quietRateLimitAnswer, rateLimitAnswer, rateLimitHeadersDoc, retryAfterDoc, retryAfterSeconds, setRateLimitHeaders, tooManyRequests, tooManyRequestsDoc } from './rate-limit-answer.js';
-import { ThrottleStore } from './Throttle.js';
 import { IdempotencyScopePart, idempotencyScopeParts } from '../idempotency/scope-part.js';
 
 /** What one request is counted against: its client address, its authenticated principal, or its tenant. */
@@ -63,8 +63,7 @@ export interface IRateLimitOptions {
   /**
    * Custom counting key for this route (e.g. a session handle); undefined falls back to `by`. Prefixed with the route
    * key. A key read from the request limits per value the client sends, so a client that varies it is never limited:
-   * derive it from server-validated state, or keep an ip limit next to it. Stored in clear: hash secrets, with an HMAC
-   * keyed by a server secret for low-entropy values (login names, emails).
+   * derive it from server-validated state, or keep an ip limit next to it. The store keeps a hash of it.
    */
   key?: (ctx: IMiddlewareContext) => string | undefined;
   /**
@@ -216,7 +215,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
   // right after the policy gate, before the route's other middlewares spend anything on the request
   public override readonly Stage: MiddlewareStage = 'outer';
 
-  @Autoinject(ThrottleStore)
+  @AutoinjectNamedService('throttle.service', ThrottleStore, THROTTLE_STORE)
   protected Store!: ThrottleStore;
 
   @Autoinject(Configuration)

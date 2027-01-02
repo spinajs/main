@@ -9,8 +9,8 @@ import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
+import type { ThrottleOptions } from '@spinajs/throttle';
 import { isNonEmptyString } from '@spinajs/util';
-import type { ThrottleStore } from '@spinajs/util';
 import { hmacSha256, processSecret } from '@spinajs/util/crypto';
 
 import { checkedMs } from '../support/sql.js';
@@ -103,7 +103,7 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
     return this.dbStore().purge(nowMs);
   }
 
-  protected async store(): Promise<ThrottleStore> {
+  protected async store(): Promise<ThrottleOptions['store']> {
     return this.dbStore();
   }
 

@@ -1,6 +1,6 @@
 # Throttling
 
-`ThrottleMiddleware` caps how many requests one client address may send to a path in a fixed time window, before any route code runs. Rules match by path prefix and HTTP method; a request over the limit gets 429 with `Retry-After`. Counters live in a `ThrottleStore`: in process memory by default, or in a shared store you provide for several instances.
+`ThrottleMiddleware` caps how many requests one client address may send to a path in a fixed time window, before any route code runs. Rules match by path prefix and HTTP method; a request over the limit gets 429 with `Retry-After`. Counters live in the `ThrottleStore` of [`@spinajs/throttle`](../throttle/03-throttle-stores.md): in process memory by default, or in a shared store for several instances.
 
 It is off by default. For a limit on one route, declared next to the route, use [`@RateLimit`](#per-route-limits-ratelimit): it counts in the same `ThrottleStore` and answers the same 429.
 
@@ -22,7 +22,7 @@ Per request (`onBefore`):
 5. Over the limit: returns the 429 `Response` with `Retry-After` (seconds, at least 1) and `{ error: { code: 'E_TOO_MANY_REQUESTS', message: 'Too many requests, try again later' } }`. It goes through the reply pipeline, so the `onAfter` of the server middlewares entered before it (timing headers, for one) see it.
 6. A store that throws: the request fails closed; the global error answer answers it.
 
-`MemoryThrottleStore` keeps fixed windows in a `Map`. A window starts at the first hit and resets after `windowSeconds`. Expired keys are dropped on their next hit and in a full sweep every 10,000 increments (`MemoryThrottleStore.SWEEP_INTERVAL`).
+A window starts at the first hit and ends after `windowSeconds`. The store keeps a hash of the key, never the address itself.
 
 ## Configuration
 
@@ -122,7 +122,7 @@ The two layers run at different points, and that is the trade-off:
   call from the IdP: a coarse rule counts it per IdP address. Exclude it (a more specific rule for it, listed first,
   with a high limit) if your IdP sends logouts in bulk.
 
-The counters are per process unless you register a shared `ThrottleStore`. Behind a proxy set `http.trustProxy` (with `@spinajs/authn-http`, `authn.http.trustProxy` counts too), or every client shares the proxy's address.
+The counters are per process unless you register a shared [`ThrottleStore`](../throttle/03-throttle-stores.md#which-store-is-used). Behind a proxy set `http.trustProxy` (with `@spinajs/authn-http`, `authn.http.trustProxy` counts too), or every client shares the proxy's address.
 
 ## Per-route limits: `@RateLimit`
 
@@ -161,7 +161,7 @@ export class ReportController extends BaseController {
 - Wrong arguments (a non-integer or negative `limit`, a window that is not a positive number, an unknown `by`) fail the route registration with `RouteRegistrationException`; an `http.throttle.ipv6Prefix` outside 16..128 fails the boot with `InvalidConfiguration`. With the options form, wrong options in code (an unknown option, an `answer` or `key` that is not a function, a `headers` that is not a boolean, a missing `default` next to `config`) fail it with `InvalidArgument`, a wrong configured value with `InvalidOption` naming the key; both are wrapped in `RouteRegistrationException`. Options and configured values are checked by `DataValidator` (`@spinajs/validation`) against the `http.rateLimit.*` schemas, never coerced: `@spinajs/http` adds `http.rateLimit.` to `validation.strict.idPrefixes` ([strict schema ids](../validation/02-validator-options.md#strict-schema-ids)), so `"5"` or `headers: 1` is refused instead of becoming `5` or `true`. An app config with the boolean form `validation.strict: true` replaces that object: the validator then keeps only the shipped `authn.` and `authz.` prefixes and coerces the `@RateLimit` options again. Use `validation.strict: { idPrefixes: [], ajvStrict: true }` instead.
 - A store that throws fails the request closed, as for `ThrottleMiddleware`.
 - With two limits on a route that both send headers, the `X-RateLimit-*` headers are those of the top-most `@RateLimit`: decorators apply bottom-up, so the one nearest the method runs first and the top-most one last.
-- `RateLimitMiddleware` is registered as `RouteMiddleware`: `http.routes.middlewares: [{ service: 'RateLimitMiddleware', options: [600, 60] }]` gives every route its own counter of 600 requests a minute per address. A route that declares its own `@RateLimit` (on the route or its controller) drops this global entry: a middleware type is mounted once per route, and the route's declaration wins, so the floor and the route's limit do not stack. A route that must never be limited, not even by the floor, declares `@RateLimit({ config: false })`. With `MemoryThrottleStore` a floor keeps one key per route and client network (swept every 10,000 increments); with a shared store it adds one store round trip to every route.
+- `RateLimitMiddleware` is registered as `RouteMiddleware`: `http.routes.middlewares: [{ service: 'RateLimitMiddleware', options: [600, 60] }]` gives every route its own counter of 600 requests a minute per address. A route that declares its own `@RateLimit` (on the route or its controller) drops this global entry: a middleware type is mounted once per route, and the route's declaration wins, so the floor and the route's limit do not stack. A route that must never be limited, not even by the floor, declares `@RateLimit({ config: false })`. With `MemoryThrottleStore` a floor keeps one window per route and client network, all routes together at most `throttle.maxRows`; with a shared store it adds one store round trip to every route.
 
 ### Scope parts and `by: 'tenant'`
 
@@ -209,17 +209,14 @@ public login() { ... }
 | `key` | `(ctx: IMiddlewareContext) => string \| undefined` | none | A counting key of its own per request, such as a session handle; `undefined` or `''` counts by `by`. It is stored as `key:<value>` under the route's key, so it never shares a counter with an address or a principal. |
 | `shared` | `boolean` | `false` | `true`: the request's tenant (with `@spinajs/tenancy-http`) stays out of this route's key, so one client is counted once across all tenants. Code only; see [Scope parts and `by: 'tenant'`](#scope-parts-and-by-tenant). |
 
-A `key` limits per value, so it is only as strong as the value is hard to vary. A key read straight from the request (a header, a cookie, a body field) is chosen by the client: a new value per request gets a new counter, and the `by` fallback never applies. Derive it from state the server validated (a session it found, a pending sign-in it looked up), and keep an address limit on the same route, a second `@RateLimit` or an `http.throttle` rule, for the requests that never reach that state. The value is written to the store in clear: hash secrets, with an HMAC keyed by a server secret for low-entropy values such as login names or emails, which a bare SHA-256 does not hide.
+A `key` limits per value, so it is only as strong as the value is hard to vary. A key read straight from the request (a header, a cookie, a body field) is chosen by the client: a new value per request gets a new counter, and the `by` fallback never applies. Derive it from state the server validated (a session it found, a pending sign-in it looked up), and keep an address limit on the same route, a second `@RateLimit` or an `http.throttle` rule, for the requests that never reach that state. The store hashes the value under a secret before it keeps it, so a session id or an email needs no hash of your own.
 
 ```ts sample
-import { createHmac } from 'node:crypto';
 import { BaseController, BasePath, Ok, Post, RateLimit, RawJsonResponse } from '@spinajs/http';
 
 // The route's own throttled answer: the same 401 as any other failed sign-in.
 const throttledSignIn = (retryAfterSeconds: number) =>
   new RawJsonResponse(401, { error: { code: 'E_SIGN_IN_FAILED' } }, { Headers: [{ Name: 'Retry-After', Value: String(retryAfterSeconds) }] });
-
-const KEY_SECRET = process.env.RATE_LIMIT_KEY_SECRET ?? '';
 
 @BasePath('sign-in')
 export class SignInController extends BaseController {
@@ -240,10 +237,7 @@ export class SignInController extends BaseController {
   @RateLimit({
     limit: 5,
     windowSeconds: 300,
-    key: ({ res }) => {
-      const pending = res.locals.pendingSignInId as string | undefined;
-      return pending ? createHmac('sha256', KEY_SECRET).update(pending).digest('hex') : undefined;
-    },
+    key: ({ res }) => res.locals.pendingSignInId as string | undefined,
   })
   // Per address, for the requests without a pending sign-in.
   @RateLimit(30, 300)
@@ -354,58 +348,9 @@ export const ReportsRateLimit = configuredRateLimit('reports.rateLimit', REPORTS
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ThrottleStore` (abstract) | Class `ThrottleStore`, autoinjected into `ThrottleMiddleware` and `RateLimitMiddleware`; singleton | `MemoryThrottleStore` (`@Injectable(ThrottleStore)`) | none shipped | Register your store with `@Injectable(ThrottleStore)` (or `DI.register(Mine).as(ThrottleStore)`) before `HttpServer` resolves; the last registration wins. |
+| `ThrottleStore` (abstract, from `@spinajs/throttle`) | Picked by `throttle.service` for `ThrottleMiddleware` and `RateLimitMiddleware` | `MemoryThrottleStore` | Your own | [Register your store](../throttle/03-throttle-stores.md#which-store-is-used) before `HttpServer` resolves. Two of them besides the memory one, and no `throttle.service`, stop the start. |
 | `ThrottleMiddleware` | `ServerMiddleware` list, Order 3 | `ThrottleMiddleware` | | Subclass and `DI.register(Mine).as(ThrottleMiddleware)` before `HttpServer` resolves; override `onBefore(ctx)`, calling `super.onBefore(ctx)` for the configured rules. |
 | `RateLimitMiddleware` | `RouteMiddleware`, `@NewInstance()` (one per route), mounted by `@RateLimit` | `RateLimitMiddleware` | | Subclass and mount it with `@Middleware(Mine, limit, windowSeconds, by)` or `@Middleware(Mine, options)` (an `onRegister` override must call `super.onRegister`, or the route fails its requests closed), or `DI.register(Mine).as(RateLimitMiddleware)` before `Controllers` resolves. |
-
-Members:
-
-| Member | Meaning |
-| --- | --- |
-| `increment(key, windowSeconds): IThrottleHit \| Promise<IThrottleHit>` | Count one hit and return `{ count, resetAt }`; `count` includes this hit, `resetAt` is epoch milliseconds. |
-
-### `ThrottleStore`: custom implementation
-
-Behind a load balancer, memory counters are per instance: the effective limit is `limit × instances`. Share them through Redis (or any store with an atomic increment and expiry). The sketch uses a minimal client interface so it works with `ioredis` or `node-redis`:
-
-```ts sample
-import { DI, Injectable } from '@spinajs/di';
-import { IThrottleHit, ThrottleStore } from '@spinajs/http';
-
-/** The two commands the store needs; ioredis and node-redis both provide them. */
-export interface IRedisLike {
-  incr(key: string): Promise<number>;
-  pexpire(key: string, ms: number): Promise<number>;
-  pttl(key: string): Promise<number>;
-}
-
-@Injectable(ThrottleStore)
-export class RedisThrottleStore extends ThrottleStore {
-  protected Redis: IRedisLike;
-
-  constructor() {
-    super();
-    this.Redis = DI.resolve('throttle-redis') as unknown as IRedisLike;
-  }
-
-  public async increment(key: string, windowSeconds: number): Promise<IThrottleHit> {
-    const redisKey = `throttle:${key}`;
-    const count = await this.Redis.incr(redisKey);
-    let ttl = await this.Redis.pttl(redisKey);
-
-    if (ttl < 0) {
-      // The first hit opens the window; so does the next one when a process died before it set the expiry.
-      ttl = windowSeconds * 1000;
-      await this.Redis.pexpire(redisKey, ttl);
-    }
-
-    return { count, resetAt: Date.now() + ttl };
-  }
-}
-
-// Register the client under the name the store reads, before HttpServer resolves:
-// DI.register(() => new Redis(process.env.REDIS_URL)).as('throttle-redis');
-```
 
 ## Important behaviour
 
@@ -414,7 +359,7 @@ export class RedisThrottleStore extends ThrottleStore {
 - Path matching is case-insensitive and on segment boundaries: `/auth` covers `/auth/login` but not `/authority`.
 - The path includes `http.controllers.route.prefix`; write it in the rule.
 - Counting is per client address, the one `RealIp` resolves for authn too. Set [`http.trustProxy`](17-client-ip-and-trust-proxy.md) behind a proxy, or every client shares the proxy's counter.
-- `MemoryThrottleStore` limits per process; with N instances the effective limit is N × `limit`.
+- `MemoryThrottleStore` limits per process; with N instances the effective limit is N × `limit`. Share the counters with a [store of your own](../throttle/03-throttle-stores.md#write-a-shared-store).
 - A failing store answers the request with the store's error (500), it does not let the request through.
 - `limit: 0` is not "unlimited": `@RateLimit` closes the route, an `http.throttle` rule refuses every request it covers.
 - `X-RateLimit-*` headers are opt-in, for `http.throttle` rules and `@RateLimit` alike: set `headers: true`.
@@ -443,26 +388,10 @@ rules: [
 ]
 ```
 
-## Examples
-
-### Check the fixed window in a unit test
-
-```ts sample
-import { MemoryThrottleStore } from '@spinajs/http';
-
-const store = new MemoryThrottleStore();
-const key = '203.0.113.7:/auth:POST';
-
-const first = store.increment(key, 60);
-const second = store.increment(key, 60);
-
-console.log(first.count, second.count); // 1 2
-console.log(second.resetAt === first.resetAt); // true: one window, opened by the first hit
-```
-
 ## Related
 
 - [Client IP and trusted proxies](17-client-ip-and-trust-proxy.md): the address the counters use.
 - [Server middlewares](15-server-middlewares.md): `Order` and replacement.
+- [`@spinajs/throttle`](../throttle/README.md): the store of the counters, and growing waits for flows of your own.
 - [`@spinajs/authn`](../authn/README.md): per-account login throttling.
 - [Validator options](../validation/02-validator-options.md#strict-schema-ids): the strict, non-coercing validation of the `@RateLimit` options.

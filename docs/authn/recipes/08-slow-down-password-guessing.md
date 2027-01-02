@@ -80,4 +80,4 @@ See [Throttling](../05-throttling.md) for every key, flow and default.
 
 - [Throttling](../05-throttling.md)
 - [Database throttle](../../authn-orm/01-throttle.md)
-- [`@spinajs/util` throttle](../../util/10-throttle.md)
+- [`@spinajs/throttle`](../../throttle/README.md)
