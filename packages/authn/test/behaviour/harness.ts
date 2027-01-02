@@ -41,7 +41,7 @@ export interface CoreOptions {
   readonly omit?: readonly Neighbour[];
   /** Extra registrations before the service resolves. */
   readonly register?: (child: IContainer) => void;
-  /** The kit MFA step declares that it stores secrets (D3). */
+  /** The kit MFA step declares that it stores secrets. */
   readonly secretStoringStep?: boolean;
   /** Names no env, as an app started without --env, APP_ENV or NODE_ENV (else `config.env`, else test). */
   readonly unsetEnv?: boolean;
@@ -197,8 +197,8 @@ function kitStrategies(identities: FakeIdentityStore, passwords: MemoryPasswordC
 
 /**
  * The real DefaultAuthnService, StrategyRegistry, AuthnAudit, DefaultMfaPolicy and
- * MemoryAuthnThrottle, resolved in a fresh child container with its own Configuration (all of them are per container,
- * D11), over kit fakes for the neighbours N1 does not own. The kit MFA step (`fake`) is listed in `authn.mfa.steps`.
+ * MemoryAuthnThrottle, resolved in a fresh child container with its own Configuration (all of them are per container),
+ * over kit fakes for the services of other packages. The kit MFA step (`fake`) is listed in `authn.mfa.steps`.
  * The throttle is built from the child's Configuration and registered there under the name `MemoryAuthnThrottle`, so
  * each case gets its own rows and parameters.
  */
@@ -366,7 +366,7 @@ export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness
   };
 }
 
-/** The lane's harness factory for runAuthnBehaviour. */
+/** The harness factory for runAuthnBehaviour. */
 export async function coreHarness(ctx: HarnessContext): Promise<Harness> {
   const hooks = new KitActionHooks();
   return coreHarnessOf(await buildCore(ctx.config, { hooks: [hooks] }), hooks);

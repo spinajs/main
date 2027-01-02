@@ -100,7 +100,7 @@ describe('DefaultAuthnService: the second factor of a login', function () {
       assert.ok(p.events.all().every((e) => e.session === r.facts.sessionHandle && e.identity?.id === a.id && e.strategy === 'local'));
     });
 
-    it('counts the mfa flow with the identity keys before verifying, and gives them back on success (D14)', async () => {
+    it('counts the mfa flow with the identity keys before verifying, and gives them back on success', async () => {
       const p = await boot();
       const { a, pending } = await pendingAlice(p);
       const verify = sinon.spy(p.step, 'verify');
@@ -110,7 +110,7 @@ describe('DefaultAuthnService: the second factor of a login', function () {
       assert.ok(p.attempts.lastCall.calledBefore(verify.firstCall) && p.succeeds.lastCall.calledAfter(verify.firstCall));
     });
 
-    it('builds the mfa keys without an ip as `<id>|` and no ip key (D14)', async () => {
+    it('builds the mfa keys without an ip as `<id>|` and no ip key', async () => {
       const p = await boot();
       const { a, pending } = await pendingAlice(p);
       failure(await p.service.completeMfa(pending, p.step.name, 'wrong', ctx({ ip: undefined })), 'invalid_credentials');
@@ -199,7 +199,7 @@ describe('DefaultAuthnService: the second factor of a login', function () {
       assert.strictEqual(p.step.verifyCalls.length, 0);
     });
 
-    it('completes with a recovery code through the first enrolled step that takes them (D6)', async () => {
+    it('completes with a recovery code through the first enrolled step that takes them', async () => {
       const early = new FakeMfaStep({ name: 'early' });
       const plain = new FakeMfaStep({ name: 'plain', recoveryCodes: false });
       const earlyRecovery = sinon.stub(early, 'verifyRecovery').resolves(true);
@@ -231,7 +231,7 @@ describe('DefaultAuthnService: the second factor of a login', function () {
       assert.deepStrictEqual(callKeys(p.succeeds, 'mfa'), []);
     });
 
-    it('refuses a pending session for which the policy now requires no step (D15)', async () => {
+    it('refuses a pending session for which the policy now requires no step', async () => {
       const p = await boot();
       const pending = await p.sessions.issue(await seed(p), FACTS, { pending: { steps: [] } });
       failure(await p.service.completeMfa(pending, p.step.name, '000000', ctx()), 'invalid_credentials');
@@ -302,7 +302,7 @@ describe('DefaultAuthnService: the second factor of a login', function () {
       await refusedLogin(p, a, 'policy_error', { error: 'RangeError' });
     });
 
-    it('leaves logins other than password alone (D13)', async () => {
+    it('leaves logins other than password alone', async () => {
       const { p, a } = await enrolled(['totp'], NO_STEPS);
       p.tokens.set('alice-token', a);
       success(await p.service.authenticate(bearer('alice-token'), ctx({ purpose: 'request' })));

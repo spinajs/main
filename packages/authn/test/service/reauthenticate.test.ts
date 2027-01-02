@@ -18,7 +18,7 @@ describe('DefaultAuthnService.reauthenticate', function () {
 
   const again = (p: CoreApp, session: SessionHandle, c: Credentials = password, over: Partial<AuthnContext> = {}) => p.service.reauthenticate(session, c, ctx({ purpose: 'reauth', session, ...over }));
 
-  it('answers true for the session identity, counts the reauth flow and changes no session (D14)', async () => {
+  it('answers true for the session identity, counts the reauth flow and changes no session', async () => {
     const p = await boot();
     const { a, session } = await aliceSession(p);
     const before = await p.sessions.restore(session.id);

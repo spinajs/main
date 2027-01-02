@@ -190,7 +190,7 @@ describe('DefaultAuthnService.authenticate', function () {
   describe('the status of the identity', () => {
     const delegated = (onBehalfOf: IdentityRef, mode: 'inherit' | 'intersect' = 'inherit') => answering('agent', { identity: AGENT, delegation: { onBehalfOf, mode }, ceiling: { reason: 'out_of_scope' } });
 
-    it('is asked of the identity a delegation acts for (D4)', async () => {
+    it('is asked of the identity a delegation acts for', async () => {
       const p = await boot(delegated(OWNER));
       const r = success(await request(p));
       assert.deepStrictEqual(r.identity, AGENT);
@@ -198,7 +198,7 @@ describe('DefaultAuthnService.authenticate', function () {
       assert.deepStrictEqual(p.identities.calls.status, [OWNER]);
     });
 
-    it('refuses a delegation whose owner is banned, keeping the reason in audit (D4)', async () => {
+    it('refuses a delegation whose owner is banned, keeping the reason in audit', async () => {
       const p = await boot(delegated(OWNER));
       p.identities.setStatus(OWNER, { banned: true });
       failure(await request(p), 'invalid_credentials');
@@ -232,7 +232,7 @@ describe('DefaultAuthnService.authenticate', function () {
   });
 
   describe('a login', () => {
-    it('issues sessions only to user identities (D12)', async () => {
+    it('issues sessions only to user identities', async () => {
       const p = await boot(strategy('svc-login', { interactive: true, verify: () => ({ ok: true, identity: SERVICE, method: 'password' }) }));
       p.identities.add({ type: 'service', id: SERVICE.id, login: 'svc' });
       failure(await p.service.authenticate(bearer('x'), ctx()), 'invalid_credentials');
@@ -263,7 +263,7 @@ describe('DefaultAuthnService.authenticate', function () {
       assert.strictEqual(p.events.ofType('session.issue')[0].session, r.facts.sessionHandle);
     });
 
-    describe('the assurance its strategy reports (D7)', () => {
+    describe('the assurance its strategy reports', () => {
       const mfaAt = new Date('2026-10-21T10:00:00Z');
       for (const [label, outcome, facts] of [
         ['aal2, without the time of a second factor', { assurance: 'aal2' }, ['aal2', undefined]],

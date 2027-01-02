@@ -30,7 +30,7 @@ describe('DefaultAuthnService: the services a boot takes', function () {
 
   for (const [label, raw] of [
     ['the throttle named by authn.throttle.service', throttleNamed('OtherThrottle')],
-    ['the only throttle besides MemoryAuthnThrottle when authn.throttle.service is unset (K6)', undefined],
+    ['the only throttle besides MemoryAuthnThrottle when authn.throttle.service is unset', undefined],
   ] as const) {
     it(`takes ${label}`, async () => {
       const other = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS);

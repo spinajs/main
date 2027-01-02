@@ -237,7 +237,7 @@ describe('AuthnImpersonationService', function () {
       assert.deepStrictEqual(reasons(p, 'impersonation.start'), Array(3).fill('not_active'));
     });
 
-    it('requireMfa (default true) needs an aal2 session; false takes any active session (D2)', async () => {
+    it('requireMfa (default true) needs an aal2 session; false takes any active session', async () => {
       const aal1 = { assurance: 'aal1', mfa: [] } as const;
       const strict = await boot();
       assert.deepStrictEqual(await strict.svc.start(await issue(strict.p, strict.a, aal1), strict.b, ctx()), { ok: false });
@@ -246,7 +246,7 @@ describe('AuthnImpersonationService', function () {
       assert.ok((await lax.svc.start(await issue(lax.p, lax.a, aal1), lax.b, ctx())).ok);
     });
 
-    it('requirePassword (default true) needs fresh auth or an inline re-authentication of the actor (D2, A13)', async () => {
+    it('requirePassword (default true) needs fresh auth or an inline re-authentication of the actor (A13)', async () => {
       const { p, svc, a, b } = await boot();
       const admin = await issue(p, a);
       const stale = ctx(at(301 * SECOND));
@@ -320,7 +320,7 @@ describe('AuthnImpersonationService', function () {
       assert.ok(await p.sessions.restore(late.id));
     });
 
-    it('does not escape an endFor of the actor that runs while it starts (R2)', async () => {
+    it('does not escape an endFor of the actor that runs while it starts', async () => {
       const booted = await boot();
       const { p, svc, a, b } = booted;
       const admin = await issue(p, a);
@@ -382,7 +382,7 @@ describe('AuthnImpersonationService', function () {
       assert.strictEqual(events(p, 'impersonation.expire').length, 1);
     });
 
-    it('ends an impersonation whose start time is unreadable (M1)', async () => {
+    it('ends an impersonation whose start time is unreadable', async () => {
       const booted = await boot();
       const { p, svc } = booted;
       const { imp } = await started(booted);
@@ -392,7 +392,7 @@ describe('AuthnImpersonationService', function () {
       assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['invalid_block']);
     });
 
-    it('fails closed when the impersonation session cannot be revoked: the new session is revoked (M3)', async () => {
+    it('fails closed when the impersonation session cannot be revoked: the new session is revoked', async () => {
       const booted = await boot();
       const { p, svc } = booted;
       const { imp } = await started(booted);
@@ -425,7 +425,7 @@ describe('AuthnImpersonationService', function () {
       assert.strictEqual(events(p, 'impersonation.end').at(-1)?.reason, 'revoked');
     });
 
-    it('does not escape an endFor of the impersonator that runs while it stops (R2)', async () => {
+    it('does not escape an endFor of the impersonator that runs while it stops', async () => {
       const booted = await boot();
       const { p, svc, a } = booted;
       const { imp } = await started(booted);
@@ -486,7 +486,7 @@ describe('AuthnImpersonationService', function () {
         assert.strictEqual(await svc.principalOf(await given(p, await issue(p, a, {}, true)), ctx()), null);
       });
 
-      it('ends the session stop handed back once the original login is maxLifetime old (R1)', async () => {
+      it('ends the session stop handed back once the original login is maxLifetime old', async () => {
         const { p, svc, a, b } = await boot({ requirePassword: false }, {}, { session: { expiration: { maxLifetime: 120 } } });
         const r = await svc.start(await issue(p, a), b, ctx(at(100 * MINUTE)));
         assert.ok(r.ok);
@@ -615,7 +615,7 @@ describe('AuthnImpersonationService', function () {
     for (const s of [{ id: 'nope', state: 'active' } as SessionHandle, { id: '' } as SessionHandle]) assert.strictEqual(await svc.principalOf(s, ctx()), null);
   });
 
-  describe('the actor role switch (D14)', () => {
+  describe('the actor role switch', () => {
     async function switched(b: Booted, role: unknown = 'user'): Promise<{ admin: SessionHandle; handle: string }> {
       const admin = await issue(b.p, b.a);
       await b.p.sessions.set(admin, ACTIVE_ROLE_KEY, role);

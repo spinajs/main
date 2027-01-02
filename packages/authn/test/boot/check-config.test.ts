@@ -132,7 +132,7 @@ describe('authn:check-config', () => {
       expect(topics(await check(merge(sound(), { http: { cookie: { secret: AUTHN_PUBLIC_COOKIE_SECRET } } }), { env: 'development' }))).to.deep.eq(['secrets:warning']);
     });
 
-    it('asks the configured steps whether they store secrets (D3)', async () => {
+    it('asks the configured steps whether they store secrets', async () => {
       const noKey = merge(sound(), { authn: { mfa: { encryptionKey: { secret: null } } } });
       expect(await check(noKey)).to.deep.eq([]);
       expect(topics(await check(noKey, { secretStep: true }))).to.deep.eq(['secrets:error']);

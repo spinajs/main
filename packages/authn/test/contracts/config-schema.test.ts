@@ -69,7 +69,7 @@ const THROTTLE_DEFAULTS = {
   memory: { sweepBatch: 8, fullRetrySeconds: 60, holdOffMs: 1000 },
 };
 
-// Design §22.5; authn.oidc has a schema of its own in @spinajs/authn-oidc.
+// An application that sets every key; authn.oidc has a schema of its own in @spinajs/authn-oidc.
 function example(): Json {
   return {
     strategies: [
@@ -118,8 +118,8 @@ function example(): Json {
   };
 }
 
-// The authn.* keys F0b (d219308ce) put in the tree, with the values its package configs ship.
-function f0bTree(): Json {
+// The authn.* keys of the package configs, with the values they ship.
+function shippedKeys(): Json {
   return {
     session: {
       service: 'MemorySessionStore',
@@ -176,7 +176,7 @@ describe('authn.* configuration schema', () => {
     expect(warnings, JSON.stringify(warnings)).to.deep.eq([]);
   });
 
-  it('declares every key of the design §22.5 example but those the fragments of the authn packages declare', () => {
+  it('declares every key of the full example but those the fragments of the authn packages declare', () => {
     const paths = leaves(example()).map(([p]) => p);
     expect(paths.filter((p) => !inFragment(p) && !declared(p))).to.deep.eq([]);
     // Two schemas on one key would report every violation twice.
@@ -186,16 +186,16 @@ describe('authn.* configuration schema', () => {
   });
 
   describe('valid configs', () => {
-    it('accepts the design §22.5 example and keeps every value', () => {
+    it('accepts the full example and keeps every value', () => {
       const r = check(example());
       expect(r.errors).to.deep.eq([]);
       expect(r.config).to.deep.eq({ ...example(), audit: { ...example().audit, listenerTimeoutMs: 2000 }, webhooks: [] });
     });
 
-    it('accepts the keys F0b put in the tree and keeps every value', () => {
-      const r = check(f0bTree());
+    it('accepts the keys the package configs ship and keeps every value', () => {
+      const r = check(shippedKeys());
       expect(r.errors).to.deep.eq([]);
-      for (const [path, value] of leaves(f0bTree())) expect(at(r.config, path), path).to.deep.eq(value);
+      for (const [path, value] of leaves(shippedKeys())) expect(at(r.config, path), path).to.deep.eq(value);
     });
 
     it('accepts an ip key on reauth, with no default for it', () => {
@@ -236,7 +236,7 @@ describe('authn.* configuration schema', () => {
   });
 
   describe('defaults', () => {
-    it('fills the throttle with the design §22.5 backoff and the audit defaults when they are missing', () => {
+    it('fills the throttle with the default backoff and the audit defaults when they are missing', () => {
       expect(check({}).config).to.deep.eq({ strategies: [], mfa: { policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] }, steps: [] }, freshAuth: { maxAgeSeconds: 300, requireMfa: false }, linking: { jit: false, byVerifiedEmail: false }, login: { requireVerifiedAddress: false }, impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 }, throttle: THROTTLE_DEFAULTS, audit: { listenerTimeoutMs: 2000 }, session: SESSION_DEFAULTS, token: TOKEN_DEFAULTS, keys: KEYS_DEFAULTS, http: {}, webhooks: [] });
     });
 
