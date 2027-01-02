@@ -49,7 +49,7 @@ describe('LocalPasswordService.inviteLink', function () {
     expect(link.expiresAt.getTime()).to.be.within(before + 900_000, after + 900_000);
     expect(link.mailed).to.equal(false);
 
-    await x.service.drain();
+    await x.mails.drain();
     expect(x.mailer.mails).to.have.length(0);
     expect(await x.service.redeemReset(DAVE, secretOf(link), NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'invite' });
   });

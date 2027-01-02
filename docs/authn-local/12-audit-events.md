@@ -1,11 +1,11 @@
 # Audit events
 
-`LocalPasswordService` publishes an `AuthnEvent` for each step of change, set, reset, invite and expiry. Subscribe with an `AuthnEventListener` to alert on resets, keep an audit trail, or update account data. Login events come from the authn core, not from this package.
+`LocalPasswordService` and `LocalPasswordResetService` publish an `AuthnEvent` for each step of change, set, expiry, reset and invite. Subscribe with an `AuthnEventListener` to alert on resets, keep an audit trail, or update account data. Login events come from the authn core, not from this package.
 
 ## How it works
 
-1. A flow builds the event body and calls `LocalPasswordService.audit(ctx, body)`.
-2. `audit()` calls `AuthnAudit.publishIn(ctx, body)`, which stamps `at` (`ctx.now`), `ip` and `userAgent` from the context.
+1. A flow builds the event body.
+2. It calls `AuthnAudit.publishIn(ctx, body)`, which stamps `at` (`ctx.now`), `ip` and `userAgent` from the context.
 3. `AuthnAudit` delivers a frozen copy to every `AuthnEventListener` concurrently, each call bounded by `authn.audit.listenerTimeoutMs`, and waits for all of them. A listener that throws or times out is logged with its class name, the event type and the error class; the flow goes on unless the listener is blocking. See [Audit and events](../authn/06-audit-events.md).
 
 ## Events

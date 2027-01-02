@@ -4,6 +4,7 @@ export * from './policy.js';
 export * from './hibp.js';
 export * from './strategy.js';
 export * from './service.js';
+export * from './password-reset.js';
 export * from './revocation.js';
 export * from './address-verification.js';
 export * from './mailer.js';

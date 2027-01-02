@@ -41,6 +41,7 @@ import { AuthnMailDelivery } from '../src/mail/delivery.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { AuthnMailRequests } from '../src/mail/requests.js';
 import { LocalPasswordPolicy, PasswordBlocklist } from '../src/policy.js';
+import { LocalPasswordResetService } from '../src/password-reset.js';
 import { CredentialRevocation } from '../src/revocation.js';
 import { LocalPasswordService } from '../src/service.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
@@ -310,7 +311,7 @@ const REGISTRATIONS: [Function, Function][] = [
 /** Everything the container may cache for a case: the abstract keys, the fakes and the N3 classes. */
 const CACHED: Function[] = [
   // AuthnAudit holds the listeners it was built with: a cached one would audit to an earlier case's listeners.
-  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, CredentialRevocation, IdentityStatusCheck, EmailCodeService, LocalEmailCodeService, AddressVerificationService, LocalAddressVerificationService, AuthenticationStrategy, LocalPasswordStrategy, AuthnMailDelivery, InlineAuthnMailDispatcher, AuthnMailRequests, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
+  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, LocalPasswordResetService, CredentialRevocation, IdentityStatusCheck, EmailCodeService, LocalEmailCodeService, AddressVerificationService, LocalAddressVerificationService, AuthenticationStrategy, LocalPasswordStrategy, AuthnMailDelivery, InlineAuthnMailDispatcher, AuthnMailRequests, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
 ];
 
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
@@ -375,6 +376,7 @@ export interface LocalParts {
   readonly hasher: Argon2PasswordHasher;
   readonly strategy: LocalPasswordStrategy;
   readonly password: LocalPasswordService;
+  readonly mails: AuthnMailRequests;
   readonly addressVerification: AddressVerificationService;
   readonly emailCodes: EmailCodeService;
   readonly codeStrategy: EmailCodeStrategy;
@@ -405,6 +407,7 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
     password,
     addressVerification: await DI.resolve(AddressVerificationService),
     emailCodes: await DI.resolve(EmailCodeService),
+    mails: await DI.resolve(AuthnMailRequests),
     codeStrategy: await DI.resolve(EmailCodeStrategy),
     codeStep: await DI.resolve(EmailCodeMfaStep),
     marks: DI.resolve(MfaEnrolmentMarks) as MemoryMfaEnrolmentMarks,
@@ -469,11 +472,11 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     registrar: new FakeIdentityRegistrar(p.identities, p.passwords, (password) => p.hasher.hash(password)),
     outbox: {
       async secretFor(id, purpose) {
-        await p.password.drain();
+        await p.mails.drain();
         return p.mailer.secretFor(id, purpose);
       },
       async sent(id, purpose) {
-        await p.password.drain();
+        await p.mails.drain();
         return p.mailer.sentTo(id, purpose);
       },
     },
@@ -491,14 +494,14 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
             // A challenge, then the code its mail holds.
             code: async (id: IdentityRef) => {
               await p.codeStep.challenge(id, { now: new Date(), purpose: 'request' });
-              await p.password.drain();
+              await p.mails.drain();
               return p.mailer.secretFor(id, 'code') ?? '';
             },
           },
         }
       : {}),
     async dispose() {
-      await p.password.drain();
+      await p.mails.drain();
       freshContainer();
     },
   };

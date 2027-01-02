@@ -116,7 +116,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Secret store | `SecretStore`, optional `@Autoinject` of `LocalPasswordService`; required for reset and invite, which throw `InvalidOperation` without it | `DbSecretStore` from [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) | your `SecretStore` | `DI.register(MyStore).as(SecretStore)`. `redeem()` must be constant time and single use. |
+| Secret store | `SecretStore`, optional `@Autoinject` of `LocalPasswordResetService`, whose reset and invite throw `InvalidOperation` without it | `DbSecretStore` from [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) | your `SecretStore` | `DI.register(MyStore).as(SecretStore)`. `redeem()` must be constant time and single use. |
 | Mailer | `PasswordMailer`, optional `@Autoinject` of `AuthnMailDelivery` | `EmailPasswordMailer`, registered by `@spinajs/users` | your `PasswordMailer` | See [Password mailer](07-password-mailer.md). |
 | Mail dispatcher | `AuthnMailDispatcher`, optional `@Autoinject` of `AuthnMailRequests` | inline; with `@spinajs/users`, per `authn.local.mail.delivery` | `QueueAuthnMailDispatcher`, your own | See [Mail delivery](13-mail-delivery.md). |
 | Password service | `PasswordService` | `LocalPasswordService` | | See [Password service](11-password-service.md). |

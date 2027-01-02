@@ -98,7 +98,7 @@ async function setup() {
   const session = await sessions.issue(alice, facts());
   const audited = (type: string, reason: string) => events.all().some((e) => e.type === type && e.outcome === 'failure' && e.reason === reason);
   const mailsOf = async (purpose: string) => {
-    await service.drain();
+    await started.mails.drain();
     return mailer.mails.filter((m) => m.purpose === purpose);
   };
   return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, verification: started.verification, alice, session, audited, mailsOf, throttle, hasher };

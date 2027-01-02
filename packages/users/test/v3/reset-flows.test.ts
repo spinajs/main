@@ -59,7 +59,7 @@ describe('reset and invite over the users stores', function () {
 
   async function requested(x: Parts, email: string): Promise<void> {
     await x.service.requestReset(email, ctx());
-    await x.service.drain();
+    await x.mails.drain();
   }
 
   describe('a reset', () => {
@@ -122,7 +122,7 @@ describe('reset and invite over the users stores', function () {
     async function invited(x: Parts, name: string) {
       const seeded = await seedUser({ login: name, email: `${name}@spinajs.pl`, active: false, invitePending: true });
       await x.service.invite(seeded.ref, ctx());
-      await x.service.drain();
+      await x.mails.drain();
       return seeded;
     }
 

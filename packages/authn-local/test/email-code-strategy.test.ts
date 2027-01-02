@@ -23,7 +23,7 @@ type Setup = Awaited<ReturnType<typeof strategySetup>>;
 /** requestCode for LOGIN, delivered: the code in the mail. */
 async function requested(x: Setup, login = LOGIN): Promise<string> {
   expect(await x.emailCodes.requestCode(login, ctx())).to.deep.equal({ status: 'accepted' });
-  await x.service.drain();
+  await x.mails.drain();
   const mails = x.mailer.mails.filter((m) => m.purpose === 'code');
   expect(mails).to.have.length(1);
   return mails[0].code!;
@@ -115,7 +115,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       const x = await strategySetup();
       expect(await x.emailCodes.requestCode(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
-      await x.service.drain();
+      await x.mails.drain();
 
       expect(x.dispatcher!.requests).to.have.length(1);
       expect(Object.keys(x.dispatcher!.requests[0]).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
@@ -129,7 +129,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
     it('answers accepted for an unknown login and sends nothing, with the same throttle count as a known one', async () => {
       const x = await strategySetup({}, true);
       expect(await x.emailCodes.requestCode('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.dispatcher!.requests).to.have.length(0);
       expect(x.mailer.mails).to.have.length(0);
       expect(x.events.all().filter((e) => e.type === 'code.request').map((e) => [e.outcome, e.reason])).to.deep.equal([['failure', 'unknown_login']]);
@@ -140,7 +140,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       const pending = x.emailCodes.requestCode(LOGIN, ctx());
       expect(await pending).to.deep.equal({ status: 'accepted' });
       expect(x.mailer.mails, 'not yet delivered').to.have.length(0);
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(1);
     });
 
@@ -148,14 +148,14 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       const x = await strategySetup();
       x.identities.setStatus(x.alice, { banned: true });
       await x.emailCodes.requestCode(LOGIN, ctx());
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(0);
       expect(x.events.all().some((e) => e.type === 'code.request' && e.reason === 'banned')).to.equal(true);
 
       const y = await strategySetup();
       y.identities.setStatus(y.alice, { addressVerified: false });
       expect(await y.emailCodes.requestCode(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-      await y.service.drain();
+      await y.mails.drain();
       expect(y.mailer.mails).to.have.length(0);
       expect(y.events.all().some((e) => e.type === 'code.request' && e.reason === 'unverified_address')).to.equal(true);
     });
@@ -164,7 +164,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       const x = await strategySetup();
       x.identities.setStatus(x.alice, { addressVerified: undefined });
       await x.emailCodes.requestCode(LOGIN, ctx());
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.mailer.mails).to.have.length(1);
     });
 
@@ -173,7 +173,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       expect(await x.emailCodes.requestCode(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       const second = await x.emailCodes.requestCode(LOGIN, ctx({ ip: '203.0.113.9' }));
       expect(second.status).to.equal('throttled');
-      await x.service.drain();
+      await x.mails.drain();
       expect(x.dispatcher!.requests).to.have.length(1);
     });
 

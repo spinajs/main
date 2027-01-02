@@ -29,13 +29,13 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
     expect(x.mailer.mails).to.have.length(0);
     expect(x.secrets.rows()).to.have.length(0);
-    await x.service.drain();
+    await x.mails.drain();
   });
 
   it('after drain() exactly one PasswordMailer.send of purpose reset, with a secret that redeems', async () => {
     const x = await setup({}, RecordingDispatcher);
     await x.service.requestReset(LOGIN, ctx());
-    await x.service.drain();
+    await x.mails.drain();
 
     expect(x.mailer.mails).to.have.length(1);
     const [mail] = x.mailer.mails;
@@ -54,7 +54,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
   it('an unknown login dispatches nothing', async () => {
     const x = await setup({}, RecordingDispatcher);
     expect(await x.service.requestReset('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
-    await x.service.drain();
+    await x.mails.drain();
     expect(x.dispatcher!.requests).to.have.length(0);
     expect(x.mailer.mails).to.have.length(0);
     expect(x.secrets.rows()).to.have.length(0);
@@ -73,7 +73,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     expect(mailer.mails).to.have.length(0);
 
     mailer.release();
-    await x.service.drain();
+    await x.mails.drain();
     expect(mailer.mails.map((m) => m.purpose)).to.deep.equal(['invite']);
     expect(await x.service.redeemReset('dave@example.com', mailer.mails[0].secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'invite' });
   });
@@ -82,7 +82,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     const x = await setup({}, RecordingDispatcher);
     const before = Date.now();
     await x.service.requestReset(LOGIN, ctx({ now: new Date('2026-01-01T00:00:00Z') }));
-    await x.service.drain();
+    await x.mails.drain();
     expect(x.dispatcher!.requests[0].requestedAt.getTime()).to.be.within(before, Date.now());
   });
 

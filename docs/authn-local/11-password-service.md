@@ -1,6 +1,6 @@
 # Password service
 
-`LocalPasswordService` is this package's `PasswordService`: the one object behind change, set, check, policy, reset, invite and expiry. This page covers how it finds its collaborators, how to test it, and how to replace or extend it. Each flow has its own page.
+`LocalPasswordService` is this package's `PasswordService`: the one object behind change, set, check, policy, reset, invite and expiry. It passes the calls for resets and invitations on to `LocalPasswordResetService`, where a secret from a mail stands in for the old password. This page covers how it finds its collaborators, how to test it, and how to replace or extend it. Each flow has its own page.
 
 ## How it works
 
@@ -16,8 +16,9 @@
 | `LocalPasswordPolicy` | `Policy` | change, set, reset, check, policy | Registered by this package |
 | `CredentialRevocation` | `Revocation` | change, set, reset, expiry | Registered by this package, one per container; it takes the optional `SessionIssuer` and `TokenService`. What happens [without them](#sessions-and-tokens-that-cannot-be-ended) |
 | `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
-| `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
-| `AuthnMailDelivery` | `Delivery` | `inviteLink()` | Registered by this package; it takes the optional `PasswordMailer`. Without one: no mail, no secret, a warning; `inviteLink()` still answers its link |
+| `LocalPasswordResetService` | `Resets` | reset, invite | Registered by this package, one per container. It injects the other collaborators of this table under the same names |
+| `SecretStore` | `Secrets` of `LocalPasswordResetService`, optional | reset, invite | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
+| `AuthnMailDelivery` | `Delivery` of `LocalPasswordResetService` | `inviteLink()` | Registered by this package; it takes the optional `PasswordMailer`. Without one: no mail, no secret, a warning; `inviteLink()` still answers its link |
 | `AuthnMailRequests` | `Mails` | every other mail | Registered by this package; it takes the optional [`AuthnMailDispatcher`](13-mail-delivery.md) |
 | `AuthnAudit` | `Audit` | every audited step | Never missing: a concrete class of `@spinajs/authn`, one per container; with no `AuthnEventListener` it logs a warning and publishes to nobody |
 | `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite and expiry | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
@@ -28,7 +29,6 @@
 | `check()`, `policy()` | [Password policy](03-password-policy.md) |
 | `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
-| `drain()` | Waits for the deferred reset and code lookups scheduled so far, including those scheduled while it waits, and for the mails they request. The same as [`AuthnMailRequests.drain()`](13-mail-delivery.md), which a shutdown waits for. |
 
 ### Sessions and tokens that cannot be ended
 
@@ -53,6 +53,7 @@ An aged `expire()` checks only the sessions, as it keeps tokens. A CLI process i
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Password service | `PasswordService` (`@spinajs/authn`), singleton, `@Injectable(PasswordService)` on import | `LocalPasswordService` | your `PasswordService` | `DI.register(MyService).as(PasswordService)` after importing `@spinajs/authn-local` and `@spinajs/users`; the last registration wins. Subclass `LocalPasswordService` to keep the flows. The contract is a `Service`: extend it, and release what your service holds in `dispose()`. |
+| Resets and invites | `LocalPasswordResetService`, one per container | `LocalPasswordResetService` | | Subclass it and `DI.register(MyResets).as(LocalPasswordResetService)`. |
 | Ending sessions and tokens | `CredentialRevocation`, one per container | `CredentialRevocation` | | Subclass it and `DI.register(MyRevocation).as(CredentialRevocation)`. `assertRevocable()` runs before a password is stored, `revoke(id, ctx, actor?)` after it, `revokeSessions(id)` for an aged expiry. |
 
 Protected methods meant for a subclass:
@@ -60,12 +61,12 @@ Protected methods meant for a subclass:
 | Method | Default |
 | --- | --- |
 | `mailResetAfterExpiry(id)` | Mails a reset to an eligible identity after an expiry; logs failures. |
-| `sendReset(login, ctx)` | The deferred part of `requestReset()`. |
-| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
+| `verifyAndChange`, `setNow`, `expireNow`; of `LocalPasswordResetService` `redeemNow`, `inviteNow`, `inviteLinkNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
 | `audit(ctx, body)` | Publishes through `Audit.publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
-| `secrets()` | The injected `SecretStore`; throws `InvalidOperation` without one. |
+| `LocalPasswordResetService.sendReset(login, ctx)` | The deferred part of `requestReset()`. |
+| `LocalPasswordResetService.secrets()` | The injected `SecretStore`; throws `InvalidOperation` without one. |
 
 A subclass reads the other collaborators from the injected properties in the table above.
 
@@ -166,13 +167,13 @@ Leave a registration out to test the service without it, for example without a `
 
 - **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `SessionIssuer`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
 - **Secret store and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
-- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it and for its mail, at most 10 seconds together. A command that requests a reset and exits without `DI.dispose()` calls `drain()` first.
+- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it and for its mail, at most 10 seconds together. A command that requests a reset and exits without `DI.dispose()` calls [`AuthnMailRequests.drain()`](13-mail-delivery.md) first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
 
 ## Best practices
 
 - Extend `LocalPasswordService` rather than writing a `PasswordService` from scratch: the timing, compare-and-set and enumeration guarantees live in its flows.
-- In tests, call `drain()` before asserting on mails or events from `requestReset()`.
+- In tests, call `AuthnMailRequests.drain()` before asserting on mails or events from `requestReset()`.
 
 ## Patterns and antipatterns
 

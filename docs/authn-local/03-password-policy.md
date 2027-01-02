@@ -1,6 +1,6 @@
 # Password policy
 
-`LocalPasswordPolicy` decides whether a new password is acceptable, describes the policy for clients, and generates random passwords. `LocalPasswordService` applies it wherever a password is set: change, set and reset. A login never runs it.
+`LocalPasswordPolicy` decides whether a new password is acceptable, describes the policy for clients, and generates random passwords. `LocalPasswordService` applies it to a change and a set, `LocalPasswordResetService` to a redeemed reset or invite. A login never runs it.
 
 ## How it works
 
@@ -13,7 +13,7 @@
 5. When a [blocklist](04-password-blocklist.md) is configured, `PasswordBlocklist.isBlocked(password, ctx)` runs. `true` adds `blocklisted`.
 6. It answers every violation together, in that order. An empty array means acceptable.
 
-`LocalPasswordService` builds the context itself: change and set pass what `IdentityStore.display()` shows for the identity (`email`, `name`); reset and invite redeem resolve the login first and pass the typed login plus what the store shows for an eligible account. `@spinajs/users` passes the new login and email when it checks a password before it creates an account.
+The services build the context themselves: change and set pass what `IdentityStore.display()` shows for the identity (`email`, `name`); reset and invite redeem resolve the login first and pass the typed login plus what the store shows for an eligible account. `@spinajs/users` passes the new login and email when it checks a password before it creates an account.
 
 **Public policy** (`policy()`, also `PasswordService.policy()`) answers `{ minLength, maxLength, pattern?, description? }`. `pattern` is the rule's top-level `pattern` string, when it has one. A blank `description` is left out. `GET /auth/password/policy` in [`@spinajs/authn-http`](../authn-http/12-password-routes.md) serves it.
 
@@ -62,7 +62,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy` and `LocalPasswordService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`), or `blocklist()`. |
+| Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy`, `LocalPasswordService` and `LocalPasswordResetService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`), or `blocklist()`. |
 | Blocklist | `PasswordBlocklist`, by class name from `authn.local.policy.blocklist` | none | your `PasswordBlocklist` | See [Password blocklist](04-password-blocklist.md). |
 
 ### Policy: custom implementation

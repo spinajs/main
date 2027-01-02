@@ -62,7 +62,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
   it('dispatch emits one AuthnMailJob whose payload holds exactly the D13 fields and no secret, link or address', async () => {
     const x = await queued();
     expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-    await x.service.drain();
+    await x.mails.drain();
 
     expect(x.queue.emitted).to.have.length(1);
     expect(x.queue.emitted[0]).to.be.instanceOf(AuthnMailJob);

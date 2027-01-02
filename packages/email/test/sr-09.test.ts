@@ -6,7 +6,7 @@ import { Log } from '@spinajs/log';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
-import { LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
+import { AuthnMailRequests, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -48,10 +48,11 @@ async function setup() {
     },
   });
   const service = await app.resolve(LocalPasswordService);
+  const mails = await app.resolve(AuthnMailRequests);
   const warn = sinon.spy(DI.resolve(Log, ['authn-local']), 'warn');
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
   const dave = identities.add({ login: 'dave@example.com', email: 'dave@example.com', name: 'Dave', status: { active: false, invitePending: true } });
-  return { ...email, service, events, warn, alice, dave };
+  return { ...email, service, mails, events, warn, alice, dave };
 }
 
 function expectNothingHolds(text: string, secrets: string[]) {
@@ -71,7 +72,7 @@ describe('SR-09 password mails through @spinajs/email', function () {
 
     await x.service.invite(x.dave, ctx());
     expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-    await x.service.drain();
+    await x.mails.drain();
 
     expect(x.sender.Captured.map((m) => m.tag)).to.deep.equal(['authn-password-invite', 'authn-password-reset']);
     const secrets = x.sender.Captured.map((m: IEmail) => m.model.Token as string);
@@ -99,7 +100,7 @@ describe('SR-09 password mails through @spinajs/email', function () {
       (e: unknown) => e,
     );
     await x.service.requestReset(LOGIN, ctx());
-    await x.service.drain();
+    await x.mails.drain();
 
     expect(thrown, 'invite returns before the mail is sent').to.equal(null);
     expect(x.sender.Captured).to.have.length(2);

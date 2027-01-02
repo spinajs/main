@@ -145,7 +145,7 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
     const email = new RecordingEmailService();
     const emitted: IQueueMessage[] = [];
     const identities = new FakeIdentityStore();
-    const { app, service } = await startAuthnLocal({
+    const { app, service, mails } = await startAuthnLocal({
       register: (c) => {
         c.register(() => identities).as(IdentityStore);
         c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
@@ -158,7 +158,7 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
     const ctx: AuthnContext = { now: new Date(), purpose: 'request', ip: '198.51.100.4' };
 
     await service.requestReset('queued@spinajs.pl', ctx);
-    await service.drain();
+    await mails.drain();
     expect(emitted).to.have.length(1);
     expect(email.Sent).to.have.length(0);
 

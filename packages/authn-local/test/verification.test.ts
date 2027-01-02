@@ -26,7 +26,7 @@ async function verifying() {
 /** requestVerification for alice, drained: the one verify mail. */
 async function requested(x: Awaited<ReturnType<typeof verifying>>) {
   expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
-  await x.service.drain();
+  await x.mails.drain();
   const mails = x.mailer.mails.filter((m) => m.purpose === 'verify');
   expect(mails).to.have.length(1);
   return mails[0];
@@ -40,7 +40,7 @@ describe('LocalAddressVerificationService', function () {
     const x = await verifying();
     expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
     expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
-    await x.service.drain();
+    await x.mails.drain();
 
     expect(x.dispatcher!.requests).to.have.length(1);
     const [request] = x.dispatcher!.requests;
@@ -64,7 +64,7 @@ describe('LocalAddressVerificationService', function () {
   it('authn.local.verify.ttlSeconds sets the lifetime of the request and of the secret', async () => {
     const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } }, RecordingDispatcher);
     await x.verification.requestVerification(x.alice, ctx());
-    await x.service.drain();
+    await x.mails.drain();
     expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(600);
     const row = x.secrets.rows()[0];
     expect(row.expiresAt.getTime() - row.createdAt.getTime()).to.equal(600_000);
@@ -147,7 +147,7 @@ describe('LocalAddressVerificationService', function () {
   it('a reset secret cannot be redeemed as verify', async () => {
     const x = await verifying();
     await x.service.requestReset(LOGIN, ctx());
-    await x.service.drain();
+    await x.mails.drain();
     const reset = x.mailer.mails.find((m) => m.purpose === 'reset')!;
     const verify = await requested(x);
 
@@ -178,7 +178,7 @@ describe('LocalAddressVerificationService', function () {
     const x = await verifying();
     x.identities.setStatus(x.alice, { addressVerified: true });
     expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
-    await x.service.drain();
+    await x.mails.drain();
     expect(x.dispatcher!.requests).to.have.length(0);
   });
 
@@ -187,7 +187,7 @@ describe('LocalAddressVerificationService', function () {
     expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
     const second = await x.verification.requestVerification(x.alice, ctx({ ip: '203.0.113.9' }));
     expect(second.status).to.equal('throttled');
-    await x.service.drain();
+    await x.mails.drain();
     expect(x.dispatcher!.requests).to.have.length(1);
   });
 });
