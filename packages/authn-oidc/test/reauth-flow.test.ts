@@ -44,7 +44,7 @@ async function aliceWorld(o: WorldOptions = {}) {
 
 const sessionCookieOf = (cookies: readonly { Name: string; Value: string }[]) => cookies.find((c) => c.Name === 'ssid');
 
-describe('authn-oidc re-authentication (FLOW-4)', () => {
+describe('authn-oidc re-authentication', () => {
   afterEach(disposeTestApps);
 
   describe('the authorization request', () => {
@@ -135,7 +135,7 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
       expect(sessionCookieOf(done.cookies)?.Value).to.be.a('string').and.not.eq('');
     });
 
-    it('with logout.storeIdToken replaces the kept ID token with the one of the re-authentication (FLOW-3)', async () => {
+    it('with logout.storeIdToken replaces the kept ID token with the one of the re-authentication', async () => {
       const { w, alice } = await aliceWorld({ provider: { logout: { storeIdToken: true } } });
       const session = await sessionOf(w, alice);
       await w.sessions.set(session, OIDC_ID_TOKEN_KEY.name, 'old.id.token');
@@ -146,7 +146,7 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
       expect(JSON.parse(Buffer.from(token!.split('.')[1], 'base64url').toString('utf8'))).to.have.property('sub', 'kc-1');
     });
 
-    it('without logout.storeIdToken keeps no ID token after a re-authentication (FLOW-3)', async () => {
+    it('without logout.storeIdToken keeps no ID token after a re-authentication', async () => {
       const { w, alice } = await aliceWorld();
       const { done } = await reauthRound(w, await sessionOf(w, alice), 'kc-1');
       expect(done.statusCode).to.eq(303);
