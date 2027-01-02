@@ -76,7 +76,7 @@ Four conditions read a setting that a [`ConnectionSessionSettings`](34-session-s
 
 | Method | Setting holds | Emits on PostgreSQL |
 | --- | --- | --- |
-| `whereInSessionList(column, setting)` | a JSON array of strings, `["a", "b"]` | `column IN (SELECT jsonb_array_elements_text(...))` |
+| `whereInSessionList(column, setting, fallback?)` | a JSON array of strings, `["a", "b"]` | `column IN (SELECT jsonb_array_elements_text(...))` |
 | `whereInSessionRecords(fields, setting, where?)` | a JSON array of objects, `[{ "type": "user", "id": "7" }]` | `(col1, col2) IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(...) AS e WHERE e->>'kind' = ?)` |
 | `whereSessionSetting(setting, value)` | text | `current_setting(setting, true) = ?` |
 | `whereColumnIsSessionSetting(column, setting)` | text | `column = NULLIF(current_setting(setting, true), '')` |
@@ -88,7 +88,7 @@ query.whereSessionSetting('app.bypass', 'on');
 query.whereColumnIsSessionSetting('TenantId', 'app.tenant');
 ```
 
-Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. `whereColumnIsSessionSetting()` compares the column with the setting's text, so it needs `Wrapper.Text()` on a uuid or integer column too; a wrapped column can no longer use an index on it. An unset or empty setting matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
+Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row; with `fallback`, `whereInSessionList()` reads that setting instead. `whereColumnIsSessionSetting()` compares the column with the setting's text, so it needs `Wrapper.Text()` on a uuid or integer column too; a wrapped column can no longer use an index on it. An unset or empty setting matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
 
 ## Conditions on the database role and the policy catalog
 

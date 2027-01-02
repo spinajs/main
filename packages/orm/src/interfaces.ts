@@ -1468,9 +1468,12 @@ export interface IWhereBuilder<T> {
   whereInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
   whereNotInSet(column: DeclaredColumn<Unbox<T>>, val: unknown[]): this;
   whereNotInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
-  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
-  whereInSessionList(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
-  whereInSessionList<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
+  /**
+   * `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`;
+   * wrap a non-text column with `Wrapper.Text()`. `fallback` names the setting to read when `setting` is unset or empty.
+   */
+  whereInSessionList(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string, fallback?: string): this;
+  whereInSessionList<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string, fallback?: string): this;
   /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
   whereInSessionRecords(fields: Readonly<Record<string, DeclaredColumn<Unbox<T>> | Wrap>>, setting: string, where?: Readonly<Record<string, string>>): this;
   whereInSessionRecords<const F extends Readonly<Record<string, ColumnRef<Unbox<T>> | Wrap>>>(fields: F & NoInfer<{ readonly [K in keyof F]: F[K] extends Wrap ? F[K] : LiteralColumn<Unbox<T>, F[K]> }>, setting: string, where?: Readonly<Record<string, string>>): this;

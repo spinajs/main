@@ -21,8 +21,9 @@ export function rlsRow(driver: OrmDriver, t: RlsTable): RlsRow {
     idIn: (where, column, ids) => {
       where.whereIn(Wrapper.Text(column), [...new Set(ids)]);
     },
-    subjectKeyIn: (where, column) => {
-      where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);
+    subjectKeyIn: (where, column, deny) => {
+      if (deny === true) where.whereInSessionList(column, RLS_SETTINGS.denySubjectKeys, RLS_SETTINGS.subjectKeys);
+      else where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);
     },
     principalIn: (where, { column, typeColumn }) => {
       if (typeColumn === undefined) where.whereInSessionRecords({ id: Wrapper.Text(column) }, RLS_SETTINGS.principal, { type: 'user' });

@@ -693,9 +693,12 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this;
   }
 
-  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
-  public whereInSessionList(column: string | Wrap, setting: string): this {
-    return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'list', column }, this]));
+  /**
+   * `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`;
+   * wrap a non-text column with `Wrapper.Text()`. `fallback` names the setting to read when `setting` is unset or empty.
+   */
+  public whereInSessionList(column: string | Wrap, setting: string, fallback?: string): this {
+    return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'list', column, ...(fallback === undefined ? {} : { fallback }) }, this]));
   }
 
   /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
