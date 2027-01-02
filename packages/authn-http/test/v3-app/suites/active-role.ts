@@ -125,6 +125,18 @@ export function activeRoleSuite(): void {
     }
   });
 
+  it('a RoleSource that throws is a server error, and the session goes on', async () => {
+    const { c } = await withRoles();
+    const before = c.cookie;
+    const rolesOf = sinon.stub(roles, 'rolesOf').rejects(new InvalidOperation('the role table is not set up'));
+    try {
+      expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(500);
+    } finally {
+      rolesOf.restore();
+    }
+    await unchanged(c, before);
+  });
+
   it('a role that is not a non-empty string is 400', async () => {
     const { c } = await withRoles();
     for (const role of [undefined, '', 42, ['editor'], 'r'.repeat(257)]) {
