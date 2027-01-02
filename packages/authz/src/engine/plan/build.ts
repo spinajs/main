@@ -18,7 +18,6 @@ import { relation } from '../context/relation.js';
 import { ceilingOf } from '../pipeline/delegate.js';
 import { admits, contextCacheKey, earliest, principalCacheId } from '../support/misc.js';
 import { logAt } from '../support/plumbing.js';
-import { generationVersions } from '../pipeline/index.js';
 import { CachedPlan } from '../types.js';
 import type { Engine, Run } from '../types.js';
 
