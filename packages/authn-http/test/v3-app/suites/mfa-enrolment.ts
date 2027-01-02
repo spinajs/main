@@ -7,9 +7,9 @@ import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spina
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines, rebuildServer } from '../app.js';
+import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { failMfaStore, laneEvents, laneMfaConfig, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
+import { failMfaStore, laneEvents, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
 
 export const MFA_ROUTES_V3 = ['GET /user/mfa', 'POST /user/mfa', 'POST /user/mfa/confirm', 'POST /user/mfa/disable', 'POST /user/mfa/recovery-codes'];
@@ -92,8 +92,8 @@ let users = 0;
 export function mfaEnrolmentRoutesSuite(): void {
   let h: Harness;
 
-  const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock: new FakeClock(), config });
+  const open = async (config: ConfigOverrides = {}, over: Record<string, unknown> = {}) => {
+    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock: new FakeClock(), config }, over);
     clearLog();
   };
 
@@ -495,8 +495,6 @@ export function mfaEnrolmentRoutesSuite(): void {
   });
 
   describe('while login asks for no TOTP step', () => {
-    beforeEach(() => open());
-
     /** Every route answers `c` as a path no route serves, and nothing reached TotpService. */
     const expectOff = async (c: LaneClient) => {
       for (const [method, path, payload] of everyRoute()) expectNoRoute(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }));
@@ -504,8 +502,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     };
 
     it('with authn.mfa.steps empty every route answers as no route, although TotpService is registered', async () => {
-      await laneMfaConfig({ steps: [] });
-      await rebuildServer();
+      await open({}, { 'authn.mfa.steps': [] });
       expect(DI.RootContainer.hasRegistered(MfaEnrolmentService)).to.eq(true);
       const u = await user();
       await expectOff(await login(u));
@@ -514,17 +511,16 @@ export function mfaEnrolmentRoutesSuite(): void {
     });
 
     it('a listed step named totp that is not the TotpMfaStep of authn-totp keeps every route answering as no route', async () => {
-      await laneMfaConfig({ steps: [{ name: 'totp', service: 'V3AppMfaStep' }] });
-      await rebuildServer();
+      await open({}, { 'authn.mfa.steps': [{ name: 'totp', service: 'V3AppMfaStep' }] });
       await expectOff(await login(await user()));
     });
 
-    it('without authn.mfa.encryptionKey every route answers as no route, not 500', async () => {
-      const c = await login(await user());
-      await laneMfaConfig({ encryptionKey: undefined });
-      await rebuildServer();
-      await expectOff(c);
-      await expectOff(new LaneClient(h));
+    it('without authn.mfa.encryptionKey an app that asks for TOTP does not start', async () => {
+      const refusal = await open({}, { 'authn.mfa.encryptionKey': undefined }).then(
+        () => 'started',
+        (e: Error) => e.message,
+      );
+      expect(refusal).to.contain('authn.mfa.encryptionKey.secret is not set');
     });
   });
 

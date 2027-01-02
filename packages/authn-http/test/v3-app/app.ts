@@ -10,7 +10,7 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { ConfigLayers, LayeredConfigurationSource } from '@spinajs/configuration';
-import { BaseController, Controllers, HttpServer } from '@spinajs/http';
+import { Controllers, HttpServer } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { MemoryTarget } from '@spinajs/log';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -249,22 +249,6 @@ export async function startServer(): Promise<void> {
 export async function startApp(options?: AppOptions): Promise<void> {
   await bootApp(options);
   await startServer();
-}
-
-/** Controllers take their services when they are built, so a service bound after the server started needs a rebuild. */
-export async function rebuildServer(): Promise<void> {
-  if (!DI.get(HttpServer)) return;
-  await releaseHttpServer();
-  await startServer();
-}
-
-/** releaseHttpServer() of packages/http/test/common.ts, which imports http's sources and so cannot be shared. */
-export async function releaseHttpServer(): Promise<void> {
-  await DI.get(HttpServer)?.stop();
-  DI.uncache(HttpServer);
-  DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type);
-  DI.uncache(BaseController);
 }
 
 export const stopApp = disposeTestApps;

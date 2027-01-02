@@ -6,7 +6,7 @@ import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
 
 import { ROUTES } from '../behaviour/harness.js';
-import { MFA_STEPS, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
+import { MFA_STEPS, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 
 const STEP = 'email-code';
@@ -20,8 +20,7 @@ export function ownFactorSuite(): void {
   let h: Harness;
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config });
-    await laneMfaConfig({ steps: [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
+    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
   };
 
   afterEach(async () => {

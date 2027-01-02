@@ -13,7 +13,7 @@ import { tokenRoutesSuite } from '../suites/tokens.js';
 import { tokenEndToEndSuite } from '../suites/token-e2e.js';
 import { credentialAdminRoutesSuite } from '../suites/credential-admin.js';
 import { ROUTES, supports } from './harness.js';
-import { ADMIN_ROUTES, KEY_ROUTES, MFA_ROUTES, N8B_PORTS, N8B_SUPPORTED_CONFIG, PASSWORD_ROUTES, TOKEN_ROUTES, bootN8bApp, laneEvents, n8bHarness, shutdownN8bApp } from './n8b-harness.js';
+import { ADMIN_ROUTES, KEY_ROUTES, MFA_ROUTES, N8B_PORTS, N8B_SUPPORTED_CONFIG, PASSWORD_ROUTES, TOKEN_ROUTES, laneEvents, n8bHarness } from './n8b-harness.js';
 
 /** Plan §N8b task 7. */
 const PLAN_LIST = ['A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
@@ -57,12 +57,8 @@ const everything = (answers: readonly HttpResponse[]): string => [...answers.map
 describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-app)', function () {
   before(async function () {
     this.timeout(120000);
-    await bootN8bApp();
-  });
-
-  after(async function () {
-    this.timeout(60000);
-    await shutdownN8bApp();
+    // The first boot loads the strategy packages, which can use up a case's time limit.
+    await (await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
   });
 
   it('runs the plan list in this one call; only facets of other lanes stay pending', () => {
