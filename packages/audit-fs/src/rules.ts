@@ -1,4 +1,4 @@
-import { AUDIT_WIDTHS, AuditConfigError, auditHash, hasHashSecret, trailConfig } from '@spinajs/audit';
+import { AUDIT_WIDTHS, AuditConfigError, auditHash, hasHashSecret, maskReaches, trailConfig } from '@spinajs/audit';
 import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -33,11 +33,8 @@ export const outcomeOf = (error: unknown): AuditOutcome => (error instanceof For
 /** How a trail writes `data.path`: the subject id shows no more of the path than that. */
 export type FsPathForm = 'clear' | 'hashed' | 'hidden';
 
-// As the audit core matches paths: `*` is any one segment, and a longer path never reaches the path string.
-const reachesPath = (path: string): boolean => {
-  const segments = path.split('.');
-  return segments.length === 2 && segments[0] === 'data' && (segments[1] === 'path' || segments[1] === '*');
-};
+// A longer path (`data.*.id`) goes into a value, and `data.path` is always a string.
+const reachesPath = (path: string): boolean => path.split('.').length === 2 && maskReaches(path, 'data.path');
 
 export function fsPathForm(trail: Pick<TrailConfig, 'omit' | 'mask' | 'hash'>): FsPathForm {
   if ([...trail.omit, ...trail.mask].some(reachesPath)) return 'hidden';
