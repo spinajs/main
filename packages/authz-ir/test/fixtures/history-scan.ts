@@ -1,6 +1,6 @@
 import type { ChangeKind, ChangeLog, ChangeRecord, ResourceType } from '@spinajs/authz';
 
-import type { ReplayHistoryLimits, ReplayHistoryView, ReplayWindow } from './ports.js';
+import type { ReplayHistoryLimits, ReplayHistoryView, ReplayWindow } from '../../src/index.js';
 
 /** A replay read more history than its limits allow. */
 export class ReplayBudgetExceeded extends Error {
@@ -11,6 +11,9 @@ export class ReplayBudgetExceeded extends Error {
     super(`${limit} exceeded: ${count}`);
   }
 }
+
+/** What the scan reads of a changelog. */
+export type HistoryLog = Pick<ChangeLog, 'afterInstant' | 'latest' | 'coveredSince'>;
 
 const PAGE = 10_000;
 const KEY_BATCH = 500;
@@ -28,7 +31,7 @@ export class ReplayHistory implements ReplayHistoryView {
   private lastPass: number | undefined;
 
   private constructor(
-    private readonly log: ChangeLog,
+    private readonly log: HistoryLog,
     readonly at: Date,
     readonly kinds: readonly ChangeKind[],
     readonly limits: ReplayHistoryLimits,
@@ -36,7 +39,7 @@ export class ReplayHistory implements ReplayHistoryView {
   ) {}
 
   /** @throws ReplayBudgetExceeded past `maxChanges` */
-  static async load(log: ChangeLog, at: Date, kinds: readonly ChangeKind[], limits: ReplayHistoryLimits, signal?: AbortSignal): Promise<ReplayHistory> {
+  static async load(log: HistoryLog, at: Date, kinds: readonly ChangeKind[], limits: ReplayHistoryLimits, signal?: AbortSignal): Promise<ReplayHistory> {
     const history = new ReplayHistory(log, at, kinds, limits, signal);
     await history.catchUp();
     return history;

@@ -2,9 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import type { ChangeRecord, Condition, DecisionRecord, Principal } from '@spinajs/authz';
 
-import { MemoryChangeLog, StoreUnreadable, canonicalize, changeLogReplay, policyHash, replayContext, replayDecision } from '../../src/index.js';
+import { StoreUnreadable, canonicalize, policyHash, replayContext, replayDecision } from '../../src/index.js';
 import type { KeyState, PolicyIR, ReplayDeps, Rewrite, StoredEdge, StoredPlaceholder, StoredPolicySplicer } from '../../src/index.js';
+import { changeLogReplay } from '../fixtures/changelog-ports.js';
 import { Switches, TupleStore } from '../fixtures/history-store.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 import { tapped } from '../fixtures/tap.js';
 
 const T = new Date('2026-11-17T12:00:00.000Z');
