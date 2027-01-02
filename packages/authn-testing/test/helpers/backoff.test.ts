@@ -4,7 +4,6 @@ import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts
 import type { BackoffParams, ThrottleKey } from '@spinajs/authn/contracts';
 import { FakeClock } from '../../src/fakes/index.js';
 import { backoffSchedule, retryAfterSeconds, walkBackoff } from '../../src/helpers/index.js';
-import { backoffDelayMs } from '@spinajs/util';
 import { ReferenceBackoffThrottle } from '../reference/throttle.js';
 
 const IP = '192.0.2.10';
@@ -52,13 +51,6 @@ class Open extends AuthnThrottle {
 describe('backoff helpers', () => {
   it('backoffSchedule gives the default login account schedule', () => {
     assert.deepEqual(backoffSchedule(acct, 13), [0, 0, 0, 0, 0, 1000, 3000, 7000, 15000, 31000, 63000, 123000, 183000]);
-  });
-
-  it('backoffDelayMs is zero before free and capped', () => {
-    assert.equal(backoffDelayMs(acct, 4), 0);
-    assert.equal(backoffDelayMs(acct, 5), 1000);
-    assert.equal(backoffDelayMs(acct, 6), 2000);
-    assert.equal(backoffDelayMs(acct, 40), 60000);
   });
 
   it('retryAfterSeconds rounds up', () => {

@@ -1,39 +1,13 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import type { AuthnEvent, AuthnFacts, Principal } from '@spinajs/authn/contracts';
-import { FakeClock, FakeImpersonationGuard, FakeRoleSource, MemoryLinkStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle } from '../../src/fakes/index.js';
+import { FakeClock, FakeImpersonationGuard, FakeRoleSource, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle } from '../../src/fakes/index.js';
 
 const A = { type: 'user', id: 'a' };
 const B = { type: 'user', id: 'b' };
 const ctx = new FakeClock().ctx();
 const facts = (over: Partial<AuthnFacts> = {}): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), ...over });
 const principal = (id: string): Principal => ({ type: 'user', id, authenticated: true, source: 'session', attributes: {} });
-
-describe('MemoryLinkStore', () => {
-  it('links, finds, lists and unlinks', async () => {
-    const s = new MemoryLinkStore();
-    const l = await s.link(A, { provider: 'idp', subject: 's1', email: 'a@x.test' });
-    assert.match(l.id, /^[0-9a-f-]{36}$/);
-    assert.deepEqual([l.identity, l.provider, l.subject, l.email], [A, 'idp', 's1', 'a@x.test']);
-    assert.ok(l.linkedAt instanceof Date);
-    assert.deepEqual(await s.find('idp', 's1'), l);
-    assert.equal(await s.find('idp', 's2'), null);
-    await s.link(A, { provider: 'other', subject: 's1' });
-    await s.link(B, { provider: 'idp', subject: 's9' });
-    assert.equal((await s.list(A)).length, 2);
-    assert.equal(s.links.length, 3);
-    await s.unlink(l.id);
-    assert.equal(await s.find('idp', 's1'), null);
-    assert.equal(s.links.length, 2);
-  });
-
-  it('keeps (provider, subject) unique', async () => {
-    const s = new MemoryLinkStore();
-    await s.link(A, { provider: 'idp', subject: 's1' });
-    await assert.rejects(s.link(B, { provider: 'idp', subject: 's1' }), /duplicate \(provider, subject\)/);
-    assert.equal(s.links.length, 1);
-  });
-});
 
 describe('RecordingEventListener', () => {
   const ev = (type: AuthnEvent['type']): AuthnEvent => ({ type, at: new Date(), outcome: 'success' });

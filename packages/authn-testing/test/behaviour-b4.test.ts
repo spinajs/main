@@ -131,6 +131,18 @@ describe('A19 no-op account link port mutant', () => {
   }
 });
 
+describe('A19 link store mutant', () => {
+  const NAME = 'A19 the same subject at another provider is another link';
+
+  class ListsEveryLink extends MemoryLinkStore {
+    async list() {
+      return this.links;
+    }
+  }
+
+  it('fails when list answers the links of every identity', () => assertBites('A19', 'A19/store', NAME, linkStoreHarness, (ctx) => ({ ...linkStoreHarness(ctx), links: new ListsEveryLink() })));
+});
+
 describe('A19 jit mutant', () => {
   const NAME = 'A19 an unknown external subject gets an identity and a link with jit on';
 
