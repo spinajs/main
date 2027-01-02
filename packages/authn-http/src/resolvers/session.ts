@@ -6,7 +6,7 @@ import type { Request } from '@spinajs/http';
 
 import { AuthnPrincipalResolver } from '../api.js';
 
-/** Order 100: the principal of req.storage.AuthnSession, null for a pending session (D25, A09). */
+/** Order 100: the principal of req.storage.AuthnSession, null for a pending session. */
 @PerChildInstance()
 export class SessionPrincipalResolver extends AuthnPrincipalResolver {
   public readonly order: number = 100;
