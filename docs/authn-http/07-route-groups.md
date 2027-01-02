@@ -7,7 +7,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 1. The shipped config adds the controllers directory to `system.dirs.controllers`; the [controller discovery](../http/03-controller-discovery.md) of `@spinajs/http` finds every controller in it.
 2. The controller of an optional group carries [`@MountWhen`](../http/02-controllers-and-routing.md). While the server starts, its condition asks once whether the service of the group is registered in the container of the app, and for some groups whether the configuration uses it. When the answer is no, the controller is not mounted and the log says so at `info`.
 3. A path of a group that is off is a path no route serves: every method, `OPTIONS` included, gets the app's `NotFoundMiddleware` answer, for an anonymous caller and for a session alike, and no policy, rate limit or throttle runs. The routes are missing from the OpenAPI document that [`@spinajs/http-swagger`](../http-swagger/README.md) builds while the app runs.
-4. The registration and the credential admin controllers are always mounted. Their gate policies (`IdentityRegistrarRegistered`, `CredentialAdminRuleRegistered` and one per credential admin route) ask on each request, and while one is off the server middleware `SwitchedOffGroups` gives the `NotFoundMiddleware` answer before routing. Only the problem body's `instance` names the route pattern there, and a method the route does not take gets http's 405.
+4. Four routes ask again on each request. A credential admin route is mounted with its group, but three of the four also need a service of their own; the registration route follows `users.registration.enabled`, which an operator or a tenant may change while the app runs. Their first policy answers 404 with the body of an unknown path, whose `instance` names the route pattern; a method the route does not take gets http's 405.
 5. A mounted group answers with its routes' own policies and field checks.
 
 | Group | Switched on by | Page |
@@ -79,10 +79,10 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/keys/challenge` | `AuthnKeysController` | | none for `login`; user session for `register` |
 | `POST` | `/auth/keys/login` | `AuthnKeysController` | | none |
 | `GET` | `/.well-known/jwks.json` | `AuthnJwksController` | | none |
-| `POST` | `/authn/admin/users/:uuid/password-reset` | `AuthnCredentialAdminController` | `[PasswordServiceRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | admin session principal, fresh |
-| `POST` | `/authn/admin/users/:uuid/mfa-reset` | `AuthnCredentialAdminController` | `[AdminMfaResetOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | same |
-| `DELETE` | `/authn/admin/users/:uuid/sessions` | `AuthnCredentialAdminController` | `[SessionIssuerRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | same |
-| `DELETE` | `/authn/admin/users/:uuid/tokens` | `AuthnCredentialAdminController` | `[TokenServiceRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | same |
+| `POST` | `/authn/admin/users/:uuid/password-reset` | `AuthnCredentialAdminController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | admin session principal, fresh |
+| `POST` | `/authn/admin/users/:uuid/mfa-reset` | `AuthnCredentialAdminController` | same | same |
+| `DELETE` | `/authn/admin/users/:uuid/sessions` | `AuthnCredentialAdminController` | same | same |
+| `DELETE` | `/authn/admin/users/:uuid/tokens` | `AuthnCredentialAdminController` | same | same |
 
 "Session principal" means a principal from a session cookie: an API token, JWT, key or signature caller gets 403 `session_required`. "Fresh" means a login within `authn.freshAuth.maxAgeSeconds` or the account password in the body, and under `authn.freshAuth.requireMfa` a recent second factor as well; see [Fresh authentication](05-policies.md#fresh-authentication). "Second factor" means a second factor verified within the same age, from a caller who is enrolled in one; a caller who is not passes.
 
@@ -114,7 +114,7 @@ Answers about an account, its session or its credentials carry `Cache-Control: n
 
 - Switching a group off is a registration decision, not a config flag.
 - The conditions run once, while the server starts, in the container `Controllers` resolves from and with the shared configuration. A service that is registered later switches its group on after a restart. The conditions of the MFA enrolment and passkey routes resolve the MFA policy and `AuthnService`, so a service these need and nobody registered stops the start.
-- An app that replaces `NotFoundMiddleware` gets its own answer on the paths of a group that is off.
+- An app that replaces `NotFoundMiddleware` gets its own answer on the paths of a group that is off. The four routes that ask on each request keep the default 404.
 - Routes that verify a password (`POST /user/tokens`, `POST /user/tokens/:uuid/rotate`, `POST /user/keys`, the admin routes) do it in the handler, never as a `FreshAuth` policy: http runs all policies of a route, also when one refuses.
 - Request bodies are read by their camelCase field names only (`login`, `password`, `role`, `target`, `expiresAt`, ...); each route page lists them. Every body DTO is closed: any other key is refused, with 400 `invalid_field` or the route's own answer for bad input (the login failure body on the login, MFA completion and `POST /auth/password/reset` routes). A body with `Email` instead of `login` is refused. See [Input validation](24-input-validation.md).
 - The JSDoc of each route carries `@tags`, `@security`, `@returns` and `@response` for [`@spinajs/http-swagger`](../http-swagger/README.md). The request bodies are the routes' DTOs: http-swagger documents a `@Body()` argument from its `@Schema` (see [Input validation](24-input-validation.md)). `AuthnHttpSchemaProvider` (registered when the package loads) serves the named answer and error schemas of `AUTHN_HTTP_SCHEMAS`: the answers (`AuthnLoginAnswer` is the principal summary or the pending `{ MfaRequired, MfaEnrol }`; `AuthnPasskeyCeremony`, `AuthnPasskeyEntry`, `AuthnRegistrationAnswer`, `AuthnTokenUpdated`, `AuthnEmpty` and the rest) and the error bodies `AuthnFailure`, `AuthnError` and `AuthnUnauthorized` (either of the two). The operationIds stay `<Controller>_<method>`.

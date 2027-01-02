@@ -1,5 +1,9 @@
-import type { Class } from '@spinajs/di';
-import type { MountCondition } from '@spinajs/http';
+import { Configuration } from '@spinajs/configuration';
+import { Autoinject, Container, NewInstance } from '@spinajs/di';
+import type { Class, IContainer } from '@spinajs/di';
+import { ResourceNotFound } from '@spinajs/exceptions';
+import { BasePolicy } from '@spinajs/http';
+import type { IController, IRoute, MountCondition, Request } from '@spinajs/http';
 import '@spinajs/authn/register-schema';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 
@@ -21,3 +25,29 @@ export const mfaEnrolmentOn: MountCondition = async (container, config) => {
   const policy = await mfaPolicyOf(container, config.get<string>('authn.mfa.policy.service'));
   return enrolment.enabled((await policy.steps()).values());
 };
+
+/**
+ * `@MountWhen` for one route of a mounted controller, asked on each request: while `condition` does not hold, the route
+ * answers as a path no route serves. The first policy of its group, so an anonymous caller hears that 404 and no 401.
+ */
+@NewInstance()
+export class RouteOn extends BasePolicy {
+  @Autoinject(Container)
+  protected Container!: IContainer;
+
+  @Autoinject(Configuration)
+  protected Config!: Configuration;
+
+  constructor(protected readonly condition: MountCondition) {
+    super();
+  }
+
+  public isEnabled(_action: IRoute, _instance: IController): boolean {
+    return true;
+  }
+
+  public async execute(_req: Request, _action: IRoute, _instance: IController): Promise<void> {
+    // The error NotFoundMiddleware gives for an unknown path.
+    if (!(await this.condition(this.Container, this.Config))) throw new ResourceNotFound('Route not found');
+  }
+}
