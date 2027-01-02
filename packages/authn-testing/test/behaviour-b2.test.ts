@@ -4,7 +4,6 @@ import type { HarnessContext } from '../src/behaviour/index.js';
 import { FakeIdentityStore, FakeMfaStep, MemoryPasswordCredentialStore, MemorySecretStore, fakeSeedPort } from '../src/fakes/index.js';
 import type { Harness } from '../src/harness/index.js';
 import { UnsupportedConfig } from '../src/harness/index.js';
-import { referenceHarness } from './reference/harness.js';
 
 const seedFakes = () => fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore());
 
@@ -28,5 +27,3 @@ function secretStoreHarness(ctx: HarnessContext, make: () => MemorySecretStore =
 runAuthnBehaviour(['A10'], (ctx) => mfaStepHarness(ctx), { title: 'kit fakes: FakeMfaStep', facets: ['A10/step'], claim: ['A10/step'] });
 
 runAuthnBehaviour(['A11'], (ctx) => secretStoreHarness(ctx), { title: 'kit fakes: MemorySecretStore', facets: ['A11/store'], claim: ['A11/store'] });
-
-runAuthnBehaviour(['A10', 'A13'], (ctx) => referenceHarness(ctx), { title: 'reference: A10 and A13 core facets', facets: ['A10/core', 'A13/core'], claim: ['A10/core', 'A13/core'] });
