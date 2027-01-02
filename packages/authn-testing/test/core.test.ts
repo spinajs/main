@@ -31,7 +31,7 @@ async function coreHarness(ctx: HarnessContext): Promise<Harness> {
   const passwords = new MemoryPasswordCredentialStore();
   const step = new FakeMfaStep();
   const strategies = [FakeStrategy.password({ identities, passwords }), attributed('kit-attributed-login', true), attributed('kit-attributed-request', false)];
-  const authn = await createTestAuthn({ identities, strategies, steps: [step], config: { authn: ctx.config.authn } });
+  const authn = await createTestAuthn({ identities, strategies, steps: [step], config: { authn: ctx.config.authn, http: ctx.config.http } });
   return {
     ...authn,
     seed: fakeSeedPort(identities, passwords),
