@@ -6,7 +6,7 @@ The ORM builds two JSON schemas for every model from its reflected columns: a re
 
 1. `Orm.resolve()` calls `reloadTableInfo()`. For every model with a known connection it reads the table columns with `driver.schema().tableInfo()` and merges them into the descriptor.
 2. `reloadTableInfo()` then calls `buildModelJsonSchema(descriptor)` and stores the result on `descriptor.Schema`. It calls `buildModelJsonSchema(descriptor, 'response')` and stores that on `descriptor.ResponseSchema`.
-3. `buildModelJsonSchema()` walks `descriptor.Columns`. It skips columns without a name and `@Ignore()` columns. In the response flavour it also skips `@Hidden()` properties; in the request flavour it skips `@Guarded()` columns. Each remaining column becomes one property (see the mapping below).
+3. `buildModelJsonSchema()` walks `descriptor.Columns`. It skips columns without a name and `@Ignore()` columns. In the response flavour it also skips `@Hidden()` properties; in the request flavour it skips `@Guarded()` columns. Each remaining column becomes one property (see the mapping below). Then it adds the [computed properties](02-models.md#computed-properties) a package put on the descriptor.
 4. In the request flavour, every column that is neither nullable nor auto-increment is listed in `required`. The response flavour never has `required`.
 5. `ModelSchemaProvider.resolve()` runs when the provider is resolved. It maps every class registered under `'__models__'` (every `@Model()` class) by class name.
 6. A consumer calls `getSchema(name)` or `getResponseSchema(name)`. `ModelSchemaProvider.buildSchema()` reads the model's descriptor through the static `getModelDescriptor()`, copies the column properties and appends one property per relation.

@@ -45,6 +45,19 @@ describe('http configuration schema', () => {
     });
   });
 
+  describe('export.maxRows', () => {
+    it('defaults to 10000, also when the app sets no export', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
+      expect(configuration.get('http.export.maxRows')).to.eq(10000);
+    });
+
+    it('refuses a misspelt key and a cap below 1', async () => {
+      expect(await bad({ export: { maxrows: 5 } })).to.not.deep.eq([]);
+      expect(await bad({ export: { maxRows: 0 } })).to.deep.eq(['http.export.maxRows']);
+      expect(await bad({ export: { maxRows: 5 } })).to.deep.eq([]);
+    });
+  });
+
   describe('static.order', () => {
     it('defaults to 4.5', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });

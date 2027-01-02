@@ -4,7 +4,7 @@ import { createElement, type ComponentType, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { TestApp } from '@spinajs/testing';
 import { generateClientFiles } from '../src/index.js';
-import { resetUsers, TagsController, UsersController } from './fixtures/paged-app/src/controllers.js';
+import { MembersController, resetUsers, TagsController, UsersController } from './fixtures/paged-app/src/controllers.js';
 import { startApp } from './support/harness.js';
 import { installDom, quiet, waitFor, withAliasedImports, writeModules, type Dom, type ModuleDir } from './support/modules.js';
 import { pagedManifest } from './support/paged.js';
@@ -45,7 +45,7 @@ describe('infinite hooks against a booted paged-app', function () {
   let dom: Dom;
 
   before(async () => {
-    ({ app, baseUrl } = await startApp([UsersController, TagsController]));
+    ({ app, baseUrl } = await startApp([UsersController, MembersController, TagsController]));
     const generated = await generateClientFiles({ manifest: await pagedManifest(), hooks: ['react-query', 'swr'] });
     files = Object.fromEntries(generated.map((f) => [f.path, f.contents]));
     dom = installDom();
@@ -165,6 +165,18 @@ describe('infinite hooks against a booted paged-app', function () {
           expect(requests).to.deep.equal({ '/users/feed': 3 });
         });
 
+        it('pages the header-paged lists: from page 1, from page 0 and by cursor', async () => {
+          const list = await readAll(await mount(() => loaded.hooks.useMembersListInfinite() as Infinite));
+          expect(ids(list.data?.pages)).to.deep.equal([[1, 2], [3, 4], [5]]);
+          expect(list.data?.pageParams).to.deep.equal([1, 2, 3]);
+          const zero = await readAll(await mount(() => loaded.hooks.useMembersZeroInfinite({ query: {} }) as Infinite));
+          expect(ids(zero.data?.pages)).to.deep.equal([[1, 2], [3, 4], [5]]);
+          expect(zero.data?.pageParams).to.deep.equal([0, 1, 2]);
+          const feed = await readAll(await mount(() => loaded.hooks.useMembersFeedInfinite() as Infinite));
+          expect(ids(feed.data?.pages)).to.deep.equal([[1, 2], [3, 4], [5]]);
+          expect(feed.data?.pageParams).to.deep.equal([null, '2', '4']);
+        });
+
         it('ends at an empty reply, which an optional page may send, as an empty page', async () => {
           const done = await readAll(await mount(() => loaded.hooks.useUsersSparseInfinite() as Infinite));
           expect(ids(done.data?.pages)).to.deep.equal([[1, 2], []]);
@@ -228,6 +240,21 @@ describe('infinite hooks against a booted paged-app', function () {
           const done = await grow(await mount(() => snap(loaded.hooks.useUsersFeedInfinite({}, CONFIG) as SwrInfinite)), 4);
           expect(ids(done.data)).to.deep.equal([[1, 2], [3, 4], [5]]);
           expect(pagesAsked()).to.deep.equal(['/users/feed', '/users/feed?cursor=2', '/users/feed?cursor=4']);
+        });
+
+        it('pages the header-paged lists: from page 1, from page 0 and by cursor', async () => {
+          const hooks: [string, unknown, string[]][] = [
+            ['useMembersListInfinite', {}, ['/members/list?page=1', '/members/list?page=2', '/members/list?page=3']],
+            ['useMembersZeroInfinite', { query: {} }, ['/members/zero?page=0', '/members/zero?page=1', '/members/zero?page=2']],
+            ['useMembersFeedInfinite', {}, ['/members/feed', '/members/feed?cursor=2', '/members/feed?cursor=4']],
+          ];
+          for (const [hook, vars, asked] of hooks) {
+            sent = [];
+            const done = await grow(await mount(() => snap(loaded.hooks[hook](vars, CONFIG) as SwrInfinite)), 4);
+            expect(ids(done.data), hook).to.deep.equal([[1, 2], [3, 4], [5]]);
+            expect(pagesAsked()).to.deep.equal(asked);
+            root?.unmount();
+          }
         });
 
         it('ends at an empty reply, which an optional page may send, as an empty page', async () => {

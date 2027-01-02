@@ -226,7 +226,7 @@ export class DbTokenService extends TokenService {
   protected Roles: RoleSource | undefined;
 
   @Autoinject(MessageBus)
-  protected Bus: MessageBus | undefined;
+  protected Bus: MessageBus;
 
   private validations: TokenValidationCache | undefined;
 
@@ -854,7 +854,7 @@ export class DbTokenService extends TokenService {
     // Not left to the bus: it waits for its members first, and rejects once it is disposed.
     this.cache.evict([tag]);
     try {
-      await this.Bus?.publish([tag]);
+      await this.Bus.publish([tag]);
     } catch (err) {
       this.Log.error({ error: err, tag }, 'Could not publish ${tag}; the other processes drop it when their cache TTL ends');
     }

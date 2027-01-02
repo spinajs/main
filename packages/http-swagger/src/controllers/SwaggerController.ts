@@ -2,9 +2,11 @@ import { existsSync } from 'fs';
 import { dirname } from 'path';
 import { Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { BaseController, BasePath, Get, Json, MountWhen, NotFound, Public, TemplateResponse } from '@spinajs/http';
-import type { IHttpStaticFileConfiguration } from '@spinajs/http';
+import { BaseController, BasePath, Get, Json, MountWhen, NO_STORE, NotFound, Policy, Req, TemplateResponse } from '@spinajs/http';
+import type { IHttpStaticFileConfiguration, Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
+import { audienceOf } from '../audience.js';
+import { SwaggerAccessPolicy } from '../policies/SwaggerAccessPolicy.js';
 import { SwaggerService } from '../swagger-service.js';
 import { ISwaggerUiConfig } from '../interfaces.js';
 
@@ -13,7 +15,7 @@ import { ISwaggerUiConfig } from '../interfaces.js';
  * Provides the OpenAPI JSON spec and a Swagger UI interface.
  */
 @BasePath('docs')
-@Public('API documentation is public by design; set http.swagger.enabled: false where it must not be served')
+@Policy(SwaggerAccessPolicy)
 // Asks the service rather than the key, so an app's SwaggerService with its own IsEnabled decides too.
 @MountWhen(async (container) => (await container.resolve(SwaggerService)).IsEnabled)
 export class SwaggerController extends BaseController {
@@ -56,12 +58,13 @@ export class SwaggerController extends BaseController {
    * @returns OpenAPI specification document
    */
   @Get('swagger.json')
-  public async getSpec() {
+  public async getSpec(@Req() req: Request) {
     if (!this.Swagger.IsEnabled) {
       return new NotFound({ error: 'Swagger documentation is disabled' });
     }
 
-    return new Json(await this.Swagger.getSpec());
+    // The answer depends on the caller, so no shared cache may hand it to the next one.
+    return new Json(await this.Swagger.specFor(audienceOf(req.storage)), { Headers: [NO_STORE] });
   }
 
   /**

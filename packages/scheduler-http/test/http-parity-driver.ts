@@ -1,4 +1,5 @@
 import type { ParityAction, ParityDriver, ParityResult, SchedulerErrorCode } from '@spinajs/scheduler';
+import { DEFAULT_PAGE_SIZE } from '../src/dto/requests.js';
 import { asRole, req } from './common.js';
 
 export interface IHttpCall {
@@ -65,6 +66,11 @@ export function codeFromHttp(status: number, body: Record<string, unknown>): Sch
   }
 }
 
+// The runs list answers its rows with the total in a header; the service and the CLI answer a Page<RunInfo>.
+function valueFromHttp(action: ParityAction, res: { body: unknown; headers: Record<string, string> }): unknown {
+  return action.action === 'listRuns' ? { items: res.body, total: Number(res.headers['x-total-count']), limit: DEFAULT_PAGE_SIZE, offset: 0 } : res.body;
+}
+
 export function httpParityDriver(role = 'scheduler-admin'): ParityDriver {
   return {
     name: 'http',
@@ -79,7 +85,7 @@ export function httpParityDriver(role = 'scheduler-admin'): ParityDriver {
             ? await req().post(call.path).set(headers).send(call.body ?? {})
             : await req().patch(call.path).set(headers).send(call.body ?? {});
 
-      return res.status < 300 ? { ok: true, value: res.body } : { ok: false, code: codeFromHttp(res.status, res.body ?? {}) };
+      return res.status < 300 ? { ok: true, value: valueFromHttp(action, res) } : { ok: false, code: codeFromHttp(res.status, res.body ?? {}) };
     },
   };
 }

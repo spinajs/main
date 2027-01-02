@@ -4,7 +4,7 @@ import { InsertBehaviour } from './interfaces.js';
 import type { IModelDescriptor, IWhereBuilder } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
-import { captureHeldTargets } from './relation-keys.js';
+import { captureHeldTargets, captureLists } from './relation-keys.js';
 import { createSnapshot } from './snapshot.js';
 
 /** Without the table's columns a write would send the declared ones only and drop the rest of the row. */
@@ -113,19 +113,20 @@ function writtenColumns(model: ModelBase): string[] {
   return descriptor?.VersionColumn ? [...keys, descriptor.VersionColumn] : keys;
 }
 
-/** What a rolled-back `save()` must put back on its models (column values, versions, keys, diff baselines), so a retry writes the same edits. */
+/** What a rolled-back `save()` must put back on its models (column values, versions, keys, diff baselines, list members), so a retry writes the same edits. */
 export function captureWriteState(models: ModelBase[]): () => void {
   const saved = models.map((model) => {
     const snapshot = model.Snapshot ? Object.assign(createSnapshot(), { Columns: new Map(model.Snapshot.Columns), Relations: new Map(model.Snapshot.Relations), LinkKeys: new Map(model.Snapshot.LinkKeys) }) : null;
-    return { model, snapshot, restoreTargets: captureHeldTargets(model), values: writtenColumns(model).map((c): [string, unknown] => [c, Reflect.get(model, c)]) };
+    return { model, snapshot, restoreTargets: captureHeldTargets(model), restoreLists: captureLists(model), values: writtenColumns(model).map((c): [string, unknown] => [c, Reflect.get(model, c)]) };
   });
 
   return () => {
-    for (const { model, snapshot, restoreTargets, values } of saved) {
+    for (const { model, snapshot, restoreTargets, restoreLists, values } of saved) {
       // `__snapshot__` is private to ModelBase; a rollback is the one place an older baseline comes back
       Reflect.set(model, '__snapshot__', snapshot);
       values.forEach(([column, value]) => Reflect.set(model, column, value));
       restoreTargets();
+      restoreLists();
     }
   };
 }
