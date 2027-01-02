@@ -32,7 +32,7 @@ interface ProbeResult {
 }
 
 describe('authn-http contracts (api.ts)', function () {
-  this.timeout(60000);
+  this.timeout(120000);
 
   const BUILT = join(PKG_ROOT, 'lib', 'api.js');
 

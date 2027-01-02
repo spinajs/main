@@ -118,7 +118,7 @@ async function main() {
   }
 
   // Seven of these start at once and read the configuration of every package.
-  const app = await createTestApp({ configuration: RouteGroupsConfiguration, register, resolve: [fsService, Controllers, HttpServer], bootTimeout: 120000 });
+  const app = await createTestApp({ configuration: RouteGroupsConfiguration, register, resolve: [fsService, Controllers, HttpServer], bootTimeout: 90000 });
   const server = DI.get(HttpServer);
   await server.start();
   const origin = `http://127.0.0.1:${server.Server.address().port}`;

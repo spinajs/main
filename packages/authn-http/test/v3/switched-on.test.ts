@@ -146,10 +146,10 @@ describe('the authn layer is switched on when the package loads', function () {
   });
 
   it('loaded after HttpServer was resolved (too late to join its middlewares), it logs an error naming the fix', async () => {
-    const errors = await run<string[]>(LATE_LOAD(true));
+    const [errors, inTime] = await Promise.all([run<string[]>(LATE_LOAD(true)), run<string[]>(LATE_LOAD(false))]);
     expect(errors).to.have.length(1);
     expect(errors[0]).to.include('import @spinajs/authn-http before resolving Controllers or HttpServer');
-    expect(await run<string[]>(LATE_LOAD(false)), 'loaded before the server').to.deep.eq([]);
+    expect(inTime, 'loaded before the server').to.deep.eq([]);
   });
 
   it('loaded after RealIp was resolved (a socket server started first), it logs an error naming the fix', async () => {
