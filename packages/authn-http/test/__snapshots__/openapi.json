@@ -2929,7 +2929,7 @@
           "Authentication"
         ],
         "summary": "Re-authenticate the session",
-        "description": "Body `{ password }`. Success: the session cookie of the new id and the principal summary. 401 with the login failure body for a wrong or throttled password (no Retry-After); 403 for a pending session or an impersonation.\n\n**Policies applied:**\n- [`ActiveSessionOnly`](#policy-activesessiononly) — 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session.",
+        "description": "Body `{ password }`. Success: the session cookie of the new id and the principal summary. 401 with the login failure body for a wrong or throttled password (no Retry-After); 403 for a pending session or an impersonation.\n\n**Policies applied:**\n- [`ActiveSessionOnly`](#policy-activesessiononly) — 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session.\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy) — Fails while impersonating (principal.",
         "responses": {
           "200": {
             "description": "The principal summary of the session under its new id",
@@ -2992,7 +2992,8 @@
           }
         },
         "x-policies": [
-          "ActiveSessionOnly"
+          "ActiveSessionOnly",
+          "NoImpersonationPolicy"
         ]
       }
     },
