@@ -1,6 +1,6 @@
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
@@ -15,11 +15,10 @@ import { errorClass, isRef } from '../support/guards.js';
 import { throttleIp } from '../support/ip-key.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
-import type { AuthnFacts, Ceiling, Principal } from '../contracts/principal.js';
-import { AuthnService, PrincipalFactory } from '../contracts/service.js';
+import type { AuthnFacts, Principal } from '../contracts/principal.js';
+import { AuthnService } from '../contracts/service.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
-import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
@@ -42,12 +41,12 @@ import { AUTHN_ENV_FALLBACK_WARNING, authnEnvFellBack } from './boot/env.js';
 import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
 import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
-import { hookFailure, hookRefusalOf } from '../hooks.js';
+import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
+import { aboutOf, fail } from './answers.js';
+import type { Failure, MfaAbout, Success } from './answers.js';
+import { AuthnSessionStart } from './session-start.js';
 
-type Success = Extract<AuthenticationResult, { status: 'success' }>;
-type MfaAbout = { readonly identity: IdentityRef; readonly strategy: string; readonly session?: string };
-type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
 type Verified = Extract<StrategyOutcome, { ok: true }>;
 
 /** The answer of the first candidate that does not pass the credentials on, or why none gave one. */
@@ -68,22 +67,6 @@ const dedupe = (keys: ThrottleKey[]): ThrottleKey[] => uniqueBy(keys, (k) => `${
 const STRATEGY_FAILURES: ReadonlySet<string> = new Set<AuthnFailure>(['invalid_credentials', 'unsupported_credentials', 'expired', 'revoked', 'not_linked', 'throttled']);
 
 const KEY_KINDS: ReadonlySet<string> = new Set(['jws-assertion', 'http-signature']);
-
-const fail = (reason: AuthnFailure): Failure => ({ status: 'failure', reason });
-
-const aboutOf = (identity: IdentityRef, facts: Pick<AuthnFacts, 'strategy' | 'sessionHandle'>): MfaAbout => ({ identity, strategy: facts.strategy, ...(isNonEmptyString(facts.sessionHandle) ? { session: facts.sessionHandle } : {}) });
-
-/** A ceiling an authn.session.start hook set that a session's ActiveRole cannot hold. */
-class UnheldCeiling extends Error {}
-
-/** The ActiveRole that holds `ceiling`: one role, or '' for none. */
-function activeRoleOf(ceiling: unknown): string {
-  if (isPlainObject(ceiling)) {
-    const { roles, ...narrowing } = ceiling;
-    if (Array.isArray(roles) && roles.length <= 1 && roles.every(isNonEmptyString) && Object.values(narrowing).every((v) => v === undefined)) return roles[0] ?? '';
-  }
-  throw new UnheldCeiling();
-}
 
 /** A strategy short of capacity names no usable wait: ask for one second. */
 const retryAfterOf = (o: { readonly retryAfterSeconds?: number }): number => (Number.isInteger(o.retryAfterSeconds) && o.retryAfterSeconds! > 0 ? o.retryAfterSeconds! : 1);
@@ -156,8 +139,8 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(IdentityStatusCheck)
   protected Status: IdentityStatusCheck;
 
-  @Autoinject(PrincipalFactory, { check: true })
-  protected Principals: PrincipalFactory;
+  @Autoinject(AuthnSessionStart)
+  protected Start: AuthnSessionStart;
 
   @Autoinject(AuthnExternalIdentities)
   protected External: AuthnExternalIdentities;
@@ -178,9 +161,6 @@ export class DefaultAuthnService extends AuthnService {
 
   @Logger('authn-boot')
   protected Log: Log;
-
-  @Logger('authn-audit')
-  protected AuditLog: Log;
 
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
@@ -362,9 +342,9 @@ export class DefaultAuthnService extends AuthnService {
     }
     const done = aboutOf(identity, facts);
     const success: Success = { status: 'success', identity, facts, session };
-    const ended = login ? await this.startSession('mfa', success, ctx, done) : null;
+    const ended = login ? await this.Start.runHooks('mfa', success, ctx, done) : null;
     if (ended) return ended;
-    await this.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', ...done }, { ...(login ? { type: 'login' } : { type: 'session.rotate', reason: 'step_up' }), outcome: 'success', ...done });
+    await this.Start.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', ...done }, { ...(login ? { type: 'login' } : { type: 'session.rotate', reason: 'step_up' }), outcome: 'success', ...done });
     return success;
   }
 
@@ -424,28 +404,8 @@ export class DefaultAuthnService extends AuthnService {
     return true;
   }
 
-  public async principalOf(result: Success): Promise<Principal> {
-    if (!isPlainObject(result) || result.status !== 'success' || !isRef(result.identity)) {
-      throw new InvalidArgument('principalOf takes a success result');
-    }
-    let facts: AuthnFacts;
-    if (result.session) {
-      const stored = await this.Sessions.restore(result.session.id);
-      if (!stored || stored.handle.state !== 'active' || !sameRef(stored.identity, result.identity)) {
-        throw new InvalidOperation('principalOf: the session of this result is gone or not active');
-      }
-      facts = stored.facts;
-    } else {
-      facts = { ...result.facts, authenticatedAt: new Date() };
-    }
-    const extra: { ceiling?: Ceiling; onBehalfOf?: Principal; delegation?: 'inherit' | 'intersect'; attributes?: Readonly<Record<string, unknown>> } = {};
-    if (result.ceiling !== undefined) extra.ceiling = result.ceiling;
-    if (result.delegation) {
-      extra.onBehalfOf = await this.Principals.principalOf(result.delegation.onBehalfOf, facts, {});
-      extra.delegation = result.delegation.mode;
-    }
-    if (result.attributes !== undefined) extra.attributes = result.attributes;
-    return this.Principals.principalOf(result.identity, facts, extra);
+  public principalOf(result: Success): Promise<Principal> {
+    return this.Start.principalOf(result);
   }
 
   private async verifyWith(candidates: readonly AuthenticationStrategy[], c: Credentials, ctx: AuthnContext): Promise<Verification> {
@@ -525,46 +485,16 @@ export class DefaultAuthnService extends AuthnService {
     const issued: AuthnFacts = { ...facts, authenticatedAt: ctx.now };
     if (steps.length > 0) {
       const pending = await sessions.issue(id, issued, { pending: { steps } });
-      await this.announce(ctx, pending, { type: 'mfa.challenge', outcome: 'success', strategy: s.name, identity: id, session: await this.handleOf(pending) });
+      await this.Start.announce(ctx, pending, { type: 'mfa.challenge', outcome: 'success', strategy: s.name, identity: id, session: await this.handleOf(pending) });
       return { status: 'mfa_required', pending, steps };
     }
     const session = await sessions.issue(id, issued);
     const handle = await this.handleOf(session);
     const success: Success = { status: 'success', identity: id, facts: { ...facts, ...(handle !== undefined ? { sessionHandle: handle } : {}) }, session, ...extra };
-    const ended = await this.startSession('login', success, ctx, { identity: id, strategy: s.name, ...(handle !== undefined ? { session: handle } : {}) });
+    const ended = await this.Start.runHooks('login', success, ctx, { identity: id, strategy: s.name, ...(handle !== undefined ? { session: handle } : {}) });
     if (ended) return ended;
-    await this.announce(ctx, session, { type: 'login', outcome: 'success', strategy: s.name, identity: id, session: handle }, { type: 'session.issue', outcome: 'success', strategy: s.name, identity: id, session: handle });
+    await this.Start.announce(ctx, session, { type: 'login', outcome: 'success', strategy: s.name, identity: id, session: handle }, { type: 'session.issue', outcome: 'success', strategy: s.name, identity: id, session: handle });
     return success;
-  }
-
-  /**
-   * `authn.session.start` on the active session `result` has just issued; null when it may live on. A ceiling the hooks
-   * set is stored as its ActiveRole. A refusal, a failed hook or a ceiling an ActiveRole cannot hold ends the session and
-   * answers the failure of a wrong password, audited as `login`; any other error ends it and is rethrown.
-   */
-  private async startSession(kind: 'login' | 'mfa', result: Success, ctx: AuthnContext, about: MfaAbout): Promise<Failure | null> {
-    // Asked first, as the principal is read from the stores for the hooks only.
-    if (!this.Hooks.has('authn.session.start')) return null;
-    const session = result.session!;
-    try {
-      const principal = await this.principalOf(result);
-      await this.Hooks.run('authn.session.start', { kind, session, principal, ctx }, (i) => this.storeStartCeiling(session, i.ceiling), { mutable: ['ceiling'] });
-      return null;
-    } catch (err) {
-      await this.Sessions.revoke(session);
-      const stopped = err instanceof UnheldCeiling ? { reason: 'hook_error', data: { failure: 'ceiling' } } : hookRefusalOf(err, 'authn.session.start');
-      if (!stopped) throw err;
-      const { reason, data } = stopped;
-      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason, ...(data ? { data } : {}), ...about });
-      return fail('invalid_credentials');
-    }
-  }
-
-  private async storeStartCeiling(session: SessionHandle, ceiling: unknown): Promise<Ceiling | undefined> {
-    if (ceiling === undefined) return undefined;
-    const role = activeRoleOf(ceiling);
-    await this.Sessions.set(session, SessionKeys.ActiveRole.name, role);
-    return { roles: role === '' ? [] : [role] };
   }
 
   private async mfaFailed(ctx: AuthnContext, why: HookFailure, about?: MfaAbout, type: 'mfa.verify' | 'login' = 'mfa.verify'): Promise<Failure> {
@@ -656,31 +586,6 @@ export class DefaultAuthnService extends AuthnService {
   private async refuse(ctx: AuthnContext, s: AuthenticationStrategy, reason: string, answer: AuthnFailure, extra: Partial<AuthnEventBody> = {}): Promise<Failure> {
     await this.Auditor.publishIn(ctx, { type: this.eventOf(s), outcome: 'failure', strategy: s.name, reason, ...extra });
     return fail(answer);
-  }
-
-  /**
-   * Publishes what a session that was just issued or elevated did. Every event goes to the blocking listeners first;
-   * the others hear any of them only when all were taken, so no webhook or queue event announces a login that did not
-   * stand. When a blocking listener stops one, the session is revoked before the failure goes on: no session outlives
-   * a login that could not be announced.
-   */
-  private async announce(ctx: AuthnContext, session: SessionHandle, ...events: AuthnEventBody[]): Promise<void> {
-    let told = 0;
-    const tells: (() => Promise<void>)[] = [];
-    try {
-      for (const e of events) {
-        told++;
-        tells.push(await this.Auditor.holdIn(ctx, e));
-      }
-    } catch (err) {
-      // A failed revocation must not replace the 503: no client holds the session, which lives until it expires.
-      await this.Sessions.revoke(session).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClass(revokeErr) }, 'authn: a session whose announcement was stopped could not be revoked (${errorClass})'));
-      // Each event up to the stopped one again, as a failure: a listener that took an earlier one as a success learns
-      // that it did not stand, and the refusal is recorded. A failure event is never stopped.
-      for (const e of events.slice(0, told)) await this.Auditor.publishIn(ctx, { ...e, outcome: 'failure', reason: 'listener_failed' });
-      throw err;
-    }
-    for (const tell of tells) await tell();
   }
 
   /** Interactive strategies log in; the others are uses of a token or a key. */
