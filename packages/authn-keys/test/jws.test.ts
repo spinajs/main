@@ -4,8 +4,9 @@ import { DI } from '@spinajs/di';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import type { JwsClaims, JwsKey, JwsVerifyOptions, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { generateKeyPair, runAuthnBehaviour, signCompactJws } from '@spinajs/authn-testing';
-import { SMALL_ORDER } from '../src/jwk/index.js';
-import { LocalJwsSigner, parseStrictJson, StrictJwsVerifier } from '../src/jws/index.js';
+import { SMALL_ORDER } from '../src/jwk/ed25519.js';
+import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
+import { parseStrictJson } from '../src/jws/json.js';
 import type { PrivateJwk } from '../src/jws/index.js';
 import { privateJwkOf } from './harness.js';
 

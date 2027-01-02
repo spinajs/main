@@ -1,1 +1,1 @@
-export * from './AuthnKey.js';
+export { AuthnKey } from './AuthnKey.js';
