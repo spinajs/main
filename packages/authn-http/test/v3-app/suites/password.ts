@@ -93,6 +93,10 @@ class RouteFakePasswordResetService extends PasswordResetService {
     throw new Error('not a route');
   }
 
+  public assertInviteLinkUrl(): void {
+    throw new Error('not a route');
+  }
+
   public async notifyAccountExists(): Promise<void> {
     throw new Error('not a route');
   }

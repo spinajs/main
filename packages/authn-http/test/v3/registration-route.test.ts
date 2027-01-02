@@ -85,6 +85,9 @@ class StubResets extends PasswordResetService {
   public inviteLink(): never {
     throw new Error('not used');
   }
+  public assertInviteLinkUrl(): never {
+    throw new Error('not used');
+  }
 }
 
 class StubVerification extends AddressVerificationService {

@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { CliCommand, Command } from '@spinajs/cli';
 
-import { PasswordExpirationJob } from '../expiration.js';
+import { PasswordExpiration } from '../expiration.js';
 import { AuthnMailRequests } from '../mail/requests.js';
 
 /** For a scheduler (cron, task scheduler): authn-local runs no timer of its own (D16). */
@@ -17,16 +17,14 @@ export class ExpirePasswords extends CliCommand {
 
   public async execute(): Promise<void> {
     // Per call: the CLI boots only this command, so `--help` must not build services that can fail on a bad policy.
-    const job = await this.Container.resolve(PasswordExpirationJob);
-    const result = await job.run();
+    const expiration = await this.Container.resolve(PasswordExpiration);
+    const result = await expiration.run();
     // The bin exits when the command returns, which would cut off a mail delivered inline. Not built: nothing was mailed.
     await this.Container.get(AuthnMailRequests)?.drain();
 
     if (result.idle === 'disabled') {
       this.Log.info('Password expiry is disabled (authn.local.expiration.enabled)');
-    } else if (result.idle === 'no_source') {
-      this.Log.warn('No PasswordAgeSource is registered; nothing was expired');
-    } else {
+    } else if (!result.idle) {
       const counts = { expired: result.expired, skipped: result.skipped, failed: result.failed };
       const summary = 'Passwords expired: ${expired}, already expired: ${skipped}, failed: ${failed}';
       if (result.failed > 0) {

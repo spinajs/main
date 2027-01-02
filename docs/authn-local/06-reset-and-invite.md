@@ -8,7 +8,9 @@ A user who forgot their password asks for a reset link, then redeems the secret 
 
 `POST /auth/password/reset-request` in [`@spinajs/authn-http`](../authn-http/12-password-routes.md) calls it.
 
-1. `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
+1. A login that is empty or longer than 1024 characters answers `{ status: 'accepted' }` and does nothing else.
+
+   `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, an IPv6 address by its prefix, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
 
    The `authn.password.reset.request` [action hooks](16-action-hooks.md) run around step 2. A refusal answers the same `{ status: 'accepted' }` and schedules nothing.
 2. The rest is scheduled as deferred work (`TaskTracker` of `@spinajs/util`), after `setImmediate`.
@@ -30,8 +32,8 @@ An error in the deferred work or in an inline delivery is logged by error name a
    The `authn.password.reset.redeem` [action hooks](16-action-hooks.md) run around steps 2 to 9. A refusal answers `{ status: 'refused', code }` before the lookup, and the secret stays usable.
 
    When the process cannot end the sessions or tokens, it throws `InvalidOperation` here, for every login alike, and the secret stays usable. See [Sessions and tokens that cannot be ended](11-password-service.md#sessions-and-tokens-that-cannot-be-ended).
-2. `LocalPasswordPolicy.check(newPassword)`. A violation answers `{ status: 'rejected', violations }`, and the secret stays usable.
-3. `IdentityStore.findByLogin(login)` and `IdentityStore.status()`. An unknown login is checked as a fresh random ref.
+2. `IdentityStore.findByLogin(login)` and `IdentityStore.status()`. An unknown login is checked as a fresh random ref.
+3. `LocalPasswordPolicy.check(newPassword)`, with the identifiers of an eligible account. A violation answers `{ status: 'rejected', violations }`, and the secret stays usable.
 4. Two `SecretStore.redeem()` calls run on every path: purpose `reset`, then purpose `invite` while the identity is invite-pending. Where no real redeem is due, they run on random refs.
 5. An unknown or ineligible identity, or no matching secret: `{ status: 'invalid' }`.
 6. The new hash is written unconditionally.
@@ -81,7 +83,7 @@ The invite secret redeems through `redeemReset()` only while `IdentityStatus.inv
 
 The invitation as a link, for the caller to pass on: `{ url, expiresAt, mailed }` (`InviteLink`). Also an admin action without a throttle, so the caller checks who may ask.
 
-1. `authn.local.reset.url` must be an absolute URL. Otherwise it throws `InvalidOperation` naming the key, and a link handed out before still works. `LocalPasswordResetService.assertInviteLinkUrl()` throws the same error, for code that writes something before it asks for the link; `create()` of `@spinajs/users` calls it.
+1. `authn.local.reset.url` must be an absolute URL. Otherwise it throws `InvalidOperation` naming the key, and a link handed out before still works. `PasswordResetService.assertInviteLinkUrl()` throws the same error, for code that writes something before it asks for the link; `create()` of `@spinajs/users` calls it.
 2. The identity must wait for its invitation: exist, not be deleted or banned, and be invite-pending. Otherwise it throws `InvalidArgument` with one message for every reason, and audits `status`.
 3. The `authn.password.invite` [action hooks](16-action-hooks.md) run around the steps below, as for `invite()`. They never see the link.
 4. `SecretStore.issue(id, 'invite', authn.local.invite.ttlSeconds)`. This voids every earlier invite secret, mailed or handed out: only the last link works. An invitation mail that is delivered afterwards voids this link the same way, also when the sending fails: an `AuthnMailJob` still in the queue, or its retry. So do not call `invite()` for the same account before; `create(..., { inviteLink: true })` of `@spinajs/users` asks for no mail.

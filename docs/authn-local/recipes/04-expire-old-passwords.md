@@ -30,24 +30,24 @@ export default {
 };
 ```
 
-2. Write a scheduled task that runs `PasswordExpirationJob`. The job revokes each old password's sessions, stores the `!expired` marker and mails a reset link. It skips identities with no password or an already expired one, so a rerun sends no second mail.
+2. Write a scheduled task that runs `PasswordExpiration`. The run revokes each old password's sessions, stores the `!expired` marker and mails a reset link. It skips identities with no password or an already expired one, so a rerun sends no second mail.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { PasswordExpirationJob } from '@spinajs/authn-local';
+import { PasswordExpiration } from '@spinajs/authn-local';
 import { RunContext, Schedule, ScheduledTask } from '@spinajs/scheduler';
 
 @Schedule('password-expiry', { cron: '30 2 * * *', timezone: 'Europe/Warsaw', overlap: 'skip' })
 export class PasswordExpiry extends ScheduledTask {
   public async execute(ctx: RunContext) {
-    const job = await DI.resolve(PasswordExpirationJob);
-    const result = await ctx.step('expire old passwords', () => job.run());
+    const expiration = await DI.resolve(PasswordExpiration);
+    const result = await ctx.step('expire old passwords', () => expiration.run());
     return { ...result };
   }
 }
 ```
 
-3. Warn users before the job locks them out. The age source answers who set their password before a cutoff; the difference of two cutoffs one day apart is the users who reached the warning age today, so each gets one mail. `notifyPasswordWillExpire()` of `@spinajs/users` sends the `passwordWillExpire` mail and changes nothing.
+3. Warn users before the expiry locks them out. The age source answers who set their password before a cutoff; the difference of two cutoffs one day apart is the users who reached the warning age today, so each gets one mail. `notifyPasswordWillExpire()` of `@spinajs/users` sends the `passwordWillExpire` mail and changes nothing.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -86,7 +86,7 @@ export class PasswordExpiryWarning extends ScheduledTask {
 
 ## How it works
 
-1. `PasswordExpirationJob.run()` answers `{ idle: 'disabled' }` while `authn.local.expiration.enabled` is off, and `{ idle: 'no_source' }` without a `PasswordAgeSource`.
+1. `PasswordExpiration.run()` answers `{ idle: 'disabled' }` while `authn.local.expiration.enabled` is off, and `{ idle: 'no_source' }` without a `PasswordAgeSource`.
 2. It asks the source for identities whose password was set before `now − maxAgeDays`. `UserPasswordAgeSource` reads `users.PasswordSetAt` and treats an unknown date as old.
 3. For each one it calls `PasswordService.expire(id, { cause: 'aged' })`: sessions are revoked first, then the marker is stored, then a reset mail is dispatched. API and agent tokens stay.
 4. A failing identity counts as `failed`, is logged by error name, and the run goes on. The result `{ expired, skipped, failed }` becomes the scheduler run's result.
@@ -102,7 +102,7 @@ See [Password expiry](../08-password-expiry.md) and [Password age source](../09-
 
 ## Pitfalls
 
-- **No mailer, no way back.** Expired users without a reset mail cannot log in until an admin sets a password. Check the mail setup before enabling the job.
+- **No mailer, no way back.** Expired users without a reset mail cannot log in until an admin sets a password. Check the mail setup before enabling the expiry.
 - **`maxAgeDays` of `0` or less** fails the boot with `InvalidConfiguration` instead of expiring everyone.
 - **Keep the warning age in step with `maxAgeDays`.** The warning task above holds its own copy of 90 days.
 - **The expiry keeps API tokens** on purpose. To end them too, expire with `cause: 'admin'`, or revoke them through the token service.
