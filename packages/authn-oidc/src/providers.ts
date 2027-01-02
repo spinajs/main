@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import '@spinajs/authn-http/register-schema';
-import { AuthenticationStrategy, IdentityLinkStore, IdentityStore, NonceStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
 import { Log, Logger } from '@spinajs/log';
 import { appEnvOf } from '@spinajs/authn-session';
 import { publicOriginOf } from '@spinajs/authn-http';
@@ -35,12 +35,6 @@ export class OidcProviders extends AsyncService {
   @Autoinject(NonceStore)
   protected Nonces!: NonceStore;
 
-  @Autoinject(IdentityLinkStore)
-  protected Links!: IdentityLinkStore;
-
-  @Autoinject(IdentityStore, { optional: true })
-  protected Identities: IdentityStore | undefined;
-
   @Config('authn.oidc')
   protected Oidc: ConfiguredOidc;
 
@@ -52,23 +46,18 @@ export class OidcProviders extends AsyncService {
 
   public options!: OidcOptions;
   public env: string | undefined;
-  public linking = { jit: false, byVerifiedEmail: false };
   protected readonly byName = new Map<string, OidcStrategy>();
 
   public async resolve(): Promise<void> {
     // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
     this.env = appEnvOf(this.Configuration);
-    this.linking = { jit: this.GlobalLinking.jit, byVerifiedEmail: this.GlobalLinking.byVerifiedEmail };
     this.options = buildOidcOptions(this.Oidc, this.env, {
-      linking: this.linking,
+      linking: this.GlobalLinking,
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
     });
-    if (this.options.providers.size > 0) {
-      const identities = this.Identities ?? null;
-      const relaxed = isDevOrTestEnv(this.env);
-      for (const [name, options] of this.options.providers) {
-        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking }));
-      }
+    const relaxed = isDevOrTestEnv(this.env);
+    for (const [name, options] of this.options.providers) {
+      this.byName.set(name, new OidcStrategy(new OidcProvider(options, this.Http, this.Nonces, relaxed)));
     }
     this.warnRequestOrigins();
     await super.resolve();

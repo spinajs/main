@@ -120,6 +120,19 @@ describe('authn-oidc under the core service', function () {
     expect(c.identities.calls.provision).to.have.length(0);
   });
 
+  for (const [label, global, own] of [
+    ['only the global switch', true, false],
+    ['only the provider switch', false, true],
+  ] as const) {
+    it(`never links by a verified email with ${label} on`, async () => {
+      const c = await open({ jit: false, byVerifiedEmail: global }, { byVerifiedEmail: own });
+      const alice = c.identities.add({ login: 'alice', email: 'alice@example.test' });
+      const answer = await c.service.authenticate(await c.credentials('e-1', { email: 'alice@example.test', email_verified: true }), ctx());
+      expect(statusOf(answer)).to.eq('failure:not_linked');
+      expect(await c.links.list(alice)).to.deep.eq([]);
+    });
+  }
+
   it('the core runs authn.login.identified with the mapped subject before the login route gets the session', async () => {
     const calls: [IdentityRef, ExternalSubject | undefined, number][] = [];
     class CoreHook extends ActionHook<'authn.login.identified'> {

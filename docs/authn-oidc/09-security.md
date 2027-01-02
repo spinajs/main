@@ -63,8 +63,8 @@ The userinfo `sub` must then equal the ID token's.
 | Guarantee | Enforced by |
 | --- | --- |
 | The subject mapping never names a mutable claim (`email`, `upn`, `preferred_username`, `login`, `name`): nOAuth. | `buildOidcOptions()` |
-| A first login links by email only with both switches on, a boolean `true` verified flag from the same document as the email, and the identity's own stored email. | `OidcStrategy.gate()`, `mapClaims()`, `DefaultAuthnService` |
-| JIT needs both switches on. | `OidcStrategy.gate()`, `DefaultAuthnService` |
+| A first login links by email only with both switches on, a boolean `true` verified flag from the same document as the email, and the identity's own stored email. | `DefaultAuthnService`, `OidcStrategy.linkingFor()`, `mapClaims()` |
+| JIT needs both switches on. | `DefaultAuthnService`, `OidcStrategy.linkingFor()` |
 | Every failure answers like a wrong password (401 `E_AUTH_FAILED`, or 303 to `redirects.failure` with no reason). | `OidcLogin.failure()` |
 | The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `buildOidcOptions()` |
 | Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcLogin` |

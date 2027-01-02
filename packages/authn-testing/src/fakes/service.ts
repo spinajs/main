@@ -4,6 +4,7 @@ import { AuthnService } from '@spinajs/authn/contracts';
 import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/authn/ip-key';
 import { hookFailure } from '@spinajs/authn/hooks';
 import type { Hooks } from '@spinajs/hooks';
+import { asciiLower } from '@spinajs/util';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn/hooks';
 import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, AuthnFailure, AuthnThrottle, Credentials, ExternalSubject, IdentityLinkStore, IdentityRef, IdentityStatus, IdentityStore, MfaPolicy, MfaStep, PrincipalFactory, Principal, SessionHandle, SessionIssuer, StrategyOutcome, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
@@ -148,7 +149,10 @@ export class FakeAuthnService extends AuthnService {
     }
     let id: IdentityRef | null = null;
     if (this.d.linking.byVerifiedEmail && own.byVerifiedEmail === true && external.emailVerified && external.email) {
-      id = await this.d.identities.findByLogin(external.email);
+      // findByLogin also matches login names; as in the core, only the stored email decides.
+      const found = await this.d.identities.findByLogin(external.email);
+      const stored = found ? (await this.d.identities.display(found))?.email : undefined;
+      if (stored !== undefined && asciiLower(stored) === asciiLower(external.email)) id = found;
     }
     if (!id && this.d.linking.jit && own.jit === true && this.d.identities.provision) {
       id = await this.d.identities.provision(external);
