@@ -1,50 +1,9 @@
 import { expect } from 'chai';
-import { createHash } from 'node:crypto';
-import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
-import type { ISession } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
+import { disposeTestApps } from '@spinajs/testing';
+import { alice, beforeNextWrite, bootIssuer, facts, rowOf, rowsOf } from './support.js';
 
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-
-const alice: IdentityRef = { type: 'user', id: 'alice' };
 const LOGIN_AT = new Date('2026-10-21T08:00:00Z');
-
-const facts = (over: Partial<AuthnFacts> = {}): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: LOGIN_AT, ...over });
-
-const SESSION_CONFIG = { authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 } } };
-
-async function setup() {
-  await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
-  const issuer = await DI.resolve(DefaultSessionIssuer);
-  const store = await DI.resolve(MemorySessionStore);
-  await store.truncate();
-  return { issuer, store };
-}
-
-const rowsOf = (store: MemorySessionStore) => (store as unknown as { Sessions: Map<string, ISession> }).Sessions;
-const rowOf = (store: MemorySessionStore, h: SessionHandle) => rowsOf(store).get(sha256hex(h.id));
-
-/** Runs `action` once, right before the store's next write (save or touch): a revocation landing during the move. */
-function beforeNextWrite(store: MemorySessionStore, action: () => Promise<unknown>): void {
-  const s = store as unknown as Record<'save' | 'touch', (x: ISession) => Promise<unknown>>;
-  const originals = { save: s.save, touch: s.touch };
-  let fired = false;
-  for (const name of ['save', 'touch'] as const) {
-    s[name] = async (x: ISession) => {
-      if (!fired) {
-        fired = true;
-        s.save = originals.save;
-        s.touch = originals.touch;
-        await action();
-      }
-      return originals[name].call(store, x);
-    };
-  }
-}
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   try {
@@ -56,13 +15,11 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 }
 
 describe('DefaultSessionIssuer.reissue', () => {
-  afterEach(() => {
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer]);
-  });
+  afterEach(disposeTestApps);
 
   it('moves an active session to a new id with aal2 and the passed steps, keeping its data', async () => {
-    const { issuer } = await setup();
-    const h = await issuer.issue(alice, facts());
+    const { issuer } = await bootIssuer();
+    const h = await issuer.issue(alice, facts({ authenticatedAt: LOGIN_AT }));
     await issuer.set(h, 'ActiveRole', 'editor');
 
     const r = await issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] });
@@ -81,7 +38,7 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('sets authenticatedAt when the change names it', async () => {
-    const { issuer } = await setup();
+    const { issuer } = await bootIssuer();
     const h = await issuer.issue(alice, facts());
     const at = new Date('2026-10-21T09:30:00Z');
 
@@ -93,7 +50,7 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('stores mfaAt when the change names it and keeps it afterwards', async () => {
-    const { issuer } = await setup();
+    const { issuer } = await bootIssuer();
     const h = await issuer.issue(alice, facts());
     expect((await issuer.restore(h.id))!.facts, 'no step was answered').to.not.have.property('mfaAt');
     const at = new Date('2026-10-21T09:30:00Z');
@@ -106,14 +63,14 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('a session stored at aal2 before mfaAt existed has none', async () => {
-    const { issuer } = await setup();
+    const { issuer } = await bootIssuer();
     const h = await issuer.issue(alice, facts({ assurance: 'aal2', mfa: ['totp'] }));
     expect((await issuer.restore(h.id))!.facts).to.not.have.property('mfaAt');
     expect((await issuer.restore((await issuer.rotate(h)).id))!.facts).to.not.have.property('mfaAt');
   });
 
   it('elevate stores the mfaAt it is given and makes none up', async () => {
-    const { issuer } = await setup();
+    const { issuer } = await bootIssuer();
     const pending = () => issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
     const at = new Date('2026-10-21T08:00:20Z');
 
@@ -125,7 +82,7 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('keeps the subject, the impersonator, Creation and the expiry', async () => {
-    const { issuer, store } = await setup();
+    const { issuer, store } = await bootIssuer();
     const admin = { type: 'user', id: 'admin' };
     const h = await issuer.issue(alice, facts({ impersonator: admin }));
     const before = rowOf(store, h)!;
@@ -143,7 +100,7 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('refuses a pending session with InvalidOperation and leaves it pending', async () => {
-    const { issuer } = await setup();
+    const { issuer } = await bootIssuer();
     const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
 
     expect(await rejection(issuer.reissue(pd, { assurance: 'aal2', mfa: ['totp'] }))).to.be.instanceOf(InvalidOperation);
@@ -152,12 +109,12 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('refuses an unknown session with InvalidOperation', async () => {
-    const { issuer } = await setup();
+    const { issuer } = await bootIssuer();
     expect(await rejection(issuer.reissue({ id: 'kQ7c1d0yYcH1m3S2bA9x_w', state: 'active' }, { assurance: 'aal2' }))).to.be.instanceOf(InvalidOperation);
   });
 
   it('a ban that lands during the move is not undone', async () => {
-    const { issuer, store } = await setup();
+    const { issuer, store } = await bootIssuer();
     const h = await issuer.issue(alice, facts());
 
     beforeNextWrite(store, () => issuer.revokeAll(alice));
@@ -168,7 +125,7 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('a logout of the old id that lands during the move is not undone', async () => {
-    const { issuer, store } = await setup();
+    const { issuer, store } = await bootIssuer();
     const h = await issuer.issue(alice, facts());
 
     beforeNextWrite(store, () => issuer.revoke(h));
@@ -178,7 +135,7 @@ describe('DefaultSessionIssuer.reissue', () => {
   });
 
   it('of parallel reissues of one session exactly one succeeds', async () => {
-    const { issuer, store } = await setup();
+    const { issuer, store } = await bootIssuer();
     const h = await issuer.issue(alice, facts());
 
     const results = await Promise.allSettled([issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] }), issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] })]);

@@ -1,28 +1,15 @@
 import { expect } from 'chai';
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
-import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
+import { disposeTestApps } from '@spinajs/testing';
+import { alice, bootIssuer, facts, inScope } from './support.js';
 
-const alice: IdentityRef = { type: 'user', id: 'alice' };
-const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-const SESSION_CONFIG = { authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 } } };
-const inScope = <T>(scope: unknown, fn: () => Promise<T>): Promise<T> => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run({ Tenant: scope }, fn);
 const tenant = (id: string) => ({ kind: 'tenant', tenant: { id } });
 
 describe('revoking the sessions of a tenant', () => {
-  afterEach(() => {
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer]);
-  });
+  afterEach(disposeTestApps);
 
   it('ends every session issued or rotated into the tenant, and no other one', async () => {
-    await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
-    const issuer = await DI.resolve(DefaultSessionIssuer);
-    const store = await DI.resolve(MemorySessionStore);
-    await store.truncate();
+    const { issuer, store } = await bootIssuer();
 
     const inAcme = await inScope(tenant('acme'), () => issuer.issue(alice, facts()));
     const rotatedIn = await inScope(tenant('acme'), async () => issuer.rotate(await issuer.issue(alice, facts())));
@@ -47,25 +34,19 @@ describe('revoking the sessions of a tenant', () => {
   });
 
   it("refuses '*' and a value that is no tenant id before the store sees it", async () => {
-    await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
-    const issuer = await DI.resolve(DefaultSessionIssuer);
-    const store = await DI.resolve(MemorySessionStore);
+    const { issuer, store } = await bootIssuer();
     const reached: unknown[] = [];
     store.deleteByTenant = (tenant: string) => {
       reached.push(tenant);
       return Promise.resolve(0);
     };
-    try {
-      for (const value of ['*', '', 'Not A Tenant', null, undefined] as unknown as string[]) {
-        const refused: unknown = await issuer.revokeTenant(value).then(
-          () => undefined,
-          (err: unknown) => err,
-        );
-        expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
-      }
-      expect(reached).to.deep.equal([]);
-    } finally {
-      Reflect.deleteProperty(store, 'deleteByTenant');
+    for (const value of ['*', '', 'Not A Tenant', null, undefined] as unknown as string[]) {
+      const refused: unknown = await issuer.revokeTenant(value).then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
     }
+    expect(reached).to.deep.equal([]);
   });
 });

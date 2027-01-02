@@ -2,14 +2,9 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Perf, PerfSink } from '@spinajs/log-common';
 import type { IPerfMetric } from '@spinajs/log-common';
-import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
-import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
-
-const alice: IdentityRef = { type: 'user', id: 'alice' };
-const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-const SESSION_CONFIG = { authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 } } };
+import { disposeTestApps } from '@spinajs/testing';
+import type { DefaultSessionIssuer } from '../src/index.js';
+import { alice, bootIssuer, facts } from './support.js';
 
 const RESTORE = 'authn.session.restore';
 
@@ -21,25 +16,22 @@ class CapturingSink extends PerfSink {
 }
 
 describe('DefaultSessionIssuer perf metrics', () => {
-  async function setup() {
-    await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
-    const issuer = await DI.resolve(DefaultSessionIssuer);
-    await (await DI.resolve(MemorySessionStore)).truncate();
+  async function setup(): Promise<DefaultSessionIssuer> {
+    const { issuer } = await bootIssuer();
+    DI.register(CapturingSink).as(PerfSink);
+    Perf.refreshSinks();
+    CapturingSink.metrics = [];
     return issuer;
   }
 
   beforeEach(() => {
-    CapturingSink.metrics = [];
     Perf.Enabled = true;
-    DI.register(CapturingSink).as(PerfSink);
-    Perf.refreshSinks();
   });
 
-  afterEach(() => {
-    DI.unregister(PerfSink, CapturingSink);
+  afterEach(async () => {
+    await disposeTestApps();
     Perf.refreshSinks();
     Perf.Enabled = true;
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer]);
   });
 
   it('times a restore once as a span', async () => {
