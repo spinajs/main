@@ -23,6 +23,8 @@ You configure each IdP under `authn.oidc.providers.<name>`. Each provider become
 | `authn.oidc.redirects.success` | string | `'/'` | app-relative path | See [Login flow](01-login-flow.md#configuration). |
 | `authn.oidc.redirects.failure` | string | `'/'` | app-relative path | See [Login flow](01-login-flow.md#configuration). |
 | `authn.oidc.rateLimit.begin`, `authn.oidc.rateLimit.callback` | object or `false` | `{ limit: 60, windowSeconds: 60, by: 'ip' }` | `{ limit?, windowSeconds?, by? }` or `false` | See [Rate limits](13-rate-limits.md). |
+| `authn.oidc.rateLimit.link` | object or `false` | `{ limit: 10, windowSeconds: 600, by: 'principal' }` | `{ limit?, windowSeconds?, by? }` or `false` | See [Rate limits of the link and reauth routes](14-session-route-rate-limits.md). |
+| `authn.oidc.rateLimit.reauth` | object or `false` | `{ limit: 10, windowSeconds: 300, by: 'principal' }` | `{ limit?, windowSeconds?, by? }` or `false` | See [Rate limits of the link and reauth routes](14-session-route-rate-limits.md). |
 
 An app-relative path has one leading `/`, never `//` or `/\`, and no space, backslash or control character. Any other key under `authn.oidc` fails validation.
 

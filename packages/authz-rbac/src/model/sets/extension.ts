@@ -4,7 +4,7 @@ import { isThenable } from '@spinajs/util';
 
 import { subjectKey } from '../assignments.js';
 import { withinCeiling } from '../ceiling.js';
-import type { LiveAssignment, RbacExtension, RbacExtensionFactory, RbacInput, RbacSources, RbacState, RbacStep } from '../evaluate.js';
+import type { LiveAssignment, RbacExtension, RbacInput, RbacSources, RbacState, RbacStep } from '../evaluate.js';
 import { memberKeysOf, parseSetKey } from './keys.js';
 import { isSetResolver } from './resolver.js';
 import type { SetSubject } from './resolver.js';
@@ -36,6 +36,7 @@ export class SetsExtension implements RbacExtension {
       for (const { setKey, expiresAt } of found) {
         const set = parseSetKey(setKey);
         if (!set) throw new Error(`rbac: the membership store returned ${JSON.stringify(setKey)}, which is no set key`);
+        if (!joinable(input.roles, set.set)) continue;
         const key = subjectKey(set);
         if (!baseKeys.has(key) && !memberships.has(key)) nested.set(key, Object.freeze({ subject: set, ...(expiresAt ? { expiresAt } : {}) }));
       }
@@ -53,8 +54,6 @@ export class SetsExtension implements RbacExtension {
     return sources.setsOf(memberKeysOf(base), ctx).then(finish);
   }
 }
-
-export const setsExtension: RbacExtensionFactory = () => new SetsExtension();
 
 /**
  * Step 1, right after collect: an assignment made to a set the principal joined through its own rows holds

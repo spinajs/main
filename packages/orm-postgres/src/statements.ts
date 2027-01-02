@@ -2,7 +2,7 @@ import { Autoinject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IdentifierQuoter, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
 import type { IQueryStatementResult } from '@spinajs/orm';
-import { _columnWrap, columnOrWrapSql, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import { _columnWrap, columnOrWrapSql, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlNumberWrapper } from '@spinajs/orm-sql';
 import { DateTime } from 'luxon';
 import pg from 'pg';
 import { policiesExist } from './catalog.js';
@@ -122,6 +122,18 @@ export class PostgresJoinStatement extends SqlJoinStatement {
 export class PostgresDateTimeWrapper extends SqlDateTimeWrapper {
   public wrap(): string {
     return `CAST(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)} AS TIMESTAMP)`;
+  }
+}
+
+// `{0,1}` and not `?`, which is a binding in the text of a statement; ` *` because `[[:space:]]` matches Unicode spaces that CAST refuses;
+// three digits of exponent cover every JavaScript number, and a large exponent overflows NUMERIC
+const PG_NUMERIC_TEXT = "'^ *[-+]{0,1}([0-9]+([.][0-9]*){0,1}|[.][0-9]+)([eE][-+]{0,1}[0-9]{1,3}){0,1} *$'";
+
+/** CAST fails on text that is no number, and PostgreSQL may evaluate it before the other conditions of the WHERE. */
+@NewInstance()
+export class PostgresNumberWrapper extends SqlNumberWrapper {
+  protected cast(column: string): string {
+    return `CASE WHEN ${column} ~ ${PG_NUMERIC_TEXT} THEN CAST(${column} AS NUMERIC) END`;
   }
 }
 

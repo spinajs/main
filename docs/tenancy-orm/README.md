@@ -37,6 +37,7 @@ import '@spinajs/tenancy-orm';
 | [Row level security](06-row-level-security.md) | `tenant:rls` and `TenantSessionSettings`: PostgreSQL enforces the tenant of a row-mode table |
 | [Tenants in authz](10-authz.md) | `@spinajs/tenancy-orm/authz`: tenant roles, `tenant:enter`, `tenantsOf()` |
 | [Teams inside tenants](11-teams.md) | `@spinajs/tenancy-orm/teams`: teams, groups and invitations inside one tenant |
+| [Custom fields inside tenants](12-custom-fields.md) | `@spinajs/tenancy-orm/custom-fields`: each tenant defines its own custom fields |
 
 ## Recipes
 

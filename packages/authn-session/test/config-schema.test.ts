@@ -18,10 +18,11 @@ describe('authn.session through the schemas', function () {
     expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_SESSION_CONFIGURATION_SCHEMA);
   });
 
-  it('with no user config, the effective authn.session equals the defaults of the former single authn schema', async () => {
+  it('fills every default with no user config', async () => {
     const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
     expect(configuration.get('authn.session')).to.deep.eq({
-      expiration: { ttl: 30, maxLifetime: 480 },
+      service: 'MemorySessionStore',
+      expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 },
       pendingTtlSeconds: 300,
       touchThresholdSeconds: 60,
       allowMemoryStore: false,

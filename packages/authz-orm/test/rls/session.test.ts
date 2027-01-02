@@ -7,6 +7,7 @@ import type { AuthorizationModel, AuthzService, ModelListPlan, PermissionDef, Pr
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { ModelBase } from '@spinajs/orm';
+import { withTimeout } from '@spinajs/util';
 
 import { AccessResource, Owner } from '../../src/index.js';
 import { RelationOwnerTerm } from '../../src/lists/relation-terms.js';
@@ -21,8 +22,11 @@ const alice: Principal = { type: 'user', id: 'alice', authenticated: true, sourc
 class Keys extends RlsSubjectKeys {
   readonly model = 'fake';
   static calls = 0;
+  /** What a model does for the keys before it has them. */
+  static read: (() => Promise<unknown>) | undefined;
   async keys(_m: AuthorizationModel, p: Principal): Promise<readonly string[]> {
     Keys.calls++;
+    await Keys.read?.();
     return [`user:${p.id}`, 'team:t1#member'];
   }
   async denyKeys(_m: AuthorizationModel, p: Principal): Promise<readonly string[] | undefined> {
@@ -84,6 +88,7 @@ describe('RLS session settings on Postgres', function () {
     sinon.stub(service, 'models').returns([{ name: 'fake' } as AuthorizationModel]);
     testHost.config().set(['authz', 'orm', 'rls'], { session: true });
     Keys.calls = 0;
+    Keys.read = undefined;
   });
 
   afterEach(async () => {
@@ -151,5 +156,35 @@ describe('RLS session settings on Postgres', function () {
       await setting('spina.subject_keys');
     });
     expect(Keys.calls).to.equal(1);
+  });
+
+  it('computes them again after a failure in the same request', async () => {
+    Keys.read = () => Promise.reject(new Error('store down'));
+    await runWithPrincipal(alice, async () => {
+      const failed = await setting('spina.subject_keys').then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(failed).to.be.instanceOf(Error).with.property('message', 'store down');
+      Keys.read = undefined;
+      expect(await setting('spina.subject_keys')).to.equal('["user:alice","team:t1#member"]');
+    });
+  });
+
+  it('settles beside a nested transaction on the connection the keys are read from, however late it starts', async () => {
+    const keysDb = db!.driver('sqlite');
+    Keys.read = async () => {
+      await db!.raw('SELECT 1 AS v', [], 'sqlite');
+      await db!.raw('SELECT 1 AS v', [], 'sqlite');
+    };
+    const keys = '["user:alice","team:t1#member"]';
+    for (let ticks = 0; ticks <= 20; ticks++) {
+      const nested = async (): Promise<unknown> => {
+        for (let i = 0; i < ticks; i++) await Promise.resolve();
+        return keysDb.transaction(() => setting('spina.subject_keys'));
+      };
+      const work = runWithPrincipal(alice, () => keysDb.transaction(() => Promise.all([setting('spina.subject_keys'), nested()])));
+      expect(await withTimeout(work, 5000, () => new Error(`still running, nested ${ticks} microtasks later`))).to.deep.equal([keys, keys]);
+    }
   });
 });

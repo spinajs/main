@@ -35,6 +35,8 @@ export interface PlanRow {
    * connection of the authz connection's server, it is named in the authz connection's database.
    */
   from(table: string, alias: string): ISelectQueryBuilder<unknown>;
+  /** The row's `column`, as text, is one of `ids`; none matches no row. Uses the column's index where its type allows. */
+  idIn(where: IWhereBuilder<unknown>, column: string, ids: readonly string[]): void;
 }
 
 /**
@@ -43,6 +45,8 @@ export interface PlanRow {
  * the term's args.
  */
 export interface RlsRow extends PlanRow {
+  /** The row's `@Parent` columns. Its ancestor links are written after its insert, these are there with the row. */
+  readonly parents: readonly { readonly type: ResourceType; readonly column: string }[];
   /** `column` of `where`'s query holds one of the session's subject keys; with `deny`, one of those whose denies reach the principal. */
   subjectKeyIn(where: IWhereBuilder<unknown>, column: string, deny?: boolean): void;
   /** The row's relation columns hold one of the session's principals; without a type column, a user. */
@@ -69,12 +73,6 @@ export abstract class PlanTermCompiler {
    * row adds `where(false)`; the generator refuses one that adds none.
    */
   applyRls?(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void;
-  /**
-   * For a cache that keeps the filtered rows per principal: the decision tags (`subject:`, `link:`, `model:`, `scope:`,
-   * `*`) the term's SQL rests on besides the rows of the filtered table and the plan's own tags. Undefined for args it
-   * cannot describe; a term without this method can never be described, and nothing it filters is cached.
-   */
-  cacheTags?(args: unknown): readonly string[] | undefined;
 }
 
 /**

@@ -19,4 +19,6 @@ export interface RlsTable {
   readonly idColumn: string;
   readonly relations: (name: string) => { readonly column: string; readonly typeColumn?: string } | undefined;
   readonly ancestorTable: string;
+  /** The `@Parent` columns of the table. */
+  readonly parents: readonly { readonly type: ResourceType; readonly column: string }[];
 }

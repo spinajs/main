@@ -28,6 +28,12 @@ export interface AuthnContext {
   readonly ip?: string;
   readonly userAgent?: string;
   readonly now: Date;
+  /**
+   * Set only by server code that checks again a credential it accepted at this instant, as a socket re-check does; never
+   * from a request. It turns replay protection off: a strategy whose credential works once judges the credential's own
+   * times at this instant and claims nothing, but reads its key and any revocation at `now`. Other strategies ignore it.
+   */
+  readonly acceptedAt?: Date;
   /** Present when completing MFA or re-authenticating. */
   readonly session?: SessionHandle;
   readonly purpose: 'login' | 'request' | 'reauth' | 'link';
@@ -93,6 +99,11 @@ export type StrategyOutcome =
       readonly attributes?: Readonly<Record<string, unknown>>;
       /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
       readonly assurance?: 'aal1' | 'aal2';
+      /**
+       * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
+       * verification: an external provider's may be hours old. Ignored for per-request credentials.
+       */
+      readonly mfaAt?: Date;
       /**
        * The tenant the credential is bound to: a tenant id, '*' across all tenants. It becomes AuthnFacts.tenant of a
        * per-request success; an interactive login's session is bound by its issuer, and this is ignored there.

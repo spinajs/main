@@ -124,7 +124,7 @@ Details: [Client access API](../07-client-access-api.md).
 
 - **Flags inside list rows.** A list route can return `$access` per row with `.withAccess([...])`, the same answers without a second request ([List only the rows the caller may see](03-list-only-what-the-caller-may-see.md)).
 - **Over a socket.** `@spinajs/http-socket` pushes the same access changes on the socket connection ([Access change push](../../http-socket/11-access-change-push.md)).
-- **Your own route with the same body.** `@AccessChecks()` reads and validates `checks`, and `answerClientChecks()` answers them ([Client access API](../07-client-access-api.md#services-and-extension-points)).
+- **Your own route with the same body.** `@Body({ required: true }) body: AccessChecksDto` reads and validates the body, and `answerClientChecks()` answers `body.checks` ([Client access API](../07-client-access-api.md#services-and-extension-points)).
 
 ## Pitfalls
 

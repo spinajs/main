@@ -4,8 +4,8 @@
 
 ## How it works
 
-1. The flow runs its own checks first: the policy check of a new password, the session of a change, the throttle of a reset or a verification request. An invite, an expiry and a verification redeem have none.
-2. `LocalPasswordService.runHooked()` calls [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) from `@spinajs/authn/hooks` with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
+1. The flow runs its own checks first: the policy check of a new password, the session of a change, the throttle of a reset or a verification request. An `inviteLink()` checks that the account waits for its invitation. An `invite()`, an expiry and a verification redeem have none.
+2. `LocalPasswordService.runHooked()` calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md) with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
 3. A refused flow gives the refused answer in the table below and audits the real reason: `hook:<code>` for a refusal, `hook_error` for a hook that threw or timed out.
 4. Otherwise the flow runs, and the `after` hooks see its result, failures included (`status: 'invalid'` is a result, not an error).
 
@@ -21,7 +21,7 @@ None of these actions has a mutable input key.
 | `authn.password.set` | `set` | `id`, `actor?`, `ctx` | `PasswordSetResult` | yes | `{ status: 'refused', code }` | `password.change` failure, `data: { cause: 'set' }` |
 | `authn.password.reset.request` | `requestReset` | `login`, `ctx` | `PasswordResetRequestResult` | yes | `{ status: 'accepted' }`, no mail | `password.reset.request` failure |
 | `authn.password.reset.redeem` | `redeemReset` | `login`, `ctx` | `PasswordResetOutput`: the result, with `id` and `address` when a password was set | yes | `{ status: 'refused', code }`; the secret is not spent; HTTP 400 `{ error: 'action_refused', code }` | `password.reset` failure |
-| `authn.password.invite` | `invite` | `id`, `actor?`, `ctx` | `void` | yes | rethrows the `ActionRefused` or `ActionHookFailed`; no mail | `password.reset.request` failure, `data: { purpose: 'invite' }` |
+| `authn.password.invite` | `invite`, `inviteLink` | `id`, `actor?`, `ctx` | `void`: no hook sees the link | yes | rethrows the `ActionRefused` or `ActionHookFailed`; no mail, no link | `password.reset.request` failure, `data: { purpose: 'invite' }`, with `via: 'link'` from `inviteLink` |
 | `authn.password.expire` | `expire` | `id`, `opts`, `ctx` | `void` | yes, except `cause: 'aged'` | rethrows the `ActionRefused` or `ActionHookFailed`; nothing expires | `password.change` failure, `data: { cause, expired: false }` |
 | `authn.address.verify.request` | `requestVerification` | `id`, `ctx` | `AddressVerificationRequestResult` | yes | `{ status: 'accepted' }`, no mail | `address.verify.request` failure |
 | `authn.address.verify` | `redeemVerification` | `ctx` | `AddressVerificationResult` | yes | `{ status: 'invalid' }`; the secret is not spent | `address.verify` failure |
@@ -38,7 +38,7 @@ The input and output types are exported from `@spinajs/authn-local`: `PasswordCh
 | `authn.password.set` | the policy check | the write, the session and token revokes |
 | `authn.password.reset.request` | the throttle | the deferred lookup and mail |
 | `authn.password.reset.redeem` | the throttle | the account lookup, the policy check and the secret redemption |
-| `authn.password.invite` | nothing | the secret and the mail |
+| `authn.password.invite` | nothing for `invite`; the check of the reset URL and of the account for `inviteLink` | the secret and the mail |
 | `authn.password.expire` | nothing | the expired marker, the revokes and the reset mail |
 | `authn.address.verify.request` | the throttle | the status lookup and the mail |
 | `authn.address.verify` | nothing | the secret is read |
@@ -74,7 +74,7 @@ Register it with `DI.register(PasswordChangedNotice).as(ActionHook)` before the 
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), a mutable key a plain copy (`hookCopy`), and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. Without a matching hook nothing is copied.
+- **Hooks get copies.** Each input key is a frozen copy, a mutable key a plain copy, and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. Without a matching hook nothing is copied.
 - **The `session` input is a copy of the `SessionHandle`** (`{ id, state }`), plain data like every other input.
 - **A refused set still hashes the password:** one argon2 hash, as a set does, so a refusal nested in a registration costs what a taken address does. `@spinajs/users` turns a refused set during `create()` into the `password` `InvalidArgument`, which [`POST /auth/register`](../authn-http/23-action-hooks.md#important-behaviour) answers with the 202 of a taken address.
 - **No enumeration.** A refused reset request or verification request answers `accepted`, like any other login. Only the audit shows the refusal.

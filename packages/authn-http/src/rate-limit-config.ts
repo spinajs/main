@@ -42,13 +42,13 @@ export const AUTHN_HTTP_RATE_LIMITED_ROUTES: Readonly<Record<AuthnHttpRateLimitN
 const perPrincipal = (limit: number, windowSeconds: number): Readonly<RateLimitDefault> => Object.freeze({ limit, windowSeconds, by: 'principal' });
 
 /**
- * The limit each route with a session ships with. The MFA routes of a pending session count the session (its key falls
- * back to the address); the others count the principal, which while an admin impersonates a user is that user, so an
- * impersonator spends the user's budget.
+ * The limit each route with a session ships with. The MFA routes count a pending session by its own key, or by the
+ * address when there is no such key (no session, no `http.cookie.secret`); the others count the principal, which while an admin impersonates a user is that
+ * user, so an impersonator spends the user's budget.
  */
 export const AUTHN_HTTP_SESSION_RATE_LIMITS = Object.freeze({
   mfaVerify: ipLimit(10, 300),
-  mfaChallenge: ipLimit(5, 600),
+  mfaChallenge: perPrincipal(5, 600),
   mfaStepUp: perPrincipal(10, 300),
   reauth: perPrincipal(10, 300),
   activeRole: perPrincipal(20, 60),

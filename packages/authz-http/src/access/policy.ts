@@ -6,10 +6,9 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { BasePolicy, withProblemFields } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 
-import { domainConfig } from '../domains.js';
 import { routeAccess, routeDomain } from './descriptor.js';
 import { resolveAuthzDomain } from './domain-resolver.js';
-import { isUnloadedModel } from './extractors.js';
+import { UnloadedModel } from './extractors.js';
 import type { IAccessRule } from './descriptor.js';
 import '../storage.js';
 
@@ -61,9 +60,6 @@ export class AccessPolicy extends BasePolicy {
   @Config('authz.http.explainRoute.permission')
   protected ExplainPermission: Permission;
 
-  @Config('authz')
-  protected Authz: unknown;
-
   @Config('configuration.isProduction')
   protected IsProduction: boolean | undefined;
 
@@ -82,6 +78,10 @@ export class AccessPolicy extends BasePolicy {
       throw new AuthzConfigError(`AccessPolicy on ${controller.constructor.name}.${String(route.Method)} finds no ${this.scope} @Access`);
     }
 
+    const unfiltered = access.unfilteredInput !== undefined ? { unfilteredInput: access.unfilteredInput } : {};
+    // Before the refusals: another @Policy group may still admit the request, and its body keeps this filter.
+    req.storage.AuthzHttpRoute ??= { domain: routeDomain(access), ...unfiltered };
+
     const principal = req.storage.Principal;
     if (!principal) {
       throw unauthenticated('this route needs a principal');
@@ -91,7 +91,7 @@ export class AccessPolicy extends BasePolicy {
     }
 
     const domain = await resolveAuthzDomain(req, rule.options.domain ?? 'root');
-    req.storage.AuthzHttpRoute = { domain: await resolveAuthzDomain(req, routeDomain(access)), ...(access.unfilteredInput !== undefined ? { unfilteredInput: access.unfilteredInput } : {}) };
+    req.storage.AuthzHttpRoute = { domain: await resolveAuthzDomain(req, routeDomain(access)), ...unfiltered };
     const authz = await (await this.domains()).service(domain);
     const extractor = rule.options.resource;
     // In the request's store: a scope a route middleware wrote there (the tenant of tenancy-http) is what the extractor reads.
@@ -99,7 +99,7 @@ export class AccessPolicy extends BasePolicy {
     if (rule.options.resource && (extracted === null || extracted === undefined)) {
       throw new InvalidArgument(`the resource extractor of ${controller.constructor.name}.${String(route.Method)} found no resource`, 'resource');
     }
-    const resource = isUnloadedModel(extracted) ? await this.refOf(domain, extracted) : extracted;
+    const resource = extracted instanceof UnloadedModel ? await this.refOf(domain, extracted.instance) : extracted;
     const decision = await this.inStore(req, () => this.decide(authz, domain, rule, principal, resource));
 
     if (!decision.allowed) {
@@ -179,7 +179,7 @@ export class AccessPolicy extends BasePolicy {
 
     const domains = await this.domains();
     if (!(domains instanceof DefaultAuthzDomains)) return undefined;
-    if (domainConfig(this.Authz, domains, domain).engine.explain !== true) return undefined;
+    if (domains.effectiveConfig(domain).engine.explain !== true) return undefined;
 
     // A permission that never went through the schema (unset, malformed) must stay a denial, not a 500.
     const explain = await holdsExplain(authz, principal, this.ExplainPermission).catch(() => undefined);

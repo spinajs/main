@@ -4,20 +4,21 @@ Helpers that boot the authz host over an in-memory configuration and give each t
 
 ## How it works
 
-1. `testHost.installHost()` remembers which host types root has already cached, registers `TestConfiguration` as `Configuration` (last, so it wins) and resolves it.
+1. `testHost.installHost()` takes a snapshot of the root container (`DI.snapshot()`), registers `TestConfiguration` as `Configuration` (last, so it wins) and resolves it.
 2. Tests write config through `testHost.config()` and register root services through `testHost.registerInRoot(token, factory)`.
 3. The first resolve of `AuthzService` or `testHost.domains().service('root')` boots the root domain from that config.
 4. `testHost.resetHost()` disposes the child domains and the root service, removes the root registrations the tests made and empties the config.
-5. `testHost.uninstallHost()` does the same, uncaches only the host types that were not cached before install, and unregisters `TestConfiguration`.
+5. `testHost.uninstallHost()` restores that snapshot (`DI.restore()`): whatever was registered or resolved in root since the install is gone, and its services and child containers are disposed.
 
 ## `testHost` functions
 
 | Function | Effect |
 | --- | --- |
 | `installHost()` | Installs `TestConfiguration` and returns it; a second call returns the same instance. |
-| `uninstallHost()` | Disposes domains and the root service, removes test registrations, uncaches what install created, unregisters `TestConfiguration`. |
+| `uninstallHost()` | Puts root back as it was before `installHost()`, and removes the `registerInRoot` registrations made before it too. |
 | `resetHost()` | Between tests: no child domains, no root service, no test registrations, an empty config. |
 | `config()` | The installed `TestConfiguration`; throws before `installHost()`. |
+| `setConfig(path, value)` | Sets a config key and returns a function that puts back what was there and removes the parents the call created. |
 | `domains()` | Resolves `AuthzDomains` (must be `DefaultAuthzDomains`). |
 | `rootDomains()` | The root `DefaultAuthzDomains` if root already created it, without creating it. |
 | `disposeDomains()` | Disposes every live child domain. |
@@ -60,7 +61,7 @@ See [schema validation](../configuration/06-schema-validation.md) for the schema
 
 - A singleton registered in root and first resolved through a child lives in root and survives `child.dispose()`. A child never yields a fresh root singleton: register what must be fresh in the child.
 - `registerInRoot`'s undo reaches into the DI registry internals. In behaviour harnesses prefer the harness's `register` hook.
-- `uninstallHost()` leaves cached any host type that was cached before `installHost()`.
+- `uninstallHost()` keeps what root held before `installHost()`, and only that. A module that registers itself on import (`@Injectable`, `DI.register`) runs once per process: import it at the top of the test file. Loaded with `import()` after `installHost()`, its registrations go with `uninstallHost()` and a later suite does not get them back.
 - `TestConfiguration` validates nothing; the host still reads its defaults for missing keys.
 
 ## Best practices

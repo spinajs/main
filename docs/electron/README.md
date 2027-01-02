@@ -99,7 +99,7 @@ The `browser` entry still imports `node:path`, `node:url` and `node:net` through
 ## Related packages
 
 - [`@spinajs/di`](../di/README.md): every proxy is a DI registration; the bridge resolves services by their DI name.
-- [`@spinajs/authz`](../authz/01-check-flow.md#concepts): IPC calls run as `SYSTEM` through `authz().runAs()`.
+- [`@spinajs/authz`](../authz/01-check-flow.md#concepts): IPC calls run as `SYSTEM` through `runAs()` of the root `AuthzService`.
 - [`@spinajs/orm`](../orm/README.md): the database stays in the main process; the renderer calls a main-process service that uses the models, see [Keep app data in a SQLite file](recipes/03-sqlite-in-the-user-data-folder.md).
 - [`@spinajs/log`](../log/README.md): main-process loggers receive the renderer's log lines.
 - [`@spinajs/configuration`](../configuration/README.md): the main `Configuration` answers renderer `get()` calls and formats `${electron-path:...}`.

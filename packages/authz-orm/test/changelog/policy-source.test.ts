@@ -166,7 +166,7 @@ describe('IRPolicyHashSource (sqlite)', function () {
 
   it('an unreachable store degrades the process to hash mode with one warning; the hash is still cited', async () => {
     await dropChangeLogTables(db, 'sqlite');
-    // The suites load @spinajs/log, so the warning goes through the registered Log of ormLog().
+    // The suites load @spinajs/log, so the warning goes through the registered Log.
     const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
     const write = sinon.spy(seam(), 'write');
     const { source } = await bootRoot();

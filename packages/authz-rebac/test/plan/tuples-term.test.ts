@@ -26,7 +26,7 @@ describe('authz-rebac: rebac.tuples on the query builders (sqlite)', function ()
     relation: () => undefined,
     ancestorTable: 'authz_resource_ancestor',
     now: () => db.driver.clock().now(),
-    from: (table, alias) => db.driver.select<unknown>().from(table, alias),
+    from: (table, alias) => db.driver.select<unknown>().from(table, alias), idIn: (where, column, ids) => void where.whereIn(Wrapper.Text(column), [...ids]),
   });
 
   async function ids(expr: RebacPlanExpr): Promise<string[]> {

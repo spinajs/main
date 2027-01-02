@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { RawQuery, Wrap } from '@spinajs/orm';
+import { Int64, RawQuery, Wrap } from '@spinajs/orm';
 import type { ICompilerOutput, ModelBase, QueryBuilder } from '@spinajs/orm';
 
 import * as root from '../../src/index.js';
@@ -58,5 +58,28 @@ describe('the plan term contract and planRow()', function () {
     expect((row.from('authz_assignment', 'authz_s').toDB() as ICompilerOutput).expression).to.equal('SELECT * FROM `authz_assignment` as `authz_s`');
     expect(row.now()).to.be.instanceOf(RawQuery);
     expect(row.now().Query).to.equal(db.driver().clock().now().Query);
+  });
+
+  const idIn = async (type: string, decorate: (proto: object) => void = () => undefined): Promise<string> => {
+    const Note = (await db.define({
+      name: 'Note',
+      columns: { owner_id: type },
+      decorate: (c, proto) => {
+        AccessResource('note')(c);
+        decorate(proto);
+      },
+    })) as typeof ModelBase & { query(): QueryBuilder };
+    const query = db.driver().select().from(db.table(Note));
+    planRow(Note.query(), entryOf(Note)!).idIn(query, 'owner_id', ['a', 'b', 'a']);
+    return String(query.toDB().expression).replace(/^.* WHERE /, '');
+  };
+
+  it('idIn: a column of a known kind is compared as itself and as text', async () => {
+    expect(await idIn('TEXT')).to.equal('`owner_id` IN (?,?) AND CAST(`owner_id` AS TEXT) IN (?,?)');
+  });
+
+  it('idIn: an unknown column kind, or a column with a converter, keeps only the cast', async () => {
+    expect(await idIn('BLOB')).to.equal('CAST(`owner_id` AS TEXT) IN (?,?)');
+    expect(await idIn('TEXT', (proto) => Int64()(proto, 'owner_id'))).to.equal('CAST(`owner_id` AS TEXT) IN (?,?)');
   });
 });

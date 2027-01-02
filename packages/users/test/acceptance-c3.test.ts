@@ -1,4 +1,3 @@
-import { Configuration } from '@spinajs/configuration';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { AuthzContributor } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
@@ -7,7 +6,7 @@ import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { AssignmentStore, ConfigRoleStore, MemoryAdminAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
 import type { LadderDef, RoleDef } from '@spinajs/authz-rbac';
 import { AbacModel, ConfigPolicyStore } from '@spinajs/authz-abac';
-import { hostHarness, runBehaviour, testHost, withAuthn } from '@spinajs/authz-testing';
+import { bindConfiguration, hostHarness, runBehaviour, testHost, withAuthn } from '@spinajs/authz-testing';
 import type { BehaviourHarness, World } from '@spinajs/authz-testing';
 
 import { AuthzImpersonationGuard } from '../src/index.js';
@@ -52,7 +51,7 @@ function impersonationHarness(): BehaviourHarness {
         if (rbac.ladders) host.setConfig(['authz', 'rbac', 'ladders'], ladderConfig(rbac.ladders as readonly LadderDef[]));
 
         const assignments = new MemoryAdminAssignmentStore({ assignments: rbac.assignments });
-        const roles = new ConfigRoleStore((await c.resolve(Configuration)) as Configuration);
+        const roles = bindConfiguration(new ConfigRoleStore(), c);
         const model = new RbacModel({ roles, assignments, clock: host.kit.clock });
         c.register(instance(roles)).as(RoleStore);
         c.register(instance(assignments)).as(AssignmentStore);

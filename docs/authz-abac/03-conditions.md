@@ -53,7 +53,7 @@ No config keys. The functions a condition may call come from DI and from the `fu
 | --- | --- | --- | --- | --- |
 | Condition function | `ConditionFunction`, class registration per function, read with `Array.chainOf` | `time.between`, `ip.in`, `glob`, `wildcard` (registered when `@spinajs/authz` is imported) | your own | `DI.register(MyFunction).as(ConditionFunction)`, with a name of its own. |
 
-The compiler itself is the core's `DefaultConditionCompiler`, which `@spinajs/authz` registers as a factory under `ConditionCompiler`. The model uses its `compileParsed` when present, else `compile`.
+The compiler itself is the core's `DefaultConditionCompiler`, which `@spinajs/authz` registers under `ConditionCompiler`, a new instance per resolve. The model uses its `compileParsed` when present, else `compile`.
 
 Built-in functions:
 

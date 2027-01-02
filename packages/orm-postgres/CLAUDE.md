@@ -40,5 +40,3 @@ the whole suite to a file argument.
 - **`PgliteOrmDriver` extends this driver**: run the matching `orm-pglite` tests. A new call on a `pg` pool or client, a
   service that opens its own client and a change in `src/sql-dialect.ts` need a change there too.
 - **`openDedicatedClient()` repeats the `search_path` of `connect()`.** A session setting added to one goes into both.
-- **`authz-orm` compares the driver name** (`orm-driver-postgres`, `orm-driver-pglite`) in
-  `src/ancestors/rebuild-lock.ts`: another name loses its lock timeout.

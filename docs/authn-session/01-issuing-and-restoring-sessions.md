@@ -51,8 +51,8 @@ sequenceDiagram
 ### Rotate, elevate, reissue and write data
 
 - `rotate(h)` re-keys the session under a fresh raw id and keeps its data, `Creation` and `Expiration`. Use it against session fixation; the role switch of `@spinajs/authn-http` rotates.
-- `elevate(h, facts)` turns a pending session into an active `aal2` session under a fresh id. It drops the pending steps, takes `method`, `strategy`, `mfa` and `authenticatedAt` from `facts` (the stored values otherwise), and lets the store give the row its initial active expiration. `AuthnService.completeMfa()` calls it.
-- `reissue(h, change)` moves an active session to a fresh id with `change` merged into its facts: `assurance: 'aal2'` raises it (a change never lowers it), `mfa` and `authenticatedAt` replace the stored values when given. Data, subject, impersonator, `Creation` and `Expiration` are kept. A pending session is refused. `AuthnService.stepUp()` calls it.
+- `elevate(h, facts)` turns a pending session into an active `aal2` session under a fresh id. It drops the pending steps, takes `method`, `strategy`, `mfa` and `authenticatedAt` from `facts` (the stored values otherwise) and `mfaAt` only from `facts`, and lets the store give the row its initial active expiration. `AuthnService.completeMfa()` calls it.
+- `reissue(h, change)` moves an active session to a fresh id with `change` merged into its facts: `assurance: 'aal2'` raises it (a change never lowers it), `mfa`, `authenticatedAt` and `mfaAt` replace the stored values when given. Data, subject, impersonator, `Creation` and `Expiration` are kept. A pending session is refused. `AuthnService.stepUp()` calls it.
 - `set(h, key, value)` writes one data entry, then checks the row still exists. The write goes through `SessionProvider.touch()`, the store's update-only write, so it also renews the expiration of an active session. Only that entry is written; the others stay as they are stored.
 - `peek(rawId)` is `restore` without the refresh: it neither slides the idle deadline nor writes the last-seen time. It is a method of `DefaultSessionIssuer`, not of the `SessionIssuer` contract. `peekingSessions(fn)` makes every `DefaultSessionIssuer.restore()` inside `fn` behave like `peek`, including restores made by code that `fn` calls. Another `SessionIssuer` implementation ignores it.
 
@@ -68,7 +68,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.session.pendingTtlSeconds` | integer | `300` | 1 or more | Lifetime of a pending (pre-MFA) session, counted from `issue`, never extended by use |
-| `authn.session.service` | string | `'MemorySessionStore'` (shipped config; the schema has no default) | a registered `SessionProvider` class name | The store, see [Session stores](04-session-stores.md) |
+| `authn.session.service` | string | `'MemorySessionStore'` | a registered `SessionProvider` class name | The store, see [Session stores](04-session-stores.md) |
 | `authn.session.allowMemoryStore` | boolean | `false` | | `MemorySessionStore` fails the boot outside development and test unless this is `true` (see [Session stores](04-session-stores.md#memorysessionstore)) |
 | `authn.session.hashIds` | boolean | `true` | `true` only | Session ids are always stored hashed; the schema refuses `false` |
 
@@ -95,7 +95,7 @@ Exports used with the issuer:
 
 | Export | Value | Use |
 | --- | --- | --- |
-| `SESSION_IP_KEY` | `'Ip'` | Data key of the client IP; `@spinajs/authn-http` writes it with `set` after a login, `list` shows it |
+| `SESSION_IP_KEY` | `'Ip'` | Data key of the client IP; `@spinajs/authn-http` and `@spinajs/authn-oidc` write it with `set` after a login, `list` shows it |
 | `SESSION_USER_AGENT_KEY` | `'UserAgent'` | Data key of the client user agent, written and shown like `SESSION_IP_KEY` |
 | `SESSION_PENDING_STEPS_KEY` | `'authn:pendingSteps'` | In `restore(...).data` of a pending session only: the MFA steps it waits for, a frozen non-empty array. Absent when the session was issued with no steps. `set` refuses it |
 | `storageKeyOf(rawId)` | sha256 hex of `rawId` | The key a store sees for a raw id |

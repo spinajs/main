@@ -6,9 +6,8 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import { DecisionReplay } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
-import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, canonicalize, changeLogReplay, policyHash } from '@spinajs/authz-ir';
+import { HistoricalTupleSource, StoreUnreadable, TupleSourceGap, canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, PolicyIR, ReplayChange, TupleSubjectRef } from '@spinajs/authz-ir';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { AUTHZ_REBAC_TUPLE_TABLE, DbTupleStore, TupleRecord, tupleKey } from '@spinajs/authz-rebac';
 import type { Tuple } from '@spinajs/authz-rebac';
@@ -16,12 +15,14 @@ import { DI } from '@spinajs/di';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { HistoryCoverage, historyOf } from '@spinajs/orm-history';
 import { ReplayBudgetExceeded } from '@spinajs/replay';
+import { MemoryChangeReader } from '@spinajs/replay/testing';
 import { useTestApp } from '@spinajs/testing';
 
 import { AuthzChangeReaders, RowContributors, trailReplay } from '../../src/index.js';
 import type { KindLayout } from '../../src/index.js';
 import { TupleRowContributor } from '../../src/rebac/index.js';
 import { TEST_CONFIG, decisionOf } from '../support/db.js';
+import { logDecisions } from '../support/log-decisions.js';
 
 const source = { kind: 'tuples', store: AUTHZ_REBAC_TUPLE_TABLE } as const;
 const ADMIN = { type: 'user', id: 'admin' };
@@ -220,9 +221,7 @@ describe('@spinajs/authz-replay/rebac', function () {
     await pause(3 * WINDOW);
     const T = new Date().toISOString();
     const record = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b1', at: T, loggedAt: T, principal: 'user:alice', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'alice' } } });
-    const errors: unknown[] = [];
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([record]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([record]);
     await pause(3 * WINDOW);
     await store.write([viewer('d1', user('bob'))], [alice], ADMIN);
 
@@ -233,8 +232,7 @@ describe('@spinajs/authz-replay/rebac', function () {
     // A record that says bob was allowed at T, when bob became a viewer only after T: neither the logged outcome nor
     // today's tuples may answer it.
     const forged = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b2', at: T, loggedAt: T, principal: 'user:bob', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'bob' } } });
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([forged]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([forged]);
     expect(await DI.resolve(DecisionReplay).replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
 
     // The same decision under a key budget its relation exceeds: a budget stop, never a partial read.
@@ -276,18 +274,17 @@ describe('TupleRowContributor and a tuple moved in place', () => {
     expect(() => c.edges(put(13, rowOn('d2'), corrupt))).to.throw(StoreUnreadable, /tuple change seq 13 holds no tuple/);
     expect(() => c.edges(put(14, corrupt, rowOn('d2')))).to.throw(StoreUnreadable, /tuple change seq 14 holds no tuple/);
     // On d2 at T, then two in-place updates after T, as an application's TupleRecord.update({ object_id }) records them.
-    const log = new MemoryChangeLog().cover('tuple', ms(-60 * MIN));
-    await log.append([
-      { kind: 'tuple', op: 'add', key: 'k1', payload: rowOn('d2'), at: ms(-30 * MIN) },
-      { kind: 'tuple', op: 'put', key: 'k1', payload: rowOn('d1'), before: rowOn('d2'), at: ms(20 * MIN) },
-      { kind: 'tuple', op: 'put', key: 'k1', payload: rowOn('d3'), before: rowOn('d1'), at: ms(40 * MIN) },
+    const reader = new MemoryChangeReader().cover(AUTHZ_REBAC_TUPLE_TABLE, ms(-60 * MIN)).append([
+      { entity: AUTHZ_REBAC_TUPLE_TABLE, op: 'add', key: 'k1', image: rowOn('d2'), at: ms(-30 * MIN) },
+      { entity: AUTHZ_REBAC_TUPLE_TABLE, op: 'put', key: 'k1', image: rowOn('d1'), before: rowOn('d2'), at: ms(20 * MIN) },
+      { entity: AUTHZ_REBAC_TUPLE_TABLE, op: 'put', key: 'k1', image: rowOn('d3'), before: rowOn('d1'), at: ms(40 * MIN) },
     ]);
     const rows = new (class extends TupleRowContributor {
       override current(object: ObjectRef): Promise<CurrentItem<TupleSubjectRef>[]> {
         return Promise.resolve(object.id === 'd3' ? [{ key: 'k1', image: rowOn('d3'), subject: user('u1') }] : []);
       }
     })();
-    const ports = changeLogReplay(log);
+    const ports = trailReplay(reader, new Map([['tuple', rows.layout]]));
     const limits = { maxChanges: 1000, maxKeys: 1000, window: { beforeMs: 6_000, afterMs: 1_000 }, now: () => ms(60 * MIN).getTime() };
     const s = new HistoricalTupleSource(VIEWERS, T, [rows], await ports.history(T, ['tuple'], limits), ports.keyState);
     for (const id of ['d1', 'd3']) expect(await failure(idsOf(s.read({ type: 'doc', id }, 'viewer'))), id).to.be.instanceOf(TupleSourceGap);

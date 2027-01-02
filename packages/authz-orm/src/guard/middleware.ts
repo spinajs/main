@@ -1,10 +1,11 @@
 import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
 import { DeleteQueryBuilder, InStatement, QueryMethod, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement, forQueries } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 import { callSite } from '@spinajs/util';
 
-import { ormLog, storageUnscoped } from '../host.js';
+import { storageUnscoped } from '../host.js';
 import { AccessListMiddleware } from '../lists/middleware.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
@@ -95,6 +96,9 @@ function authorized(query: QueryBuilder): boolean {
 export class AccessGuardMiddleware extends QueryMiddleware {
   public order = 95;
 
+  @Logger('authz-orm')
+  protected Log: Log;
+
   private readonly sites = new WeakMap<object, string>();
 
   afterQueryCreation(query: QueryBuilder): void {
@@ -126,7 +130,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
     const message = `authz-orm: ${select} of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without ${helpers}`;
     if (mode === 'throw') throw new AuthzConfigError(message);
     const site = this.sites.get(query) ?? UNKNOWN_SITE;
-    ormLog().warnOnce(`unguarded-select:${site}`, { select, model: nameOf(query.Model), resourceType: entry.type, helpers, site }, 'authz-orm: ${select} of ${model} (@AccessResource ${resourceType}) runs without ${helpers} (${site})');
+    this.Log.warnOnce(`unguarded-select:${site}`, { select, model: nameOf(query.Model), resourceType: entry.type, helpers, site }, 'authz-orm: ${select} of ${model} (@AccessResource ${resourceType}) runs without ${helpers} (${site})');
   }
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */
@@ -143,6 +147,6 @@ export class AccessGuardMiddleware extends QueryMiddleware {
     // queue of outermost transactions (SQLite), whose .then() ends that stack; the relation then stands in for it.
     const site = callSite(FRAMEWORK_FRAME, SYNC_STACK_FRAMES) ?? UNKNOWN_SITE;
     const key = site === UNKNOWN_SITE ? `${owner}.${sync.relation}` : site;
-    ormLog().warnOnce(`unguarded-sync:${key}`, { owner, relation: sync.relation, model, resourceType: entry.type, site }, "authz-orm: sync() of ${owner}.${relation} writes ${model} (@AccessResource '${resourceType}') without .accessible(permission), .unscoped(reason) or runAs(SYSTEM) (${site})");
+    this.Log.warnOnce(`unguarded-sync:${key}`, { owner, relation: sync.relation, model, resourceType: entry.type, site }, "authz-orm: sync() of ${owner}.${relation} writes ${model} (@AccessResource '${resourceType}') without .accessible(permission), .unscoped(reason) or runAs(SYSTEM) (${site})");
   }
 }

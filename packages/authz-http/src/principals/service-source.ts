@@ -1,18 +1,13 @@
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { AUTHZ_FIELD_SCHEMAS } from '@spinajs/authz';
+import { serviceTokenField } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
+import { strictHeader } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { timingSafeEqualDigest } from '@spinajs/util/crypto';
 
 import { PrincipalSource } from '../api.js';
-import { servicePrincipals } from '../http-config.js';
-import type { ServiceEntry, ServicePrincipalConfig } from '../http-config.js';
-import { isValidInput } from './input.js';
-
-function servicePrincipal(s: ServicePrincipalConfig): Principal {
-  return Object.freeze({ type: 'service', id: s.name, authenticated: s.authenticated, source: 'service', attributes: s.attributes });
-}
+import type { ServiceEntry } from '../http-config.js';
 
 /**
  * `service:<name>` for a request whose configured header carries one of the service's tokens
@@ -29,16 +24,16 @@ export class ServicePrincipalSource extends PrincipalSource {
   protected Services: readonly ServiceEntry[];
 
   public async authenticate(req: Request): Promise<Principal | null> {
-    for (const service of servicePrincipals(this.Services)) {
-      const presented = req.headers?.[service.header];
-      if (typeof presented !== 'string' || !(await isValidInput(AUTHZ_FIELD_SCHEMAS.serviceToken, presented))) {
+    for (const { name, header, token, attributes, authenticated } of this.Services) {
+      const presented = strictHeader(req, header, { maxLength: serviceTokenField.maxLength });
+      if (presented === undefined) {
         continue;
       }
 
       // Every token is compared, matched or not.
-      const matches = service.tokens.map((t) => timingSafeEqualDigest(presented, t));
+      const matches = (typeof token === 'string' ? [token] : token).map((t) => timingSafeEqualDigest(presented, t));
       if (matches.includes(true)) {
-        return servicePrincipal(service);
+        return Object.freeze({ type: 'service', id: name, authenticated, source: 'service', attributes: Object.freeze({ ...attributes }) });
       }
     }
 

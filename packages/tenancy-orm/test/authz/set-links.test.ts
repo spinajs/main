@@ -5,7 +5,8 @@ import { AuthzAdminFailure, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { AccessResource, AncestorRecord, Parent, classesOf, rebuildNodes, typesAbove } from '@spinajs/authz-orm';
 import { DI } from '@spinajs/di';
-import { ModelBase, Orm, Primary } from '@spinajs/orm';
+import { Connection, Migration, Model, ModelBase, Orm, OrmMigration, Primary } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 
 import { registerTenantModel } from '../../src/index.js';
 import { TENANT_MEMBER_ROLE, TENANT_TYPE, tenantResource } from '../../src/authz/index.js';
@@ -33,12 +34,29 @@ const dropLinks = (ids: readonly number[]): Promise<void> =>
     for (const id of ids) await AncestorRecord.destroy().where({ resource_type: 'contract', resource_id: String(id) });
   });
 
+@Connection('default')
+@Model('annex')
 @AccessResource('annex')
 class Annex extends ModelBase<Annex> {
   @Primary()
   public Id: number;
 
   public tenant_id: string;
+}
+
+// The authz boot records the coverage of every declared resource, which reads its table name.
+@Migration('default')
+export class TenancyAuthzSetLinksTest_2027_01_01_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().createTable('annex', (table) => {
+      table.int('Id').primaryKey();
+      table.string('tenant_id', 64).notNull();
+    });
+  }
+
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('annex');
+  }
 }
 
 const annex: { ormResolved?: boolean; before?: readonly string[]; after?: readonly string[] } = {};

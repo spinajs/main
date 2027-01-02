@@ -28,6 +28,7 @@ members inside a passkey `response`:
 - `isoInstantField`: `format: date-time`, at most 40 characters.
 - `identityRefField`: a string of at most 256 characters, or a closed `{ type, id }` (at most 64 and 256 characters).
 - `tokenIdField`: 64. `sessionHandleField`: 128. `mfaStepField`: 64.
+- `mfaResponseField`: 65536, the `code` of `POST /auth/mfa/verify` and `/auth/mfa/step-up`; the answer of a security key is JSON text.
 
 Route-specific caps:
 
@@ -46,6 +47,7 @@ Route-specific caps:
 | `scope` (token) | closed `{ permissions?, resources?, agent? }`: at most 1000 permissions and 1000 closed `{ type, id? }` resources, strings of at most 256 characters |
 | `graceSeconds` (token rotate) | an integer from 0 to 604800 |
 | `token_type_hint` (token revoke) | a string of at most 64 characters, ignored |
+| `purpose` (passkey challenge) | `mfa` or absent |
 | `challengeId` (passkeys) | at most 64 characters |
 | `name` (passkey register) | at most 64 characters, no control characters |
 | `response` (passkeys) | an object of at most 16 members with `id`, `type` and `response`; `id` and `rawId` match `^[A-Za-z0-9_-]{1,1364}$`; `type` and `authenticatorAttachment` at most 32 characters; `clientExtensionResults` at most 32 members; `response` at most 16 members, each of `clientDataJSON`, `authenticatorData`, `signature`, `userHandle`, `attestationObject` at most 65536 characters. Open below the top level: browsers add members |
@@ -54,7 +56,7 @@ Route-specific caps:
 | `:uuid` (admin) | a lower-case uuid |
 
 The body schemas are `authn.LoginBody`, `authn.CodeRequestBody`, `authn.CodeLoginBody`, `authn.KeyLoginBody`,
-`authn.KeyChallengeBody`, `authn.KeyRegisterBody`, `authn.PasskeyLoginBody`, `authn.PasskeyRegisterBody`,
+`authn.KeyChallengeBody`, `authn.KeyRegisterBody`, `authn.PasskeyChallengeBody`, `authn.PasskeyLoginBody`, `authn.PasskeyRegisterBody`,
 `authn.PasswordResetRequestBody`, `authn.PasswordResetBody`, `authn.PasswordChangeBody`, `authn.RegistrationBody`,
 `authn.VerifyBody`, `authn.ReauthBody`, `authn.ReauthPasswordBody`, `authn.MfaVerifyBody`, `authn.MfaCodeBody`,
 `authn.MfaStepUpBody`, `authn.MfaChallengeBody`, `authn.MfaDisableBody`, `authn.ActiveRoleBody`,
@@ -83,6 +85,7 @@ The body schemas are `authn.LoginBody`, `authn.CodeRequestBody`, `authn.CodeLogi
 | `POST /user/tokens` | `{ name, expiresAt, kind?, roles?, profile?, scope?, reauthPassword? }` | 400 `invalid_name`, `invalid_expiry`, `invalid_kind`, `invalid_roles`, `invalid_profile`, `invalid_scope`, `invalid_field` |
 | `POST /user/tokens/:uuid/rotate`, `PATCH /user/tokens/:uuid`, `DELETE /user/tokens/:uuid` | `{ graceSeconds?, reauthPassword? }`, `{ name?, roles?, expiresAt? }`, `:uuid` at most 64 | 400 `invalid_grace`, the field codes (`invalid_field` first on a narrowing), 404 `token_not_found` |
 | `POST /auth/tokens/revoke` | `{ token, token_type_hint? }` | 200 `{}`, revoking nothing |
+| `POST /auth/passkeys/challenge` | `{ purpose? }`; any other field is ignored | 400 `invalid_purpose` |
 | `POST /user/passkeys/options`, `/user/passkeys`, `DELETE /user/passkeys/:id` | `{ reauthPassword? }`, `{ challengeId, response, name?, reauthPassword? }`, `:id` | 400 `invalid_response`, `invalid_name`, `invalid_field`; 404 `passkey_not_found` |
 | `/authn/admin/users/:uuid/...` | `:uuid` (a lower-case uuid), `{ sendReset?, reauthPassword? }` | 404 `not_found` first, then 400 `invalid_send_reset` or `invalid_field` |
 

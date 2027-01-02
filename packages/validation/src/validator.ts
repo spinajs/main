@@ -21,7 +21,14 @@ import './schemas/validation.js';
 interface StrictAjv {
   addSchema(schema: object, key: string, meta?: boolean, validateSchema?: boolean): unknown;
   removeSchema(key: string): unknown;
+  validateSchema(schema: object, throwError: true): unknown;
 }
+
+/**
+ * At most about 90 MB: a schema of 20 fields keeps some 45 KB. Up to 2000 schemas in use are compiled once, eg. those of
+ * 330 tenants with 3 models and 2 schemas each; above that any call may have to compile.
+ */
+const MAX_RUNTIME_SCHEMAS = 2000;
 
 export const DEFAULT_STRICT_ID_PREFIXES: readonly string[] = ['authn.', 'authz.'];
 
@@ -53,6 +60,9 @@ export class DataValidator extends AsyncService {
   protected Validator: any;
 
   private StrictAjvInstance?: StrictAjv;
+
+  /** The instance of schemas made at run time, and those schemas by their JSON text. */
+  private Runtime?: { ajv: StrictAjv; schemas: Map<string, ISchemaObject> };
 
   private AjvConfig: object = {};
 
@@ -161,6 +171,7 @@ export class DataValidator extends AsyncService {
     this.Validator.addSchema(schemaObject, identifier, undefined, metaCheck);
     this.Registered.set(identifier, schemaObject);
     this.StrictAjvInstance?.addSchema(schemaObject, identifier, undefined, false);
+    this.Runtime?.ajv.addSchema(schemaObject, identifier, undefined, false);
     this.Log.trace({ schema: identifier }, 'Schema ${schema} added !');
   }
 
@@ -169,15 +180,34 @@ export class DataValidator extends AsyncService {
    * Built on first access, which most apps never make at boot.
    */
   protected get StrictValidator(): StrictAjv {
-    if (!this.StrictAjvInstance) {
-      if (!this.Validator) throw new InvalidOperation('StrictValidator is built from the options resolve() reads; call super.resolve() first');
-      const strict = this.createAjv({ ...this.AjvConfig, coerceTypes: false }) as StrictAjv;
-      for (const [identifier, schema] of this.Registered) {
-        strict.addSchema(schema, identifier, undefined, false);
-      }
-      this.StrictAjvInstance = strict;
+    return (this.StrictAjvInstance ??= this.createStrictAjv());
+  }
+
+  private createStrictAjv(): StrictAjv {
+    if (!this.Validator) throw new InvalidOperation('StrictValidator is built from the options resolve() reads; call super.resolve() first');
+    const strict = this.createAjv({ ...this.AjvConfig, coerceTypes: false }) as StrictAjv;
+    for (const [identifier, schema] of this.Registered) {
+      strict.addSchema(schema, identifier, undefined, false);
     }
-    return this.StrictAjvInstance;
+    return strict;
+  }
+
+  /** The kept copy of an equal schema, else a new one, without its `$id`, and the instance that compiles it. */
+  private runtimeSchema(schema: object): { ajv: StrictAjv; schema: ISchemaObject } {
+    const text = JSON.stringify(schema);
+    const kept = this.Runtime?.schemas.get(text);
+    if (this.Runtime && kept) return { ajv: this.Runtime.ajv, schema: kept };
+
+    // Ajv frees compiled schemas only with the whole instance: removeSchema() keeps their code.
+    if (!this.Runtime || this.Runtime.schemas.size >= MAX_RUNTIME_SCHEMAS) {
+      this.Runtime = { ajv: this.createStrictAjv(), schemas: new Map() };
+    }
+    // A copy, because Ajv finds a compiled schema by its object and the caller can change that.
+    const { $id: _id, ...copy } = JSON.parse(text) as Record<string, unknown>;
+    // Ajv checks an object against the meta-schema only the first time it gets it: a broken one must not be kept.
+    this.Runtime.ajv.validateSchema(copy, true);
+    this.Runtime.schemas.set(text, copy as ISchemaObject);
+    return { ajv: this.Runtime.ajv, schema: copy as ISchemaObject };
   }
 
   /**
@@ -190,6 +220,8 @@ export class DataValidator extends AsyncService {
       this.Validator.removeSchema(schemaId);
       this.Registered.delete(schemaId);
       this.StrictAjvInstance?.removeSchema(schemaId);
+      // Compiled schemas hold what their `$ref` led to, so they would keep the removed rules.
+      this.Runtime = undefined;
       this.Log.trace({ schema: schemaId }, 'Schema ${schema} removed !');
     }
   }
@@ -227,7 +259,16 @@ export class DataValidator extends AsyncService {
    */
   public tryValidate(schema: object | string, data: object, options?: { coerceTypes?: false }): [boolean, IValidationError[] | null];
   public tryValidate(schemaOrData: object | string, data?: object, options?: { coerceTypes?: false }): [boolean, IValidationError[] | null] {
-    return this.tryValidateInternal(arguments.length > 1, schemaOrData, data, options?.coerceTypes === false);
+    return this.tryValidateInternal(arguments.length > 1, schemaOrData, data, options?.coerceTypes === false ? this.StrictValidator : undefined);
+  }
+
+  /**
+   * Like `tryValidate(schema, data, { coerceTypes: false })`, for a JSON Schema that the application builds while it runs,
+   * eg. from rows of a database. Schemas with the same JSON text are compiled once, and the compiled ones do not pile up.
+   */
+  public tryValidateRuntimeSchema(schema: Record<string, unknown>, data: object): [boolean, IValidationError[] | null] {
+    const runtime = this.runtimeSchema(schema);
+    return this.tryValidateInternal(true, runtime.schema, data, runtime.ajv);
   }
 
   private isStrictCall(hasSchemaArg: boolean, schemaOrData: object | string, schema: ISchemaObject): boolean {
@@ -240,7 +281,7 @@ export class DataValidator extends AsyncService {
     return typeof schemaOrData === 'function' ? undefined : schemaOrData;
   }
 
-  private tryValidateInternal(hasSchemaArg: boolean, schemaOrData: object | string, data?: object, withoutCoercion = false): [boolean, IValidationError[] | null] {
+  private tryValidateInternal(hasSchemaArg: boolean, schemaOrData: object | string, data?: object, instance?: StrictAjv): [boolean, IValidationError[] | null] {
     const target = this.dataOf(hasSchemaArg, schemaOrData, data);
 
     if (target === null || target === undefined) {
@@ -256,7 +297,7 @@ export class DataValidator extends AsyncService {
       return this.validateStandard(schema, target);
     }
 
-    const ajv = withoutCoercion || this.isStrictCall(hasSchemaArg, schemaOrData, schema) ? this.StrictValidator : this.Validator;
+    const ajv = instance ?? (this.isStrictCall(hasSchemaArg, schemaOrData, schema) ? this.StrictValidator : this.Validator);
     let result: unknown;
     try {
       result = ajv.validate(this.uniqueIdSchema(schema, ajv), target);

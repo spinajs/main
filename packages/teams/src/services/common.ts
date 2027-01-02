@@ -1,10 +1,9 @@
-import { AccessDenied, SYSTEM, principalKey } from '@spinajs/authz';
+import { AccessDenied, SYSTEM, principalKey, runWithPrincipal } from '@spinajs/authz';
 import type { Principal, PrincipalRef } from '@spinajs/authz';
 import { InvalidArgument, errorMessage } from '@spinajs/exceptions';
 import type { ColumnName, ISelectQueryBuilder } from '@spinajs/orm';
 
 import type { Page, Paged } from '../api.js';
-import { asActor } from '../host.js';
 import { readSubject } from '../subjects.js';
 
 export const isSystem = (p: Principal): boolean => p === SYSTEM || (p.type === SYSTEM.type && p.id === SYSTEM.id);
@@ -34,7 +33,7 @@ export function ownerOf(actor: Principal, owner: unknown): PrincipalRef {
  */
 export async function pageOf<M, V>(actor: Principal, page: Page, query: () => ISelectQueryBuilder<M[]>, sort: ColumnName<M>, view: (m: M) => V): Promise<Paged<V>> {
   try {
-    return await asActor(actor, async () => {
+    return await runWithPrincipal(actor, async () => {
       const total = await query().selectCount();
       const rows = (await query().orderBy(sort).skip(page.offset).take(page.limit)) as M[];
       return Object.freeze({ items: Object.freeze(rows.map(view)), total: Number(total) });

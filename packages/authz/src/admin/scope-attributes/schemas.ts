@@ -1,8 +1,7 @@
 import { Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import AjvModule from 'ajv';
-import type { ErrorObject, Options, ValidateFunction } from 'ajv';
+import type { ErrorObject, ValidateFunction } from 'ajv';
 import { isPlainObject, isStrictPlainObject, quote as q } from '@spinajs/util';
 import { describeError } from '../../describe.js';
 import { AuthzConfigError } from '../../contracts/errors.js';
@@ -10,6 +9,7 @@ import type { ScopeAttributeSchema } from '../../contracts/adapter.js';
 import type { ResourceType } from '../../contracts/principal.js';
 import { AuthzContributor, collectContributions } from '../../host/contributor.js';
 import type { AuthzContribution } from '../../host/contributor.js';
+import { validatorOf } from '../../schemas/compile.js';
 
 /**
  * Schemas are JSON schemas for ajv 8 in strict mode: an unknown keyword or any `format` makes them fail to
@@ -47,39 +47,13 @@ export async function contributedSchemas(container: IContainer, domain: string, 
   return out;
 }
 
-interface AjvLike {
-  compile(schema: object): ValidateFunction;
-  removeSchema(schema: object): unknown;
-}
-type AjvCtor = new (opts: Options) => AjvLike;
-
-// ajv is CommonJS; under ESM its constructor is the default export's `default`.
-const Ajv = ((AjvModule as unknown as { default?: unknown }).default ?? AjvModule) as unknown as AjvCtor;
-
-let ajv: AjvLike | undefined;
-const compiled = new WeakMap<object, ValidateFunction>();
-
-/** The compiled validator of one schema object, compiled once. */
+/** The validator of a scope attribute schema; one that does not compile is a configuration error naming the scope type. */
 export function schemaValidator(schema: object, scopeType: string): ValidateFunction {
-  let fn = compiled.get(schema);
-  if (fn) return fn;
-  // strictSchema stays on, so a misspelled keyword or a format ajv does not know (none are bundled) fails
-  // the compile instead of passing every value; the other strict checks are style and stay quiet.
-  ajv ??= new Ajv({ logger: false, allErrors: false, addUsedSchema: false, validateSchema: true });
   try {
-    fn = ajv.compile(schema);
+    return validatorOf(schema);
   } catch (e) {
     throw new AuthzConfigError(`the scope attribute schema for ${q(scopeType)} does not compile: ${describeError(e)}`, { cause: e });
-  } finally {
-    // The WeakMap holds the validator; ajv's own cache would keep every schema object alive.
-    try {
-      ajv.removeSchema(schema);
-    } catch {
-      // nothing cached
-    }
   }
-  compiled.set(schema, fn);
-  return fn;
 }
 
 /** The dot path an ajv error points at, with the property a `required` or `additionalProperties` error names. */

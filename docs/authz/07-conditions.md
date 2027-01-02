@@ -57,7 +57,7 @@ Any arg may be a `{ ref }`. Literal args are checked when the condition is parse
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ConditionCompiler` | `ConditionCompiler`, a factory: built per domain from the functions, scope resolvers and adapters of its lineage | `DefaultConditionCompiler` | none shipped | Rarely replaced; add functions instead. Without any registration the engine falls back to a compiler that refuses every condition. |
+| `ConditionCompiler` | `ConditionCompiler`, a `@NewInstance()` class: a new one per resolve, from the functions, scope resolvers and adapters of the lineage | `DefaultConditionCompiler` | none shipped | Rarely replaced; add functions instead. Without any registration the engine falls back to a compiler that refuses every condition. |
 | `ConditionFunction` | `ConditionFunction`, every registration of the container chain | `TimeBetween`, `IpIn`, `GlobMatch`, `WildcardMatch` (`BUILTIN_CONDITION_FUNCTIONS`) | your own | Extend `KleeneConditionFunction` (or `ConditionFunction`) and `DI.register(MyFn).as(ConditionFunction)` before the domain boots. A name may not repeat a built-in's. |
 
 ### `ConditionFunction`: custom implementation
@@ -101,6 +101,7 @@ An ABAC policy then uses it: `when: { not: { fn: 'weekday.in', args: { days: ['s
 - **`scope.*` refs that resolve missing make the vote indeterminate** (B39): an unknown node, no ancestor of the type, an absent attribute. On a type-level request only `scope.$global.*` resolves; the rest needs the row (B19).
 - **`resource.*` keeps lists honest.** A permission declared `list: true` cannot be granted by a condition that reads `resource.*`: boot rule 12 and the admin write refuse it.
 - **Functions come from the domain's container.** A condition may call every `ConditionFunction` the domain's container sees: its own registrations and those of its ancestors, root included (`registeredFunctions(container)`; the built-ins when it sees none). ABAC policies and RBAC rule conditions are checked the same way. A function registered only in a child domain is unknown in the root.
+- **Dates beside `env.now` are compared as instants** when they are ISO 8601 with `Z` or an offset, or a date alone (midnight UTC). A date in another format is compared as text, so a rule may not end at that date: write `2026-12-31T23:59:59Z` or `2026-12-31T23:59:59+01:00`. Other comparisons of two date texts, `in` lists and a `resource.*` text field compare the text too: write such dates as `Date.toISOString()` does (`2026-12-31T23:59:59.000Z`).
 - **Functions see read-only views.** A function cannot change the principal or `env`; reading an uncacheable path through them makes the decision uncacheable.
 - **Function caches are bounded.** `ip.in` keeps at most 256 parsed range lists; `time.between` caches zone formatters.
 

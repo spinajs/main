@@ -28,6 +28,8 @@ From `packages/configuration-db-source`, one file or one test:
   the branch rows itself.
 - **The source and the sweep must look at the same table**: `source.ts` `CheckTable` and `bootstrap.ts` `tableExists` do
   the same check. A change to one without the other reads one table and writes another.
+- **Every write of a row into the configuration asks `fileWins()` first**: the source, the poll and the late registration.
+  One that does not overwrites a value the application locked in a file.
 - **Compare `Scope` in memory too**, with `wellScoped` for a list and `=== SHARED_SCOPE` for one row. MySQL compares
   without case and would answer `Shared`.
 - **`Value`, `Default`, `Watch` and `Exposed` are written by the insert only.** `syncMetadata` must leave them alone,

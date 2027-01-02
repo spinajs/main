@@ -6,6 +6,8 @@
 
 A route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` but has no page parameter (`page`, or `cursor` / `after`) among its query arguments: the generated client cannot page through it. The build reports the same code for a page inside a union reply (`Ok<Page<T>> | NotFound`), which it does not mark, and doctor repeats it.
 
+A [list reply](../../http/10-responses.md#list-replies) marked `@Paged({ by: 'cursor' })` is reported the same way. One marked `@Paged()` is not: such a list is often paged by `offset`, or by an argument of your own that the build cannot read. It gets no infinite query either.
+
 ## Why it matters
 
 A route that returns a page gets a `pagination` field in the manifest, which the generated client reads to page through the list. Without a page parameter the client gets no infinite query for the route. A union reply is not marked at all, because one reply schema cannot describe several answers. See [Paginated replies](../../http/10-responses.md#paginated-replies).

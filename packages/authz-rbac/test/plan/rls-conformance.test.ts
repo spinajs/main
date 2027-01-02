@@ -138,6 +138,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     await d.schema().createTable(DOCS, (t) => {
       t.string('id', 64).primaryKey();
       t.string('owner_id', 64);
+      t.string('project_id', 64);
     });
     await d.schema().createTable(ANCESTORS, (t) => {
       t.string('resource_type', 64).notNull();
@@ -150,9 +151,10 @@ describe('RLS conformance: RBAC (postgres)', function () {
       { resource_type: 'doc', resource_id: doc, ancestor_type: 'project', ancestor_id: p, depth: 1 },
       { resource_type: 'doc', resource_id: doc, ancestor_type: 'org', ancestor_id: ORG_OF[p], depth: 2 },
     ]);
-    await d.insert().into(ANCESTORS).values(links);
+    const projects = Object.entries(ORG_OF).map(([p, org]) => ({ resource_type: 'project', resource_id: p, ancestor_type: 'org', ancestor_id: org, depth: 1 }));
+    await d.insert().into(ANCESTORS).values([...links, ...projects]);
     await rebuildModel([]);
-    const resource: RlsResource = { type: 'doc', table: DOCS, idColumn: 'id', relations, ancestorTable: ANCESTORS, mode: true };
+    const resource: RlsResource = { type: 'doc', table: DOCS, idColumn: 'id', relations, ancestorTable: ANCESTORS, parents: [{ type: 'project', column: 'project_id' }], mode: true };
     const out = await generateRls({ driver: db.driver, models: [model], permissions: reg, resources: [resource], sources: new Map([['rbac', new RbacRlsPlanSource()]]), compilers });
     if (out.diagnostics.length > 0) throw new Error(JSON.stringify(out.diagnostics));
     for (const sql of out.up) await rawQuery(d, sql);
@@ -160,6 +162,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     await rawQuery(d, `CREATE ROLE "${ROLE}" NOLOGIN`);
     await rawQuery(d, `GRANT USAGE ON SCHEMA public TO "${ROLE}"`);
     await rawQuery(d, `GRANT SELECT ON "${DOCS}", "${ANCESTORS}", "${AUTHZ_ASSIGNMENT_TABLE}" TO "${ROLE}"`);
+    await rawQuery(d, `GRANT INSERT ON "${DOCS}" TO "${ROLE}"`);
   });
 
   after(async () => {
@@ -178,7 +181,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     await db.driver
       .insert()
       .into(DOCS)
-      .values(Object.entries(w.owners).map(([id, owner]) => ({ id, owner_id: owner })));
+      .values(Object.entries(w.owners).map(([id, owner]) => ({ id, owner_id: owner, project_id: PROJECT_OF[id] })));
     for (const a of w.assignments) await insertAssignment(db, a);
     await rebuildModel(w.assignments, membership);
     refused.clear();
@@ -203,7 +206,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     const listed = await listPlan(principal, permission);
     const plan = listed === undefined ? undefined : asPlan(listed);
     if (plan === undefined) return [];
-    const filter = planFilter(plan, { type: 'doc', id: Wrapper.Text('id'), relation: relations, ancestorTable: ANCESTORS, now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
+    const filter = planFilter(plan, { type: 'doc', id: Wrapper.Text('id'), relation: relations, ancestorTable: ANCESTORS, now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias), idIn: (where, column, ids) => void where.whereIn(Wrapper.Text(column), [...ids]) }, compilers);
     if (filter.kind === 'none') return [];
     const query = db.driver.select().select('id').from(DOCS);
     if (filter.kind === 'where')
@@ -214,7 +217,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
   }
 
   /** The rows under the settings a session of `principal` sends; `send` replaces some of them. */
-  async function rls(principal: Principal, send: Readonly<Record<string, string>> = {}): Promise<readonly string[]> {
+  async function rls(principal: Principal, send: Readonly<Record<string, string>> = {}, statement = `SELECT id FROM "${DOCS}"`): Promise<readonly string[]> {
     const source = new RbacRlsSubjectKeys();
     const denyKeys = await source.denyKeys(model, principal);
     const settings = {
@@ -227,7 +230,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     const rows = await db.driver.transaction(async () => {
       await rawQuery(db.driver, `SET LOCAL ROLE "${ROLE}"`);
       for (const [name, value] of Object.entries(settings)) await rawQuery(db.driver, 'SELECT set_config(?, ?, true)', [name, value]);
-      return (await rawQuery(db.driver, `SELECT id FROM "${DOCS}"`)) as { id: unknown }[];
+      return (await rawQuery(db.driver, statement)) as { id: unknown }[];
     });
     return ids(rows);
   }
@@ -315,6 +318,52 @@ describe('RLS conformance: RBAC (postgres)', function () {
     expect(await accessible(tagged, 'doc:read')).to.deep.equal([]);
     expect(await checked(tagged)).to.deep.equal(['d1', 'd2']);
     expect(await rls(tagged)).to.deep.equal(['d1', 'd2']);
+  });
+
+  it('accepts an insert that returns its row under a role on the parent, or above it, before the row has ancestor links', async () => {
+    const insert = (id: string, project: string): string => `INSERT INTO "${DOCS}" (id, project_id) VALUES ('${id}', '${project}') RETURNING id`;
+    await load({
+      owners: nobodyOwns,
+      assignments: [
+        { id: 'a0', subject: { type: 'user', id: 'u1' }, role: 'viewer', scope: { type: 'project', id: 'p1' }, source: 'db' },
+        { id: 'a1', subject: { type: 'user', id: 'u2' }, role: 'viewer', scope: { type: 'org', id: 'o1' }, source: 'db' },
+        { id: 'a2', subject: { type: 'user', id: 'u3' }, role: 'viewer', scope: { type: '$global' }, source: 'db' },
+        { id: 'a3', subject: { type: 'user', id: 'u3' }, role: 'blocked', scope: { type: 'project', id: 'p1' }, source: 'db' },
+        { id: 'a4', subject: { type: 'user', id: 'u3' }, role: 'blocked', scope: { type: 'org', id: 'o2' }, source: 'db' },
+      ],
+    });
+    const [u1, u2, u3] = USERS.map((id) => userPrincipal(id));
+    expect(await rls(u1, {}, insert('n1', 'p1'))).to.deep.equal(['n1']);
+    expect(await rls(u2, {}, insert('n2', 'p2'))).to.deep.equal(['n2']);
+    expect(await rls(u3, {}, insert('n3', 'p2'))).to.deep.equal(['n3']);
+    for (const [principal, project] of [[u1, 'p3'], [u2, 'p3'], [u3, 'p1'], [u3, 'p3']] as const) {
+      const refused = await rls(principal, {}, insert('n4', project)).then(() => undefined, (e: unknown) => e);
+      expect(String(refused), `${principal.id} into ${project}`).to.match(/row-level security/);
+    }
+  });
+
+  const roleAt = (type: string, id?: string): Assignment[] => [
+    { id: 'a0', subject: { type: 'user', id: 'u1' }, role: 'viewer', scope: { type, ...(id ? { id } : {}) }, source: 'db' },
+    { id: 'a1', subject: { type: 'user', id: 'u2' }, role: 'viewer', scope: { type: '$global' }, source: 'db' },
+    { id: 'a2', subject: { type: 'user', id: 'u2' }, role: 'blocked', scope: { type, ...(id ? { id } : {}) }, source: 'db' },
+  ];
+
+  it('an empty parent column names no parent: a role at the bare parent type does not reach the row', async () => {
+    await load({ owners: nobodyOwns, assignments: roleAt('project') });
+    await rawQuery(db.driver, `INSERT INTO "${DOCS}" (id, project_id) VALUES ('n1', '')`);
+    expect(await rls(userPrincipal('u1'))).to.deep.equal([]);
+    expect(await rls(userPrincipal('u2'))).to.deep.equal([...Object.keys(PROJECT_OF), 'n1']);
+  });
+
+  it('the links of a row decide over its parent column once they are written', async () => {
+    await load({ owners: nobodyOwns, assignments: roleAt('project', 'p3') });
+    await rawQuery(db.driver, `UPDATE "${DOCS}" SET project_id = 'p3' WHERE id = 'd1'`);
+    expect(await rls(userPrincipal('u1'))).to.deep.equal(['d5', 'd6']);
+    expect(await rls(userPrincipal('u2'))).to.deep.equal(['d1', 'd2', 'd3', 'd4']);
+    await load({ owners: nobodyOwns, assignments: roleAt('org', 'o2') });
+    await rawQuery(db.driver, `UPDATE "${DOCS}" SET project_id = 'p3' WHERE id = 'd1'`);
+    expect(await rls(userPrincipal('u1'))).to.deep.equal(['d5', 'd6']);
+    expect(await rls(userPrincipal('u2'))).to.deep.equal(['d1', 'd2', 'd3', 'd4']);
   });
 
   describe('a principal narrowed by ceiling.roles', () => {

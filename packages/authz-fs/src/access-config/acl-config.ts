@@ -3,9 +3,8 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
 // Not under authz.fs: that section is keyed by filesystem name.
-export const FS_ACL_CONNECTION_KEY = 'authz.fsAcl.connection';
 export const FS_ACL_DEFAULT_CONNECTION = 'default';
-/** The ORM connection alias of FsAclRecord; the package maps it to the connection `authz.fsAcl.connection` names. */
+/** The ORM connection alias of FsAclRecord and its migrations; the package maps it to the connection `authz.fsAcl.connection` names. */
 export const FS_ACL_CONNECTION = 'authz-fs-acl';
 /** The relation of the row owner stamping writes. */
 export const FS_ACL_OWNER = 'owner';
@@ -15,7 +14,7 @@ export const FS_ACL_RELATION_MAX_LENGTH = 64;
 
 /** `authz.fsAcl` (fs middleware design §2). */
 export interface FsAclConfig {
-  /** ORM connection of the fs_acl migrations. OrmFileAclStore refuses one that is not the connection of FS_ACL_CONNECTION. */
+  /** The connection the alias FS_ACL_CONNECTION names, unless the app sets the alias itself. */
   readonly connection: string;
   /** The relations an ACL row may name; FsResourceAdapter serves a RelationResolver for each on fs, dir and file. */
   readonly relations: readonly string[];
@@ -29,7 +28,6 @@ const FS_ACL_DEFAULTS: FsAclConfig = Object.freeze({ connection: FS_ACL_DEFAULT_
  */
 export function fsAclConfig(container: IContainer = DI.RootContainer): FsAclConfig {
   const configuration = container.get(Configuration) as Configuration | undefined;
-  // The migrations read the connection before any Configuration is resolved.
   const { connection, relations } = configuration ? configuration.get<FsAclConfig>(['authz', 'fsAcl']) : FS_ACL_DEFAULTS;
   return Object.freeze({ connection, relations: Object.freeze([...new Set([FS_ACL_OWNER, ...relations])]) });
 }

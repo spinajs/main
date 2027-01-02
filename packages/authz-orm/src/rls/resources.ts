@@ -2,7 +2,7 @@ import { AuthzConfigError } from '@spinajs/authz';
 import { extractModelDescriptor } from '@spinajs/orm';
 
 import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from '../ancestors/table.js';
-import { entryOf, namedRelation, nameOf, registeredClasses } from '../registry.js';
+import { entryOf, namedRelation, nameOf, registeredClasses, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import type { RlsResource } from './generate.js';
 
@@ -23,7 +23,7 @@ export function rlsResources(classes: readonly ModelClass[] = registeredClasses(
       model: nameOf(model),
       modelClass: model,
       ...(descriptor.Connection ? { connection: descriptor.Connection } : {}),
-      resource: { type: entry.type, table: descriptor.TableName, idColumn: entry.idColumn, relations: entryRelation(entry), ancestorTable: AUTHZ_RESOURCE_ANCESTOR_TABLE, mode: entry.rls },
+      resource: { type: entry.type, table: descriptor.TableName, idColumn: entry.idColumn, relations: entryRelation(entry), ancestorTable: AUTHZ_RESOURCE_ANCESTOR_TABLE, parents: withTableParents(model, entry).parents, mode: entry.rls },
     });
   }
   return out;

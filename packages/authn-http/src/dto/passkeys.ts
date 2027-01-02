@@ -38,6 +38,12 @@ const credentialResponseField = {
 
 export const PASSKEY_ID_PARAM = fieldSchema('authn.param.passkeyId', { type: 'string', pattern: CREDENTIAL_ID } as const);
 
+/** Open, unlike the other bodies: clients of the anonymous challenge may send members it ignores, such as a user name. */
+@Schema({ ...bodyOf([], { purpose: { type: 'string', enum: ['mfa'], description: "'mfa': a challenge for the WebAuthn step of the caller's own session" } }, 'authn.PasskeyChallengeBody'), additionalProperties: true })
+export class AuthnPasskeyChallengeBody extends AuthnInput {
+  public readonly purpose?: 'mfa';
+}
+
 @Schema(bodyOf(['challengeId', 'response'], { challengeId: bounded(CHALLENGE_ID_CAP), response: credentialResponseField }, 'authn.PasskeyLoginBody'))
 export class AuthnPasskeyLoginBody extends AuthnInput {
   public readonly challengeId: string;

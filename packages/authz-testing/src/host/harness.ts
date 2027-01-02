@@ -40,7 +40,7 @@ import type { Facet, World } from '../behaviour/types.js';
 import { instantiateWorld } from '../behaviour/world.js';
 import type { KitWorld } from '../behaviour/world.js';
 import { registerWorldHooks } from './hooks.js';
-import { config, domains, installHost, instance, named, uninstallHost } from './support.js';
+import { config, domains, installHost, instance, named, setConfig, uninstallHost } from './support.js';
 
 export interface HostSetup {
   /** The test domain's container. */
@@ -83,28 +83,12 @@ class WorldAttributeStore extends ScopeAttributeStore {
   }
 }
 
-/** Config writes of one case, undone in reverse order; parents the case created are removed when left empty. */
+/** Config writes of one case, undone in reverse order. */
 class ConfigScope {
   private readonly undo: (() => void)[] = [];
 
   set(path: readonly string[], value: unknown): void {
-    const cfg = config();
-    const created: string[][] = [];
-    for (let i = 1; i < path.length; i++) {
-      const parent = path.slice(0, i);
-      if (cfg.get(parent) === undefined) created.push(parent);
-    }
-    const before = cfg.get<unknown>([...path]);
-    const existed = before !== undefined;
-    cfg.set([...path], value);
-    this.undo.push(() => {
-      if (existed) cfg.set([...path], before);
-      else cfg.unset(path);
-      for (const p of created.reverse()) {
-        const v = cfg.get<unknown>(p);
-        if (isRecord(v) && Object.keys(v).length === 0) cfg.unset(p);
-      }
-    });
+    this.undo.push(setConfig(path, value));
   }
 
   restore(): void {

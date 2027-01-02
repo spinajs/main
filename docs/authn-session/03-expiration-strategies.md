@@ -37,7 +37,7 @@ All values are minutes.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.session.expiration.service` | string | `'SlidingCappedExpiration'` (shipped config; the schema has no default) | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration`, or the class name of your own registered `SessionExpirationProvider` | The strategy every store uses |
+| `authn.session.expiration.service` | string | `'SlidingCappedExpiration'` | `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration`, or the class name of your own registered `SessionExpirationProvider` | The strategy every store uses |
 | `authn.session.expiration.ttl` | integer | `30` | 1 or more | Minutes: the idle timeout of the sliding strategies, the whole lifetime of `AbsoluteExpiration` |
 | `authn.session.expiration.maxLifetime` | integer | `480` | 1 or more | Minutes from `Creation`: the cap of `SlidingCappedExpiration`. Other strategies ignore it |
 | `authn.session.pendingTtlSeconds` | integer | `300` | 1 or more | Seconds: lifetime of a pending (pre-MFA) session, never extended |

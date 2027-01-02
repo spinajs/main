@@ -7,6 +7,7 @@ import { tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
 import { classesOf, entryOf, typesAbove, withTableParents } from '../registry.js';
 import { closeOver } from './closure.js';
+import { parentRefs } from './group-ids.js';
 import { AncestorRecord } from './record.js';
 import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
 import type { AncestorRow } from './table.js';
@@ -38,12 +39,7 @@ async function loadParents(driver: OrmDriver, types: readonly ResourceType[]): P
       for (const row of rows) {
         const id = idText(row[entry.idColumn]);
         if (id === undefined || nodes.has(resourceKey({ type, id }))) continue;
-        const parents: ResourceRef[] = [];
-        for (const p of entry.parents) {
-          const pid = idText(row[p.column]);
-          if (pid !== undefined) parents.push({ type: p.type, id: pid });
-        }
-        nodes.set(resourceKey({ type, id }), parents);
+        nodes.set(resourceKey({ type, id }), parentRefs(entry.parents, row));
         refs.push({ type, id });
       }
     }

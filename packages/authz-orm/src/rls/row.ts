@@ -15,8 +15,12 @@ export function rlsRow(driver: OrmDriver, t: RlsTable): RlsRow {
       return r === undefined ? undefined : Object.freeze({ column: r.column, ...(r.typeColumn !== undefined ? { typeColumn: r.typeColumn } : {}) });
     },
     ancestorTable: t.ancestorTable,
+    parents: t.parents,
     now: () => driver.clock().now(),
     from: (table: string, alias: string) => driver.select<unknown>().from(table, alias),
+    idIn: (where, column, ids) => {
+      where.whereIn(Wrapper.Text(column), [...new Set(ids)]);
+    },
     subjectKeyIn: (where, column, deny) => {
       if (deny === true) where.whereInSessionList(column, RLS_SETTINGS.denySubjectKeys, RLS_SETTINGS.subjectKeys);
       else where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { SYSTEM, authz, currentPrincipal, requestScope } from '@spinajs/authz';
+import { SYSTEM, authz, currentPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
@@ -9,9 +9,8 @@ import type { OrmDriver } from '@spinajs/orm';
 
 import { ormDomain } from '../host.js';
 import { RlsSubjectKeys } from '../plan/index.js';
+import { memo } from '../request-memo.js';
 import { RLS_SETTINGS } from './sql.js';
-
-const SESSION_MEMO = 'authz-orm:rls-session';
 
 /** `authz.orm.rls.session: true` turns the session on; generated policies show no row without it. */
 export const rlsSessionEnabled = (): boolean | undefined => DI.get(Configuration)?.get<boolean>(['authz', 'orm', 'rls', 'session']);
@@ -26,7 +25,7 @@ function subjectKeySources(): ReadonlyMap<string, RlsSubjectKeys> {
 /**
  * The settings the generated row level security reads, per transaction: the principal's subject keys over
  * the domain's models, those whose denies reach it when they differ, the principal and its companions, and `spina.bypass = 'on'`
- * under SYSTEM (which only the bypass role's policy honours). Computed once per request; the queries that compute
+ * under SYSTEM (which only the bypass role's policy honours). Kept for the request; the queries that compute
  * them run without. A connection whose driver does not report `sessionSettings` gets none.
  */
 @Injectable(ConnectionSessionSettings)
@@ -37,15 +36,7 @@ export class AuthzRlsSessionSettings extends ConnectionSessionSettings {
     if (this.computing.getStore() === true || !rlsSessionEnabled() || driver.supportedFeatures().sessionSettings !== true) return undefined;
     const principal = currentPrincipal();
     if (isSystem(principal)) return { [RLS_SETTINGS.subjectKeys]: '[]', [RLS_SETTINGS.principal]: '[]', [RLS_SETTINGS.bypass]: 'on' };
-    const cache = requestScope().cache ?? new Map<string, unknown>();
-    const key = `${SESSION_MEMO}:${principal.type}:${principal.id}`;
-    let memo = cache.get(key) as Promise<Readonly<Record<string, string>>> | undefined;
-    if (memo === undefined) {
-      memo = this.computing.run(true, () => this.compute(principal));
-      cache.set(key, memo);
-      memo.catch(() => cache.delete(key));
-    }
-    return memo;
+    return memo(`rls-session:${principal.type}:${principal.id}`, () => this.computing.run(true, () => this.compute(principal)));
   }
 
   private async compute(principal: Principal): Promise<Readonly<Record<string, string>>> {

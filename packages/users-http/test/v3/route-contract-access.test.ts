@@ -130,6 +130,7 @@ describe('users-http v3: admin route contract', function () {
       'Users.addUser': 'users:create',
       'Users.updateUser': 'users:update',
       'Users.removeUser': 'users:delete',
+      'Users.inviteUser': 'users:update',
       'Users.restoreUser': 'users:delete',
       'Security.activateUser': 'users:update',
       'Security.deactivateUser': 'users:delete',

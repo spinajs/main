@@ -1,8 +1,7 @@
 import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Patch, Query } from '@spinajs/http';
 import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
-import { AuthzDomains, SYSTEM, authz, authzStorage, compileFieldGlobs } from '@spinajs/authz';
+import { AuthzDomains, ROOT_DOMAIN, SYSTEM, authzStorage, compileFieldGlobs } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
-import { Config } from '@spinajs/configuration';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
 import { ValidationFailed } from '@spinajs/validation';
@@ -58,9 +57,6 @@ function entryRef(entry: DbConfig) {
 export class ConfigurationController extends BaseController {
   @Autoinject()
   protected EntryValidator!: ConfigEntryValidator;
-
-  @Config('authz')
-  protected Authz: unknown;
 
   @Autoinject(AuthzDomains)
   protected Domains!: AuthzDomains;
@@ -128,7 +124,7 @@ export class ConfigurationController extends BaseController {
     // The response carries the entry, so updating it needs read too.
     const entry = await this.entryFor(caller, slug, ['configuration:read', 'configuration:update']);
     if (data.Default !== undefined || data.Watch !== undefined) {
-      await authz().assert(caller, 'configuration:manage', entryRef(entry), entry);
+      await (await this.Domains.service(ROOT_DOMAIN)).assert(caller, 'configuration:manage', entryRef(entry), entry);
     }
 
     const valueError = this.EntryValidator.check(entry, 'Value', data.Value);
@@ -161,12 +157,12 @@ export class ConfigurationController extends BaseController {
 
   /** Whether `fields: 'filter'` leaves `field` in the answer of the current request. */
   private reads(field: string): boolean {
-    return compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read).allows(field);
+    return compileFieldGlobs(decisionFields(this.Domains, authzStorage().getStore()?.AuthzDecision).read).allows(field);
   }
 
   /** The shared entry by slug, loaded as SYSTEM, once `caller` holds each permission on it; otherwise 404, so slugs are not probed. */
   private async entryFor(caller: Principal, slug: string, permissions: readonly Permission[]): Promise<DbConfig> {
-    const service = authz();
+    const service = await this.Domains.service(ROOT_DOMAIN);
     const scope = requestScope();
     const entry = await service.runAs(SYSTEM, 'configuration-http:load', () => DbConfig.where('Slug', slug).where('Scope', scope).first());
     // MySQL compares Scope without case, so the query alone could answer another spelling.

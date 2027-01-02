@@ -121,6 +121,7 @@ const { Orm } = await import('@spinajs/orm');
 const { SYSTEM, runWithPrincipal } = await import('@spinajs/authz');
 const { DbTupleStore } = await import('@spinajs/authz-rebac');
 const { DbDecisionLog } = await import('@spinajs/authz-orm/audit');
+const { Log } = await import('@spinajs/log');
 const { recordPolicyVersion } = await import('@spinajs/authz-orm/changelog');
 const { canonicalize, policyHash } = await import('@spinajs/authz-ir');
 const { ReplayCliDoc } = await import(local('lib', 'models', 'doc.js'));
@@ -141,9 +142,10 @@ const hash = policyHash(ir);
 const at = new Date().toISOString();
 const record = (id, permission, resource) => ({ id, at, loggedAt: at, durationMs: 5, domain: 'root', principal: 'user:u1', permission, resource, allowed: true, cached: false, policyHash: hash, modelVersions: {}, inputsHash: 'h', facts: { principal: user } });
 const errors = [];
+DI.resolve(Log, ['authz-decision-log']).error = (e) => void errors.push(e);
 await runWithPrincipal(SYSTEM, async () => {
   await recordPolicyVersion(hash, canonicalize(ir));
-  await new DbDecisionLog({ error: (e) => void errors.push(e) }).write([
+  await new DbDecisionLog().write([
     record(process.env.REPLAY_CLI_TUPLE, 'doc:edit', { type: 'doc', id: 'd1' }),
     record(process.env.REPLAY_CLI_COLUMN, 'doc:read', { type: 'doc', id: 'd2' }),
   ]);

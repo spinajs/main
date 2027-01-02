@@ -28,8 +28,8 @@ export function isCeiling(v: unknown): v is Ceiling {
 }
 
 /**
- * Checks the method, the strategy, the assurance, the MFA steps and the impersonator. Not checked: the sign-in time,
- * the session handle, the external login and the tenant.
+ * Checks the method, the strategy, the assurance, the MFA steps and the impersonator. Not checked: the times of the sign-in
+ * and of the last MFA step, the session handle, the external login and the tenant.
  */
 export function isAuthnFacts(v: unknown): v is AuthnFacts {
   return isObject(v) && typeof v.method === 'string' && typeof v.strategy === 'string' && typeof v.assurance === 'string' && isStrings(v.mfa) && (v.impersonator == null || isPrincipalRef(v.impersonator));

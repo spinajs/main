@@ -212,7 +212,7 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
     });
   }
 
-  /** N1's CredentialSelector hook: true only for a bearer value in the JWT format while issuers are configured. */
+  /** True only for a bearer value in the JWT format while issuers are configured. */
   public accepts(c: Credentials): boolean {
     return this.tokenOf(c) !== null;
   }
@@ -230,7 +230,7 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
     }
   }
 
-  /** @spinajs/authn's ExternalLinkingStrategy: JIT only for an issuer whose `linking.jit` is on; never by email. */
+  /** JIT only for an issuer whose `linking.jit` is on; never by email. */
   public linkingFor(external: ExternalSubject): { jit: boolean; byVerifiedEmail: boolean } {
     const issuer = [...this.issuers.values()].find((i) => i.provider === external?.provider);
     return { jit: issuer?.jit === true, byVerifiedEmail: false };
