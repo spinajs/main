@@ -16,7 +16,7 @@ import {
   invalidPurpose,
   keyEntry,
   keyNotFound,
-  keyRequestOf,
+  newKeyRefusal,
   registerRefusal,
   unknownKeyField,
 } from '../../keys/fields.js';
@@ -103,9 +103,10 @@ export class AuthnKeysController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
-    const parsed = keyRequestOf(body, new Date());
-    if ('answer' in parsed) return parsed.answer;
-    const result = await (await this.Keys).register({ ...parsed.key, owner: { type: 'user', id: session.identity.id } }, ctx);
+    const key = body.key();
+    const refusal = newKeyRefusal(key, ctx.now);
+    if (refusal) return refusal;
+    const result = await (await this.Keys).register({ ...key, owner: { type: 'user', id: session.identity.id } }, ctx);
     if (!result.ok) return registerRefusal(result);
     return new Ok(keyEntry(result.key, new Date()), { Headers: [NO_STORE] });
   }

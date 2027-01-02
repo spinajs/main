@@ -278,9 +278,37 @@ describe('token rotate and update routes', () => {
       expect(w.tokens.calls).to.deep.eq([]);
     });
 
+    it('takes an expiry only as an instant the calendar and the clock have: no rollover into the next day or month', async () => {
+      const w = world();
+      const update = async (expiresAt: string) => answerOf(await callRoute(w.controller, 'update', withParams(w.request({ expiresAt }), { uuid: TOKEN_ID })));
+      for (const expiresAt of [
+        '2027-02-29T00:00:00Z',
+        '2026-11-31T00:00:00Z',
+        '2026-10-05T24:00:00Z',
+        '2026-10-05T23:60:00Z',
+        '2026-10-05T23:59:60Z',
+        '2026-10-05T10:00:00+24:00',
+        '2026-10-05T10:00:00+05:60',
+        '2026-10-05T10:00:00+05',
+        '2026-10-05T10:00:00',
+        '2026-10-05T10:00Z',
+        '2026-10-05 10:00:00Z',
+        '2026-10-05t10:00:00z',
+        '2026-10-05T10:00:00.1234567890Z',
+      ]) {
+        const res = await update(expiresAt);
+        expect([res.status, res.body.error], expiresAt).to.deep.eq([400, 'invalid_expiry']);
+      }
+      expect(w.tokens.calls).to.deep.eq([]);
+
+      const read = ['2028-02-29T23:59:59.5+02:00', '2026-10-05T10:00:00-03:30', '2026-10-05T10:00:00.123456789Z'];
+      for (const expiresAt of read) expect((await update(expiresAt)).status, expiresAt).to.eq(200);
+      expect(w.tokens.calls.map((c) => (c.args[2] as TokenUpdate).expiresAt?.toISOString())).to.deep.eq(['2028-02-29T21:59:59.500Z', '2026-10-05T13:30:00.000Z', '2026-10-05T10:00:00.123Z']);
+    });
+
     it('answers 400 invalid_field for a key that is not name, roles or expiresAt, so a body cannot widen or retarget a token', async () => {
       const w = world();
-      for (const body of [{ kind: 'agent' }, { profile: 'admin' }, { scope: { agent: true } }, { Token: 'x' }, { name: 'ok', user_id: 9 }, { reauthPassword: 'x' }]) {
+      for (const body of [{ kind: 'agent' }, { profile: 'admin' }, { scope: { agent: true } }, { Token: 'x' }, { name: 'ok', user_id: 9 }, { reauthPassword: 'x' }, { change: {} }]) {
         const res = answerOf(await callRoute(w.controller, 'update', withParams(w.request(body), { uuid: TOKEN_ID })));
         expect([res.status, res.body.error], JSON.stringify(body)).to.deep.eq([400, 'invalid_field']);
       }

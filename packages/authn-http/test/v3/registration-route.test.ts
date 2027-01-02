@@ -431,6 +431,8 @@ describe('POST /auth/register (FEAT-4)', () => {
       expect(await codeOf({ ...BODY, password: 42 })).to.eq('invalid_password');
       expect(await codeOf({ ...BODY, confirmPassword: 42 })).to.eq('password_mismatch');
       expect(await codeOf({ ...BODY, captcha: 'x' })).to.eq('invalid_field');
+      expect(await codeOf({ ...BODY, captcha: 'x', confirmPassword: 'other' })).to.eq('password_mismatch');
+      expect(await codeOf({ ...BODY, login: 7, confirmPassword: 'other' })).to.eq('invalid_login');
       expect(w.registrar.calls).to.have.length(0);
     });
 

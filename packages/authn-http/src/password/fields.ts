@@ -25,10 +25,6 @@ export const passwordMismatch = (): BadRequestResponse => badRequest('password_m
 /** A refused new `password`: one over PASSWORD_HARD_CAP breaks the policy's `too_long`, anything else is no password. */
 export const newPasswordRefused: InputAnswer = (input) => (input.rules.get('password') === 'maxLength' ? passwordRejected(['too_long']) : badRequest('invalid_password', 'password must be a non-empty string'));
 
-/** The answer to a `confirmPassword` that differs from `password`, or null. */
-export const mismatchOf = (body: { readonly password: string; readonly confirmPassword?: string }): BadRequestResponse | null =>
-  body.confirmPassword !== undefined && body.confirmPassword !== body.password ? passwordMismatch() : null;
-
 /** @spinajs/http has no 429 response; like its ForbiddenResponse, a client error over the badRequest template. */
 export class TooManyRequestsResponse<T = unknown> extends BadRequestResponse<T> {
   protected _errorCode = HTTP_STATUS_CODE.TOO_MANY_REQUESTS;

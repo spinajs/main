@@ -49,6 +49,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
 - **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `reauthCredentials`
   refuses a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
+- **A body DTO checks its values in the schema and gives a built value with a method** (`AuthnTokenCreateBody.options()`). Not
+  with a getter: the constructor assigns the fields of the body, so a field of that name would throw, a 500.
 - **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
   `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
   and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
