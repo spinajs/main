@@ -398,5 +398,20 @@ describe('authz-rbac token: role rules on token principals', function () {
       const held = await new RbacService(m).rolesOf(token(), GLOBAL, { ceiling: false });
       expect(held.map((h) => h.role)).to.deep.equal(['viewer']);
     });
+
+    it("a deny role of the owner counts for the owner's tokens too", async () => {
+      const registry = new PermissionRegistryImpl();
+      registry.register([{ name: 'file:read', types: ['file'], list: true }, { name: 'report:export' }], 'test');
+      registry.freeze();
+      const blocked: RoleDef = { ...role('route.blocked', ['file:read']), deny: true };
+      const m = new RbacModel({ roles: new MemoryRoleStore([...roles, blocked]), assignments: new MemoryAssignmentStore([...rows, assignment('d1', alice, 'route.blocked')]), log, extensions: [tokenRoleExtension(opts(), { rules: ownRules(['route.*']) })] });
+      await m.init(fakeModelInitContext({ model: 'rbac', permissions: registry }));
+      for (const p of [alice, token(), token(['viewer'])]) {
+        const vote = await m.evaluate({ principal: p, permission: 'file:read', resource: GLOBAL }, fakeEvaluationContext({ now: NOW }));
+        expect(vote.denyWhen.op).to.equal('true');
+        const plan = await m.listPlan({ principal: p, permission: registry.require('file:read'), type: 'file', env: { now: NOW } }, fakeEvaluationContext({ now: NOW }));
+        expect(plan.kind).to.equal('deny-all');
+      }
+    });
   });
 });
