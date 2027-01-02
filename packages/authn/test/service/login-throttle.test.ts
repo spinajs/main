@@ -33,8 +33,8 @@ async function ipDelay(p: CoreApp, now: Date): Promise<number> {
 describe('DefaultAuthnService: what a login counts in the throttle', function () {
   this.timeout(30000);
 
-  const logged = useRecordedLog();
   const boot = useCoreApp();
+  const logged = useRecordedLog();
 
   /** `<kid>:<secret>`, keyed by the kid as authn-keys keys its strategies; `<kid>:good` verifies. */
   const keyLike = (interactive = false) =>
@@ -182,6 +182,7 @@ describe('DefaultAuthnService: what a login counts in the throttle', function ()
       for (const [i, name] of Object.keys(outcomes).entries()) {
         assert.strictEqual((await p.service.authenticate(bearer(name), at(i))).status, 'failure', name);
         assert.strictEqual(p.attempts.callCount, i + 1, `${name} is counted`);
+        assert.ok(callKeys(p.attempts)[i].includes(`ip=${IP_A}`), `${name} counts on the address`);
       }
     });
 

@@ -470,12 +470,15 @@ describe('AuthnImpersonationService', function () {
 
       it('resolves an ordinary session to its identity, with the status checked', async () => {
         const { p, svc, a } = await boot();
-        const own = await given(p, await issue(p, a));
+        const h = await issue(p, a);
+        const handle = (await p.sessions.restore(h.id))?.facts.sessionHandle;
+        const own = await given(p, h);
         const restore = sinon.spy(p.sessions, 'restore');
         const pr = await svc.principalOf(own, ctx());
         assert.strictEqual(restore.callCount, reads);
         assert.strictEqual(pr?.id, a.id);
-        assert.ok(nonEmptyString(pr?.authn?.sessionHandle));
+        assert.ok(nonEmptyString(handle));
+        assert.strictEqual(pr?.authn?.sessionHandle, handle);
         assert.strictEqual(pr?.authn?.impersonator, undefined);
         p.identities.setStatus(a, { banned: true });
         assert.strictEqual(await svc.principalOf(own, ctx()), null);
@@ -483,7 +486,10 @@ describe('AuthnImpersonationService', function () {
 
       it('answers null for a pending session', async () => {
         const { p, svc, a } = await boot();
-        assert.strictEqual(await svc.principalOf(await given(p, await issue(p, a, {}, true)), ctx()), null);
+        const session = await given(p, await issue(p, a, {}, true));
+        const restore = sinon.spy(p.sessions, 'restore');
+        assert.strictEqual(await svc.principalOf(session, ctx()), null);
+        assert.strictEqual(restore.callCount, reads);
       });
 
       it('ends the session stop handed back once the original login is maxLifetime old', async () => {
@@ -754,7 +760,6 @@ describe('AuthnImpersonationService', function () {
         assert.deepStrictEqual(activeRoleCeiling((await p.sessions.restore(back.id))!), { roles: [] });
       });
     }
-
 
     it('stop ends, with no new session, an impersonation whose block ceiling is unreadable', async () => {
       const booted = await boot();
