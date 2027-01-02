@@ -8,8 +8,16 @@ export class BodyFieldRouteArgs extends RouteArgs {
   public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     return {
       CallData: callData,
-      Args: req.body === undefined || req.body === null ? req.body : this.checkDerived(await this.filterInput(req.body, param, route), param),
+      Args: await this.bodyOf(req, param, route),
     };
+  }
+
+  private async bodyOf(req: express.Request, param: IRouteParameter, route: IRoute): Promise<unknown> {
+    const body = req.body as unknown;
+    if (body !== undefined && body !== null) {
+      return this.wholePart(await this.filterInput(body, param, route), param, route);
+    }
+    return (param.Options as { required?: boolean } | undefined)?.required === true ? this.tryHydrateParam(body, param, route) : body;
   }
 }
 
@@ -47,30 +55,30 @@ export class RequestTypeRouteArgs extends RouteArgs {
 
 @Injectable()
 export class QueryFieldRouteArgs extends RouteArgs {
-  public async extract(callData: IRouteCall, _args : unknown [], param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
+  public async extract(callData: IRouteCall, _args : unknown [], param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     return {
       CallData: callData,
-      Args: this.checkDerived(req.query, param),
+      Args: await this.wholePart(req.query, param, route),
     };
   }
 }
 
 @Injectable()
 export class HeadersFieldRouteArgs extends RouteArgs {
-  public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
+  public async extract(callData: IRouteCall,_args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     return {
       CallData: callData,
-      Args: this.checkDerived(req.headers, param),
+      Args: await this.wholePart(req.headers, param, route),
     };
   }
 }
 
 @Injectable()
 export class ParamFieldRouteArgs extends RouteArgs {
-  public async extract(callData: IRouteCall, _args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, _route: IRoute) {
+  public async extract(callData: IRouteCall, _args : unknown [],  param: IRouteParameter, req: express.Request, _res: express.Response, route: IRoute) {
     return {
       CallData: callData,
-      Args: this.checkDerived(req.params, param),
+      Args: await this.wholePart(req.params, param, route),
     };
   }
 }

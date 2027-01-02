@@ -23,7 +23,8 @@ The builder turns every route argument into a path, query, header or cookie para
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Query()`, `@QueryField()` | parameter | `schema`, `{ required }` | Query parameter |
+| `@Query()` | parameter | `schema`, `{ required }` | Query parameter |
+| `@QueryField()` | parameter | none | One query parameter per property when its class has a `@Schema`: `required` and `description` come from the schema. Otherwise one parameter named after the argument |
 | `@Param()`, `@ParamField()`, `@PKey()`, `@Uuid()` | parameter | `schema` | Path parameter, bound to the placeholder of the same name |
 | `@Header()`, `@HeadersField()` | parameter | `keyName`, `schema`, `{ required, maxLength, pattern }` | Header parameter |
 | `@UserAgent()`, `@Referer()` | parameter | none | `User-Agent` / `Referer` header parameter |

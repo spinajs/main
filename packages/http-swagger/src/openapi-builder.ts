@@ -769,7 +769,8 @@ ${line}` : line;
       }
 
       if (location) {
-        otherParams.push(this.buildParameter(param, location, paramDoc, this.emittedParamName(param)));
+        const keys = param.Type === 'QueryFieldRouteArgs' ? this.queryKeysOf(param) : [];
+        otherParams.push(...(keys.length > 0 ? keys : [this.buildParameter(param, location, paramDoc, this.emittedParamName(param))]));
         if (!UNREFUSED_PARAMS.has(param.Type)) otherReads++;
       } else if (param.Type === 'FromDbModel') {
         otherReads++;
@@ -1208,6 +1209,19 @@ ${line}` : line;
       schema,
       ...(isArray && location === 'query' ? { style: 'form', explode: true } : {}),
     };
+  }
+
+  /** One parameter per property of a `@QueryField()` class with a `@Schema`: the client sends each as its own key. */
+  private queryKeysOf(param: IRouteParameter): IOpenApiParameter[] {
+    const { properties = {}, required } = this.schemaFromParam(param);
+    return Object.entries(properties).map(([name, schema]) => ({
+      name,
+      in: 'query',
+      description: schema.description,
+      required: required?.includes(name) === true,
+      schema,
+      ...(schema.type === 'array' ? { style: 'form', explode: true } : {}),
+    }));
   }
 
   /**
