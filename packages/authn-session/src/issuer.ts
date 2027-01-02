@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DateTime } from 'luxon';
-import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
-import { randomToken, sha256 } from '@spinajs/util/crypto';
+import { _check_arg, _custom, _is_string } from '@spinajs/util';
+import { randomToken } from '@spinajs/util/crypto';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
@@ -9,12 +9,16 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnConfigSource } from '@spinajs/authn/env';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
 import { SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
 import { refMatches } from './match.js';
+import { checkedStorageKey, externalKeyOf, sessionHandleOf, storageKeyOf } from './session-ids.js';
+import { FACTS_KEY, PENDING_KEY, externalKeyOfData, externalOf, isExternalPart, readFacts, readPendingSteps, toStored } from './stored-facts.js';
+import type { StoredFacts } from './stored-facts.js';
 
 /** Client IP shown by `list`; set by the HTTP layer through `set` (the issuer takes no request context). */
 export const SESSION_IP_KEY = SessionKeys.Ip.name;
@@ -31,8 +35,6 @@ export const SESSION_USER_AGENT_KEY = SessionKeys.UserAgent.name;
 export const SESSION_PENDING_STEPS_KEY = SessionKeys.PendingSteps.name;
 
 const RESERVED_PREFIX = 'authn:';
-const FACTS_KEY = 'authn:facts';
-const PENDING_KEY = 'authn:pending';
 const LAST_SEEN_KEY = 'authn:lastSeenAt';
 const TENANT_KEY = 'authn:tenant';
 
@@ -65,28 +67,6 @@ function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
 /** Typed row members. */
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
 
-const MAX_RAW_ID_LENGTH = 128;
-const HANDLE_DOMAIN = 'spinajs:authn-session:handle\0';
-
-interface StoredFacts {
-  method: string;
-  strategy: string;
-  assurance: 'aal1' | 'aal2';
-  mfa: string[];
-  authenticatedAt: number;
-  mfaAt?: number;
-  external?: { provider: string; sid?: string };
-}
-
-export const storageKeyOf = (rawId: string): string => sha256(rawId);
-
-/** ISession.ExternalKey of a session issued from `provider` with IdP session id `sid`. */
-const externalKeyOf = (provider: string, sid: string): string => sha256(`${provider}\0${sid}`);
-
-const MAX_EXTERNAL_LENGTH = 255;
-
-const isExternalPart = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_EXTERNAL_LENGTH;
-
 const PEEKING = new AsyncLocalStorage<true>();
 
 /**
@@ -97,50 +77,9 @@ export function peekingSessions<T>(fn: () => Promise<T>): Promise<T> {
   return PEEKING.run(true, fn);
 }
 
-/** Storage key of a handle, or null for a malformed one. */
-const keyOf = (h: SessionHandle | undefined): string | null => {
-  const id: unknown = h?.id;
-  return typeof id === 'string' && id.length > 0 && id.length <= MAX_RAW_ID_LENGTH ? storageKeyOf(id) : null;
-};
-
-/** The listed handle: one-way from the storage key, never the key or the raw id. */
-export const sessionHandleOf = (storageKey: string): string => sha256(HANDLE_DOMAIN + storageKey);
-
 const ref = (r: IdentityRef | PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
-/** A well-formed external block, or undefined: a stored row is read as untrusted input. */
-function externalOf(v: unknown): StoredFacts['external'] {
-  const e = v as { provider?: unknown; sid?: unknown } | null | undefined;
-  if (!e || typeof e !== 'object' || !isExternalPart(e.provider)) {
-    return undefined;
-  }
-  return isExternalPart(e.sid) ? { provider: e.provider, sid: e.sid } : { provider: e.provider };
-}
-
-function toStored(f: AuthnFacts): StoredFacts {
-  const external = externalOf(f.external);
-  return { method: f.method, strategy: f.strategy, assurance: f.assurance, mfa: [...f.mfa], authenticatedAt: f.authenticatedAt.getTime(), ...(f.mfaAt ? { mfaAt: f.mfaAt.getTime() } : {}), ...(external ? { external } : {}) };
-}
-
-/** ISession.ExternalKey of a row holding these facts. */
-function externalKeyOfStored(f: StoredFacts | null): string | undefined {
-  const external = externalOf(f?.external);
-  return external?.sid !== undefined ? externalKeyOf(external.provider, external.sid) : undefined;
-}
-
-function pendingStepsOf(v: unknown): readonly string[] | null {
-  const steps = (v as { steps?: unknown } | undefined)?.steps;
-  const known = Array.isArray(steps) ? steps.filter((s): s is string => typeof s === 'string') : [];
-  return known.length > 0 ? Object.freeze(known) : null;
-}
-
-function readStored(v: unknown): StoredFacts | null {
-  const f = v as Partial<StoredFacts> | undefined;
-  if (!f || typeof f.method !== 'string' || typeof f.strategy !== 'string' || (f.assurance !== 'aal1' && f.assurance !== 'aal2') || !Array.isArray(f.mfa) || typeof f.authenticatedAt !== 'number') {
-    return null;
-  }
-  return f as StoredFacts;
-}
+const unknownSession = () => new InvalidOperation('Unknown or expired session');
 
 @PerChildInstance()
 @Injectable(SessionIssuer)
@@ -157,37 +96,29 @@ export class DefaultSessionIssuer extends SessionIssuer {
   @Config('authn.session.touchThresholdSeconds')
   protected TouchThresholdSeconds!: number;
 
-  public async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
+  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
     await this.Store.checkConfiguration?.(booting);
   }
 
   public async issue(identity: IdentityRef, facts: AuthnFacts, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> {
     const now = DateTime.now();
-    const pending = opts?.pending !== undefined;
+    const pending = opts?.pending;
     const data = new Map<string, unknown>([
       [FACTS_KEY, toStored(facts)],
       [LAST_SEEN_KEY, now.toMillis()],
     ]);
-    if (pending) {
-      data.set(PENDING_KEY, { steps: [...opts!.pending!.steps] });
+    if (pending !== undefined) {
+      data.set(PENDING_KEY, { steps: [...pending.steps] });
     }
-    bindTenant(data);
 
-    const rawId = randomToken(16);
-    await this.Store.save(
-      new UserSession({
-        SessionId: storageKeyOf(rawId),
-        Subject: ref(identity),
-        Impersonator: facts.impersonator ? ref(facts.impersonator) : undefined,
-        State: pending ? 'pending' : 'active',
-        Creation: now,
-        Expiration: pending ? now.plus({ seconds: this.PendingTtlSeconds }) : undefined,
-        Data: data,
-        ExternalKey: externalKeyOfStored(readStored(data.get(FACTS_KEY))),
-        Tenant: tenantOfData(data),
-      }),
-    );
-    return { id: rawId, state: pending ? 'pending' : 'active' };
+    const { handle, row } = this.newRow(data, {
+      Subject: ref(identity),
+      Impersonator: facts.impersonator ? ref(facts.impersonator) : undefined,
+      Creation: now,
+      ...(pending !== undefined ? { State: 'pending', Expiration: now.plus({ seconds: this.PendingTtlSeconds }) } : {}),
+    });
+    await this.Store.save(row);
+    return handle;
   }
 
   /** `restore` without its side effects: checks the session but neither slides its idle deadline nor records lastSeenAt. */
@@ -200,18 +131,10 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   private async restoreTimed(rawId: string): Promise<Session | null> {
-    const [ok] = _try_check_arg(_is_string(_non_empty(), _max_length(MAX_RAW_ID_LENGTH)))(rawId, 'rawId');
-    if (!ok) {
-      return null;
-    }
-
-    const session = await this.Store.restore(storageKeyOf(rawId));
-    if (!session) {
-      return null;
-    }
-
-    const stored = readStored(session.Data.get(FACTS_KEY));
-    if (!stored) {
+    const key = checkedStorageKey(rawId);
+    const session = key === null ? null : await this.Store.restore(key);
+    const stored = session && readFacts(session.Data);
+    if (!session || !stored) {
       return null;
     }
 
@@ -234,18 +157,14 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   public async rotate(h: SessionHandle): Promise<SessionHandle> {
-    const session = await this.need(h);
+    const { session } = await this.need(h);
     return this.moveTo(session, new Map(session.Data), {});
   }
 
   public async elevate(h: SessionHandle, facts: Partial<AuthnFacts>): Promise<SessionHandle> {
-    const session = await this.need(h);
+    const { session, stored } = await this.need(h);
     if (session.State !== 'pending') {
       throw new InvalidOperation('Only a pending session can be elevated');
-    }
-    const stored = readStored(session.Data.get(FACTS_KEY));
-    if (!stored) {
-      throw new InvalidOperation('Unknown or expired session');
     }
 
     const data = new Map(session.Data);
@@ -265,20 +184,16 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const bound = session.Data.get(TENANT_KEY);
     const ambient = ambientTenant();
     if (bound !== undefined && ambient !== undefined && ambient !== bound) {
-      throw new InvalidOperation('Unknown or expired session');
+      throw unknownSession();
     }
     // No expiration: the store gives the now-active session its initial one.
     return this.moveTo(session, data, { State: 'active', Expiration: undefined });
   }
 
   public async reissue(h: SessionHandle, change: SessionFactsChange): Promise<SessionHandle> {
-    const session = await this.need(h);
+    const { session, stored } = await this.need(h);
     if (session.State !== 'active') {
       throw new InvalidOperation('Only an active session can be reissued');
-    }
-    const stored = readStored(session.Data.get(FACTS_KEY));
-    if (!stored) {
-      throw new InvalidOperation('Unknown or expired session');
     }
 
     const data = new Map(session.Data);
@@ -295,27 +210,24 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   public async set(h: SessionHandle, key: string, value: unknown): Promise<void> {
     _check_arg(_is_string(_custom((k: string) => !k.startsWith(RESERVED_PREFIX) && !REFUSED_KEYS.has(k), new InvalidArgument(`Session key ${String(key)} is reserved`, 'key'))))(key, 'key');
-    const session = await this.need(h);
+    const { session } = await this.need(h);
     session.Data.set(key, value);
     // touch is the store's update-only write, so a revocation since the read stays in force.
     await this.Store.touch(session, key);
     if (!(await this.Store.restore(session.SessionId))) {
-      throw new InvalidOperation('Unknown or expired session');
+      throw unknownSession();
     }
   }
 
   public async revoke(h: SessionHandle): Promise<boolean> {
-    const key = keyOf(h);
-    if (key === null) {
-      return false;
-    }
-    return this.Store.delete(key);
+    const key = checkedStorageKey(h?.id);
+    return key !== null && this.Store.delete(key);
   }
 
   public async revokeAll(subject: IdentityRef, opts?: { except?: SessionHandle; includeImpersonations?: boolean }): Promise<number> {
     return this.Store.deleteBySubject(ref(subject), {
       includeImpersonations: opts?.includeImpersonations === true,
-      except: opts?.except ? (keyOf(opts.except) ?? undefined) : undefined,
+      except: checkedStorageKey(opts?.except?.id) ?? undefined,
     });
   }
 
@@ -331,26 +243,24 @@ export class DefaultSessionIssuer extends SessionIssuer {
     return false;
   }
 
-  public async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly { handle: string; createdAt: Date; lastSeenAt: Date; ip?: string; userAgent?: string; current?: boolean }[]> {
-    const currentKey = opts?.current ? keyOf(opts.current) : null;
-    const out: { handle: string; createdAt: Date; lastSeenAt: Date; ip?: string; userAgent?: string; current?: boolean }[] = [];
-    for (const session of await this.Store.listBySubject(ref(subject))) {
-      if (session.State !== 'active' || !refMatches(session.Subject, subject)) {
-        continue;
-      }
-      const lastSeen = session.Data.get(LAST_SEEN_KEY);
-      const ip = session.Data.get(SESSION_IP_KEY);
-      const userAgent = session.Data.get(SESSION_USER_AGENT_KEY);
-      out.push({
-        handle: sessionHandleOf(session.SessionId),
-        createdAt: session.Creation.toJSDate(),
-        lastSeenAt: typeof lastSeen === 'number' ? new Date(lastSeen) : session.Creation.toJSDate(),
-        ...(typeof ip === 'string' ? { ip } : {}),
-        ...(typeof userAgent === 'string' ? { userAgent } : {}),
-        ...(currentKey !== null && session.SessionId === currentKey ? { current: true } : {}),
+  public async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly ListedSession[]> {
+    const currentKey = checkedStorageKey(opts?.current?.id);
+    const sessions = await this.Store.listBySubject(ref(subject));
+    return sessions
+      .filter((session) => session.State === 'active' && refMatches(session.Subject, subject))
+      .map((session) => {
+        const lastSeen = session.Data.get(LAST_SEEN_KEY);
+        const ip = SessionKeys.Ip.decode(session.Data.get(SessionKeys.Ip.name));
+        const userAgent = SessionKeys.UserAgent.decode(session.Data.get(SessionKeys.UserAgent.name));
+        return {
+          handle: sessionHandleOf(session.SessionId),
+          createdAt: session.Creation.toJSDate(),
+          lastSeenAt: typeof lastSeen === 'number' ? new Date(lastSeen) : session.Creation.toJSDate(),
+          ...(ip !== undefined ? { ip } : {}),
+          ...(userAgent !== undefined ? { userAgent } : {}),
+          ...(session.SessionId === currentKey ? { current: true } : {}),
+        };
       });
-    }
-    return out;
   }
 
   public async revokeByExternal(provider: string, sid: string): Promise<number> {
@@ -378,7 +288,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       mfa: [...stored.mfa],
       authenticatedAt: new Date(stored.authenticatedAt),
       ...(typeof stored.mfaAt === 'number' ? { mfaAt: new Date(stored.mfaAt) } : {}),
-      ...(session.Impersonator ? { impersonator: ref(session.Impersonator) as PrincipalRef } : {}),
+      ...(session.Impersonator ? { impersonator: ref(session.Impersonator) } : {}),
       ...(external ? { external } : {}),
       sessionHandle: sessionHandleOf(session.SessionId),
       ...(typeof tenant === 'string' ? { tenant } : {}),
@@ -387,7 +297,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   protected publicData(session: ISession): ReadonlyMap<string, unknown> {
     const data = new Map<string, unknown>([...session.Data].filter(([k]) => !k.startsWith(RESERVED_PREFIX)));
-    const steps = session.State === 'pending' ? pendingStepsOf(session.Data.get(PENDING_KEY)) : null;
+    const steps = session.State === 'pending' ? readPendingSteps(session.Data) : null;
     if (steps) {
       data.set(SESSION_PENDING_STEPS_KEY, steps);
     }
@@ -418,16 +328,26 @@ export class DefaultSessionIssuer extends SessionIssuer {
     }
   }
 
-  protected async need(h: SessionHandle): Promise<ISession> {
-    const key = keyOf(h);
+  /** The row of `h` and its facts. A row without readable facts signs nobody in, so it counts as unknown. */
+  protected async need(h: SessionHandle): Promise<{ session: ISession; stored: StoredFacts }> {
+    const key = checkedStorageKey(h?.id);
     if (key === null) {
       throw new InvalidArgument('Malformed session handle', 'h');
     }
     const session = await this.Store.restore(key);
-    if (!session) {
-      throw new InvalidOperation('Unknown or expired session');
+    const stored = session && readFacts(session.Data);
+    if (!session || !stored) {
+      throw unknownSession();
     }
-    return session;
+    return { session, stored };
+  }
+
+  /** A row of `data` under a fresh id, bound to the tenant scope of the call. */
+  private newRow(data: Map<string, unknown>, fields: Partial<ISession>): { handle: SessionHandle; row: UserSession } {
+    bindTenant(data);
+    const id = randomToken(16);
+    const row = new UserSession({ ...fields, SessionId: storageKeyOf(id), Data: data, ExternalKey: externalKeyOfData(data), Tenant: tenantOfData(data) });
+    return { handle: { id, state: row.State }, row };
   }
 
   /**
@@ -438,34 +358,21 @@ export class DefaultSessionIssuer extends SessionIssuer {
    * delete removed the old row keeps its copy, so of parallel rotations or
    * elevations of one session exactly one succeeds.
    */
-  protected async moveTo(session: ISession, data: Map<string, unknown>, over: Partial<ISession>): Promise<SessionHandle> {
-    bindTenant(data);
-    const rawId = randomToken(16);
-    const moved = new UserSession({
-      SessionId: storageKeyOf(rawId),
-      Subject: session.Subject,
-      Impersonator: session.Impersonator,
-      State: session.State,
-      Creation: session.Creation,
-      Expiration: session.Expiration,
-      Data: data,
-      ExternalKey: externalKeyOfStored(readStored(data.get(FACTS_KEY))),
-      Tenant: tenantOfData(data),
-      ...over,
-    });
+  protected async moveTo(session: ISession, data: Map<string, unknown>, over: Partial<Pick<ISession, 'State' | 'Expiration'>>): Promise<SessionHandle> {
+    const { handle, row: moved } = this.newRow(data, { ...session, ...over });
     await this.Store.save(moved);
     // save gave it the initial expiration, capped at Creation + maxLifetime: a session already past that cap yields a
     // dead copy, so end both rows and refuse.
     if (this.Store.isExpired(moved)) {
       await this.Store.delete(moved.SessionId);
       await this.Store.delete(session.SessionId);
-      throw new InvalidOperation('Unknown or expired session');
+      throw unknownSession();
     }
     // restore first: a delete also reports an expired row that the store has not swept yet.
     if (!(await this.Store.restore(session.SessionId)) || !(await this.Store.delete(session.SessionId))) {
       await this.Store.delete(moved.SessionId);
-      throw new InvalidOperation('Unknown or expired session');
+      throw unknownSession();
     }
-    return { id: rawId, state: moved.State };
+    return handle;
   }
 }
