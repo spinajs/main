@@ -14,7 +14,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Container } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
-import { CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, buildRoutePath } from '@spinajs/http';
 import type { BaseController, IController, IControllerDescriptor, IRoute, Request } from '@spinajs/http';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -225,16 +225,32 @@ describe('the routes of a mounted controller that are asked per request', functi
   });
 });
 
-describe('the policies of the shipped controllers', () => {
-  it('every route has a policy or says why it is public, so authz.http.unguardedRoutes reports none', async () => {
+describe('the routes of the shipped controllers', () => {
+  let controllers: Controller[];
+
+  before(async () => {
+    const files = readdirSync(CONTROLLERS_DIR).filter((f) => f.endsWith('Controller.ts'));
+    const modules = await Promise.all(files.map(async (file) => (await import(pathToFileURL(join(CONTROLLERS_DIR, file)).href)) as Record<string, Controller>));
+    controllers = modules.map((module, i) => module[files[i].slice(0, -'.ts'.length)]);
+  });
+
+  it('every route has a policy or says why it is public, so authz.http.unguardedRoutes reports none', () => {
     const open: string[] = [];
-    for (const file of readdirSync(CONTROLLERS_DIR).filter((f) => f.endsWith('Controller.ts'))) {
-      const module = (await import(pathToFileURL(join(CONTROLLERS_DIR, file)).href)) as Record<string, Controller>;
-      const descriptor = descriptorOf(module[file.slice(0, -'.ts'.length)]);
+    for (const controller of controllers) {
+      const descriptor = descriptorOf(controller);
       for (const [name, route] of descriptor.Routes) {
-        if (descriptor.Policies.length === 0 && route.Policies.length === 0 && !route.Public) open.push(`${file} ${String(name)}`);
+        if (descriptor.Policies.length === 0 && route.Policies.length === 0 && !route.Public) open.push(`${controller.name} ${String(name)}`);
       }
     }
     expect(open).to.deep.eq([]);
+  });
+
+  it('no two of them have one method and path; express matches `:a` and `:b` alike', () => {
+    const shapes = controllers.flatMap((controller) => {
+      const { BasePath, Routes } = descriptorOf(controller);
+      return [...Routes.values()].map((route) => `${String(route.Type).toUpperCase()} ${buildRoutePath(BasePath || controller.name.toLowerCase(), route)}`.replace(/:\w+/g, ':param'));
+    });
+    expect(shapes).to.include('DELETE /user/tokens/:param');
+    expect(shapes.filter((shape, i) => shapes.indexOf(shape) !== i)).to.deep.eq([]);
   });
 });

@@ -12,7 +12,7 @@ import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
 // and no event carries a provisioning URI, a recovery code or a password.
 
 /**
- * The inline re-authentication of an MFA route (A13): no credentials without `reauthPassword` or for a pending session
+ * The inline re-authentication of an MFA route: no credentials without `reauthPassword` or for a pending session
  * (TotpService then needs a fresh session), the password credentials of the session's identity, or the login failure
  * answer for a password that can never verify. The DTO took the field off the request, as FreshAuth does, and TotpService
  * verifies the credentials only when an active session is not fresh: one check, counted in the reauth throttle.
@@ -34,9 +34,9 @@ const CONFLICTS: Readonly<Record<string, [string, string]>> = {
 };
 
 /**
- * The answer to a TotpService refusal. A wrong code and a failed re-authentication give the login failure body (A02);
+ * The answer to a TotpService refusal. A wrong code and a failed re-authentication give the login failure body;
  * a throttled code check adds Retry-After, as MFA verify does: the mfa throttle keys name the caller's own identity,
- * so the header tells the owner nothing new. A throttled re-authentication sends none (N3): TotpService reports it as
+ * so the header tells the owner nothing new. A throttled re-authentication sends none: TotpService reports it as
  * `not_fresh`, without retry information.
  */
 export function totpRefusal(code: TotpRefusal, o: { reauthTried: boolean; retryAfterSeconds?: number }): Response {

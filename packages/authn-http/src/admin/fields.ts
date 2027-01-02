@@ -3,7 +3,7 @@ import { BadRequestResponse, ForbiddenResponse, NotFound } from '@spinajs/http';
 import { NO_STORE } from '../v3/responses.js';
 
 // Answers of the credential admin routes; dto/credential-admin.ts checks the `:uuid` and the bodies. No answer carries a
-// secret: a reset secret travels in the owner's mail only, and an MFA reset hands out nothing (A25, SR-10).
+// secret: a reset secret travels in the owner's mail only, and an MFA reset hands out nothing.
 
 export const invalidSendReset = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_send_reset', message: 'sendReset must be true or false' }, { Headers: [NO_STORE] });
 

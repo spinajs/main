@@ -23,8 +23,7 @@ const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as 
 
 /**
  * Bearer and x-api-key tokens through the whole http stack: AuthnMiddleware, TokenStrategy over DbTokenService, then a
- * route behind the Authenticated policy (LEDGER token-policy-e2e 1 to 4, token-middleware 1, 8, 9, 12, 14, 15,
- * token-controller 2 and 5, token-controller-roles 15). The @Access half of token-policy-e2e is authz-http's.
+ * route behind the Authenticated policy. The @Access half is authz-http's.
  */
 export function tokenEndToEndSuite(): void {
   let h: Harness;
@@ -71,8 +70,8 @@ export function tokenEndToEndSuite(): void {
   };
   const tokenUses = (outcome: 'success' | 'failure') => h.events!.all().filter((e) => e.type === 'token.use' && e.outcome === outcome);
 
-  describe('a token reaches a route behind Authenticated (token-policy-e2e 1, 2, 3, 4)', () => {
-    it('a bearer token reaches it and authenticates its owner with the token roles as ceiling, no-store, no session (e2e 1, middleware 1)', async () => {
+  describe('a token reaches a route behind Authenticated', () => {
+    it('a bearer token reaches it and authenticates its owner with the token roles as ceiling, no-store, no session', async () => {
       const u = await user(['user', 'admin']);
       const t = await mint(u.ref, { roles: ['user'] });
       const res = await get(bearer(t.plaintext), GATED);
@@ -85,7 +84,7 @@ export function tokenEndToEndSuite(): void {
       expect(seen.session, 'a token request opens no session').to.eq(null);
     });
 
-    it('a token without roles carries no role ceiling: the owner roles apply whole (middleware 1)', async () => {
+    it('a token without roles carries no role ceiling: the owner roles apply whole', async () => {
       const u = await user(['user']);
       const t = await mint(u.ref);
       const seen = await probe(bearer(t.plaintext));
@@ -93,7 +92,7 @@ export function tokenEndToEndSuite(): void {
       expect(seen.principal?.ceiling?.roles).to.eq(undefined);
     });
 
-    it('an x-api-key token reaches it the same way (e2e 2, middleware 4)', async () => {
+    it('an x-api-key token reaches it the same way', async () => {
       const u = await user();
       const t = await mint(u.ref);
       const res = await get(apiKey(t.plaintext), GATED);
@@ -102,7 +101,7 @@ export function tokenEndToEndSuite(): void {
       expect((await probe(apiKey(t.plaintext))).principal).to.deep.include({ id: u.ref.id, source: 'token' });
     });
 
-    it('a request with no credential, an unknown token or a revoked token is 401 unauthenticated (e2e 3)', async () => {
+    it('a request with no credential, an unknown token or a revoked token is 401 unauthenticated', async () => {
       const u = await user();
       const t = await mint(u.ref);
       await h.tokens!.revoke(u.ref, t.record.id, { now: new Date(), purpose: 'request' });
@@ -111,7 +110,7 @@ export function tokenEndToEndSuite(): void {
       }
     });
 
-    it('an expired token never authenticates: served while live, 401 after the expiry, the failure audited as expired (e2e 4)', async () => {
+    it('an expired token never authenticates: served while live, 401 after the expiry, the failure audited as expired', async () => {
       const u = await user();
       const t = await mint(u.ref, { expiresAt: new Date(Date.now() + 5 * MINUTE) });
       expect((await get(bearer(t.plaintext), GATED)).status, 'the fixture token is usable while live').to.eq(200);
@@ -126,8 +125,8 @@ export function tokenEndToEndSuite(): void {
     });
   });
 
-  describe('the middleware around a token (token-middleware 8, 9, 12, 14, 15)', () => {
-    it('an active session ignores a bearer header: the session owner answers and the token is never used (middleware 8)', async () => {
+  describe('the middleware around a token', () => {
+    it('an active session ignores a bearer header: the session owner answers and the token is never used', async () => {
       const alice = await user();
       const bob = await user();
       const t = await mint(bob.ref);
@@ -141,7 +140,7 @@ export function tokenEndToEndSuite(): void {
       expect((await h.tokens!.list(bob.ref))[0].lastUsedAt, 'the token was not stamped').to.eq(undefined);
     });
 
-    it('a request with the token stamps its last use (middleware 9)', async () => {
+    it('a request with the token stamps its last use', async () => {
       const u = await user();
       const t = await mint(u.ref);
       expect((await h.tokens!.list(u.ref))[0].lastUsedAt).to.eq(undefined);
@@ -149,7 +148,7 @@ export function tokenEndToEndSuite(): void {
       expect((await h.tokens!.list(u.ref))[0].lastUsedAt).to.be.instanceOf(Date);
     });
 
-    it('a token without a profile leaves attributes.profile unset; a pinned one stamps it and keeps the roles ceiling (middleware 14, 15)', async () => {
+    it('a token without a profile leaves attributes.profile unset; a pinned one stamps it and keeps the roles ceiling', async () => {
       laneTokenProfiles(['editor']);
       const u = await user(['user']);
       const plain = await mint(u.ref, { roles: ['user'] });
@@ -161,7 +160,7 @@ export function tokenEndToEndSuite(): void {
       expect(stamped.ceiling, 'stamping the profile must not widen or drop the roles').to.deep.eq({ roles: ['user'] });
     });
 
-    it('a create built from a held role and a profile the policy offers is accepted and both reach the principal (controller-roles 15)', async () => {
+    it('a create built from a held role and a profile the policy offers is accepted and both reach the principal', async () => {
       laneTokenProfiles(['editor']);
       const u = await user(['user', 'editor']);
       const c = await login(u);
@@ -174,7 +173,7 @@ export function tokenEndToEndSuite(): void {
       expect(seen.attributes.profile).to.eq('editor');
     });
 
-    it('the plaintext reaches no answer, log line or audit event, whether the token is accepted or rejected (middleware 12)', async () => {
+    it('the plaintext reaches no answer, log line or audit event, whether the token is accepted or rejected', async () => {
       const u = await user();
       const good = await mint(u.ref);
       const old = await mint(u.ref, { expiresAt: new Date(Date.now() + 5 * MINUTE) });
@@ -205,7 +204,7 @@ export function tokenEndToEndSuite(): void {
 
   // BUG(T3): a rejected token is not named by its uuid; the audit has only the reason and the ip, so a replayed
   // expired or revoked token cannot be traced to a token or an owner (A21 bans secrets, not the public uuid).
-  it.skip('a rejected expired token is named by its uuid in the audit event or the log (middleware 12, BUG(T3))', async () => {
+  it.skip('a rejected expired token is named by its uuid in the audit event or the log', async () => {
     const u = await user();
     const old = await mint(u.ref, { expiresAt: new Date(Date.now() + 5 * MINUTE) });
     const uuid = (await h.tokens!.list(u.ref))[0].id;
@@ -217,7 +216,7 @@ export function tokenEndToEndSuite(): void {
     expect(named).to.include(uuid);
   });
 
-  describe('IDOR on the token routes (token-controller 2, 5)', () => {
+  describe('IDOR on the token routes', () => {
     it('a stranger token is neither listed nor revoked, and a foreign uuid answers exactly like an unknown one', async () => {
       const alice = await user();
       const bob = await user();
