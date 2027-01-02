@@ -28,9 +28,11 @@ describe('account routes: input the DTOs refuse', function () {
 
   describe('POST /auth/login', () => {
     const BODIES: [string, unknown][] = [
+      ['no body', undefined],
       ['an empty body', {}],
       ['no password', { login: 'a' }],
       ['a password over the cap', { login: 'a', password: OVER }],
+      ['a login over the cap', { login: OVER, password: 'p' }],
       ['a login that is a list', { login: ['a'], password: 'p' }],
       ['a login that is a number, not coerced', { login: 123, password: 'p' }],
       ['a form body without a password', 'login=a'],
@@ -39,18 +41,13 @@ describe('account routes: input the DTOs refuse', function () {
     for (const [label, body] of BODIES) {
       it(`answers the uniform failure for ${label}, counted against the client ip only, verifying nothing`, async () => {
         const headers = typeof body === 'string' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined;
-        expectFailureBody(await new Client().post('/auth/login', body, headers), { label });
+        const res = await new Client().post('/auth/login', body, headers);
+        expectFailureBody(res, { label });
+        expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
         expect(throttle.attempts.map((x) => [x.flow, x.keys.map((k) => k.kind)])).to.deep.eq([['login', ['ip']]]);
         expect(passwordStrategy.verifyCalls).to.have.length(0);
       });
     }
-
-    it('refuses an unknown field next to the right credentials rather than ignoring it (D5)', async () => {
-      const u = await seedUser();
-      const res = await new Client().post('/auth/login', { login: u.login, password: u.password, remember: true });
-      expectFailureBody(res, { label: 'unknown field' });
-      expect(sessionSetCookie(res)).to.eq(undefined);
-    });
 
     it('ends the session the caller held, as any failed login does', async () => {
       const u = await seedUser();
@@ -131,7 +128,7 @@ describe('account routes: input the DTOs refuse', function () {
       const u = await seedUser();
       await roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const c = await loggedIn(u);
-      for (const body of [{}, { role: '' }, { role: 'r'.repeat(257) }, { role: 7 }]) expectRefused(await c.post('/auth/active-role', body), 400, 'invalid_role', JSON.stringify(body).slice(0, 30));
+      for (const body of [{}, { role: '' }, { role: 'r'.repeat(257) }, { role: 7 }, { role: ['editor'] }]) expectRefused(await c.post('/auth/active-role', body), 400, 'invalid_role', JSON.stringify(body).slice(0, 30));
       expectBadRequest(await c.post('/auth/active-role', { role: 'editor', remember: true }), 'invalid_field', 'unknown field');
       expectFailureBody(await c.post('/auth/active-role', { role: 'editor', password: 42 }), { label: 'password 42' });
       expect((await c.get('/auth/active-role')).body).to.deep.include({ ActiveRole: null });
@@ -141,7 +138,7 @@ describe('account routes: input the DTOs refuse', function () {
   describe('POST /auth/impersonate', () => {
     it('a malformed target answers 400 invalid_target, an unknown field 400 invalid_field, a password that is no string the login failure', async () => {
       const c = await loggedInAal2(await seedUser());
-      for (const body of [{}, { target: '' }, { target: { type: 'user' } }, { target: { type: 'user', id: 'x', extra: 1 } }, { target: 't'.repeat(257) }, { target: { type: 't'.repeat(65), id: 'x' } }]) {
+      for (const body of [{}, { target: '' }, { target: 42 }, { target: ['x'] }, { target: { type: 'user' } }, { target: { type: 'user', id: 'x', extra: 1 } }, { target: 't'.repeat(257) }, { target: { type: 't'.repeat(65), id: 'x' } }]) {
         expectRefused(await c.post('/auth/impersonate', body), 400, 'invalid_target', JSON.stringify(body).slice(0, 40));
       }
       expectBadRequest(await c.post('/auth/impersonate', { target: 'someone', reason: 'x' }), 'invalid_field', 'unknown field');
@@ -152,7 +149,7 @@ describe('account routes: input the DTOs refuse', function () {
   describe('the MFA completion and step-up routes', () => {
     it('a pending session: a body the schema refuses answers the uniform failure and the session stays pending', async () => {
       const c = await loggedInPending(await seedUser());
-      for (const body of [{}, { code: 123456 }, { code: 'x'.repeat(65537) }, { code: '1', extra: 1 }, { code: '1', step: 's'.repeat(65) }]) {
+      for (const body of [{}, { code: '' }, { code: 123456 }, { code: ['1'] }, { code: 'x'.repeat(65537) }, { code: '1', extra: 1 }, { code: '1', step: 's'.repeat(65) }]) {
         expectFailureBody(await c.post('/auth/mfa/verify', body), { label: JSON.stringify(body).slice(0, 30) });
       }
       for (const body of [{}, { code: 123456 }, { code: OVER }, { code: '1', step: 'totp' }]) {

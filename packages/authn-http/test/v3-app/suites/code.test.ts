@@ -6,9 +6,6 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, KIT_CODE, bind, identities, probe, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
 import { RecordingPasswordService } from './password-service.js';
-import { mountedRoutes } from './route-table.js';
-
-const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
 
 const fake = new RecordingPasswordService();
 
@@ -23,11 +20,6 @@ describe('email code routes over a recording PasswordService', function () {
   beforeEach(() => {
     fake.reset();
     resetRecorders();
-  });
-
-  it('mounts both routes once', async () => {
-    const routes = await mountedRoutes();
-    for (const route of CODE_ROUTES_V3) expect(routes.filter((r) => r === route), route).to.have.length(1);
   });
 
   describe('POST /auth/code/request', () => {

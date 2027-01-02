@@ -106,13 +106,6 @@ describe('active role', function () {
     expect(await probe(c)).to.have.property('principal').that.does.not.have.property('ceiling');
   });
 
-  it('a role that is not a non-empty string is 400', async () => {
-    const { c } = await withRoles();
-    for (const role of [undefined, '', 42, ['editor'], 'r'.repeat(257)]) {
-      expect((await c.post('/auth/active-role', { role })).status, JSON.stringify(role)).to.eq(400);
-    }
-  });
-
   describe('A26 a requirePassword role needs fresh auth (A13, SR-20)', () => {
     const clock = stoppedClock();
 
