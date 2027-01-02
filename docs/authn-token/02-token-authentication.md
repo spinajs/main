@@ -62,12 +62,9 @@ sequenceDiagram
 
 ### Throttling
 
-`TokenStrategy.throttleKeys` answers two keys for a token in its format, and `[]` for any other value:
+`TokenStrategy.throttleKeys` answers one `account` key for a token in its format, and `[]` for any other value: `token:` plus the first 32 hex characters of `SHA-256('authn-token-throttle:' + token)`.
 
-- `account`: `token:` plus the first 32 hex characters of `SHA-256('authn-token-throttle:' + token)`.
-- `account-ip`: the same id plus `|` and `ctx.ip`.
-
-The core drops the strategy's `account-ip` key and builds its own from the `account` key and `ctx.ip`, and turns the `account` key of a per-request strategy into `request:<id>|<ip>`. The keys never contain the token or its stored hash. The core only reads the throttle before verifying and counts after a failure, so parallel requests with a valid token never back off, while a repeated invalid token does (K5). The rules and the `login` flow limits are in [Throttling](../authn/05-throttling.md).
+The core turns the `account` key of a per-request strategy into `request:<id>|<ip>` and builds the `account-ip` key from it. The keys never contain the token or its stored hash. The core only reads the throttle before verifying and counts after a failure, so parallel requests with a valid token never back off, while a repeated invalid token does (K5). The rules and the `login` flow limits are in [Throttling](../authn/05-throttling.md).
 
 ## Configuration
 

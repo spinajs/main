@@ -44,7 +44,8 @@ From this directory, no server needed (in-memory sqlite):
 - **`JWKS_MAX_AGE_MS` stays above `JWKS_REFRESH_MS`**: `jose` downloads the keys on every request once they are older.
 - **The `Orm` property of the service and the owner resolver looks unused**: injecting it binds `AccessToken`.
 - **`config/authn-token.ts` names no migrations directory**: an entry there replaces the application's own directories.
-- **`authn:token-create` prints only class and code of an error that is not ours**: a driver error can hold the hash.
+- **`authn:token-create` shows only class and code of an error that is not ours, and throws without it as the cause**: a
+  driver error can hold the hash, and the CLI logs the whole error it gets.
 
 ## Where a change reaches further
 
@@ -59,8 +60,7 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`, `fail` in `CreateToken`; the counter and the eviction in `TokenValidationCache`, which
-`authn-keys` has too.
+`ambientTenant` in `tenant.ts`; the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
 
 `affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,
 and a revocation that worked would read as "not found" and leave the token in the cache.

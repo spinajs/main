@@ -35,7 +35,7 @@ Keys of the core. The full table of each feature is on its page.
 | `authn.linking.jit`, `.byVerifiedEmail` | `boolean` | `false` | | [Account linking](10-account-linking.md#configuration) |
 | `authn.impersonation.*` | object | see page | | [Impersonation](11-impersonation-and-active-role.md#configuration) |
 
-Keys of the other packages. Each is validated by the schema of the package in the last column, except the keys the authn schema keeps because a package reads them without depending on their owner: `authn.session.expiration.maxLifetime` (the impersonation service), `authn.token.prefix`, `authn.token.headerName` and `authn.keys.assertion.typ` (the `authn-http` extractors), and `authn.http.trustProxy` (the `proxy` checks below).
+Keys of the other packages. Each is validated by the schema of the package in the last column, except the keys the authn schema keeps because a package reads them without depending on their owner: `authn.session.expiration.maxLifetime` (the impersonation service), `authn.token.prefix` and `authn.token.headerName` (the `authn-http` extractors), `authn.keys.assertion.typ` (the same extractors and the JWT strategy of `authn-token`), and `authn.http.trustProxy` (the `proxy` checks below).
 
 | Key | Type | Default | Allowed values | Read by |
 | --- | --- | --- | --- | --- |

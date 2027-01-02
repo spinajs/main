@@ -211,9 +211,9 @@ describe('runStrategyConformance: broken strategies fail the named case', functi
       CASE.declared,
     ));
 
-  it('a non-interactive strategy without an account-ip key', () =>
+  it('a non-interactive strategy without an account key', () =>
     expectFails(
-      bearerSubject((s) => wrap(s, { throttleKeys: (c, ctx) => s.throttleKeys(c, ctx).filter((k) => k.kind === 'account') })),
+      bearerSubject((s) => wrap(s, { throttleKeys: (c, ctx) => s.throttleKeys(c, ctx).filter((k) => k.kind !== 'account') })),
       CASE.accountKeys,
     ));
 

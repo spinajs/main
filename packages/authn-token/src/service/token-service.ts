@@ -6,8 +6,8 @@ import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError 
 import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import type { ActionName } from '@spinajs/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
+import type { RunRefusal } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _finite, _gte, _integer, _is_number, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { ALL_CREDENTIALS_TAG, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
@@ -31,6 +31,8 @@ const MAX_IP_LENGTH = 64;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 /** The longest grace a rotation may leave the old secret: seven days. */
 const MAX_GRACE_SECONDS = 604_800;
+
+type TokenEvent = 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update';
 
 const NOT_FOUND = Object.freeze({ ok: false, reason: 'not_found' } as const);
 
@@ -97,15 +99,11 @@ export class DbTokenService extends TokenService {
     }
     // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
     const asked = this.Limits.asked(opts, profile);
-    try {
-      return await runHookedAction(this.Hooks, 'authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
-        mutable: ['opts'],
-        output: (r) => (r.ok ? { ok: true as const, token: r.token } : r),
-      });
-    } catch (err) {
-      await this.publishRefusal(err, 'authn.token.create', ctx, 'token.create', owner);
-      throw err;
-    }
+    return this.Hooks.run('authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
+      mutable: ['opts'],
+      output: (r: TokenCreateResult) => (r.ok ? { ok: true as const, token: r.token } : r),
+      onRefused: (refusal) => this.refused(refusal, ctx, 'token.create', owner),
+    });
   }
 
   /** Every check of create on `opts`, which hooks may have changed, then the insert. */
@@ -182,12 +180,10 @@ export class DbTokenService extends TokenService {
       return false;
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
-    try {
-      return await runHookedAction(this.Hooks, 'authn.token.revoke', { owner, id, ...actor, ctx }, () => this.revokeOwn(owner, id, ctx, opts?.actor), { mutable: [] });
-    } catch (err) {
-      await this.publishRefusal(err, 'authn.token.revoke', ctx, 'token.revoke', owner, opts?.actor, { token: id });
-      throw err;
-    }
+    return this.Hooks.run('authn.token.revoke', { owner, id, ...actor, ctx }, () => this.revokeOwn(owner, id, ctx, opts?.actor), {
+      mutable: [],
+      onRefused: (refusal) => this.refused(refusal, ctx, 'token.revoke', owner, { token: id }, opts?.actor),
+    });
   }
 
   protected async revokeOwn(owner: IdentityRef, id: string, ctx: AuthnContext, actor?: PrincipalRef): Promise<boolean> {
@@ -206,15 +202,11 @@ export class DbTokenService extends TokenService {
     const graceSeconds = opts?.graceSeconds === undefined ? 0 : opts.graceSeconds;
     _check_arg(_is_number(_integer(), _between(0, MAX_GRACE_SECONDS, new InvalidArgument(`graceSeconds must be a whole number of seconds from 0 to ${MAX_GRACE_SECONDS}`))))(graceSeconds, 'graceSeconds');
 
-    try {
-      return await runHookedAction(this.Hooks, 'authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
-        mutable: [],
-        output: (r) => (r.ok ? { ok: true as const, token: r.token } : r),
-      });
-    } catch (err) {
-      await this.publishRefusal(err, 'authn.token.rotate', ctx, 'token.rotate', owner, undefined, { token: id });
-      throw err;
-    }
+    return this.Hooks.run('authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
+      mutable: [],
+      output: (r: TokenRotateResult) => (r.ok ? { ok: true as const, token: r.token } : r),
+      onRefused: (refusal) => this.refused(refusal, ctx, 'token.rotate', owner, { token: id }),
+    });
   }
 
   protected async rotateNow(owner: IdentityRef, id: string, ctx: AuthnContext, now: number, graceSeconds: number): Promise<TokenRotateResult> {
@@ -246,13 +238,11 @@ export class DbTokenService extends TokenService {
   }
 
   public async update(owner: IdentityRef, id: string, change: TokenUpdate, ctx: AuthnContext): Promise<TokenUpdateResult> {
-    try {
-      // The narrowing check runs inside, on what the hooks left.
-      return await runHookedAction(this.Hooks, 'authn.token.update', { owner, id, opts: change, ctx }, (input) => this.updateNow(owner, id, input.opts, ctx), { mutable: ['opts'] });
-    } catch (err) {
-      await this.publishRefusal(err, 'authn.token.update', ctx, 'token.update', owner, undefined, { token: id });
-      throw err;
-    }
+    // The narrowing check runs inside, on what the hooks left.
+    return this.Hooks.run('authn.token.update', { owner, id, opts: change, ctx }, (input) => this.updateNow(owner, id, input.opts, ctx), {
+      mutable: ['opts'],
+      onRefused: (refusal) => this.refused(refusal, ctx, 'token.update', owner, { token: id }),
+    });
   }
 
   protected async updateNow(owner: IdentityRef, id: string, change: TokenUpdate, ctx: AuthnContext): Promise<TokenUpdateResult> {
@@ -350,7 +340,7 @@ export class DbTokenService extends TokenService {
 
   /** A credential's holder revoking it is never refused: its hooks only observe. */
   public async revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean> {
-    return runHookedAction(this.Hooks, 'authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
+    return this.Hooks.run('authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
   }
 
   protected async revokeByPlaintextNow(raw: string, ctx: AuthnContext): Promise<boolean> {
@@ -407,7 +397,7 @@ export class DbTokenService extends TokenService {
   private async tokenChanged(
     ctx: AuthnContext,
     now: number,
-    type: 'token.revoke' | 'token.rotate' | 'token.update',
+    type: Exclude<TokenEvent, 'token.create'>,
     owner: IdentityRef | null,
     token: AccessToken,
     event: { readonly data?: Record<string, unknown>; readonly actor?: PrincipalRef; readonly reason?: string },
@@ -434,15 +424,14 @@ export class DbTokenService extends TokenService {
     }
   }
 
-  /** Audits a refusal by `action`'s hooks; any other error is left to the caller. */
-  protected async publishRefusal(err: unknown, action: ActionName, ctx: AuthnContext, type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update', owner: IdentityRef, actor?: PrincipalRef, data: Record<string, unknown> = {}): Promise<void> {
-    const reason = hookRefusalOf(err, action)?.reason;
-    if (reason) {
-      await this.Audit.publishIn(ctx, { type, outcome: 'failure', reason, identity: { type: owner.type, id: owner.id }, ...(actor ? { actor } : {}), data });
-    }
+  /** Audits an action that its hooks stopped and throws their error on. */
+  private async refused(refusal: RunRefusal, ctx: AuthnContext, type: TokenEvent, owner: IdentityRef, about: Record<string, unknown> = {}, actor?: PrincipalRef): Promise<never> {
+    const { reason, data } = hookFailure(refusal);
+    await this.Audit.publishIn(ctx, { type, outcome: 'failure', reason, identity: { type: owner.type, id: owner.id }, ...(actor ? { actor } : {}), data: { ...about, ...data } });
+    throw refusal;
   }
 
-  protected publish(ctx: AuthnContext, now: number, type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update', owner: IdentityRef | null, data: Record<string, unknown>, actor?: PrincipalRef, reason?: string): Promise<void> {
+  protected publish(ctx: AuthnContext, now: number, type: TokenEvent, owner: IdentityRef | null, data: Record<string, unknown>, actor?: PrincipalRef, reason?: string): Promise<void> {
     return this.Audit.publishIn({ ...ctx, now: new Date(now) }, {
       type,
       outcome: 'success',
