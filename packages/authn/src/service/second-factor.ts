@@ -119,20 +119,18 @@ export class AuthnSecondFactor extends AsyncService {
     if (refused) return this.mfaFailed(ctx, { reason: refused }, about, login ? 'login' : 'mfa.verify');
 
     let session: SessionHandle;
-    let facts: Success['facts'];
+    let success: Success;
     try {
       const raised = { assurance: 'aal2' as const, mfa: [step], mfaAt: ctx.now };
       session = login ? await this.Sessions.elevate(handle, raised) : await this.Sessions.reissue(handle, raised);
-      const now = await this.Sessions.restore(session.id);
-      if (!now) throw new InvalidOperation('the session raised to aal2 is gone');
-      const { authenticatedAt: _at, ...rest } = now.facts;
-      facts = rest;
+      const restored = await this.Start.successOf(session);
+      if (!restored) throw new InvalidOperation('the session raised to aal2 is gone');
+      success = restored;
       await this.Throttle.succeed(keys, 'mfa');
     } catch (err) {
       return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClass(err) } }, about);
     }
-    const done = aboutOf(identity, facts);
-    const success: Success = { status: 'success', identity, facts, session };
+    const done = aboutOf(identity, success.facts);
     const ended = login ? await this.Start.runHooks('mfa', success, ctx, done) : null;
     if (ended) return ended;
     await this.Start.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', ...done }, { ...(login ? { type: 'login' } : { type: 'session.rotate', reason: 'step_up' }), outcome: 'success', ...done });

@@ -1,5 +1,5 @@
 import { AsyncService } from '@spinajs/di';
-import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef } from './credentials.js';
+import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, SessionReauthentication } from './credentials.js';
 import type { AuthnFacts, Ceiling, Principal } from './principal.js';
 import type { SessionHandle } from './session.js';
 import type { AuthenticationStrategy } from './strategy.js';
@@ -14,6 +14,11 @@ export abstract class AuthnService extends AsyncService {
    * A throttled re-authentication returns false; the route answers like any failed re-authentication.
    */
   abstract reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean>;
+  /**
+   * `reauthenticate`, and on success the session under a new id with `authenticatedAt` = ctx.now, so the fresh authentication
+   * lasts. Every failure answers invalid_credentials, a throttled one too and without a wait.
+   */
+  abstract reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication>;
   /**
    * Step-up of an active aal1 session, or the second factor asked again at aal2: verifies `step` (an enrolled step of the
    * MFA policy, or 'recovery' for a recovery code) with `response`; success reissues the session at aal2 under a new id.

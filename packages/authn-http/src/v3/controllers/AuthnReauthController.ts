@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
 import { FreshAuthCheck } from '@spinajs/authn';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
@@ -11,7 +11,6 @@ import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
-import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { answerFor, contextOf } from '../routes.js';
@@ -27,9 +26,6 @@ import { AuthnSessionRateLimit } from '../../rate-limits.js';
 export class AuthnReauthController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
-
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
 
   /**
    * Re-authenticate the session
@@ -54,14 +50,10 @@ export class AuthnReauthController extends BaseController {
 
     // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
     const authn = await this.Container.resolve(AuthnService);
-    if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
-
-    const sessions = this.Sessions;
-    const next = await onLiveSession(() => sessions.reissue(session.handle, { authenticatedAt: ctx.now }));
-    const now = await sessions.restore(next.id);
-    if (!now) throw unauthenticated('the session has ended');
-    const { authenticatedAt: _at, ...facts } = now.facts;
-    const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
-    return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
+    const result = await authn.reauthenticateSession(session.handle, credentials, ctx);
+    if (result.status === 'session_ended') throw unauthenticated('the session has ended');
+    if (result.status === 'failure') return authnFailureResponse();
+    const principal = await authn.principalOf(result);
+    return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
   }
 }

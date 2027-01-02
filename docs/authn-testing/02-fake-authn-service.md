@@ -25,7 +25,7 @@ It is a test double. It is **not** the `AuthnService` that `@spinajs/authn` regi
 
 `completeMfa(pending, step, response, ctx)` restores the pending session, finds the step (or every step with `verifyRecovery` when `step` is `'recovery'`), counts in the `mfa` flow, verifies, then elevates the session to `aal2` with `mfa: [step]`. A wrong code, an unknown step, the step named as the login's `method` (audit reason `same_factor`) or a session that is not pending answers `invalid_credentials`. `stepUp` refuses the login's own factor in the same way.
 
-`reauthenticate(session, credentials, ctx)` needs an active session, counts in the `reauth` flow and answers `true` only when the strategy verifies the session's own identity. It changes no session.
+`reauthenticate(session, credentials, ctx)` needs an active session, counts in the `reauth` flow and answers `true` only when the strategy verifies the session's own identity. It changes no session. `reauthenticateSession` with the same arguments also moves the session to a new id with `authenticatedAt` set to `ctx.now` and answers the result; a failure answers `invalid_credentials`.
 
 `principalOf(result)` passes the identity, the session's stored facts (or the result's facts with `authenticatedAt: new Date()` when there is no session), the `ceiling` and the `attributes` to the `PrincipalFactory`.
 
