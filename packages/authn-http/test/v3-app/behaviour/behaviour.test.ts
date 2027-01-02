@@ -1,10 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Facet, Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
+import type { Facet, Harness, HttpResponse, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
+import { getOwnPath, isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client } from '../app.js';
+import { Client, isRows, probe, read } from '../app.js';
+import { stoppedClock } from '../clock.js';
 
 import { ROUTES, httpHarness } from './harness.js';
 import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
@@ -16,6 +18,12 @@ const FACETS = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filt
 
 /** Facets with a case whose need this harness lacks. n8b.test.ts claims A09/http, authn-session claims A07/store. */
 const PARTLY_PENDING: readonly Facet[] = ['A02/external', 'A07/store', 'A09/http'];
+
+type Ceremony<O> = { challengeId: string; options: O };
+
+const isCreation = (v: unknown): v is SoftCreationOptions => isNonEmptyString(getOwnPath(v, 'challenge')) && isNonEmptyString(getOwnPath(v, 'user.id')) && isPlainObject(getOwnPath(v, 'rp'));
+const isRequest = (v: unknown): v is SoftRequestOptions => isNonEmptyString(getOwnPath(v, 'challenge'));
+const ceremonyOf = <O>(res: HttpResponse, isOptions: (v: unknown) => v is O): Ceremony<O> => ({ challengeId: read(res.body, isNonEmptyString, 'challengeId'), options: read(res.body, isOptions, 'options') });
 
 describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   before(async function () {
@@ -31,16 +39,16 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   describe('passkey routes: input the DTOs refuse (V2)', function () {
     this.timeout(60000);
     let h: Harness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock, config: {} });
     });
 
     afterEach(async () => {
       await h?.dispose?.();
     });
 
-    const errorOf = (res: HttpResponse) => [res.status, (res.body as { error?: unknown } | undefined)?.error];
     const RESPONSE = { id: 'Y3JlZA', type: 'public-key', response: { clientDataJSON: 'e30', authenticatorData: 'AA', signature: 'AA' } };
 
     it('a passkey login with a body the schema refuses answers the login failure body', async () => {
@@ -54,22 +62,22 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       const c = new Client();
       expect((await c.send(ROUTES.login!('passkey-input@example.test', 'Passkey-Input-1'))).status).to.eq(200);
       const register = (body: unknown) => c.send({ method: 'POST', path: '/user/passkeys', body });
-      expect(errorOf(await register({ response: RESPONSE }))).to.deep.eq([400, 'invalid_response']);
-      expect(errorOf(await register({ challengeId: 'c', response: [] }))).to.deep.eq([400, 'invalid_response']);
-      expect(errorOf(await register({ challengeId: 'c', response: RESPONSE, name: 'bell' }))).to.deep.eq([400, 'invalid_name']);
-      expect(errorOf(await register({ challengeId: 'c', response: RESPONSE, label: 'x' }))).to.deep.eq([400, 'invalid_field']);
-      expect(errorOf(await c.send({ method: 'POST', path: '/user/passkeys/options', body: { label: 'x' } }))).to.deep.eq([400, 'invalid_field']);
-      expect(errorOf(await c.send({ method: 'DELETE', path: '/user/passkeys/not.an.id' }))).to.deep.eq([404, 'passkey_not_found']);
+      expectRefused(await register({ response: RESPONSE }), 400, 'invalid_response');
+      expectRefused(await register({ challengeId: 'c', response: [] }), 400, 'invalid_response');
+      expectRefused(await register({ challengeId: 'c', response: RESPONSE, name: 'bell' }), 400, 'invalid_name');
+      expectRefused(await register({ challengeId: 'c', response: RESPONSE, label: 'x' }), 400, 'invalid_field');
+      expectRefused(await c.send({ method: 'POST', path: '/user/passkeys/options', body: { label: 'x' } }), 400, 'invalid_field');
+      expectRefused(await c.send({ method: 'DELETE', path: '/user/passkeys/not.an.id' }), 404, 'passkey_not_found');
     });
   });
 
   describe('step-up of an active session with a passkey', function () {
     this.timeout(60000);
-    type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock, config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {
@@ -83,15 +91,15 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       const c = new Client();
       expect((await c.send(ROUTES.login!(login, password))).status).to.eq(200);
       const key = new SoftAuthenticator({ seed: login });
-      const { challengeId, options } = (await c.post('/user/passkeys/options', {})).body as Ceremony<SoftCreationOptions>;
+      const { challengeId, options } = ceremonyOf(await c.post('/user/passkeys/options', {}), isCreation);
       const registered = await c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(options, LANE_RP.origin) } });
       expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
       return { c, key };
     }
 
-    const challenge = async (c: Client, body?: object) => (await c.post('/auth/passkeys/challenge', body)).body as Ceremony<SoftRequestOptions>;
+    const challenge = async (c: Client, body?: object) => ceremonyOf(await c.post('/auth/passkeys/challenge', body), isRequest);
     const stepUpChallenge = (c: Client) => challenge(c, { purpose: 'mfa' });
-    const authnOf = async (c: Client) => ((await c.get(h.http!.probePath)).body as ProbeBody).principal?.authn;
+    const authnOf = async (c: Client) => read(await probe(c), isPlainObject, 'principal.authn');
     const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator, uv = true) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv }) });
     const passkeyLogin = async (c: Client, key: SoftAuthenticator, uv: boolean) => {
       const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key, uv) });
@@ -102,7 +110,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('the challenge allows the keys of the session identity, and its answer steps the session up', async () => {
       const { c, key } = await signedIn('passkey-step-up@example.test');
       const ceremony = await stepUpChallenge(c);
-      expect((ceremony.options as { allowCredentials?: { id: string }[] }).allowCredentials?.map((x) => x.id)).to.deep.eq([key.credentialId]);
+      expect(read(ceremony.options, isRows, 'allowCredentials').map((x) => x.id)).to.deep.eq([key.credentialId]);
       const res = await stepUp(c, signed(ceremony, key));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       const authn = await authnOf(c);
@@ -132,7 +140,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expectRefused(await remove(c, key), 403, 'fresh_mfa_required');
 
       expect((await stepUp(c, signed(await stepUpChallenge(c), key))).status).to.eq(200);
-      const ceremony = (await options(c)).body as Ceremony<SoftCreationOptions>;
+      const ceremony = ceremonyOf(await options(c), isCreation);
       expect((await register(c, ceremony, other)).status).to.eq(200);
       expect((await remove(c, key)).status).to.eq(200);
     });
@@ -142,7 +150,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       await h.seed!.user(user);
       const c = new Client();
       expect((await c.send(ROUTES.login!(user.login, user.password))).status).to.eq(200);
-      const [first, second] = [(await options(c)).body, (await options(c)).body] as Ceremony<SoftCreationOptions>[];
+      const [first, second] = [ceremonyOf(await options(c), isCreation), ceremonyOf(await options(c), isCreation)];
       expect((await register(c, first, new SoftAuthenticator({ seed: 'register-1' }))).status).to.eq(200);
       expectRefused(await register(c, second, new SoftAuthenticator({ seed: 'register-2' })), 403, 'fresh_mfa_required');
     });
@@ -158,11 +166,12 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
       const { c, key } = await signedIn('passkey-again@example.test');
       const before = await authnOf(c);
+      clock.tick(1000);
       await passkeyLogin(c, key, true);
       const after = await authnOf(c);
       expect(after).to.include({ method: 'webauthn', assurance: 'aal2' });
       expect(after).to.have.property('mfaAt');
-      expect(new Date(after!.authenticatedAt).getTime()).to.be.greaterThan(new Date(before!.authenticatedAt).getTime());
+      expect(Date.parse(read(after, isNonEmptyString, 'authenticatedAt'))).to.be.greaterThan(Date.parse(read(before, isNonEmptyString, 'authenticatedAt')));
     });
 
     for (const uv of [false, true]) {

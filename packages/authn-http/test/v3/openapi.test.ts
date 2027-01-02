@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const SNAPSHOT = resolve(process.cwd(), 'test', '__snapshots__', 'openapi.json');
-// AuthnProbeController belongs to the test app.
-const AUTHN_OPERATION = /^Authn(?!ProbeController_)/;
+// The probe controllers belong to the test app.
+const AUTHN_OPERATION = /^Authn(?!(Policy)?ProbeController_)/;
 
 interface OpenApiDocument {
   paths: Record<string, Record<string, { operationId?: string }>>;
