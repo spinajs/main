@@ -1,73 +1,23 @@
 import 'mocha';
 import { expect } from 'chai';
 import { PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, KIT_CODE, bind, identities, probe, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
+import { RecordingPasswordService } from './password-service.js';
 import { mountedRoutes } from './route-table.js';
 
 const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
 
-type Call = { login: string; ctx: AuthnContext };
-
-/** Records the code requests; the password flows are not routes of this suite. */
-class CodingPasswordService extends PasswordService {
-  public calls: Call[] = [];
-  public answer: { request?: () => Promise<CodeRequestResult> } = {};
-
-  public reset(): void {
-    this.calls = [];
-    this.answer = {};
-  }
-
-  public async requestCode(login: string, ctx: AuthnContext): Promise<CodeRequestResult> {
-    this.calls.push({ login, ctx });
-    return this.answer.request ? this.answer.request() : { status: 'accepted' };
-  }
-
-  public policy(): PasswordPolicy {
-    return { minLength: 8, maxLength: 128 };
-  }
-
-  public change(): never {
-    throw new Error('not a route');
-  }
-
-  public requestReset(): never {
-    throw new Error('not a route');
-  }
-
-  public redeemReset(): never {
-    throw new Error('not a route');
-  }
-
-  public invite(): never {
-    throw new Error('not a route');
-  }
-
-  public check(): never {
-    throw new Error('not a route');
-  }
-
-  public set(): never {
-    throw new Error('not a route');
-  }
-
-  public expire(): never {
-    throw new Error('not a route');
-  }
-}
-
-const fake = new CodingPasswordService();
+const fake = new RecordingPasswordService();
 
 const ACK = { Ok: true };
-/** The routes over a recording PasswordService that offers code requests. */
+
 describe('email code routes over a recording PasswordService', function () {
   this.timeout(60000);
 
-  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppCodingPasswordService', () => fake) }));
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
   after(stopApp);
 
   beforeEach(() => {
@@ -87,10 +37,11 @@ describe('email code routes over a recording PasswordService', function () {
       expect(res.status, JSON.stringify(res.body)).to.eq(202);
       expect(res.body).to.deep.eq(ACK);
       expect(res.headers['cache-control']).to.eq('no-store');
-      expect(fake.calls).to.have.length(1);
-      expect(fake.calls[0].login).to.eq(u.login);
-      expect(fake.calls[0].ctx.purpose).to.eq('request');
-      expect(typeof fake.calls[0].ctx.ip).to.eq('string');
+      expect(fake.calls.requestCode).to.have.length(1);
+      const [login, ctx] = fake.calls.requestCode[0];
+      expect(login).to.eq(u.login);
+      expect(ctx.purpose).to.eq('request');
+      expect(ctx.ip).to.be.a('string');
     });
 
     it('answers the same 202 for a login nobody has', async () => {
@@ -100,14 +51,14 @@ describe('email code routes over a recording PasswordService', function () {
     });
 
     it('a throttled request answers 429 with Retry-After', async () => {
-      fake.answer.request = async () => ({ status: 'throttled', retryAfterSeconds: 59.5 });
+      fake.answer.requestCode = async () => ({ status: 'throttled', retryAfterSeconds: 59.5 });
       const res = await new Client().post('/auth/code/request', { login: 'someone@example.test' });
       expectRefused(res, 429, 'throttled');
       expect(res.headers['retry-after']).to.eq('60');
     });
 
     it('a failing service still answers 202, so the answer does not tell a failed lookup or mail', async () => {
-      fake.answer.request = async () => {
+      fake.answer.requestCode = async () => {
         throw new Error('mail down for someone@example.test');
       };
       const res = await new Client().post('/auth/code/request', { login: 'someone@example.test' });
@@ -120,13 +71,13 @@ describe('email code routes over a recording PasswordService', function () {
         const res = await new Client().post('/auth/code/request', body);
         expectRefused(res, 400, 'invalid_login', JSON.stringify(body).slice(0, 40));
       }
-      expect(fake.calls).to.deep.eq([]);
+      expect(fake.calls.requestCode).to.deep.eq([]);
     });
 
     it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
       const res = await new Client().post('/auth/code/request', { login: 'someone@example.test', remember: true });
       expectBadRequest(res, 'invalid_field');
-      expect(fake.calls).to.deep.eq([]);
+      expect(fake.calls.requestCode).to.deep.eq([]);
     });
   });
 
