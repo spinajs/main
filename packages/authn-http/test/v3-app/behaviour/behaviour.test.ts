@@ -5,6 +5,7 @@ import type { Facet, Harness, ProbeBody, SoftCreationOptions, SoftRequestOptions
 
 import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client } from '../app.js';
+import { stoppedClock } from '../clock.js';
 
 import { ROUTES, httpHarness } from './harness.js';
 import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
@@ -31,9 +32,10 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   describe('passkey routes: input the DTOs refuse (V2)', function () {
     this.timeout(60000);
     let h: Harness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock, config: {} });
     });
 
     afterEach(async () => {
@@ -66,9 +68,10 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     this.timeout(60000);
     type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock, config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {
@@ -157,6 +160,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
       const { c, key } = await signedIn('passkey-again@example.test');
       const before = await authnOf(c);
+      clock.tick(1000);
       await passkeyLogin(c, key, true);
       const after = await authnOf(c);
       expect(after).to.include({ method: 'webauthn', assurance: 'aal2' });

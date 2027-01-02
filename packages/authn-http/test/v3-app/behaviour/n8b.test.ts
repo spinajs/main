@@ -7,6 +7,7 @@ import type { Facet, HttpResponse } from '@spinajs/authn-testing';
 
 import { expectFailureBody } from '../answers.js';
 import { Client, clearLog, logLines } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { mfaEnrolmentRoutesSuite } from '../suites/mfa-enrolment.js';
 import { ownFactorSuite } from '../suites/own-factor.js';
 import { keyRoutesSuite } from '../suites/keys.js';
@@ -73,9 +74,10 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
   describe('lane cases on authn-local and authn-orm', function () {
     this.timeout(60000);
     let h: LaneHarness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'lane', clock: new FakeClock(), config: {} });
+      h = await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'lane', clock, config: {} });
       clearLog();
     });
 
