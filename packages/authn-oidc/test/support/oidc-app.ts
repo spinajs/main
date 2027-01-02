@@ -31,6 +31,23 @@ function configurationOfProcess(config: Record<string, unknown>): Class<Configur
   };
 }
 
+/** The process names no env in the cases of the enclosing describe. */
+export function useNoAppEnv(): void {
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const k of ['APP_ENV', 'NODE_ENV']) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+  });
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+}
+
 /**
  * A child app with `authn` as its configuration and `services` in place of the registered ones. Without `env` the process
  * names it. Close it with `disposeTestApps`.

@@ -18,7 +18,6 @@ import { rejects } from './support/rejects.js';
 import { useRecordedLog } from './support/recorded-log.js';
 import { locationOf } from './support/responses.js';
 
-
 describe('authn-oidc login', () => {
   afterEach(disposeTestApps);
 
