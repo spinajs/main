@@ -48,7 +48,7 @@ describe('authn.token and authn.jwt through the schema', () => {
         agentMaxTtlMinutes: 1440,
         headerName: 'x-api-key',
         lastUsedUpdateInterval: 60,
-        cache: { ttlSeconds: 10, maxEntries: 10000 },
+        cache: { ttlSeconds: 10 },
       });
       expect(configuration.get('authn.jwt')).to.deep.eq({ issuers: [] });
     });
@@ -92,7 +92,6 @@ describe('authn.token and authn.jwt through the schema', () => {
         [{ cache: { ttlSeconds: -1 } }, 'authn.token.cache.ttlSeconds'],
         [{ cache: { ttlSeconds: 1.5 } }, 'authn.token.cache.ttlSeconds'],
         [{ cache: { ttlSeconds: 301 } }, 'authn.token.cache.ttlSeconds'],
-        [{ cache: { maxEntries: 0 } }, 'authn.token.cache.maxEntries'],
       ];
       for (const [token, path] of cases) {
         it(`${JSON.stringify(token)} at ${path}`, async () => {

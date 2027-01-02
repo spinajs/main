@@ -1,21 +1,32 @@
-import { Autoinject, PerChildInstance } from '@spinajs/di';
+import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { IdentityStatusCheck } from '@spinajs/authn';
+import { ALL_CREDENTIALS_TAG, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, TokenRecord, TokenValidation } from '@spinajs/authn/contracts';
 import { isValidField, tokenSecretField } from '@spinajs/authn/schemas';
-import { MessageBus } from '@spinajs/message-bus';
+import { CacheService, MemoryCacheStore } from '@spinajs/cache';
+import { InvalidOption } from '@spinajs/exceptions';
 import { isNonEmptyString, toEpochMs } from '@spinajs/util';
 
 import { AccessTokenGenerationProvider } from '../generation.js';
 import { TOKEN_KINDS } from '../models/AccessToken.js';
 import type { AccessToken } from '../models/AccessToken.js';
 import { storedScope } from '../scope.js';
-import { TokenValidationCache } from './cache.js';
-import type { TokenCacheConfig, ValidatedToken } from './cache.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
 import { isTokenTenant } from './tenant.js';
+
+/** The name under `cache.caches`. */
+const CACHE = 'authn-token';
+
+type ValidatedToken = Extract<TokenValidation, { ok: true }>;
+
+interface CachedValidation {
+  readonly validation: ValidatedToken;
+  /** When the token, or the secret it was asked with, ends. */
+  readonly expiresAt: number;
+}
 
 const fail = (reason: AuthnFailure): Extract<TokenValidation, { ok: false }> => ({ ok: false, reason });
 
@@ -40,8 +51,8 @@ function rowRefusal(token: AccessToken, now: number): AuthnFailure | null {
 }
 
 /** Who a request with this token acts as, and how far. */
-function validationOf(token: TokenRecord, owner: IdentityRef): ValidatedToken {
-  const { scope, roles, profile } = token;
+function validationOf(token: TokenRecord): ValidatedToken {
+  const { owner, scope, roles, profile } = token;
   const limits: Pick<Ceiling, 'permissions' | 'resources'> = {
     ...(scope?.permissions !== undefined ? { permissions: scope.permissions } : {}),
     ...(scope?.resources !== undefined ? { resources: scope.resources } : {}),
@@ -68,17 +79,21 @@ function validationOf(token: TokenRecord, owner: IdentityRef): ValidatedToken {
   };
 }
 
+/** An agent token is found by its owner and by itself as an identity. */
+const tagsOf = ({ token, identity }: ValidatedToken): string[] => [credentialTag('token', token.id), identityTag(token.owner), identityTag(identity)];
+
 /**
- * Tells whether a secret is a token that may act now. An accepted one is answered from memory for
- * `authn.token.cache.ttlSeconds`, until {@link forget} or a message on the {@link MessageBus} drops it.
+ * Tells whether a secret is a token that may act now. An accepted one is answered from the cache `authn-token` for
+ * `authn.token.cache.ttlSeconds`, under the hash of its secret, until one of its tags is invalidated.
  */
 @PerChildInstance()
-export class TokenValidator {
-  @Config('authn.token.cache')
-  protected CacheConfig: TokenCacheConfig;
+export class TokenValidator extends AsyncService {
+  /** 0 turns the cache off. */
+  @Config('authn.token.cache.ttlSeconds')
+  protected CacheTtlSeconds: number;
 
-  @Autoinject(MessageBus)
-  protected Bus: MessageBus;
+  @Autoinject(CacheService)
+  protected Caches: CacheService;
 
   @Autoinject(TokenOwnerResolver, { check: true })
   protected Owners: TokenOwnerResolver;
@@ -92,11 +107,13 @@ export class TokenValidator {
   @AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)
   protected Generator: AccessTokenGenerationProvider;
 
-  private validations: TokenValidationCache | undefined;
-
-  /** Built on first use, once the configuration and the bus are injected. */
-  protected get cache(): TokenValidationCache {
-    return (this.validations ??= new TokenValidationCache(this.CacheConfig, this.Bus));
+  /** Refuses a store outside this process: who writes to it could add a token that was never issued. */
+  public async resolve(): Promise<void> {
+    const { store } = this.Caches.settings(CACHE);
+    if (store !== MemoryCacheStore.name) {
+      throw new InvalidOption(`cache.caches.${CACHE}.store is '${store}': accepted tokens stay in the memory of the process, in a ${MemoryCacheStore.name}`);
+    }
+    await super.resolve();
   }
 
   public async validate(raw: string, ctx: AuthnContext): Promise<TokenValidation> {
@@ -107,40 +124,38 @@ export class TokenValidator {
     }
 
     const hash = this.Generator.hash(raw);
-    const cached = this.cache.get(hash, now);
-    if (cached) {
-      return cached;
+    // Before the rows are read, or a revocation that overtakes the read would be lost.
+    const cached = this.CacheTtlSeconds > 0 ? await this.Caches.cache(CACHE).lookup<CachedValidation>(hash, { ttl: this.CacheTtlSeconds * 1000, tags: [ALL_CREDENTIALS_TAG] }) : undefined;
+    if (cached?.hit && cached.value.expiresAt > now) {
+      return cached.value.validation;
     }
-    const since = this.cache.mark();
 
+    const read = await this.fromRows(hash, now);
+    if (typeof read === 'string') {
+      return fail(read);
+    }
+    if (cached?.hit === false) {
+      await cached.fill(read, tagsOf(read.validation));
+    }
+    return read.validation;
+  }
+
+  private async fromRows(hash: string, now: number): Promise<CachedValidation | AuthnFailure> {
     const found = await this.Owners.tokenByHash(hash);
     // Asked again after the query: the database may ignore case, and the previous secret counts only for a while.
     const secretEnd = found?.token.secretEndsAt(hash, now) ?? null;
     if (!found || secretEnd === null) {
-      return fail('invalid_credentials');
+      return 'invalid_credentials';
     }
     const { token, owner } = found;
     const refusal = rowRefusal(token, now);
     if (refusal) {
-      return fail(refusal);
+      return refusal;
     }
     if (owner === null || !(await this.ownerAllows(owner, token))) {
-      return fail('invalid_credentials');
+      return 'invalid_credentials';
     }
-
-    const validation = validationOf(token.toRecord(owner), owner);
-    this.cache.set(hash, validation, Math.min(token.expiry(), secretEnd), since);
-    return validation;
-  }
-
-  /** Drops the remembered validations with this tag. */
-  public forget(tag: string): void {
-    this.cache.evict([tag]);
-  }
-
-  /** Writes the last use into the remembered validation of token `id`, so the next request reads it. */
-  public stamp(id: string, at: Date, ip: string | null): void {
-    this.cache.stamp(id, at, ip);
+    return { validation: validationOf(token.toRecord(owner)), expiresAt: Math.min(token.expiry(), secretEnd) };
   }
 
   private async ownerAllows(owner: IdentityRef, token: AccessToken): Promise<boolean> {

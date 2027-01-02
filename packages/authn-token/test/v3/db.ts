@@ -30,6 +30,7 @@ export class V3DbConfiguration extends FrameworkConfiguration {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
+      cache: { ttlJitter: 0 },
       system: {
         dirs: {
           migrations: [dir('./../src/migrations')],

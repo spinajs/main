@@ -1,4 +1,3 @@
-export * from './cache.js';
 export { TokenLimits } from './limits.js';
 export type { AskedChange, AskedToken, GrantedToken, LimitRefusal } from './limits.js';
 export * from './owner-resolver.js';

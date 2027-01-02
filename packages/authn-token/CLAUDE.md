@@ -11,6 +11,8 @@ From this directory, no server needed (in-memory sqlite):
 
 - `bootV3Db()` (`test/v3/db.ts`) gives the migrated database, `tokenServiceOver()` (`test/v3/services.ts`) a service
   built by DI over doubles. Register a new double in that child container.
+- A `new` configuration for a test lists the cache `authn-token` under `cache.caches`; `V3DbConfiguration` gets it from
+  the compiled `lib/config`. Set `cache.ttlJitter` to `0` to measure a lifetime.
 - A test that bans or changes an owner publishes `identityTag(owner)` on the `MessageBus`; else `validate()` answers from
   cache.
 
@@ -18,12 +20,16 @@ From this directory, no server needed (in-memory sqlite):
 
 - **A match on the previous hash counts only until `PreviousValidUntil`**, in `validate()` and in `revokeByPlaintext()`.
   Both compare the stored hash again after the query, because a database may ignore case.
-- **Every revocation, rotation and update goes through `changed()`**: evict, evict again after the commit, then publish.
+- **Every revocation, rotation and update goes through `changed()`**: `Caches.apply()`, again after the commit, then
+  `Caches.invalidate()`, which publishes.
   A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
   The own evictions stay although the bus delivers the tag here too: it waits for its members first, and rejects once
   it is disposed ("refuses the token here ...").
-- **`cache.mark()` comes before the rows are read** in `TokenValidator`, or a revocation that overtakes the read is lost
-  ("keeps no result of a validation that a revoke overtook").
+- **`lookup()` comes before the rows are read** in `TokenValidator`, and `fill()` gets the tags of the row, or a
+  revocation that overtakes the read is lost ("keeps no result of a validation that a revoke overtook").
+- **Accepted tokens stay in the memory of the process**: `TokenValidator` refuses another store than `MemoryCacheStore`.
+  Who can write to a shared store could add a token that was never issued. The key is the hash of a secret, never the
+  secret.
 - **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the
   `WHERE`, and a rotation also names the old hash, so of two at once one caller gets a secret that works ("of two
   rotations racing for one token").
@@ -58,7 +64,7 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`; the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
+`ambientTenant` in `tenant.ts`.
 
 `affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,
 and a revocation that worked would read as "not found" and leave the token in the cache.

@@ -135,17 +135,17 @@ tenant.
 
 ### Validation cache
 
-`validate` keeps each successful result in memory, keyed by the token's SHA-256 digest, for `authn.token.cache.ttlSeconds` (10 s):
+`validate` keeps each successful result in the cache `authn-token` of [`@spinajs/cache`](../cache/README.md), keyed by the token's SHA-256 digest, for `authn.token.cache.ttlSeconds` (10 s):
 
 1. A hit runs no query and no `IdentityStore.status` read. The token's own `expiresAt` is still checked against `ctx.now`.
 2. A miss reads the token row and its owner through `TokenOwnerResolver.tokenByHash` (one statement under the default resolver, which joins `users` and matches the current or the previous hash), then reads the status. A secret in grace is cached no longer than its grace.
 3. `revoke`, `revokeById`, `revokeByPlaintext`, `revokeAllFor`, `rotate` and `update` evict in this process at once. Every [tag](../authn/16-credential-changes.md#tags) the message bus delivers evicts too: `authn:token:<id>` that token, `authn:identity:<type>:<id>` every token of that owner, agent tokens acting for it included, `authn:all` every entry. So does a gap of the bus.
-4. A validation that a revoke overtook while it was reading stores nothing.
-5. `touch` updates the cached `lastUsedAt`, so `TokenStrategy` does not stamp a cached token on every request.
+4. A validation stores nothing when anything was invalidated while it was reading, so none that a revoke overtook is kept.
+5. `touch` evicts the token, so the next request reads the new `lastUsedAt` and `TokenStrategy` does not stamp a cached token on every request.
 
 Without a transport package the message bus reaches this process only: another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the delay of the transport; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
 
-A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged with the tag, this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
+A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged by the logger `cache`, this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
 
 ### Sweep, `deleteExpired(now)`
 
@@ -166,10 +166,10 @@ Run the sweep in a quiet hour, for example every night, so that one run stays sm
 | `authn.token.prefix` | `string` | `'spt_'` | non-empty | Prefix every minted token must carry; checked after generation. See [Token generation](07-token-generation.md). |
 | `authn.token.length` | `integer` | `32` | `>= 32` | Random bytes per token; checked against the minted plaintext. |
 | `authn.token.defaultTtlDays` | `integer` | `30` | `>= 1` | Not read by `DbTokenService`, which never fills in an expiry. The CLI uses it; see [CLI commands](06-cli-commands.md). |
-| `authn.token.cache.ttlSeconds` | `integer` | `10` | `0` to `300` | Seconds a successful validation is served from memory. `0` turns the [validation cache](#validation-cache) off. Read when the service first validates. |
-| `authn.token.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached validations held at most; the least recently used goes first. |
+| `authn.token.cache.ttlSeconds` | `integer` | `10` | `0` to `300` | Seconds a successful validation is served from memory. `0` turns the [validation cache](#validation-cache) off. |
+| `cache.caches.authn-token.maxEntries` | `integer` | `10000` | `>= 0` | Cached validations held at most; the least recently used goes first. The other keys of a [named cache](../cache/README.md#configuration) work too, except `store`: with anything but `MemoryCacheStore` the service does not start, because accepted tokens stay in the memory of the process. |
 
-The schemas of `@spinajs/authn` (`prefix`, `headerName`) and of this package (the other keys) fill in the defaults of `authn.token`; the package config file repeats only `authn.token.generation.service`.
+The schemas of `@spinajs/authn` (`prefix`, `headerName`) and of this package (the other keys) fill in the defaults of `authn.token`; the package config file repeats only `authn.token.generation.service`, and lists the cache `authn-token`. An application or a test that does not load the config files of the packages lists that cache itself.
 
 ```ts
 authn: {
@@ -197,7 +197,7 @@ A `TokenService` that does not extend `DbTokenService` implements every method o
 
 Extend `DbTokenService` when you need a side effect around a contract method, such as notifying the owner. Override the method, call `super`, and keep its result. `publish` is protected and can be overridden too.
 
-`validate` and its cache live in `TokenValidator`, which `DbTokenService` injects (property `Validator`).
+`validate` lives in `TokenValidator`, which `DbTokenService` injects (property `Validator`).
 
 The rules on name, kind, roles, scope and expiry live in `TokenLimits`, which `DbTokenService` injects (property `Limits`). To change one, extend `TokenLimits`, override the method (`granted`, `changeRefusal` or `ownerHolds`) and register the class with `@Injectable(TokenLimits)`.
 
