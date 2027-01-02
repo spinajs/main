@@ -112,8 +112,7 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 | N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http |
 | N8b | A10/core, A10/http, A11/local, A11/http, A13/local, A13/http, A14/http, A17/core, A17/http, A25/http, A30/local, A30/http |
 | N10 | A02/external, A19/oidc, A27/oidc |
-| C1 | A08/lifecycle, A12/identity, A12/flow |
-| C2, SEC1 | A12/api |
+| C1 | A08/lifecycle |
 | C3 | A26/http |
 | audit-authn | A21/log |
 
@@ -132,7 +131,6 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 | A25 credential admin | who enforces `users:credentials` and the target rule; the kit uses `ActorsPort.admin({ credentialsRight })` and a separate `targetGuard` port | N8b, C3 |
 | A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
 | A18 | the kit signs with RFC 9421 label `sig1` and no `alg` parameter | N7 must accept it |
-| A12 prefixes | the reserved metadata prefixes (`2fa:`, `user:2fa:`, `user:pwd_reset:`, `user:pwd:`, `user:login:`, `user:ban:`, `user:invite:`) come from plan SEC1, not a contract | SEC1, C2: confirm |
 | Time in stores | `SessionIssuer`, `SecretStore`, `MfaStep` and `AuthnThrottle.succeed` take no `ctx`: compute "now" in Node and pass it to SQL, never SQL `now()` | N2, N4 |
 | A13 inline re-auth | the re-auth field of `POST /user/tokens` is not frozen; supply `routes.tokenCreate({ reauthPassword })` | N8b |
 | A16 JIT | the kit sets only `authn.linking.jit` for JWT subjects; `authn.jwt.issuers` has no per-issuer switch | N6: confirm |
@@ -156,7 +154,6 @@ Per lane, today:
 | N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
 | N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
-| SEC1 | A12/api | the "red on the 2.x code" run stays in the lane; prefix list to confirm |
 
 All lanes: follow the time rules above; never `DI.clearCache()`; list
 per-request 401 body keys in `volatileBodyFields`; claim the facets you own.
