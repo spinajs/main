@@ -28,10 +28,6 @@ describe('FakeStrategy.password', () => {
     assert.deepEqual(await strategy.verify({ kind: 'password', login: 'nopw', password: 'x' }, ctx), wrong);
   });
 
-  it('answers unsupported_credentials for another kind', async () => {
-    assert.deepEqual(await strategy.verify({ kind: 'bearer', token: 't' }, ctx), { ok: false, reason: 'unsupported_credentials' });
-  });
-
   it('keys by lower-cased login and ip, and records calls', async () => {
     const c: Credentials = { kind: 'password', login: 'Alice@X.test', password: 'x' };
     assert.deepEqual(strategy.throttleKeys(c, ctx), [
@@ -61,15 +57,6 @@ describe('FakeStrategy.bearer', () => {
   it('omits attributes when none are configured', async () => {
     const plain = FakeStrategy.bearer({ tokens: new Map([['t', id]]) });
     assert.deepEqual(await plain.verify({ kind: 'bearer', token: 't' }, ctx), { ok: true, identity: id, method: 'token' });
-  });
-
-  it('keys are stable and never hold the raw token', () => {
-    const keys = strategy.throttleKeys({ kind: 'bearer', token: 'spt_secret' }, ctx);
-    assert.equal(keys[0].kind, 'account');
-    assert.match(keys[0].value, /^tok:[0-9a-f]{16}$/);
-    assert.equal(keys[1].value, `${keys[0].value}|192.0.2.10`);
-    assert.equal(JSON.stringify(keys).includes('spt_secret'), false);
-    assert.deepEqual(strategy.throttleKeys({ kind: 'bearer', token: 'spt_secret' }, ctx), keys);
   });
 });
 

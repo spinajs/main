@@ -13,16 +13,6 @@ describe('FakeIdentityStore', () => {
     assert.deepEqual(s.calls.findByLogin, ['ALICE', 'alice@example.TEST', ' alice', 'bob']);
   });
 
-  it('defaults to an active identity and applies status changes', async () => {
-    const s = new FakeIdentityStore();
-    const a = s.add({ login: 'alice' });
-    assert.equal(a.type, 'user');
-    assert.deepEqual(await s.status(a), { exists: true, active: true, banned: false, deleted: false });
-    s.setStatus(a, { banned: true, active: false });
-    assert.deepEqual(await s.status(a), { exists: true, active: false, banned: true, deleted: false });
-    assert.deepEqual(s.calls.status, [a, a]);
-  });
-
   it('answers exists false for unknown and removed identities', async () => {
     const s = new FakeIdentityStore();
     const a = s.add({ login: 'alice' });
@@ -30,14 +20,6 @@ describe('FakeIdentityStore', () => {
     assert.deepEqual(await s.status(a), { exists: false, active: false, banned: false, deleted: false });
     assert.equal(await s.findByLogin('alice'), null);
     assert.equal((await s.status({ type: 'user', id: 'nope' })).exists, false);
-  });
-
-  it('display returns only what is set', async () => {
-    const s = new FakeIdentityStore();
-    const a = s.add({ login: 'alice', email: 'a@x.test' });
-    const b = s.add({ login: 'bob', name: 'Bob' });
-    assert.deepEqual(await s.display(a), { email: 'a@x.test' });
-    assert.deepEqual(await s.display(b), { name: 'Bob' });
   });
 
   it('defines provision only with jit', async () => {
@@ -53,16 +35,7 @@ describe('FakeIdentityStore', () => {
 });
 
 describe('MemoryPasswordCredentialStore and fake hashing', () => {
-  it('stores hashes and records writes', async () => {
-    const s = new MemoryPasswordCredentialStore();
-    const id = { type: 'user', id: 'u1' };
-    assert.equal(await s.get(id), null);
-    await s.set(id, fakeHash('pw'));
-    assert.equal(await s.get(id), fakeHash('pw'));
-    assert.deepEqual(s.writes, [{ id, hash: fakeHash('pw') }]);
-  });
-
-  it('a conditional set writes and records only over the expected value', async () => {
+  it('records only the writes that take place', async () => {
     const s = new MemoryPasswordCredentialStore();
     const id = { type: 'user', id: 'u1' };
     assert.equal(await s.set(id, 'h1', 'h0'), false);

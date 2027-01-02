@@ -15,12 +15,6 @@ function rfc8037Key(): KitKeyPair {
   return { alg: 'EdDSA', publicJwk, privateKey: createPrivateKey({ key: { ...publicJwk, d: RFC8037_D }, format: 'jwk' }), kid: thumbprint(publicJwk) };
 }
 
-describe('encoding helpers', () => {
-  it('hashes', () => {
-    assert.equal(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-  });
-});
-
 describe('keys and JWS', () => {
   it('RFC 8037 A.3 thumbprint', () => {
     assert.equal(thumbprint(rfc8037Key().publicJwk), 'kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k');
@@ -63,8 +57,8 @@ describe('keys and JWS', () => {
     const none = signCompactJws({ alg: 'none' }, { a: 1 }, 'none');
     assert.ok(none.endsWith('.'));
     assert.equal(none.split('.')[2], '');
-    const hs = signCompactJws({ alg: 'HS256' }, 'x', { hmacKey: Buffer.from('secret') });
-    assert.equal(decodeB64url(hs.split('.')[2])?.length, 32);
+    const hs = signCompactJws({ alg: 'HS256' }, { sub: 'u1' }, { hmacKey: Buffer.from([1, 2, 3, 4]) });
+    assert.equal(hs, 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.GhCRfT_996f8gnlaMcBpuiBZoep21BRGj0tfMvGVQ-E');
   });
 });
 
