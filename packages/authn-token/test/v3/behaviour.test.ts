@@ -11,5 +11,4 @@ describe('authn-token behaviour', () => {
   runAuthnBehaviour(['A14', 'A15'], tokenHarness, { title: 'authn-token: A14, A15', claim: ['A14/token', 'A15/token'] });
 
   runAuthnBehaviour(['A16'], jwtHarness, { title: 'authn-token: A16', claim: ['A16/jwt'] });
-
 });

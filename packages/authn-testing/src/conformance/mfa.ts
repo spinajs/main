@@ -15,15 +15,6 @@ const STEP = 'totp';
 const SECRET_ENC = 'v1:b64:Zm9vYmFyLWNpcGhlcnRleHQ';
 const KEY_ID = 'k-conf-1';
 
-async function rejects(p: Promise<unknown>): Promise<boolean> {
-  try {
-    await p;
-  } catch {
-    return true;
-  }
-  return false;
-}
-
 async function enrolled(store: MfaStorePort, id: IdentityRef = ALICE, step: string = STEP): Promise<void> {
   assert.strictEqual(await store.put(id, step, SECRET_ENC, KEY_ID), true);
   assert.strictEqual(await store.confirm(id, step, SECRET_ENC), true);
@@ -109,7 +100,7 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
     kase('acceptStep rejects a time step that is not a non-negative integer', async (store) => {
       await enrolled(store);
       for (const bad of [-1, 1.5, NaN, Infinity]) {
-        assert.ok(await rejects(store.acceptStep(ALICE, STEP, bad)), 'time step ' + String(bad));
+        await assert.rejects(store.acceptStep(ALICE, STEP, bad), 'time step ' + String(bad));
       }
       assert.strictEqual((await store.get(ALICE, STEP))?.lastStep, null);
     });

@@ -28,7 +28,7 @@ The tickets come from the canvas C8 contract: `typ` `canvas-rt+jwt`, issuer `can
 | `valid[]` | `{ name, kid, now, claims, token }` | A token, the key that signed it, its claims, and the verification time `now` in Unix seconds |
 | `invalid[]` | `{ name, now, error, token }` | A token, the verification time, and the expected error code |
 
-`C8_ERROR_CODES` lists the codes: `malformed`, `bad_header`, `unknown_key`, `bad_signature`, `invalid_claims`, `wrong_issuer`, `wrong_audience`, `expired`, `not_yet_valid`. `C8ErrorCode` is `JwsErrorCode` from `@spinajs/authn/contracts`.
+`C8_ERROR_CODES` lists the codes: `malformed`, `bad_header`, `unknown_key`, `bad_signature`, `invalid_claims`, `wrong_issuer`, `wrong_audience`, `expired`, `not_yet_valid`. Their type is `JwsErrorCode` from `@spinajs/authn/contracts`.
 
 ## Configuration
 

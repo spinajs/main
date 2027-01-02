@@ -2,21 +2,10 @@ import assert from 'node:assert/strict';
 import type { NonceStore } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { burst } from '../helpers/concurrency.js';
-import { conformanceSuite } from './run.js';
+import { at, conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
 
-const T0 = Date.parse('2026-06-01T10:00:00.000Z');
-const at = (seconds: number): Date => new Date(T0 + seconds * 1000);
 const KEY_MAX = 160;
-
-async function rejection(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  return undefined;
-}
 
 /** Each case gets a store from `make` that holds no claims. */
 export function runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts: ConformanceOptions = {}): void {
@@ -60,7 +49,7 @@ export function runNonceStoreConformance(name: string, make: () => Promise<Nonce
 
     kase('a key of 160 characters is accepted and 161 throws InvalidArgument', async (store) => {
       assert.strictEqual(await store.claim('k'.repeat(KEY_MAX), at(60), at(0)), true);
-      assert.ok((await rejection(store.claim('k'.repeat(KEY_MAX + 1), at(60), at(0)))) instanceof InvalidArgument);
+      await assert.rejects(store.claim('k'.repeat(KEY_MAX + 1), at(60), at(0)), InvalidArgument);
     });
   });
 }

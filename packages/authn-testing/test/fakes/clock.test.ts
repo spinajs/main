@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { sleep } from '@spinajs/util';
 import { FakeClock } from '../../src/fakes/index.js';
 
 describe('FakeClock', () => {
@@ -34,7 +35,7 @@ describe('FakeClock', () => {
     assert.equal(Date.now(), new Date('2030-01-01T00:00:01.500Z').getTime());
     clock.set(new Date('2020-01-01T00:00:00Z'));
     assert.equal(Date.now(), new Date('2020-01-01T00:00:00Z').getTime());
-    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    await sleep(5);
     assert.ok(process.hrtime.bigint() > hr);
     assert.ok(performance.now() > 0);
   });

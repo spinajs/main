@@ -2,9 +2,10 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { AuthnEventListener, AuthnService, AuthnThrottle, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
-import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemoryRecoveryCodeStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemoryRecoveryCodeStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { IContainer } from '@spinajs/di';
 import { disposeTestApps } from '@spinajs/testing';
+import { base32Decode } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpApp } from './support/totp-app.js';
@@ -514,6 +515,7 @@ describe('v3 service: TotpService', () => {
   const forms = (provisioning: string): string[] => {
     const secret = parseOtpauth(provisioning).secret;
     const raw = base32Decode(secret);
+    assert.ok(raw, 'the secret is base32');
     return [secret, raw.toString('hex'), raw.toString('base64'), raw.toString('base64url')];
   };
   const holds = (value: unknown, needles: readonly string[]): string | undefined => {

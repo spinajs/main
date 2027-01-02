@@ -5,12 +5,13 @@ import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError
 import { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import { IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus, MfaRecord } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, MemoryRecoveryCodeStore, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeClock, MemoryRecoveryCodeStore, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpMfaStep, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
 import { KEY, totpApp, totpStep } from './support/totp-app.js';
 import type { TotpAppOptions } from './support/totp-app.js';
 import { disposeTestApps } from '@spinajs/testing';
+import { base32Decode } from '@spinajs/util/crypto';
 
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const SECOND = 1000;
@@ -271,7 +272,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(url.searchParams.get('issuer'), 'Acme');
     const p = parseOtpauth(provisioning);
     assert.deepStrictEqual({ algorithm: p.algorithm, digits: p.digits, period: p.period }, { algorithm: 'SHA256', digits: 8, period: 60 });
-    assert.strictEqual(base32Decode(p.secret).length, 20, 'a 160-bit secret');
+    assert.strictEqual(base32Decode(p.secret)?.length, 20, 'a 160-bit secret');
     const code = totp(p.secret, clock.now(), p);
     assert.strictEqual(code.length, 8);
     await step.confirmEnrolment(ALICE, code);

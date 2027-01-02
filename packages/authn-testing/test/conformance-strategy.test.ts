@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import type { Credentials, StrategyOutcome } from '@spinajs/authn/contracts';
+import { sleep } from '@spinajs/util';
 import { runStrategyConformance } from '../src/conformance/index.js';
 import type { StrategySubjectFactory } from '../src/conformance/index.js';
 import { CASE, FAST_TIMING, bearerSubject, externalSubject, failedTitles, passwordSubject, pendingTitles, runSuite, wrap } from './reference/conformance-support.js';
 
 const run = (factory: StrategySubjectFactory, opts: { timing?: typeof FAST_TIMING | false; fakeDate?: boolean } = {}) => runSuite((bdd) => runStrategyConformance(factory, { bdd, timing: FAST_TIMING, ...opts }));
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isUnknownLogin = (c: Credentials) => c.kind === 'password' && c.login === 'conf-nobody';
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 

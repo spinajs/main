@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import 'mocha';
+import { sha256 } from '@spinajs/util/crypto';
 import { FakeClock, MemorySecretStore } from '../../src/fakes/index.js';
 
 const A = { type: 'user', id: 'a' };
@@ -21,7 +21,7 @@ describe('MemorySecretStore', () => {
     assert.ok(Buffer.from(raw, 'base64url').length >= 16);
     assert.notEqual(raw, await store.issue(A, 'invite', 60));
     const [row] = store.rows().filter((r) => r.purpose === 'reset');
-    assert.equal(row.hash, createHash('sha256').update(raw).digest('hex'));
+    assert.equal(row.hash, sha256(raw));
     assert.equal(JSON.stringify(store.rows()).includes(raw), false);
     assert.equal(row.expiresAt.getTime(), clock.now().getTime() + 60_000);
     assert.equal(row.usedAt, null);
@@ -69,7 +69,7 @@ describe('MemorySecretStore', () => {
   it('issues the value it is given instead of a random secret, and redeems that value once', async () => {
     const raw = await store.issue(A, 'email-code', 60, '123456');
     assert.equal(raw, '123456');
-    assert.equal(store.rows()[0].hash, createHash('sha256').update('123456').digest('hex'));
+    assert.equal(store.rows()[0].hash, sha256('123456'));
     assert.equal(await store.redeem(A, 'email-code', '654321'), false);
     assert.equal(await store.redeem(A, 'email-code', '123456'), true);
     assert.equal(await store.redeem(A, 'email-code', '123456'), false);
@@ -84,16 +84,14 @@ describe('MemorySecretStore', () => {
   });
 
   it('seedHash plants a row that a matching raw secret redeems', async () => {
-    const hash = createHash('sha256').update('planted').digest('hex');
-    store.seedHash(A, 'invite', hash, new Date(Date.now() + 1000), new Date());
+    store.seedHash(A, 'invite', sha256('planted'), new Date(Date.now() + 1000), new Date());
     assert.equal(store.rows().length, 1);
     assert.equal(await store.redeem(A, 'invite', 'planted'), true);
   });
 
   it('seedHash keeps only the latest row per identity and purpose', async () => {
-    const h = (s: string) => createHash('sha256').update(s).digest('hex');
-    store.seedHash(A, 'invite', h('one'), new Date(Date.now() + 1000), new Date());
-    store.seedHash(A, 'invite', h('two'), new Date(Date.now() + 1000), new Date());
+    store.seedHash(A, 'invite', sha256('one'), new Date(Date.now() + 1000), new Date());
+    store.seedHash(A, 'invite', sha256('two'), new Date(Date.now() + 1000), new Date());
     assert.equal(store.rows().length, 1);
     assert.equal(await store.redeem(A, 'invite', 'one'), false);
     assert.equal(await store.redeem(A, 'invite', 'two'), true);

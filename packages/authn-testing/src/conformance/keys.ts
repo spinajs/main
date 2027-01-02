@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { IdentityRef, KeyAlgorithm, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
 import { burst } from '../helpers/concurrency.js';
 import { generateKeyPair, thumbprint } from '../helpers/crypto.js';
-import { conformanceSuite } from './run.js';
+import { at, conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
 
 /** The shape of `KeyStore` in `@spinajs/authn-keys`, which this kit does not depend on. */
@@ -15,8 +15,6 @@ export interface KeyStorePort {
   dispose?(): Promise<void>;
 }
 
-const T0 = Date.parse('2026-06-01T10:00:00.000Z');
-const at = (seconds: number): Date => new Date(T0 + seconds * 1000);
 const ALICE: KeyOwner = { type: 'user', id: 'conf-alice' };
 const BOB: KeyOwner = { type: 'user', id: 'conf-bob' };
 
