@@ -15,8 +15,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - A v3 suite that sends requests starts its app with `startHttpApp` (`test/v3/app.ts`): its controllers, its `authn`
   configuration, and the fakes of `@spinajs/authn-testing` in `register`.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
-- `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and `openapi` read the
-  built `lib/`: build first.
+- `switched-on`, `route-groups-boot`, `check-config-cli`, `authn-api-contract` and `openapi` read the built
+  `lib/`: build first.
 
 ## Invariants
 

@@ -1,18 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import { spawnSync } from 'node:child_process';
-import { dirname, resolve as resolvePath } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { Constructor, IContainer } from '@spinajs/di';
+import type { FrameworkConfiguration } from '@spinajs/configuration';
+import { configurationOf, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 
 import { AuthnCheckConfig } from '../../src/cli/AuthnCheckConfig.js';
-
-const PKG_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), '..', '..');
+import { runNode } from '../support/node-process.js';
 
 // The provider packages are loaded in a child process below; this process keeps its registrations.
 class InProcessCheckConfig extends AuthnCheckConfig {
@@ -32,46 +28,27 @@ function sound(over: { http?: Values } = {}): Values {
   return {
     http: { cookie: { secret: STRONG }, trustProxy: 1, cors: { origins: ['https://app.example.com'] }, ...over.http },
     authn: {
-      strategies: [{ name: 'local', service: 'N8aCliKitPassword' }],
+      strategies: [{ name: 'local', service: 'CheckConfigKitPassword' }],
       session: SHARED_STORE,
       mfa: { steps: [], encryptionKey: { secret: STRONG } },
     },
   };
 }
 
-function configurationOf(values: Values, env: string | undefined): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class CheckConfigCliConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      if (env !== undefined) this.Env = env;
-    }
-
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
-
 /** A store of an application that reads the options the boot passes to its constructor. */
-class N8aOptionsStore extends MemorySessionStore {
+class OptionsStore extends MemorySessionStore {
   constructor(protected readonly Options: { service: string }) {
     super();
   }
 
   public async checkConfiguration(): Promise<void> {
-    if (this.Options.service !== N8aOptionsStore.name) throw new Error('another store');
+    if (this.Options.service !== OptionsStore.name) throw new Error('another store');
   }
 }
 
 describe('authn:check-config (CLI)', function () {
   this.timeout(30000);
 
-  const children: IContainer[] = [];
   const originalExitCode = process.exitCode;
   const savedEnv: Record<string, string | undefined> = {};
   let lines: string[];
@@ -96,7 +73,7 @@ describe('authn:check-config (CLI)', function () {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    for (const c of children.splice(0)) await c.dispose();
+    await disposeTestApps();
   });
 
   after(() => {
@@ -104,12 +81,16 @@ describe('authn:check-config (CLI)', function () {
   });
 
   async function run(values: Values, env: string | undefined, register?: (child: IContainer) => void): Promise<{ lines: string[]; exitCode: typeof process.exitCode }> {
-    const child = DI.RootContainer.child();
-    children.push(child);
-    child.register(configurationOf(values, env)).as(Configuration);
-    await child.resolve(Configuration);
+    // configurationOf always sets an env.
+    class WithoutEnv extends (configurationOf(values) as Constructor<FrameworkConfiguration>) {
+      constructor() {
+        super();
+        this.Env = undefined;
+      }
+    }
+    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, ...(env === undefined ? { configuration: WithoutEnv } : { config: values, env }) });
     const strategy = FakeStrategy.password({ identities: new FakeIdentityStore(), passwords: new MemoryPasswordCredentialStore() });
-    child.register({ N8aCliKitPassword: () => strategy }.N8aCliKitPassword).as(AuthenticationStrategy);
+    child.register({ CheckConfigKitPassword: () => strategy }.CheckConfigKitPassword).as(AuthenticationStrategy);
     register?.(child);
     const command = await child.resolve(InProcessCheckConfig);
     await command.execute();
@@ -132,13 +113,13 @@ describe('authn:check-config (CLI)', function () {
 
   it('builds the session store with the options the boot gives it', async () => {
     const values = sound();
-    (values.authn as Values).session = { service: N8aOptionsStore.name };
-    const r = await run(values, 'production', (child) => child.register(N8aOptionsStore).as(SessionProvider));
+    (values.authn as Values).session = { service: OptionsStore.name };
+    const r = await run(values, 'production', (child) => child.register(OptionsStore).as(SessionProvider));
     expect(r.lines).to.deep.eq(['authn:check-config: no findings']);
     expect(r.exitCode).to.eq(0);
   });
 
-  it('SR-16 a public cookie secret without an app env: an error line per finding, exit code 1, no secret value', async () => {
+  it('a public cookie secret without an app env: an error line per finding, exit code 1, no secret value', async () => {
     delete process.env.APP_ENV;
     delete process.env.NODE_ENV;
     const r = await run(sound({ http: { cookie: { secret: PUBLIC_SECRET } } }), undefined);
@@ -168,29 +149,25 @@ describe('authn:check-config (CLI)', function () {
 });
 
 /** A process like `spinajs authn:check-config`: the configuration, the files of the scanned cli dirs, the command. No package root. */
-const CLI_PROCESS = `
+const cliScript = (values: Values, confirmedStep = '') => `
   const { DI } = await import('@spinajs/di');
-  const { Configuration, FrameworkConfiguration } = await import('@spinajs/configuration');
+  const { Configuration } = await import('@spinajs/configuration');
+  const { configurationOf } = await import('@spinajs/testing');
   const { readdirSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
   await import('@spinajs/orm-sqlite');
-  const values = JSON.parse(process.env.N8A_CHECK_CONFIG_VALUES);
-  class CliProcessConfiguration extends FrameworkConfiguration {
-    constructor() { super(); this.Env = 'production'; }
-    loadSources() { this.Sources = []; }
-    onLoad() { return JSON.parse(JSON.stringify(values)); }
-  }
-  DI.register(CliProcessConfiguration).as(Configuration);
+  const CONFIRMED_STEP = ${JSON.stringify(confirmedStep)};
+  DI.register(configurationOf(${JSON.stringify(values)}, 'production')).as(Configuration);
   await DI.resolve(Configuration);
-  if (process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP) {
+  if (CONFIRMED_STEP) {
     const { DbMfaStore } = await import('@spinajs/authn-orm');
     const { migrateTestDatabase } = await import('@spinajs/orm/testing');
     await migrateTestDatabase();
     const store = await DI.resolve(DbMfaStore);
     const carol = { type: 'user', id: 'carol' };
-    await store.putPending(carol, process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP, 'v1.AAAA.BBBB.CCCC', 'kid-cli');
-    await store.confirm(carol, process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP);
+    await store.putPending(carol, CONFIRMED_STEP, 'v1.AAAA.BBBB.CCCC', 'kid-cli');
+    await store.confirm(carol, CONFIRMED_STEP);
   }
   const dirs = [join(process.cwd(), 'lib', 'cli'), join(process.cwd(), '..', '..', 'node_modules', '@spinajs', 'authn-local', 'lib', 'cli')];
   for (const dir of dirs) for (const f of readdirSync(dir).filter((f) => f.endsWith('.js'))) await import(pathToFileURL(join(dir, f)).href);
@@ -200,67 +177,63 @@ const CLI_PROCESS = `
   process.exit(0);
 `;
 
-function cliProcess(strategies: unknown, authnExtra: Values = {}, confirmedStep?: string): { findings: string[]; exitCode: number; output: string } {
+async function cliProcess(strategies: unknown, authnExtra: Values = {}, confirmedStep?: string): Promise<{ findings: string[]; exitCode: number; output: string }> {
   // The CLI loads authn-orm, so DbAuthnThrottle is the throttle and needs its hash key in production, and
   // DbMfaEnrolments asks the app's database for enrolled steps.
   const db = { DefaultConnection: 'cli', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'cli', Migration: { Table: 'orm_migrations' } }] };
   const values = { ...sound(), db, authn: { strategies, session: SHARED_STORE, mfa: { steps: [], encryptionKey: { secret: STRONG } }, audit: { hashKey: { secret: STRONG } }, ...authnExtra } };
-  const env: NodeJS.ProcessEnv = { ...process.env, N8A_CHECK_CONFIG_VALUES: JSON.stringify(values), ...(confirmedStep ? { N8A_CHECK_CONFIG_CONFIRMED_STEP: confirmedStep } : {}) };
-  delete env.NODE_OPTIONS;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', CLI_PROCESS], { cwd: PKG_ROOT, encoding: 'utf8', env });
-  expect(r.status, r.stderr).to.eq(0);
-  const out = r.stdout.trim().split(/\r?\n/);
-  const findings = out.filter((l) => /^(error|warning) [a-z]+: /.test(l) || l === 'authn:check-config: no findings');
-  return { findings, output: r.stdout + r.stderr, exitCode: (JSON.parse(out[out.length - 1]) as { exitCode: number }).exitCode };
+  const { result, output } = await runNode<{ exitCode: number }>(['--input-type=module', '-e', cliScript(values, confirmedStep)]);
+  const findings = output.split(/\r?\n/).filter((l) => /^(error|warning) [a-z]+: /.test(l) || l === 'authn:check-config: no findings');
+  return { findings, output, exitCode: result.exitCode };
 }
 
 describe('authn:check-config in a process that loads only what the CLI loads', function () {
   this.timeout(120000);
 
-  it('finds the strategy of an installed authn package: LocalPasswordStrategy gives no strategies error', () => {
-    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }]);
+  it('finds the strategy of an installed authn package: LocalPasswordStrategy gives no strategies error', async () => {
+    const r = await cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }]);
     expect(r.findings).to.deep.eq(['authn:check-config: no findings']);
     expect(r.exitCode).to.eq(0);
   });
 
-  it('reports a confirmed step of authn_mfa that authn.mfa.steps does not list, naming the step only (Z8)', () => {
-    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], {}, 'totp');
+  it('reports a confirmed step of authn_mfa that authn.mfa.steps does not list, naming the step only', async () => {
+    const r = await cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], {}, 'totp');
     expect(r.findings).to.have.length(1);
     expect(r.findings[0]).to.match(/^error mfa: users are enrolled in 1 MFA step\(s\) authn\.mfa\.steps does not list \("totp"\)/);
     expect(r.findings[0]).to.not.contain('carol');
     expect(r.exitCode).to.eq(1);
   });
 
-  it('finds the strategy of an installed authn-webauthn', () => {
-    const r = cliProcess([{ name: 'passkey', service: 'PasskeyStrategy' }]);
+  it('finds the strategy of an installed authn-webauthn', async () => {
+    const r = await cliProcess([{ name: 'passkey', service: 'PasskeyStrategy' }]);
     expect(r.findings).to.deep.eq(['authn:check-config: no findings']);
     expect(r.exitCode).to.eq(0);
   });
 
-  it('reports the default session store, which the boot refuses in production', () => {
-    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { session: {} });
+  it('reports the default session store, which the boot refuses in production', async () => {
+    const r = await cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { session: {} });
     expect(r.findings).to.have.length(1);
     expect(r.findings[0]).to.match(/^error session: MemorySessionStore keeps sessions in process memory/);
     expect(r.exitCode).to.eq(1);
   });
 
-  it('still reports a strategy no installed package provides', () => {
-    const r = cliProcess([{ name: 'x', service: 'N8aNoSuchStrategy' }]);
+  it('still reports a strategy no installed package provides', async () => {
+    const r = await cliProcess([{ name: 'x', service: 'NoSuchStrategy' }]);
     expect(r.findings.filter((l) => l.startsWith('error strategies: '))).to.have.length(1);
     expect(r.exitCode).to.eq(1);
   });
 
-  it('reports what the authn schema refuses although the schema was not applied at resolve time, never a secret', () => {
+  it('reports what the authn schema refuses although the schema was not applied at resolve time, never a secret', async () => {
     const other = 'j'.repeat(64);
     const local = { pepper: { secret: STRONG, version: 1, previous: [{ secret: other, version: 1 }] } };
-    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { local });
+    const r = await cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { local });
     expect(r.findings.some((l) => l.startsWith('error schema: authn.local.pepper.previous.0.version '))).to.eq(true);
     expect(r.exitCode).to.eq(1);
     expect(r.output).to.not.contain(STRONG).and.not.contain(other);
   });
 
-  it('reports a non-array authn.strategies as a schema finding instead of crashing', () => {
-    const r = cliProcess({ name: 'local', service: 'LocalPasswordStrategy' });
+  it('reports a non-array authn.strategies as a schema finding instead of crashing', async () => {
+    const r = await cliProcess({ name: 'local', service: 'LocalPasswordStrategy' });
     expect(r.findings.some((l) => l.startsWith('error schema: authn.strategies '))).to.eq(true);
     expect(r.exitCode).to.eq(1);
   });

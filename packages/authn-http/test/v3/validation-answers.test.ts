@@ -1,21 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import type { ErrorContext } from '@spinajs/http';
-import '@spinajs/log';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
 import { byField, failedInput } from '../../src/validation/answers.js';
-
-class ShippedValidation extends FrameworkConfiguration {
-  protected onLoad() {
-    return {
-      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-      validation: { allErrors: true, removeAdditional: false, useDefaults: true, coerceTypes: true, messages: false },
-    };
-  }
-}
 
 const BODY = {
   $id: 'authn.AnswersTestBody',
@@ -28,21 +18,15 @@ const BODY = {
 describe('validation answers over a real DataValidator', function () {
   this.timeout(15000);
 
+  let app: TestApp;
   let validator: DataValidator;
 
   before(async () => {
-    DI.register(ShippedValidation).as(Configuration);
-    DI.uncache(Configuration);
-    DI.uncache(DataValidator);
-    await DI.resolve(Configuration);
-    validator = await DI.resolve(DataValidator);
+    app = await createTestApp({ scope: 'child', bootstrap: false, config: { validation: { allErrors: true, removeAdditional: false, useDefaults: true, coerceTypes: true, messages: false } } });
+    validator = await app.resolve(DataValidator);
   });
 
-  after(() => {
-    DI.uncache(DataValidator);
-    DI.uncache(Configuration);
-    DI.unregister(ShippedValidation);
-  });
+  after(() => app?.dispose());
 
   const refusal = (body: object): ValidationFailed => {
     try {
