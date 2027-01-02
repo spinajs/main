@@ -82,7 +82,7 @@ export class UsersTableTokenOwnerResolver extends TokenOwnerResolver {
     if (!token) {
       return null;
     }
-    const uuid = (token as unknown as Record<string, unknown>)[OWNER_UUID];
+    const uuid: unknown = Reflect.get(token, OWNER_UUID);
     return { token, owner: typeof uuid === 'string' && uuid.length > 0 ? { type: 'user', id: uuid } : null };
   }
 

@@ -73,7 +73,7 @@ Do not use `--applied`: the index is missing, and `AuthnTokenPreviousIndex_2026_
 - **Hash only.** `Token` and `PreviousToken` hold 64-character hex digests; the plaintext is never written. A custom generator's `hash()` must fit the column; see [Token generation](07-token-generation.md).
 - **Hidden columns.** `dehydrate()` leaves out `Id`, `Token`, `PreviousToken` and `user_id`, so a model serialised by mistake does not leak the hash or internal ids.
 - **Deleting a user deletes their tokens** through the foreign key cascade. The table needs the `users` table to exist first.
-- **`Kind` defaults to `pat`.** A model built without a valid kind gets `pat`; a row read from the database keeps its stored kind.
+- **`Kind` defaults to `pat`.** A model built without a kind gets `pat`, the default of the column. The model does not check the value; `DbTokenService` refuses a stored kind it does not know.
 - **Rows without an expiry count as expired.** They are refused on use, and `deleteExpired` removes them.
 
 ## Best practices

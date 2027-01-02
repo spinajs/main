@@ -1,8 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { Connection, CreatedAt, DateTime as DT, Hidden, Json, Model, ModelBase, Primary, Set } from '@spinajs/orm';
 import type { TokenKind, TokenScope } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
-import { v4 as uuidv4 } from 'uuid';
-import { _check_arg, _default } from '@spinajs/util';
 
 export const TOKEN_KINDS: readonly string[] = ['pat', 'service', 'agent'] satisfies readonly TokenKind[];
 
@@ -15,13 +14,7 @@ export const TOKEN_KINDS: readonly string[] = ['pat', 'service', 'agent'] satisf
 export class AccessToken extends ModelBase<AccessToken> {
   public constructor(data?: Partial<AccessToken>) {
     super(data);
-    this.Uuid = _check_arg(_default(uuidv4()))(this.Uuid, 'uuid');
-
-    // setDefaults() copies the raw column default from tableInfo, i.e. the SQL text "'pat'" with its quotes.
-    // Rows read from the db are built empty and hydrated afterwards, so this never rewrites a stored kind.
-    if (!TOKEN_KINDS.includes(this.Kind)) {
-      this.Kind = 'pat';
-    }
+    this.Uuid ??= randomUUID();
   }
 
   /**
@@ -53,11 +46,11 @@ export class AccessToken extends ModelBase<AccessToken> {
    * without downtime. Hidden for the reason given on `Token`.
    */
   @Hidden()
-  public PreviousToken?: string;
+  public PreviousToken!: string | null;
 
   /** The instant the previous secret stops working; see `PreviousToken`. */
-  @DT()
-  public PreviousValidUntil?: DateTime<true>;
+  @DT({ nullable: true })
+  public PreviousValidUntil!: DateTime | null;
 
   /**
    * Roles allowed on this token. Effective roles at request time are the
@@ -67,30 +60,22 @@ export class AccessToken extends ModelBase<AccessToken> {
   public Roles!: string[];
 
   /**
-   * The profile (a role name) this token is pinned to; absent for a token
+   * The profile (a role name) this token is pinned to; null for a token
    * scoped by its roles alone. Validated against
    * `TokenProfilePolicy.allowedProfiles` at creation and on every request.
    */
-  public Profile?: string;
+  public Profile!: string | null;
 
-  /**
-   * Absolute expiration. A row without one never validates (SR-08).
-   *
-   * Optional, not `DateTime | null`: `@DateTime()` reads `design:type`, which a union emits as `Object`.
-   */
-  @DT()
-  public ExpiresAt?: DateTime<true>;
+  /** Absolute expiration. A row without one never validates. */
+  @DT({ nullable: true })
+  public ExpiresAt!: DateTime | null;
 
   @CreatedAt()
-  public CreatedAt!: DateTime<true>;
+  public CreatedAt!: DateTime;
 
-  /**
-   * Last successful authentication with this token. Updated throttled.
-   * Null/absent until the token is used for the first time - see the note on
-   * `ExpiresAt` for why this is optional rather than a nullable union.
-   */
-  @DT()
-  public LastUsedAt?: DateTime<true>;
+  /** Last successful authentication with this token, updated throttled; null until the first one. */
+  @DT({ nullable: true })
+  public LastUsedAt!: DateTime | null;
 
   @Hidden()
   public user_id!: number;
@@ -101,19 +86,17 @@ export class AccessToken extends ModelBase<AccessToken> {
    * JSON `TokenScope`; null for a token without scope limits.
    */
   @Json()
-  public Scope?: TokenScope;
+  public Scope!: TokenScope | null;
+
+  /** Set once the token is revoked. */
+  @DT({ nullable: true })
+  public RevokedAt!: DateTime | null;
+
+  public LastUsedIp!: string | null;
 
   /**
-   * Set once the token is revoked. Optional for the reason given on `ExpiresAt`.
-   */
-  @DT()
-  public RevokedAt?: DateTime<true>;
-
-  public LastUsedIp?: string;
-
-  /**
-   * The tenant scope the token was created in: a tenant id, '*' across all tenants; absent for one created outside any.
+   * The tenant scope the token was created in: a tenant id, '*' across all tenants; null for one created outside any.
    * A tenant-aware entry point refuses the token inside another tenant.
    */
-  public Tenant?: string;
+  public Tenant!: string | null;
 }
