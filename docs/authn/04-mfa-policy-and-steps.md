@@ -35,7 +35,7 @@ A second factor is another factor than the one the session signed in with. `comp
 
 ### The steps that ship
 
-No package lists a step. Install the package, then list its step in `authn.mfa.steps` of your app.
+No package lists a step. Install the package, import it in your app (`import '@spinajs/authn-totp';`), then list its step in `authn.mfa.steps`. The import registers the step class: a listed step whose package is not imported fails the boot with `ServiceNotFound`.
 
 | `name` | `service` | Package |
 | --- | --- | --- |
