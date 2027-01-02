@@ -29,6 +29,7 @@ import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { SelfRegistration } from '../../src/v3/registration.js';
 import { SessionEnder } from '../../src/v3/session-ender.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
@@ -384,6 +385,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
       w.services.set(PasswordService, { check: async () => [], requestVerification: async (id: IdentityRef) => void verifications.push(id) });
       const controller = w.wire(new AuthnRegistrationController(), { 'authn.http.registration.notifyExisting': true });
+      Object.assign(controller, { Registration: Object.assign(bindContainer(new SelfRegistration(), w.container), { Hooks: w.hooks }) });
       const register = (body: Record<string, unknown>) => callRoute(controller, 'register', w.request({ login: 'newcomer', email: 'newcomer@example.test', password: PASSWORD, ...body }, { session: null, principal: null }));
       return { w, registrar, verifications, register };
     }
