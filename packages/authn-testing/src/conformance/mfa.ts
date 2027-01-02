@@ -195,9 +195,9 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
       assert.strictEqual(await store.countRecoveryCodes(BOB), 0);
     });
 
-    kase('the stored data never holds a raw recovery code', async (store) => {
+    kase('the stored data never holds a raw recovery code', async (store, _clock, pending) => {
       if (!store.dump) {
-        return;
+        return pending('the store has no dump()');
       }
       await enrolled(store);
       await store.replaceRecoveryCodes(ALICE, CODES);

@@ -7,7 +7,10 @@ import { defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, se
 import type { AuthnCase, AuthnRule, BddApi, HarnessFactory, RuleId, RunOptions, TestThis } from '../src/behaviour/index.js';
 import { MOCHA_SLACK_MS, planCasesIn, runBehaviourIn } from '../src/behaviour/runner.js';
 import type { FakeClock } from '../src/fakes/index.js';
-import { pending, withSubject } from '../src/conformance/run.js';
+import { runMfaStoreConformance } from '../src/conformance/index.js';
+import type { MfaStorePort } from '../src/conformance/index.js';
+import { conformanceSuite } from '../src/conformance/run.js';
+import type { ConformanceCase } from '../src/conformance/run.js';
 
 const SKIP = Symbol('skip');
 const RealDate = Date;
@@ -383,63 +386,58 @@ describe('steps.send and steps.sendRaw', () => {
   });
 });
 
-describe('conformance withSubject', () => {
+describe('conformanceSuite', () => {
+  const runOne = async (body: ConformanceCase<object>, dispose: () => Promise<void>, timeoutMs?: number): Promise<Ran> => {
+    const { ran } = await collect((bdd) => conformanceSuite('suite', () => ({ dispose }), { bdd, timeoutMs }, true, (kase) => kase('case', body)));
+    return ran[0];
+  };
+  const brokenDispose = async () => {
+    throw new Error('dispose broke');
+  };
+
   it('a body that hangs past the deadline fails, disposes and leaves Date real', async () => {
     let disposed = 0;
-    await assert.rejects(
-      withSubject(
-        () => ({ dispose: async () => void disposed++ }),
-        true,
-        () => new Promise<void>(() => undefined),
-        { timeoutMs: 100, name: 'hanging case' },
-      ),
-      /hanging case exceeded 100 ms/,
+    const r = await runOne(
+      () => new Promise<void>(() => undefined),
+      async () => void disposed++,
+      100,
     );
+    assert.strictEqual(r.status, 'failed');
+    assert.match((r.error as Error).message, /suite: case exceeded 100 ms/);
     assert.strictEqual(disposed, 1);
-    assert.strictEqual(Date, RealDate);
+    assert.strictEqual(r.dateReal, true);
+  });
+
+  it('a pending case carries its reason and disposes', async () => {
+    let disposed = 0;
+    const r = await runOne(
+      async (_subject, _clock, pending) => pending('n/a'),
+      async () => void disposed++,
+    );
+    assert.deepStrictEqual([r.status, r.title, disposed, r.dateReal], ['pending', 'case [pending: n/a]', 1, true]);
   });
 
   it('a skip followed by a dispose error fails with the dispose error alone', async () => {
-    const t: TestThis = {
-      test: { title: 'skipped case' },
-      timeout: () => undefined,
-      skip: () => {
-        throw SKIP;
-      },
-    };
-    const err = await withSubject(
-      () => ({
-        dispose: async () => {
-          throw new Error('dispose broke');
-        },
-      }),
-      true,
-      async () => pending(t, 'n/a'),
-    ).then(
-      () => assert.fail('expected a rejection'),
-      (e: unknown) => e as Error,
-    );
-    assert.match(err.message, /dispose broke/);
-    assert.ok(!err.message.includes('Symbol(skip)'), err.message);
+    const r = await runOne(async (_subject, _clock, pending) => pending('n/a'), brokenDispose);
+    assert.strictEqual(r.status, 'failed');
+    assert.strictEqual((r.error as Error).message, 'cleanup failed: dispose broke');
   });
 
   it('a body error stays the error; a dispose error rides along', async () => {
-    const err = await withSubject(
-      () => ({
-        dispose: async () => {
-          throw new Error('dispose broke');
-        },
-      }),
-      true,
-      async () => assert.fail('body broke'),
-    ).then(
-      () => assert.fail('expected a rejection'),
-      (e: unknown) => e as Error & { cleanupErrors?: Error[] },
-    );
+    const r = await runOne(async () => assert.fail('body broke'), brokenDispose);
+    const err = r.error as Error & { cleanupErrors?: Error[] };
     assert.strictEqual(err.message, 'body broke');
     assert.deepStrictEqual(
       err.cleanupErrors?.map((e) => e.message),
       ['dispose broke'],
+    );
+  });
+
+  it('the check of the stored recovery codes is pending for a store without dump()', async () => {
+    const { ran } = await collect((bdd) => runMfaStoreConformance('mfa', async () => ({}) as MfaStorePort, { bdd }));
+    assert.deepStrictEqual(
+      ran.filter((r) => r.status === 'pending').map((r) => r.title),
+      ['the stored data never holds a raw recovery code [pending: the store has no dump()]'],
     );
   });
 });

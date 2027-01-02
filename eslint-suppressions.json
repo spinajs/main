@@ -590,7 +590,7 @@
   },
   "packages/authn-testing/test/runner.test.ts": {
     "@typescript-eslint/only-throw-error": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authn-token/src/service/token-service.ts": {
