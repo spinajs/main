@@ -211,20 +211,18 @@ describe('authn-oidc login', () => {
     });
 
     it('throws what broke outside the login itself: the provider or its keys', async () => {
-      const down = await world();
-      const c = await down.credentials({ claims: { sub: 'kc-1' } });
-      down.idp.fail(down.idp.tokenUrl);
-      await rejects(down.strategy.verify(c, down.ctx()), 'connection refused');
-
-      const secret = await world();
-      const late = await secret.credentials({ claims: { sub: 'kc-1' } });
-      secret.idp.fail(secret.idp.tokenUrl, { status: 401, json: { error: 'invalid_client' } });
-      await rejects(secret.strategy.verify(late, secret.ctx()), 'HTTP 401');
-
-      const keys = await world();
-      const unread = await keys.credentials({ claims: { sub: 'kc-1' } });
-      keys.idp.fail(keys.idp.jwksUri);
-      await rejects(keys.strategy.verify(unread, keys.ctx()), 'connection refused');
+      const w = await world();
+      const outages: [Parameters<FakeIdp['fail']>, string][] = [
+        [[w.idp.tokenUrl], 'connection refused'],
+        [[w.idp.tokenUrl, { status: 401, json: { error: 'invalid_client' } }], 'HTTP 401'],
+        [[w.idp.jwksUri], 'connection refused'],
+      ];
+      for (const [failure, what] of outages) {
+        const c = await w.credentials({ claims: { sub: 'kc-1' } });
+        w.idp.fail(...failure);
+        await rejects(w.strategy.verify(c, w.ctx()), what);
+        w.idp.restore(failure[0]);
+      }
     });
 
     it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
