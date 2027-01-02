@@ -1,163 +1,113 @@
 import 'mocha';
 import { expect } from 'chai';
-import type { IContainer } from '@spinajs/di';
-import type { Request } from '@spinajs/http';
-import { AuthnThrottle, PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
-import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import sinon from 'sinon';
+import { MemoryTarget } from '@spinajs/log';
+import { IMPERSONATION_BLOCK } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnThrottle, IdentityStore, ImpersonationGuard, PasskeyChallengesFull, PasskeyService, PasswordService, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, AuthnFacts, IdentityRef, PasskeyCeremony } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
 
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
-import { callRoute } from '../support/route-call.js';
-import { fakeContainer } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { bind, startHttpApp } from './app.js';
+import type { HttpAnswer, HttpApp } from './app.js';
 
 const IP = '192.0.2.7';
 const RETRY_AFTER = 29;
+const FACTS = (over: Partial<AuthnFacts> = {}): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), ...over });
 
-class RefusingThrottle extends AuthnThrottle {
-  public readonly attempts: { keys: readonly ThrottleKey[]; flow: ThrottleFlow }[] = [];
-  public refuse = false;
+describe('anonymous routes with an ip throttle', function () {
+  this.timeout(30000);
 
-  public async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
-    this.attempts.push({ keys, flow });
-    return this.refuse ? { allowed: false, retryAfterSeconds: RETRY_AFTER } : { allowed: true };
-  }
+  let app: HttpApp;
+  let issuer: SessionIssuer;
+  let throttle: RecordingThrottle;
+  let user: IdentityRef;
+  let admin: IdentityRef;
+  // The parts of the two services that the routes call.
+  const passwords = {
+    requestVerification: sinon.stub<[IdentityRef, AuthnContext], Promise<AddressVerificationRequestResult>>(),
+    redeemVerification: sinon.stub<[string, AuthnContext], Promise<AddressVerificationResult>>(),
+  };
+  const passkeys = { challenge: sinon.stub<[AuthnContext, IdentityRef?], Promise<PasskeyCeremony>>() };
 
-  public async succeed(): Promise<void> {
-    throw new Error('nothing to clear');
-  }
-}
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}): Promise<HttpAnswer> =>
+    app.send(path, { method: 'POST', headers: { Origin: app.origin, 'X-Forwarded-For': IP, ...headers }, body });
 
-class StubPasskeys extends PasskeyService {
-  public readonly calls: { ctx: AuthnContext; identity?: unknown }[] = [];
-  public full = false;
+  beforeEach(async () => {
+    const identities = new FakeIdentityStore();
+    user = identities.add({ login: 'alice' });
+    admin = identities.add({ login: 'admin' });
+    throttle = new RecordingThrottle();
+    passwords.redeemVerification.reset();
+    passkeys.challenge.reset();
+    passkeys.challenge.resolves({ challengeId: 'cid', options: { challenge: 'abc' } });
+    const strategy = new FakeStrategy({ name: 'webauthn', kinds: ['webauthn'], interactive: true, keys: () => [], verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
+    app = await startHttpApp({
+      controllers: [AuthnVerificationController, AuthnPasskeyController],
+      authn: { throttle: { service: 'RouteThrottle' }, strategies: [{ name: 'webauthn', service: 'RoutePasskeyStrategy' }] },
+      http: { trustProxy: 1 },
+      register: (c) => {
+        bind(c, IdentityStore, 'RouteIdentities', identities);
+        bind(c, PrincipalFactory, 'RoutePrincipals', new RecordingPrincipalFactory());
+        bind(c, ImpersonationGuard, 'RouteImpersonationGuard', new FakeImpersonationGuard());
+        bind(c, AuthnThrottle, 'RouteThrottle', throttle);
+        bind(c, PasswordService, 'RoutePasswords', passwords);
+        bind(c, PasskeyService, 'RoutePasskeys', passkeys);
+        bind(c, AuthenticationStrategy, 'RoutePasskeyStrategy', strategy);
+      },
+    });
+    issuer = await app.container.resolve(SessionIssuer);
+  });
 
-  public async challenge(ctx: AuthnContext, identity?: unknown): Promise<PasskeyCeremony> {
-    this.calls.push({ ctx, identity });
-    if (this.full) throw new PasskeyChallengesFull();
-    return { challengeId: 'cid', options: { challenge: 'abc' } };
-  }
+  afterEach(() => app?.dispose());
 
-  public async registrationOptions(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async register(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async list(): Promise<never> {
-    throw new Error('not used');
-  }
-
-  public async remove(): Promise<never> {
-    throw new Error('not used');
-  }
-}
-
-class StubPasswords {
-  public result: unknown = { status: 'invalid' };
-  public readonly secrets: string[] = [];
-
-  public async redeemVerification(secret: string): Promise<never> {
-    this.secrets.push(secret);
-    return this.result as never;
-  }
-}
-
-interface Answer {
-  readonly status: number;
-  readonly body: unknown;
-  readonly noStore: boolean;
-  readonly retryAfter: string | undefined;
-}
-
-function answerOf(res: unknown): Answer {
-  const r = res as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
-  const headers = r.options?.Headers ?? [];
-  return { status: r._errorCode, body: r.responseData, noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'), retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value };
-}
-
-const request = (body: unknown, extra: object = {}, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip, ...extra } }) as unknown as Request;
-
-function wire<T extends object>(controller: T, services: Map<unknown, unknown>, warnings: string[] = []): T {
-  const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  Object.assign(controller, { Container: container });
-  Object.defineProperty(controller, '_log', { value: { warn: (m: string) => warnings.push(m) } });
-  return bindConfigurationContainer(controller, fakeContainer({}));
-}
-
-describe('anonymous routes with an ip throttle', () => {
   describe('POST /auth/verify', () => {
-    function world() {
-      const passwords = new StubPasswords();
-      const controller = wire(new AuthnVerificationController(), new Map<unknown, unknown>([[AuthnThrottle, new RefusingThrottle()]]));
-      Object.assign(controller, { Passwords: passwords });
-      return { controller, passwords };
-    }
-
     it('answers 429 with Retry-After when the service reports a throttled ip, and not invalid_secret', async () => {
-      const w = world();
-      w.passwords.result = { status: 'throttled', retryAfterSeconds: RETRY_AFTER };
-      const res = answerOf(await callRoute(w.controller, 'verify', request({ secret: 'some.secret' })));
+      passwords.redeemVerification.resolves({ status: 'throttled', retryAfterSeconds: RETRY_AFTER });
+      const res = await post('/auth/verify', { secret: 'some.secret' });
       expect(res.status).to.eq(429);
-      expect(res.retryAfter).to.eq(String(RETRY_AFTER));
-      expect(res.noStore).to.eq(true);
+      expect(res.headers).to.include({ 'retry-after': String(RETRY_AFTER), 'cache-control': 'no-store' });
       expect(res.body).to.deep.include({ error: 'throttled' });
+      expect(passwords.redeemVerification.firstCall.args[0]).to.eq('some.secret');
     });
 
     it('keeps the one invalid_secret answer for a refused secret', async () => {
-      const w = world();
-      const res = answerOf(await callRoute(w.controller, 'verify', request({ secret: 'wrong' })));
+      passwords.redeemVerification.resolves({ status: 'invalid' });
+      const res = await post('/auth/verify', { secret: 'wrong' });
       expect(res.status).to.eq(400);
       expect(res.body).to.deep.include({ error: 'invalid_secret' });
     });
   });
 
   describe('POST /auth/passkeys/challenge', () => {
-    function world(warnings: string[] = []) {
-      const throttle = new RefusingThrottle();
-      const passkeys = new StubPasskeys();
-      const controller = wire(
-        new AuthnPasskeyController(),
-        new Map<unknown, unknown>([
-          [AuthnThrottle, throttle],
-          [PasskeyService, passkeys],
-        ]),
-        warnings,
-      );
-      return { controller, throttle, passkeys };
-    }
+    const challenge = (body: unknown = {}, headers: Record<string, string> = {}) => post('/auth/passkeys/challenge', body, headers);
+
+    /** The cookie of a session of `user`, or no header. */
+    const SESSIONS = {
+      'no session': async () => ({}),
+      'a pending session': async () => ({ Cookie: app.cookie((await issuer.issue(user, FACTS(), { pending: { steps: ['webauthn'] } })).id) }),
+      'an active session': async () => ({ Cookie: app.cookie((await issuer.issue(user, FACTS())).id) }),
+      'an impersonation': async () => {
+        const h = await issuer.issue(user, FACTS({ impersonator: admin }));
+        await issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+        return { Cookie: app.cookie(h.id) };
+      },
+    } satisfies Record<string, () => Promise<Record<string, string>>>;
+    type SessionKind = keyof typeof SESSIONS;
 
     it('counts an anonymous caller in the login flow on its ip, IPv6 on the /64', async () => {
-      const w = world();
-      await callRoute(w.controller, 'challenge', request({}));
-      await callRoute(w.controller, 'challenge', request({}, {}, '2001:db8::1'));
-      await callRoute(w.controller, 'challenge', request({}, {}, '2001:db8::ffff'));
-      expect(w.throttle.attempts).to.deep.eq([
-        { keys: [{ kind: 'ip', value: IP }], flow: 'login' },
-        { keys: [{ kind: 'ip', value: '2001:db8::/64' }], flow: 'login' },
-        { keys: [{ kind: 'ip', value: '2001:db8::/64' }], flow: 'login' },
-      ]);
+      for (const ip of [IP, '2001:db8::1', '2001:db8::ffff']) await challenge({}, { 'X-Forwarded-For': ip });
+      expect(throttle.attempts.map(({ keys, flow }) => ({ keys, flow }))).to.deep.eq([IP, '2001:db8::/64', '2001:db8::/64'].map((value) => ({ keys: [{ kind: 'ip', value }], flow: 'login' })));
     });
 
     it('answers 429 with Retry-After to a throttled ip and issues no challenge', async () => {
-      const w = world();
-      w.throttle.refuse = true;
-      const res = answerOf(await callRoute(w.controller, 'challenge', request({})));
+      throttle.refuse(RETRY_AFTER);
+      const res = await challenge();
       expect(res.status).to.eq(429);
-      expect(res.retryAfter).to.eq(String(RETRY_AFTER));
-      expect(w.passkeys.calls).to.have.length(0);
+      expect(res.headers).to.have.property('retry-after', String(RETRY_AFTER));
+      expect(passkeys.challenge.callCount).to.eq(0);
     });
-
-    const USER = { type: 'user', id: 'u1' };
-    const SESSIONS: Record<string, object | undefined> = {
-      'no session': undefined,
-      'a pending session': { handle: { state: 'pending' }, identity: USER, facts: { method: 'password' } },
-      'an active session': { handle: { state: 'active' }, identity: USER, facts: { method: 'password' } },
-      'an impersonation': { handle: { state: 'active' }, identity: USER, impersonator: { type: 'user', id: 'admin' } },
-    };
-    const challengeOf = (w: ReturnType<typeof world>, session: string, body: object) => callRoute(w.controller, 'challenge', request(body, SESSIONS[session] ? { AuthnSession: SESSIONS[session] } : {}));
 
     for (const [session, body, bound] of [
       ['no session', {}, false],
@@ -167,67 +117,62 @@ describe('anonymous routes with an ip throttle', () => {
       ['an active session', { purpose: 'mfa' }, true],
       ['an active session', { purpose: 'mfa', identity: { type: 'user', id: 'u2' }, username: 'bob' }, true],
       ['an impersonation', {}, false],
-    ] as [string, object, boolean][]) {
+    ] as [SessionKind, object, boolean][]) {
       it(`${session} with ${JSON.stringify(body)} gets ${bound ? 'an unthrottled challenge bound to its own identity' : 'the login challenge'}`, async () => {
-        const w = world();
-        expect(answerOf(await challengeOf(w, session, body)).status).to.eq(200);
-        expect(w.throttle.attempts).to.have.length(bound ? 0 : 1);
-        expect(w.passkeys.calls[0].identity).to.deep.eq(bound ? USER : undefined);
+        const res = await challenge(body, await SESSIONS[session]());
+        expect(res.status, res.text).to.eq(200);
+        expect(res.body).to.deep.eq({ challengeId: 'cid', options: { challenge: 'abc' } });
+        expect(throttle.attempts).to.have.length(bound ? 0 : 1);
+        expect(passkeys.challenge.firstCall.args[1]).to.deep.eq(bound ? user : undefined);
       });
     }
 
-    for (const [session, code] of [
-      ['no session', 'unauthenticated'],
-      ['an impersonation', 'impersonating'],
-    ]) {
-      it(`${session} with purpose mfa is refused: ${code}`, async () => {
-        const w = world();
-        const err = await challengeOf(w, session, { purpose: 'mfa' }).then(
-          () => null,
-          (e: { error?: string }) => e,
-        );
-        expect(err?.error).to.eq(code);
-        expect(w.passkeys.calls).to.have.length(0);
+    for (const [session, status, error] of [
+      ['no session', 401, 'unauthenticated'],
+      ['an impersonation', 403, 'impersonating'],
+    ] as const) {
+      it(`${session} with purpose mfa is refused: ${status} ${error}`, async () => {
+        const res = await challenge({ purpose: 'mfa' }, await SESSIONS[session]());
+        expect(res.status).to.eq(status);
+        expect(res.body).to.have.property('error', error);
+        expect(passkeys.challenge.callCount).to.eq(0);
       });
     }
 
     it('another purpose answers 400 invalid_purpose', async () => {
-      const w = world();
-      const res = answerOf(await challengeOf(w, 'an active session', { purpose: 'login' }));
+      const res = await challenge({ purpose: 'login' }, await SESSIONS['an active session']());
       expect(res.status).to.eq(400);
       expect(res.body).to.deep.include({ error: 'invalid_purpose' });
-      expect(w.passkeys.calls).to.have.length(0);
+      expect(passkeys.challenge.callCount).to.eq(0);
     });
 
-    for (const session of ['a pending session', 'an active session']) {
+    for (const session of ['a pending session', 'an active session'] as const) {
       it(`answers 503 with Retry-After to the step challenge of ${session} when the challenge store is full`, async () => {
-        const w = world();
-        w.passkeys.full = true;
-        const res = answerOf(await challengeOf(w, session, { purpose: 'mfa' }));
+        passkeys.challenge.rejects(new PasskeyChallengesFull());
+        const res = await challenge({ purpose: 'mfa' }, await SESSIONS[session]());
         expect(res.status).to.eq(503);
-        expect(res.retryAfter).to.eq('30');
+        expect(res.headers).to.have.property('retry-after', '30');
         expect(res.body).to.deep.include({ error: 'challenge_store_full' });
       });
     }
 
-    it('answers 503 with Retry-After when the challenge store is full, and logs it once', async () => {
-      const warnings: string[] = [];
-      const w = world(warnings);
-      w.passkeys.full = true;
+    it('answers 503 with Retry-After when the challenge store is full, and logs it once until it recovers', async () => {
+      const warnings = () => (app.container.get(MemoryTarget)?.getRecords() ?? []).filter((r) => String(r.Variables.message).startsWith('passkey challenge store is full'));
+      const full = new PasskeyChallengesFull();
+      passkeys.challenge.rejects(full);
       for (let i = 0; i < 3; i++) {
-        const res = answerOf(await callRoute(w.controller, 'challenge', request({})));
+        const res = await challenge();
         expect(res.status, `call ${i + 1}`).to.eq(503);
-        expect(res.noStore).to.eq(true);
-        expect(res.retryAfter).to.eq('30');
+        expect(res.headers).to.include({ 'cache-control': 'no-store', 'retry-after': '30' });
         expect(res.body).to.deep.include({ error: 'challenge_store_full' });
       }
-      expect(warnings).to.have.length(1);
+      expect(warnings()).to.have.length(1);
 
-      w.passkeys.full = false;
-      expect(answerOf(await callRoute(w.controller, 'challenge', request({}))).status).to.eq(200);
-      w.passkeys.full = true;
-      await callRoute(w.controller, 'challenge', request({}));
-      expect(warnings, 'logged again after the store recovered').to.have.length(2);
+      passkeys.challenge.resolves({ challengeId: 'cid', options: {} });
+      expect((await challenge()).status).to.eq(200);
+      passkeys.challenge.rejects(full);
+      await challenge();
+      expect(warnings(), 'logged again after the store recovered').to.have.length(2);
     });
   });
 });
