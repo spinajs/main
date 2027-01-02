@@ -211,7 +211,7 @@ describe('authz-http-admin routes', function () {
     const rule = { kind: 'threshold', scope: P1, permissions: ['file:edit'], minRole: 'editor' };
     const ATTRIBUTES = 'scopes/:type/:id/attributes';
     type Failure = { readonly code: string };
-    type Answer = { readonly items: readonly unknown[]; readonly error?: Failure; readonly results: readonly { readonly id: string; readonly error?: Failure }[] };
+    type Answer = { readonly error?: Failure; readonly results: readonly { readonly id: string; readonly error?: Failure }[] };
     // Every row the ids name exists, so a refusal is about the caller and not about a missing row.
     const requests: readonly (readonly [method: RawRequest['method'], route: string, id?: string, body?: object])[] = [
       ['POST', 'commands', undefined, { commands: [grant('carol')] }],
@@ -244,7 +244,7 @@ describe('authz-http-admin routes', function () {
       const seeded = await commands(root, { commands: [{ kind: 'link.create', scope: P1, role: 'viewer' }, { kind: 'rule.put', rule: { ...rule, id: 'thr' } }, { kind: 'scope.setAttributes', scope: O1, patch: { policies: { public_links: true } } }] });
       expect(seeded.status, JSON.stringify(seeded.body)).to.equal(200);
       const link = (seeded.body as Answer).results[0].id;
-      const stored = () => Promise.all(['assignments', 'links', 'rules', 'scopes/org/o1/attributes'].map(async (path) => ((await call('GET', `/authz/${path}`)).body as Answer).items));
+      const stored = () => Promise.all(['assignments', 'links', 'rules', 'scopes/org/o1/attributes'].map(async (path) => (await call('GET', `/authz/${path}`)).body as unknown[]));
       const before = await stored();
       expect(before.map((rows) => rows.length)).to.not.include(0);
 
