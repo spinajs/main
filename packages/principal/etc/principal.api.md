@@ -33,6 +33,7 @@ export declare function isPrincipal(v: unknown): v is Principal;
 export * from "./principal.js";
 export * from "./guards.js";
 export * from "./storage.js";
+export * from "./tenant.js";
 ```
 
 ## src/principal.ts
@@ -142,5 +143,18 @@ import type { Principal } from "./principal.js";
 export interface IAuthnPrincipalStorage {
     /** null: no or pending credentials. authz-http's AuthnPrincipalSource reads it. */
     AuthnPrincipal?: Principal | null;
+}
+```
+
+## src/tenant.ts
+
+```ts
+/**
+ * The tenant scope the running code is in, for a record that is bound to it: a session, a token, an audit entry.
+ * `@spinajs/tenancy` registers the implementation; without it nothing is bound to a tenant.
+ */
+export declare abstract class TenantContext {
+    /** The tenant id, `'*'` across all tenants, `undefined` outside every scope. */
+    abstract current(): string | undefined;
 }
 ```
