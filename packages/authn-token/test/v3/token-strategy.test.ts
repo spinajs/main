@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
-import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthenticationStrategy, IdentityStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
@@ -15,7 +14,7 @@ import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
-import { tokenServiceOver, tokenStrategyOver } from './services.js';
+import { tokenServiceOver, tokenStrategyOver, uncacheTokenServices } from './services.js';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const SECOND = 1000;
@@ -144,11 +143,8 @@ describe('TokenStrategy', function () {
       afterEach(() => {
         DI.unregister(StrategyTestIdentityStore);
         DI.uncache(StrategyTestIdentityStore);
-        DI.uncache(IdentityStore);
-        DI.uncache(IdentityStatusCheck);
         DI.uncache(TokenStrategy);
-        DI.uncache(DbTokenService);
-        DI.uncache(TokenService);
+        uncacheTokenServices();
       });
 
       it('is registered as an AuthenticationStrategy under the name TokenStrategy', () => {

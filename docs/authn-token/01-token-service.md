@@ -182,11 +182,11 @@ authn: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Token service | `TokenService` (`@spinajs/authn/contracts`); singleton; `@Injectable(TokenService)` when the package loads | `DbTokenService` | none shipped | Subclass `DbTokenService` and register it with `@Injectable(TokenService)` after the import; a single resolve takes the last registration. |
-| Owner mapping | `TokenOwnerResolver`; `@Autoinject` property `Owners`, checked | `UsersTableTokenOwnerResolver` | none | See [Token owner resolver](08-token-owner-resolver.md). |
-| Profile policy | `TokenProfilePolicy`; `@Autoinject` property `Profiles`, checked; asked by `create` and by `validate` | `NoTokenProfilesPolicy` | none | See [Token profile policy](09-token-profile-policy.md). |
-| Owner status | `IdentityStore` (`@spinajs/authn/contracts`); asked through `IdentityStatusCheck.ownerRefusal` of `@spinajs/authn` (property `Status`) | none in this package | `@spinajs/users`' `UserIdentityStore` | Register one before `TokenService` is resolved; without it resolving `DbTokenService` fails. |
+| Owner mapping | `TokenOwnerResolver`; `@Autoinject` property `Owners` of `DbTokenService` and `TokenValidator`, checked | `UsersTableTokenOwnerResolver` | none | See [Token owner resolver](08-token-owner-resolver.md). |
+| Profile policy | `TokenProfilePolicy`; `@Autoinject` property `Profiles` of `DbTokenService` and `TokenValidator`, checked; asked by `create` and by `validate` | `NoTokenProfilesPolicy` | none | See [Token profile policy](09-token-profile-policy.md). |
+| Owner status | `IdentityStore` (`@spinajs/authn/contracts`); asked through `IdentityStatusCheck.ownerRefusal` of `@spinajs/authn` (property `Status` of `TokenValidator`) | none in this package | `@spinajs/users`' `UserIdentityStore` | Register one before `TokenService` is resolved; without it resolving `DbTokenService` fails. |
 | Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property `Roles` of `TokenLimits`, set only when one is registered when `DbTokenService` is resolved | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved. |
-| Token algorithm | `AccessTokenGenerationProvider`, by the class name in `authn.token.generation.service`; `@AutoinjectService` property `Generator` | `SecureRandomTokenProvider` | none | See [Token generation](07-token-generation.md). |
+| Token algorithm | `AccessTokenGenerationProvider`, by the class name in `authn.token.generation.service`; `@AutoinjectService` property `Generator` of `DbTokenService` and `TokenValidator` | `SecureRandomTokenProvider` | none | See [Token generation](07-token-generation.md). |
 | Action hooks | `Hooks` (`@spinajs/hooks`); `@Autoinject` property `Hooks` | `DefaultHooks` | none | Register an `ActionHook` for the `authn.token.*` actions; see [Action hooks](10-action-hooks.md). |
 | Audit | `AuthnAudit` (`@spinajs/authn/audit`); `@Autoinject` property `Audit`, delivering to every `AuthnEventListener` | none in this package | `AuthnAuditRecorder` of `@spinajs/audit-authn` | Register a listener with `@Injectable(AuthnEventListener)`. |
 | ORM | `Orm`; `@Autoinject` property `Orm` | `@spinajs/orm` | none | Resolving the service resolves the `Orm`, so a CLI run that builds only this service can query `rbac_access_tokens`. A migration's `data()` can use the service: it runs once the `Orm` has resolved. `up()` cannot. |
@@ -196,6 +196,8 @@ A `TokenService` that does not extend `DbTokenService` implements every method o
 ### Token service: custom implementation
 
 Extend `DbTokenService` when you need a side effect around a contract method, such as notifying the owner. Override the method, call `super`, and keep its result. `publish` is protected and can be overridden too.
+
+`validate` and its cache live in `TokenValidator`, which `DbTokenService` injects (property `Validator`).
 
 The rules on name, kind, roles, scope and expiry live in `TokenLimits`, which `DbTokenService` injects (property `Limits`). To change one, extend `TokenLimits`, override the method (`granted`, `changeRefusal` or `ownerHolds`) and register the class with `@Injectable(TokenLimits)`.
 

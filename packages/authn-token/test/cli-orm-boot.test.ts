@@ -11,14 +11,14 @@ import { Orm, PendingMigrationsException } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { CliCommand } from '@spinajs/cli';
-import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
+import { IdentityStore } from '@spinajs/authn/contracts';
 import { FakeIdentityStore } from '@spinajs/authn-testing';
 
 import { V3DbConfiguration, shutdownV3Db, uncacheOwn } from './v3/db.js';
 import { CreateToken } from '../src/cli/CreateToken.js';
 import { DeleteToken } from '../src/cli/DeleteToken.js';
 import { DeleteExpiredTokens } from '../src/cli/DeleteExpiredTokens.js';
-import { DbTokenService, TokenOwnerResolver, UsersTableTokenOwnerResolver } from '../src/service/index.js';
+import { uncacheTokenServices } from './v3/services.js';
 import { AccessToken } from '../src/models/AccessToken.js';
 
 chai.use(chaiAsPromised);
@@ -58,11 +58,7 @@ describe('token cli commands boot the Orm', function () {
       after(async () => {
         DI.unregister(OrmBootIdentityStore);
         DI.uncache(OrmBootIdentityStore);
-        DI.uncache(IdentityStore);
-        DI.uncache(DbTokenService);
-        DI.uncache(TokenService);
-        DI.uncache(UsersTableTokenOwnerResolver);
-        DI.uncache(TokenOwnerResolver);
+        uncacheTokenServices();
         DI.uncache(command);
         await shutdownV3Db();
         V3DbConfiguration.Filename = ':memory:';

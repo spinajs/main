@@ -7,7 +7,6 @@ import { renderTemplate } from '@spinajs/log';
 import { Configuration } from '@spinajs/configuration';
 import { OrmException } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
-import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { AuthnEventListener, IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateResult } from '@spinajs/authn/contracts';
@@ -21,6 +20,7 @@ import { CreateToken } from '../../src/cli/CreateToken.js';
 import { DeleteToken } from '../../src/cli/DeleteToken.js';
 import { DeleteExpiredTokens } from '../../src/cli/DeleteExpiredTokens.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
+import { uncacheTokenServices } from './services.js';
 
 const TABLE = 'rbac_access_tokens';
 const SECOND = 1000;
@@ -99,7 +99,7 @@ describe('token cli commands', function () {
 
   // The commands hold the service they were built with.
   function uncacheService(): void {
-    DI.uncache(TokenService);
+    uncacheTokenServices();
     DI.uncache(CliTestTokenService);
     DI.uncache(CreateToken);
     DI.uncache(DeleteToken);
@@ -120,11 +120,8 @@ describe('token cli commands', function () {
     DI.unregister(CliTestTokenService);
     DI.unregister(CliTestIdentityStore);
     DI.uncache(CliTestIdentityStore);
-    DI.uncache(IdentityStore);
-    DI.uncache(IdentityStatusCheck);
     DI.unregister(CliTestProfiles);
     DI.uncache(CliTestProfiles);
-    DI.uncache(TokenProfilePolicy);
     DI.unregister(CliTestSink);
     DI.uncache(CliTestSink);
     DI.uncache(Array.ofType(AuthnEventListener));

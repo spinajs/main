@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `DbTokenService` injects the provider into its `Generator` property with `@AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)`: the registered class whose name is `authn.token.generation.service`, resolved once, when `DbTokenService` is built. `create` and `validate` both use it. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
+1. `DbTokenService` and `TokenValidator` inject the provider into their `Generator` property with `@AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)`: the registered class whose name is `authn.token.generation.service`, resolved once, when `DbTokenService` is built. `create`, `rotate` and `validate` use it. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
 2. On create, `generate()` returns `{ Plaintext, Hash }`:
    1. `randomToken(length)` of `@spinajs/util/crypto`, which is that many random bytes as base64url, after `authn.token.prefix`.
    2. `Hash` is `hash(Plaintext)`.

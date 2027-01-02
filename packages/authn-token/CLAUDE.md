@@ -22,8 +22,8 @@ From this directory, no server needed (in-memory sqlite):
   A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
   The own evictions stay although the bus delivers the tag here too: it waits for its members first, and rejects once
   it is disposed ("refuses the token here ...").
-- **`cache.mark()` comes before the rows are read**, or a revocation that overtakes the read is lost ("keeps no result
-  of a validation that a revoke overtook").
+- **`cache.mark()` comes before the rows are read** in `TokenValidator`, or a revocation that overtakes the read is lost
+  ("keeps no result of a validation that a revoke overtook").
 - **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the
   `WHERE`, and a rotation also names the old hash, so of two at once one caller gets a secret that works ("of two
   rotations racing for one token").
