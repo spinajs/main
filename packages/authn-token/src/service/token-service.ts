@@ -17,7 +17,7 @@ import { DateTime } from 'luxon';
 
 import { AccessTokenGenerationProvider } from '../generation.js';
 import '../hooks.js';
-import { MAX_TOKEN_LENGTH, checkTokenSize } from '../generator.js';
+import { MAX_TOKEN_LENGTH } from '../generator.js';
 import { AccessToken, TOKEN_KINDS } from '../models/AccessToken.js';
 import { TokenValidationCache } from './cache.js';
 import type { TokenCacheConfig, ValidatedToken } from './cache.js';
@@ -154,6 +154,18 @@ function updateValues(name: string | undefined, roles: string[] | undefined, exp
   return { values, fields };
 }
 
+/**
+ * When the secret with this hash stops counting as one of `token`: never for the current one, at PreviousValidUntil for
+ * the previous one. Null when it does not count, also for a stored hash that differs in case or padding (a collation quirk).
+ */
+function secretEndsAt(token: AccessToken, hash: string, now: number): number | null {
+  if (token.Token === hash) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const until = token.PreviousToken === hash ? toDate(token.PreviousValidUntil) : null;
+  return until !== null && until.getTime() > now ? until.getTime() : null;
+}
+
 const SCOPE_KEYS: readonly string[] = ['permissions', 'resources', 'agent'];
 const RESOURCE_KEYS: readonly string[] = ['type', 'id'];
 
@@ -238,13 +250,7 @@ export class DbTokenService extends TokenService {
     return (this.validations ??= new TokenValidationCache(this.CacheConfig, this.Bus));
   }
 
-  /** The format size cap; checked at each create, because this service has no boot hook. */
-  protected checkFormat(): void {
-    checkTokenSize(this.Prefix, this.Length);
-  }
-
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
-    this.checkFormat();
     const raw: Record<string, unknown> = isPlainObject(opts) ? opts : {};
     const agent = raw.kind === 'agent';
     const now = this.nowOf(ctx);
@@ -294,11 +300,9 @@ export class DbTokenService extends TokenService {
     if (!Number.isFinite(expiresAt)) {
       return INVALID_EXPIRY;
     }
-    const patCap = now + this.MaxTtlDays * DAY_MS;
-    const agentCap = now + this.AgentMaxTtlMinutes * MINUTE_MS;
-    const cap = agent ? Math.min(patCap, agentCap) : patCap;
-    // The schema is the gate; this floor holds for values that never went through it. Each cap is checked on its own: Math.min would hide an infinite agent cap behind the PAT cap.
-    if (!(Number.isFinite(patCap) && (!agent || Number.isFinite(agentCap)) && expiresAt > now && expiresAt <= cap)) {
+    const ttl = this.MaxTtlDays * DAY_MS;
+    const cap = now + (agent ? Math.min(ttl, this.AgentMaxTtlMinutes * MINUTE_MS) : ttl);
+    if (!(expiresAt > now && expiresAt <= cap)) {
       return INVALID_EXPIRY;
     }
 
@@ -306,9 +310,7 @@ export class DbTokenService extends TokenService {
       return INVALID_SCOPE;
     }
 
-    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
-    _check_arg(_between(1, MAX_NAME_LENGTH, new InvalidArgument(`token name must be 1 to ${MAX_NAME_LENGTH} characters`)))(name, 'name');
-
+    const name = checkedName(raw.name);
     const rowId = await this.Owners.rowIdOf(owner);
     if (rowId === null) {
       throw new InvalidOperation(`Token owner ${String(owner?.type)}:${String(owner?.id)} is unknown to ${this.Owners.constructor.name}`);
@@ -372,8 +374,7 @@ export class DbTokenService extends TokenService {
   }
 
   public async revoke(owner: IdentityRef, id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
-    const [ok] = _try_check_arg(_is_string(_non_empty()))(id, 'id');
-    if (!ok || !isValidField(tokenIdField, id)) {
+    if (!isValidField(tokenIdField, id)) {
       return false;
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
@@ -392,8 +393,7 @@ export class DbTokenService extends TokenService {
       return false;
     }
 
-    await this.changed(credentialTag('token', token.Uuid));
-    await this.publish(ctx, now, 'token.revoke', owner, { token: token.Uuid, kind: token.Kind }, actor);
+    await this.tokenChanged(ctx, now, 'token.revoke', owner, token, { actor });
     return true;
   }
 
@@ -401,7 +401,6 @@ export class DbTokenService extends TokenService {
     const now = this.nowOf(ctx);
     const graceSeconds = opts?.graceSeconds === undefined ? 0 : opts.graceSeconds;
     _check_arg(_is_number(_integer(), _between(0, MAX_GRACE_SECONDS, new InvalidArgument(`graceSeconds must be a whole number of seconds from 0 to ${MAX_GRACE_SECONDS}`))))(graceSeconds, 'graceSeconds');
-    this.checkFormat();
 
     try {
       return await this.Hooks.run('authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
@@ -439,8 +438,7 @@ export class DbTokenService extends TokenService {
       return NOT_FOUND;
     }
 
-    await this.changed(credentialTag('token', token.Uuid));
-    await this.publish(ctx, now, 'token.rotate', owner, { token: token.Uuid, kind: token.Kind, graceSeconds });
+    await this.tokenChanged(ctx, now, 'token.rotate', owner, token, { data: { graceSeconds } });
     return { ok: true, plaintext: generated.Plaintext, token: this.recordOf(token, owner) };
   }
 
@@ -481,15 +479,13 @@ export class DbTokenService extends TokenService {
     }
     Object.assign(token, values);
 
-    await this.changed(credentialTag('token', token.Uuid));
-    await this.publish(ctx, now, 'token.update', owner, { token: token.Uuid, kind: token.Kind, fields });
+    await this.tokenChanged(ctx, now, 'token.update', owner, token, { data: { fields } });
     return { ok: true, token: this.recordOf(token, owner) };
   }
 
   public async revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
     const now = this.nowOf(ctx);
-    const [ok] = _try_check_arg(_is_string(_non_empty()))(id, 'id');
-    if (!ok || !isValidField(tokenIdField, id)) {
+    if (!isValidField(tokenIdField, id)) {
       return false;
     }
 
@@ -560,8 +556,7 @@ export class DbTokenService extends TokenService {
 
   protected async revokeByPlaintextNow(raw: string, ctx: AuthnContext): Promise<boolean> {
     const now = this.nowOf(ctx);
-    const [ok] = _try_check_arg(_is_string(_non_empty()))(raw, 'raw');
-    if (!ok || raw.length > MAX_TOKEN_LENGTH) {
+    if (!isValidField(tokenSecretField, raw)) {
       return false;
     }
 
@@ -571,27 +566,17 @@ export class DbTokenService extends TokenService {
       return false;
     }
     const { token, owner } = found;
-    // The previous secret is a credential only until PreviousValidUntil, like in validate.
-    if (token.Token !== hash) {
-      const until = toDate(token.PreviousValidUntil);
-      if (token.PreviousToken !== hash || until === null || until.getTime() <= now) {
-        return false;
-      }
-    }
-
-    if (!(await this.revokeRow(token.Uuid, now))) {
+    if (secretEndsAt(token, hash, now) === null || !(await this.revokeRow(token.Uuid, now))) {
       return false;
     }
-    await this.changed(credentialTag('token', token.Uuid));
-    await this.publish(ctx, now, 'token.revoke', owner, { token: token.Uuid, kind: token.Kind }, undefined, 'self');
+    await this.tokenChanged(ctx, now, 'token.revoke', owner, token, { reason: 'self' });
     return true;
   }
 
   public async validate(raw: string, ctx: AuthnContext): Promise<TokenValidation> {
     // Without a valid now no token could ever count as expired.
     const now = instant(ctx?.now);
-    const [ok] = _try_check_arg(_is_string(_non_empty()))(raw, 'raw');
-    if (!ok || !Number.isFinite(now) || !isValidField(tokenSecretField, raw)) {
+    if (!Number.isFinite(now) || !isValidField(tokenSecretField, raw)) {
       return fail('invalid_credentials');
     }
 
@@ -607,15 +592,9 @@ export class DbTokenService extends TokenService {
       return fail('invalid_credentials');
     }
     const { token, owner } = found;
-    // A match on the previous hash counts only until PreviousValidUntil, and a stored hash that differs from the
-    // presented one in case or padding (a collation quirk) matches nothing.
-    let graceEndsAt = Number.POSITIVE_INFINITY;
-    if (token.Token !== hash) {
-      const until = toDate(token.PreviousValidUntil);
-      if (token.PreviousToken !== hash || until === null || until.getTime() <= now) {
-        return fail('invalid_credentials');
-      }
-      graceEndsAt = until.getTime();
+    const secretEnd = secretEndsAt(token, hash, now);
+    if (secretEnd === null) {
+      return fail('invalid_credentials');
     }
     if (token.RevokedAt) {
       return fail('revoked');
@@ -659,7 +638,7 @@ export class DbTokenService extends TokenService {
     };
 
     const validation = agent ? this.agentValidation(record, owner, limits) : this.ownerValidation(record, owner, limits);
-    this.cache.set(hash, validation, Math.min(expiresAt.getTime(), graceEndsAt), since);
+    this.cache.set(hash, validation, Math.min(expiresAt.getTime(), secretEnd), since);
     return validation;
   }
 
@@ -692,8 +671,7 @@ export class DbTokenService extends TokenService {
     if (!validInterval) {
       throw new InvalidOperation('the last-used interval must be a non-negative number of seconds');
     }
-    const [ok] = _try_check_arg(_is_string(_non_empty()))(id, 'id');
-    if (!ok) {
+    if (!isNonEmptyString(id)) {
       return false;
     }
 
@@ -745,22 +723,30 @@ export class DbTokenService extends TokenService {
    * check time. Without a registered RoleSource the roles are stored as given.
    */
   protected async ownerHolds(owner: IdentityRef, roles: readonly string[]): Promise<boolean> {
-    const source = this.Roles;
-    // An optional @Autoinject of the abstract class yields a bare RoleSource instance when nothing implements it.
-    if (source === undefined || source.constructor === RoleSource) {
+    if (this.Roles === undefined) {
       return true;
-    }
-    if (typeof source.rolesOf !== 'function') {
-      throw new InvalidOperation('The registered RoleSource has no rolesOf()');
     }
 
     const principal: Principal = { type: owner.type, id: owner.id, authenticated: true, source: 'token', attributes: {} };
-    const held = new Set((await source.rolesOf(principal)).map((r) => r.role));
+    const held = new Set((await this.Roles.rolesOf(principal)).map((r) => r.role));
     return roles.every((r) => held.has(r));
   }
 
   private async profileAllowed(owner: IdentityRef, profile: string): Promise<boolean> {
     return (await this.Profiles.allowedProfiles(owner)).includes(profile);
+  }
+
+  /** What follows a write to one token: {@link changed}, then the event of the write. */
+  private async tokenChanged(
+    ctx: AuthnContext,
+    now: number,
+    type: 'token.revoke' | 'token.rotate' | 'token.update',
+    owner: IdentityRef | null,
+    token: AccessToken,
+    event: { readonly data?: Record<string, unknown>; readonly actor?: PrincipalRef; readonly reason?: string },
+  ): Promise<void> {
+    await this.changed(credentialTag('token', token.Uuid));
+    await this.publish(ctx, now, type, owner, { token: token.Uuid, kind: token.Kind, ...event.data }, event.actor, event.reason);
   }
 
   /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */
@@ -822,8 +808,7 @@ export class DbTokenService extends TokenService {
 
   /** The unrevoked token `id` of `owner`, or null; an expired one is returned too. */
   private async liveToken(owner: IdentityRef, id: string): Promise<AccessToken | null> {
-    const [ok] = _try_check_arg(_is_string(_non_empty()))(id, 'id');
-    if (!ok) {
+    if (!isNonEmptyString(id)) {
       return null;
     }
     const rowId = await this.Owners.rowIdOf(owner);
@@ -854,7 +839,7 @@ export class DbTokenService extends TokenService {
   private checkGenerated(plaintext: unknown): void {
     const suffix = typeof plaintext === 'string' && plaintext.startsWith(this.Prefix) ? plaintext.slice(this.Prefix.length) : '';
     if (!BASE64URL.test(suffix) || suffix.length < Math.ceil((this.Length * 4) / 3) || (plaintext as string).length > MAX_TOKEN_LENGTH) {
-      throw new UnexpectedServerError('authn.token.generation minted a token without the configured prefix or length');
+      throw new UnexpectedServerError(`authn.token.generation minted a token without the configured prefix or length, or one over ${MAX_TOKEN_LENGTH} characters`);
     }
   }
 

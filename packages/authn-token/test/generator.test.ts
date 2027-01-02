@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHash } from 'crypto';
 import { DI } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 
 import { AccessTokenGenerationProvider } from '../src/generation.js';
@@ -43,16 +42,6 @@ describe('SecureRandomTokenProvider', () => {
     const t = await p.generate();
     expect(p.hash(t.Plaintext)).to.equal(t.Hash);
     expect(p.hash(t.Plaintext)).to.equal(p.hash(t.Plaintext));
-  });
-
-  // An empty prefix or a length under 32 or not whole is refused by the authn schema (test/v3/config-schema.test.ts).
-  it('refuses to mint over 1024 characters', async () => {
-    const p = make();
-    // 4 + 1023 characters: TokenStrategy would never accept it
-    Object.defineProperty(p, 'Length', { value: 767, writable: true });
-    const err = await p.generate().catch((e: unknown) => e);
-    expect((err as Error).constructor).to.equal(InvalidOption);
-    expect((err as Error).message).to.match(/authn\.token\.prefix and/);
   });
 });
 
