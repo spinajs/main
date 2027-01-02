@@ -1,6 +1,6 @@
 import type { DbFacts, SourceFacts } from './facts.js';
 import { Findings } from './findings.js';
-import { VERBS, convertGrants } from './grants.js';
+import { IMPERSONATE_RESOURCE, VERBS, convertGrants } from './grants.js';
 import type { GrantsOptions } from './grants.js';
 import { HTTP_2X_COOKIE_SECRET, RBAC_2X_DEFAULTS, RBAC_2X_PACKAGE_ROLES } from './legacy.js';
 import { getOwnPath, stringItems } from '@spinajs/util';
@@ -271,5 +271,12 @@ function packageDefaults(merged: Plain, grants: Grants2, f: Findings): void {
   }
   if (rbac('enableGuestAccount') === true && !grants.has('guest')) {
     f.warn('guest-role-missing', "authz.rbac.anonymousRoles is ['guest'], but these config files do not define role 'guest'; 3.0 refuses an unknown role at boot unless a package fragment defines it.", 'rbac.enableGuestAccount');
+  }
+  if (!closure('admin', grants).some((r) => granted(getOwnPath(merged, ['rbac', 'grants', r, IMPERSONATE_RESOURCE, 'create:any'])))) {
+    f.warn(
+      'admin-impersonates',
+      `@spinajs/users gives role 'admin' the permission ${IMPERSONATE_RESOURCE}, which no 2.x package role had. Set authz.rbac.roles.admin.revoke: ['${IMPERSONATE_RESOURCE}'] to keep the 2.x rights.`,
+      'rbac.grants.admin',
+    );
   }
 }
