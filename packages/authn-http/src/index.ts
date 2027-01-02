@@ -26,4 +26,3 @@ export { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey, pendingSessio
 export type * from './hooks.js';
 export { WebhookAuthnEventListener } from './webhook/sink.js';
 export type { AuthnWebhookTarget } from './webhook/sink.js';
-export { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './webhook/sign.js';

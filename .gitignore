@@ -107,7 +107,6 @@ graphify-out/
 !/docs/audit-scheduler/
 !/docs/audit-workflow/
 !/docs/authn/
-!/docs/authn-cache/
 !/docs/authn-http/
 !/docs/authn-keys/
 !/docs/authn-local/
@@ -152,6 +151,7 @@ graphify-out/
 !/docs/configuration-http/
 !/docs/create-spinajs/
 !/docs/custom-fields/
+!/docs/custom-fields-http/
 !/docs/di/
 !/docs/durable/
 !/docs/dynamodb/

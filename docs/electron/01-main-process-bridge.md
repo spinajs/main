@@ -14,7 +14,7 @@ The channels are registered once, when the main entry is first imported. Each me
 ### Async service call (`call`)
 
 1. The renderer calls `window.ipc.__spinaJsIpcBridge.call(method, service, resolveArgs, ...args)`, which runs `ipcRenderer.invoke('__spinajsIpcBridge:call', ...)`.
-2. `ElectronIpcBridge.call()` wraps the work in `authz().runAs(SYSTEM, 'electron-ipc', fn)`. When `service` is `'Log'` it skips `runAs`.
+2. `ElectronIpcBridge.call()` wraps the work in `runAs(SYSTEM, 'electron-ipc', fn)` of the root `AuthzService`, once the app booted one. When `service` is `'Log'` it skips `runAs`.
 3. The bridge resolves the service with `resolveArgs` by its DI name in the root container. It creates the service if nothing resolved it yet, and awaits an async service.
 4. The method runs with `...args`; its awaited result goes back to the renderer.
 5. Errors:
@@ -36,7 +36,7 @@ sequenceDiagram
   participant R as Renderer proxy
   participant P as Preload (window.ipc)
   participant M as ipcMain handler
-  participant A as authz().runAs
+  participant A as AuthzService.runAs
   participant D as DI root container
   R->>P: call('render', 'Templates', [], 'invoice.pug', model)
   P->>M: ipcRenderer.invoke('__spinajsIpcBridge:call', ...)
@@ -176,7 +176,7 @@ export class AllowlistIpcBridge extends ElectronIpcBridge {
 ## Important behaviour
 
 - **No access control.** Any renderer with the bridge can call any method of any service in the main root container. Load only trusted content in such windows, or restrict the calls: in the main process with [your own bridge](#ipc-bridge-custom-implementation), per window in your preload.
-- **Calls run as `SYSTEM`.** `call` runs inside `authz().runAs(SYSTEM, 'electron-ipc', ...)`, so authz checks and scoped queries in it pass. An app that never booted authz gets `AuthzConfigError` from `authz()`, and the call then runs without `runAs`.
+- **Calls run as `SYSTEM`.** `call` runs inside `runAs(SYSTEM, 'electron-ipc', ...)` of the root `AuthzService`, so authz checks and scoped queries in it pass. In an app that never booted authz the call runs without `runAs`.
 - **No channel for the ORM.** The renderer has no `Orm` and cannot address a connection. Put the queries into a main-process service and call that, see [Keep app data in a SQLite file](recipes/03-sqlite-in-the-user-data-folder.md).
 - **`Log` calls skip `runAs`.** Renderer log lines would otherwise write one audit entry each.
 - **`callSync` runs unattended.** Authz checks and scoped ORM queries inside it are denied.

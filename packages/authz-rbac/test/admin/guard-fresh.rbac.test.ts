@@ -67,7 +67,7 @@ describe('DefaultAdminGuard on the RbacModel: fresh covers checks', function () 
     await authz.checkMany(olga, ['project:settings'], P1);
 
     // Another node's write: no change-bus event reaches this node's caches.
-    stores.assignments['rows'].delete('olga-mt');
+    stores.assignments['rows'].write('olga-mt', undefined);
 
     const [r] = await grant(erin);
     if (r.ok) throw new Error(`expected a refusal, got ${JSON.stringify(r)}`);

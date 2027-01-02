@@ -8,6 +8,7 @@ import { AdminMembershipStore, ConfigRuleStore, MembershipStore, MemoryMembershi
 import type { RbacModelOptions } from '../../src/index.js';
 import { registerAdminSide, worldRoles } from './admin-harness.js';
 import type { AdminSideStores } from './admin-harness.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const { instance } = testHost;
 
@@ -51,7 +52,7 @@ export function rbacAdminHarness(opts: RbacAdminHarnessOptions = {}): BehaviourH
       const { roles: defs, ladders } = worldRoles(host);
       const roles = new MemoryRoleStore(defs, ladders);
       const side = registerAdminSide(host, roles, { configRules: true });
-      const configRules = new ConfigRuleStore(host.world.rbac?.rules ?? []);
+      const configRules = ruleStoreOf(host.world.rbac?.rules ?? []);
       const membership = new MemoryMembershipStore();
       if (opts.nestedSets) for (const port of [MembershipStore, AdminMembershipStore]) host.container.register(instance(membership)).as(port);
       // The kit clock moves the assignment cache TTL with the case's `advance` steps.
@@ -68,7 +69,7 @@ export function rbacAdminHarness(opts: RbacAdminHarnessOptions = {}): BehaviourH
       const rbacStore = {
         insertAssignment: (): Promise<void> => Promise.reject(new Error('rbacAdminHarness: rbacStore cannot plant assignment rows')),
         // The raw rows are what the kit inspects, and MemoryLinkStore keeps them private.
-        linkRows: async () => [...links['rows'].values()].map((r) => ({ ...r.link, hash: r.hash.toString('hex') })),
+        linkRows: async () => links['rows'].all().map((r) => ({ ...r.link, hash: r.hash.toString('hex') })),
       };
       return {
         admin: (session.authz as unknown as AuthzService).admin(),

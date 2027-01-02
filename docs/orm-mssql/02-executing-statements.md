@@ -37,9 +37,10 @@
 | `515` (NULL into a `NOT NULL` column) | `ConstraintViolation`, `kind: 'not_null'` | `table`, `columns: [<column>]` |
 | `547` (constraint conflict) | `ConstraintViolation`, `kind: 'check'`, `'foreign_key'` or `'other'` | `table`, `constraint` |
 | `220`, `232`, `241`, `242`, `244`, `245`, `248`, `2628`, `8114`, `8115`, `8152` (a value the column type cannot take: overflow, failed conversion, truncated text) | `DataException` | |
+| `1222` (a lock not granted within `LOCK_TIMEOUT`, or `NOWAIT`) | `LockTimeout` | |
 | any other | `OrmException('Error executing orm command ', ...)` | `driver`, `query`, `bindings` |
 
-The `mssql` error is `inner` on every mapped error. `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, so an HTTP layer that maps that class answers it as a conflict. `UniqueViolation`, `ConstraintViolation`, `DataException` and `OrmException` are exported by `@spinajs/orm` ([exceptions](../orm/03-model-api.md#exceptions)); every SQL driver throws the same classes, so catch code works on any dialect.
+The `mssql` error is `inner` on every mapped error. `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, so an HTTP layer that maps that class answers it as a conflict. `UniqueViolation`, `ConstraintViolation`, `DataException`, `LockTimeout` and `OrmException` are exported by `@spinajs/orm` ([exceptions](../orm/03-model-api.md#exceptions)); every SQL driver throws the same classes, so catch code works on any dialect.
 
 ## Services and extension points
 

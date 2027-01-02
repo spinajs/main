@@ -5,8 +5,9 @@ import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPri
 import * as chai from 'chai';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel } from '../../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel } from '../../src/index.js';
 import type { GrantDef, RoleDef } from '../../src/index.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -27,7 +28,7 @@ async function vote(roleName: string, permission: string, rules: readonly RuleDe
   const registry = new PermissionRegistryImpl();
   registry.register(PERMISSIONS, 'test');
   registry.freeze();
-  const m = new RbacModel({ roles: new MemoryRoleStore(ROLES, [{ name: 'project', roles: ['viewer', 'editor', 'maintainer'] }]), assignments: new MemoryAssignmentStore([assignment('a1', roleName, P1)]), rules: new ConfigRuleStore(rules), log: { warn: () => undefined } });
+  const m = new RbacModel({ roles: new MemoryRoleStore(ROLES, [{ name: 'project', roles: ['viewer', 'editor', 'maintainer'] }]), assignments: new MemoryAssignmentStore([assignment('a1', roleName, P1)]), rules: ruleStoreOf(rules), log: { warn: () => undefined } });
   await m.init(fakeModelInitContext({ model: 'rbac', permissions: registry }));
   return m.evaluate({ principal: alice, permission, resource: f1 }, fakeEvaluationContext({ now: NOW, scopeResolvers: [scopes] }));
 }

@@ -163,6 +163,24 @@ export const PUMP_SCHEMA = {
 
 A config file with `pump: { host: 'pump.local', prot: 503 }` fails the boot with `pump.prot property name is invalid: must be equal to one of the allowed values`. List only the keys you set yourself: the file sources add nothing to a loaded module.
 
+### Schemas: refuse a key a release removed
+
+A key that a new version no longer reads stays in the config files of the applications that upgrade. Keep it in the schema, refused with `not: {}`, and say in its `description` what to do instead:
+
+```ts
+export const MAILER_SCHEMA = {
+  $id: 'spinajs/mailer.configuration.schema.json',
+  $configurationModule: 'mailer',
+  type: 'object',
+  properties: {
+    fromAddress: { type: 'string', format: 'email' },
+    sender: { not: {}, description: 'Removed in 4.0: set mailer.fromAddress.' },
+  },
+};
+```
+
+The description is the message of the violation: a config with `mailer.sender` fails the boot with `Invalid configuration: mailer.sender Removed in 4.0: set mailer.fromAddress. ( schema spinajs/mailer.configuration.schema.json )`. Every other violation keeps the message of Ajv. A schema reached through a `$ref` to another `$id` keeps it too.
+
 ### Validator: add a keyword
 
 ```ts sample

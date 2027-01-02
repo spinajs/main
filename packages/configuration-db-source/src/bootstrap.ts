@@ -3,14 +3,14 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/require-await */
-import { Autoinject, Injectable, Bootstrapper, DI, IContainer } from '@spinajs/di';
+import { Autoinject, Injectable, Bootstrapper, DI, IContainer, LazyInject } from '@spinajs/di';
 import { DbConfig, isConfigValueEqual } from './models/DbConfig.js';
 import { DbConfigValueConverter } from './converter.js';
 import './schemas/configuration.db.source.schema.js';
 import { Configuration, IConfigEntryOptions, IConfigEntryOptions as IConfigEntryOptionsCommon, CONFIGURATION_PROPERTY, CONFIG_WATCH_INTERVAL } from '@spinajs/configuration-common';
 import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
-import { authz, AuthzService, runWithPrincipal, SYSTEM } from '@spinajs/authz';
+import { AuthzDomains, runWithPrincipal, SYSTEM } from '@spinajs/authz';
 import { normalizeFileEntryOptions } from './file.js';
 import { DbConfigWatcher } from './watcher.js';
 import { ConfiguratioDbSource } from './source.js';
@@ -39,6 +39,10 @@ type StoredConfigRow = { Slug: string; Scope?: string; Type: string; Value: unkn
 export class DbConfigSourceBotstrapper extends Bootstrapper {
   @Autoinject(DbConfigValueConverter)
   protected Converter!: DbConfigValueConverter;
+
+  /** Lazy, so that an instance made with `new` has it too. */
+  @LazyInject(AuthzDomains)
+  protected Domains!: AuthzDomains;
 
   /** Per watched row (scope and slug), the stored type and text last refused and why; cleared once the row applies. */
   private refusedRows = new Map<string, { type: string; value: unknown; cause: string }>();
@@ -315,14 +319,8 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
   /** A query needs only the principal, so it runs before authz booted too; a booted service adds the audit entry. */
   private asSystem<T>(fn: () => PromiseLike<T>): Promise<T> {
-    let service: AuthzService | undefined;
-    try {
-      service = authz(this.authzDomain);
-    } catch {
-      // the domain has no booted service
-    }
-
-    return service ? service.runAs(SYSTEM, 'config-poll', async () => fn()) : runWithPrincipal(SYSTEM, async () => fn());
+    const run = async () => fn();
+    return this.Domains.resolved(this.authzDomain)?.runAs(SYSTEM, 'config-poll', run) ?? runWithPrincipal(SYSTEM, run);
   }
 
   /**

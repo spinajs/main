@@ -207,6 +207,61 @@ describe('authz-http-admin routes', function () {
     });
   });
 
+  describe('authorization', () => {
+    const rule = { kind: 'threshold', scope: P1, permissions: ['file:edit'], minRole: 'editor' };
+    const ATTRIBUTES = 'scopes/:type/:id/attributes';
+    type Failure = { readonly code: string };
+    type Answer = { readonly items: readonly unknown[]; readonly error?: Failure; readonly results: readonly { readonly id: string; readonly error?: Failure }[] };
+    // Every row the ids name exists, so a refusal is about the caller and not about a missing row.
+    const requests: readonly (readonly [method: RawRequest['method'], route: string, id?: string, body?: object])[] = [
+      ['POST', 'commands', undefined, { commands: [grant('carol')] }],
+      ['GET', 'assignments'],
+      ['GET', 'holders?scope=project:p1&permission=file:read'],
+      ['POST', 'assignments', undefined, grantBody('viewer')],
+      ['PATCH', 'assignments/:id', 'u1', { tags: ['a'] }],
+      ['DELETE', 'assignments/:id', 'u1'],
+      ['GET', 'links'],
+      ['POST', 'links', undefined, { scope: P1, role: 'viewer' }],
+      ['PATCH', 'links/:id', 'link', { tags: ['a'] }],
+      ['DELETE', 'links/:id', 'link'],
+      ['GET', 'rules'],
+      ['PUT', 'rules/:id', 'thr', { ...rule, minRole: 'viewer' }],
+      ['DELETE', 'rules/:id', 'thr'],
+      ['GET', 'policies'],
+      ['PUT', 'policies/:id', 'p1', { effect: 'deny', permissions: ['file:read'], scope: O1 }],
+      ['DELETE', 'policies/:id', 'p1'],
+      ['GET', ATTRIBUTES, 'o1'],
+      ['PATCH', ATTRIBUTES, 'o1', { policies: { public_links: false } }],
+      ['PUT', ATTRIBUTES, 'o1', {}],
+    ];
+
+    it('has a request for every route of the controller', () => {
+      const descriptor = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthzAdminController.prototype) as IControllerDescriptor;
+      expect(requests.map(([method, route]) => `${method} ${route.split('?')[0]}`)).to.have.members([...descriptor.Routes.values()].map((r) => `${r.Type.toUpperCase()} ${r.Path ?? ''}`));
+    });
+
+    it('refuses a signed-in caller without a role with 403 on every route and writes nothing', async () => {
+      const seeded = await commands(root, { commands: [{ kind: 'link.create', scope: P1, role: 'viewer' }, { kind: 'rule.put', rule: { ...rule, id: 'thr' } }, { kind: 'scope.setAttributes', scope: O1, patch: { policies: { public_links: true } } }] });
+      expect(seeded.status, JSON.stringify(seeded.body)).to.equal(200);
+      const link = (seeded.body as Answer).results[0].id;
+      const stored = () => Promise.all(['assignments', 'links', 'rules', 'scopes/org/o1/attributes'].map(async (path) => ((await call('GET', `/authz/${path}`)).body as Answer).items));
+      const before = await stored();
+      expect(before.map((rows) => rows.length)).to.not.include(0);
+
+      for (const [method, route, id = '', body] of requests) {
+        const path = `/authz/${route.replace(':type', 'org').replace(':id', id === 'link' ? link : id)}`;
+        const res = await call(method, path, carol, body);
+        expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).to.equal(403);
+        const { error, results } = res.body as Answer;
+        expect(error ?? results[0].error, `${method} ${path}`).to.have.property('code', 'forbidden');
+      }
+
+      expect(await stored()).to.deep.equal(before);
+      expect(policyCommands).to.deep.equal([]);
+      expect(policyQueries).to.deep.equal([]);
+    });
+  });
+
   describe('the error of a refused request', () => {
     it('is a failure of the route for a refused command, whose answer keeps the results', async () => {
       const refusals: [() => Promise<RawResponse>, number, string][] = [

@@ -1,5 +1,5 @@
 import { DI, Injectable } from '@spinajs/di';
-import { AUTHZ_FIELD_SCHEMAS, LinkResolver } from '@spinajs/authz';
+import { LinkResolver, isValidField, linkTokenField } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
@@ -8,7 +8,6 @@ import { Config } from '@spinajs/configuration';
 import { PrincipalSource } from '../api.js';
 import type { LinksConfig } from '../http-config.js';
 import '../storage.js';
-import { isValidInput } from './input.js';
 
 export { LinkResolver };
 
@@ -56,7 +55,7 @@ export class LinkPrincipalSource extends PrincipalSource {
     // The engine denies a principal with companions under 'refuse': the link then gives its own access only.
     const companion = this.Companions === 'refuse' ? undefined : req.storage?.Principal;
     // No link store holds a longer token, so the resolver is not asked.
-    if (!(await isValidInput(AUTHZ_FIELD_SCHEMAS.linkToken, token))) {
+    if (!isValidField(linkTokenField, token)) {
       return deadLinkPrincipal(companion);
     }
     // Per call: RbacModel registers the resolver at the root domain's boot, after this source is built.

@@ -1,6 +1,5 @@
-import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { UNSAFE_KEYS } from '@spinajs/util';
+import { Inject, Injectable, NewInstance } from '@spinajs/di';
+import { parseIsoInstant } from '@spinajs/util';
 
 import { ConditionCompiler, ConditionFunction } from './contracts.js';
 import type { Condition } from './contracts.js';
@@ -11,6 +10,7 @@ import type { DecisionRequest } from '../contracts/decision.js';
 import type { EvaluationContext } from '../contracts/model.js';
 import { ResourceAdapter, ScopeResolver } from '../contracts/adapter.js';
 import type { Principal, ResourceRef } from '../contracts/principal.js';
+import { MISSING, literalOf, readOwn } from '../contracts/ref-value.js';
 import { GLOBAL, resourceKey } from '../contracts/resource.js';
 import { cacheSafeRef } from '../engine/cache-key.js';
 import { defaultAttribute, evaluateResidual } from '../engine/evaluate.js';
@@ -38,9 +38,7 @@ export interface CompiledCondition {
 }
 
 const NEEDS_SUBJECT = Symbol('needs-subject');
-const MISSING = Symbol('missing');
 type Resolved = unknown | typeof NEEDS_SUBJECT | typeof MISSING;
-
 
 /**
  * The core `ConditionCompiler` (design §5.9). `principal.*`, `actor.*`, `env.*` and `scope.*`
@@ -49,17 +47,14 @@ type Resolved = unknown | typeof NEEDS_SUBJECT | typeof MISSING;
  * The result agrees with the Kleene evaluation of the condition row by row (`evaluateResidual`,
  * and SQL after it).
  *
- * Importing `@spinajs/authz` registers a factory for it (below), so every domain gets it instead
- * of the engine's `NoConditionCompiler`.
+ * Importing `@spinajs/authz` registers it, so every domain gets it instead of the engine's
+ * `NoConditionCompiler`. A new instance per resolve: each domain's own lists the functions, scope
+ * resolvers and adapters registered along its lineage by then.
  */
+@NewInstance()
+@Injectable(ConditionCompiler)
+@Inject(Array.chainOf(ConditionFunction), Array.chainOf(ScopeResolver), Array.chainOf(ResourceAdapter))
 export class DefaultConditionCompiler extends ConditionCompiler {
-  /** Built from what a domain sees along its container lineage, the way the host reads its models and adapters. */
-  static fromContainer(container: IContainer): DefaultConditionCompiler | Promise<DefaultConditionCompiler> {
-    const lists = [container.resolve(Array.chainOf(ConditionFunction)), container.resolve(Array.chainOf(ScopeResolver)), container.resolve(Array.chainOf(ResourceAdapter))] as const;
-    if (lists.some((l) => l instanceof Promise)) return Promise.all(lists).then(([f, r, a]) => new DefaultConditionCompiler(f, r, a));
-    return new DefaultConditionCompiler(...(lists as unknown as [ConditionFunction[], ScopeResolver[], ResourceAdapter[]]));
-  }
-
   private readonly functions: ReadonlyMap<string, ConditionFunction>;
   private readonly resourceAttributeTypes: ReadonlySet<string>;
   private readonly parsed = new WeakMap<object, ParsedCondition>();
@@ -148,11 +143,6 @@ export class DefaultConditionCompiler extends ConditionCompiler {
   }
 }
 
-// A factory, never cached: each domain's resolve builds a compiler from the functions, scope
-// resolvers and adapters registered along its lineage by then (a class registration would be one
-// root instance holding the lists of its first resolve).
-DI.register((container: IContainer) => DefaultConditionCompiler.fromContainer(container)).as(ConditionCompiler);
-
 class Run {
   cacheable = true;
   needsSubject = false;
@@ -175,7 +165,7 @@ class Run {
       case 'not':
         return not(await this.node(p.item));
       case 'cmp':
-        return this.comparison(p.attr, p.op, p.operand.kind === 'ref' ? await this.read(p.operand.ref, 'value') : p.operand.value);
+        return this.comparison(p, p.operand.kind === 'ref' ? await this.read(p.operand.ref, 'value') : p.operand.value);
       case 'fn':
         return this.fn(p.name, p.args);
     }
@@ -188,7 +178,8 @@ class Run {
     return out;
   }
 
-  private async comparison(attr: ConditionPath, op: ConditionOp, operand: Resolved): Promise<ResourceFilter> {
+  private async comparison(p: Extract<ParsedCondition, { kind: 'cmp' }>, operand: Resolved): Promise<ResourceFilter> {
+    const { attr, op } = p;
     // Read before any early return: a scope read that cannot resolve must fault wherever it sits.
     const value = attr.root === 'resource' ? await this.ownAttribute(attr) : await this.read(attr, 'attr');
     if (operand === NEEDS_SUBJECT || value === NEEDS_SUBJECT) return this.unknownForSubject();
@@ -198,7 +189,11 @@ class Run {
     // the engine; it never reaches the residual, where an SQL compiler would have to guess.
     if (!operandFits(op, operand)) return CONDITION_UNKNOWN;
     if (attr.root === 'resource' && value === MISSING) return simplify(residualCmp(attr.path.join('.'), op, operand));
-    return truthFilter(await constantTruth(op, value === MISSING ? undefined : value, operand, this.req, this.ctx));
+    // Values compare as text, and only one spelling of an instant sorts in time order. A resource.*
+    // value stays text: with a subject the row's field is compared as it is, and both must agree.
+    const timed = attr.root !== 'resource' && (attr.text === 'env.now' || (p.operand.kind === 'ref' && p.operand.ref.text === 'env.now'));
+    const [a, b] = timed ? [instantText(value), instantText(operand)] : [value, operand];
+    return truthFilter(await constantTruth(op, a === MISSING ? undefined : a, b, this.req, this.ctx));
   }
 
   private async fn(name: string, args: Readonly<Record<string, unknown>>): Promise<ResourceFilter> {
@@ -257,11 +252,10 @@ class Run {
       // defaultAttribute, not the adapter's reader (the context does not expose it): a getter on the
       // prototype reads as missing, so the function is UNKNOWN, never wrongly true.
       if (this.req.subject !== undefined) {
-        const v = defaultAttribute(this.req.subject, path.join('.'));
-        return v === undefined ? MISSING : valueOf(v);
+        return literalOf(defaultAttribute(this.req.subject, path.join('.')));
       }
       const own = await this.ownAttribute({ root: 'resource', path, text });
-      return own === MISSING ? NEEDS_SUBJECT : valueOf(own);
+      return own === MISSING ? NEEDS_SUBJECT : literalOf(own);
     }
     const path: ConditionPath = parts[0] === 'scope' ? { root: 'scope', scopeType: parts[1], path: parts.slice(2), text } : { root: parts[0] as ConditionPath['root'], path: parts.slice(1), text };
     return this.read(path, 'value');
@@ -290,7 +284,7 @@ class Run {
         if (scoped === NEEDS_SUBJECT) return NEEDS_SUBJECT;
         raw = scoped;
         if (side === 'value') {
-          const v = valueOf(raw);
+          const v = literalOf(raw);
           if (v === MISSING) throw new Error(`scope ref ${JSON.stringify(path.text)} is not a scalar or a literal list`);
           return v;
         }
@@ -299,8 +293,7 @@ class Run {
       default:
         throw new AuthzConfigError(`${JSON.stringify(path.text)} cannot be read here`);
     }
-    if (side === 'value') return raw === MISSING ? MISSING : valueOf(raw);
-    return raw;
+    return side === 'value' ? literalOf(raw) : raw;
   }
 
   private async scopeValue(path: ConditionPath): Promise<unknown | typeof NEEDS_SUBJECT> {
@@ -335,42 +328,14 @@ class Run {
     this.resourceAttributes ??= this.ctx.attributes(res);
     const attrs = await this.resourceAttributes;
     if (attrs === null) return MISSING;
-    const v = readOwn(attrs, attr.path);
-    return v === undefined ? MISSING : v;
+    return readOwn(attrs, attr.path);
   }
 }
 
-function readOwn(from: unknown, path: readonly string[]): unknown {
-  try {
-    let v = from;
-    for (const segment of path) {
-      if (UNSAFE_KEYS.has(segment) || v === null || typeof v !== 'object' || !Object.hasOwn(v, segment)) return MISSING;
-      v = (v as Record<string, unknown>)[segment];
-    }
-    return v === undefined ? MISSING : v;
-  } catch {
-    return MISSING;
-  }
-}
-
-/** bindRefs' leaf rule for a ref's value. */
-function valueOf(v: unknown): Value | typeof MISSING {
-  if (typeof v === 'string' || typeof v === 'boolean') return v;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : MISSING;
-  if (v instanceof Date) {
-    const t = Date.prototype.getTime.call(v);
-    return Number.isNaN(t) ? MISSING : new Date(t).toISOString();
-  }
-  if (Array.isArray(v)) {
-    const out: (string | number)[] = [];
-    for (let i = 0; i < v.length; i++) {
-      const x: unknown = v[i];
-      if (!(i in v) || !(typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)))) return MISSING;
-      out.push(x);
-    }
-    return Object.freeze(out);
-  }
-  return MISSING;
+/** The spelling a `Date` is compared in. After year 9999 that one starts with a sign and sorts first, so such a text stays as it is. */
+function instantText(v: unknown): unknown {
+  const at = parseIsoInstant(v, { dateOnly: true });
+  return at === undefined || at.getUTCFullYear() > 9999 ? v : at.toISOString();
 }
 
 function deepFrozen(v: unknown, depth = 0): boolean {

@@ -15,6 +15,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 | --- | --- | --- |
 | Routes in my package | `BaseController`, `system.dirs.controllers` in the package config, `@MountWhen` | `02-controllers-and-routing.md`, `03-controller-discovery.md` |
 | Validate request data | JSDoc tags on the DTO (checked only with an app manifest), or `@Schema` (always checked) | `docs/validation/09-dto-constraints-jsdoc.md`, `docs/validation/03-schema-decorator.md` |
+| The whole query string as one object | `@QueryField()` with a `@Schema` class: one query parameter per property, checked and typed | `04-route-arguments.md` |
 | An argument from the request or its context | `RouteArgs` and a decorator; `ArgHydrator` to build an object from a value | `05-custom-route-arguments.md`, `06-argument-hydrators.md` |
 | Permission on a resource | `@Access` from `@spinajs/authz-http` | `docs/authz-http/01-protecting-routes.md` |
 | Any other allow or refuse decision | `BasePolicy`, `@Policy` | `13-policies.md` |

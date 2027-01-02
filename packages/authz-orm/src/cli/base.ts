@@ -3,7 +3,6 @@ import { AuthzCliBase } from '@spinajs/authz/cli';
 import { Orm } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
 
-import { checkOneTypePerTable } from '../ancestors/one-type-per-table.js';
 import { driverOf } from '../ids.js';
 import { recordDriver, requireConnection } from '../records.js';
 import { checkTableParents, classesOf, nameOf } from '../registry.js';
@@ -45,7 +44,6 @@ export abstract class AuthzOrmCliCommand extends AuthzCliBase {
     // An Orm resolved earlier in this process (a CLI hook, an earlier command) gave these records no static methods.
     const unknown = records.filter((r) => !orm.Models.some((m) => m.type === r));
     if (unknown.length > 0) throw new AuthzConfigError(`${unknown.map((r) => r.name).join(', ')}: the Orm was resolved before this command imported them, so it cannot read them; import '@spinajs/authz-orm' in the app, or run the command in a process of its own`);
-    checkOneTypePerTable();
     checkTableParents();
   }
 }

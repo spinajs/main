@@ -7,9 +7,10 @@ import type { IContainer } from '@spinajs/di';
 import * as chai from 'chai';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAssignmentStore, MemoryRoleStore, RbacContributor, RbacModel, RbacService, RuleRowsError } from '../../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacContributor, RbacModel, RbacService, RuleRowsError } from '../../src/index.js';
 import type { GrantDef, LadderDef, RoleDef, RuleStore } from '../../src/index.js';
 import { CANVAS_RULES } from './canvas-rules.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -52,7 +53,7 @@ const scopes = new FakeScopeResolver({
 const ctx = () => fakeEvaluationContext({ now: NOW, scopeResolvers: [scopes], conditions: new DefaultConditionCompiler(undefined, [scopes]) });
 
 async function model(rows: readonly Assignment[], rules: readonly Omit<RuleDef, 'source'>[], roles: readonly RoleDef[] = ROLES, container?: IContainer) {
-  const m = new RbacModel({ roles: new MemoryRoleStore(roles, LADDERS), assignments: new MemoryAssignmentStore(rows), rules: new ConfigRuleStore(rules.map(rule)), log: { warn: () => undefined } });
+  const m = new RbacModel({ roles: new MemoryRoleStore(roles, LADDERS), assignments: new MemoryAssignmentStore(rows), rules: ruleStoreOf(rules.map(rule)), log: { warn: () => undefined } });
   await m.init(fakeModelInitContext({ model: 'rbac', permissions: registry(), ...(container ? { container } : {}) }));
   m.grantIndex();
   return m;
@@ -286,7 +287,7 @@ describe('authz-rbac rules (B35)', () => {
     });
 
     it('a rule store that is not in memory makes type-level requests fail closed', async () => {
-      const inner = new ConfigRuleStore([rule(capOf({ scope: O1 }))]);
+      const inner = ruleStoreOf([rule(capOf({ scope: O1 }))]);
       const remote: RuleStore = { name: 'remote', forPath: (path, at) => inner.forPath(path, at), version: () => inner.version() };
       const m = new RbacModel({ roles: new MemoryRoleStore(ROLES, LADDERS), assignments: new MemoryAssignmentStore([assignment('a1', 'editor')]), rules: remote, log: { warn: () => undefined } });
       await m.init(fakeModelInitContext({ model: 'rbac', permissions: registry() }));
@@ -371,7 +372,7 @@ describe('authz-rbac rules (B35)', () => {
       const registry = new PermissionRegistryImpl();
       registry.register(CANVAS_PERMISSIONS, 'test');
       registry.freeze();
-      const m = new RbacModel({ roles: new MemoryRoleStore(CANVAS_ROLES, CANVAS_LADDERS), assignments: new MemoryAssignmentStore(rows), rules: new ConfigRuleStore(CANVAS_RULES as RuleDef[]), log: { warn: () => undefined } });
+      const m = new RbacModel({ roles: new MemoryRoleStore(CANVAS_ROLES, CANVAS_LADDERS), assignments: new MemoryAssignmentStore(rows), rules: ruleStoreOf(CANVAS_RULES), log: { warn: () => undefined } });
       await m.init(fakeModelInitContext({ model: 'rbac', permissions: registry }));
       m.grantIndex();
       return m;

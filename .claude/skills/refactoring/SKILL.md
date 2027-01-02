@@ -14,7 +14,9 @@ When there is nobody, go through that list yourself and say in the PR body that 
 
 ## 1. Read and list
 
-Read every file of the packages, `test/` included. Write one table per package:
+First read the root `CLAUDE.md`, the guide of each package and the skills of its topics: they hold the rules that a change
+restores. Then read every file of the packages, `test/` included, and search the framework for what can replace own code.
+Write one table per package:
 
 | # | Change | Why: broken rule or duplicate, with path:line | Must not break | Replaced by |
 
@@ -29,8 +31,10 @@ Build nothing before the answer, except what the owner asked for already.
 
 - A lane is a list of files with one owner. Split by files, not by topics. `src/` and `test/` of a package can have two
   owners.
+- A group is the points of one lane that are reviewed together. A group has one or more branches, each with a pull request
+  of its own.
 - Order: shared mechanisms first, then the services, then the controllers, then the tests of the old structure.
-- Name for each group of points what it waits for, and its base branch.
+- Name for each group what it waits for, and its base branch.
 - One worktree and one install per lane, kept for all its branches.
 
 ## 3. Design where it is risky
@@ -48,7 +52,7 @@ and passes on to the owner what needs a yes.
 - Open the pull requests in stack order. Say in each body which one comes before it.
 - When a branch moves, tell every lane that stands on it, with the commit.
 
-## 5. After each wave
+## 5. When several lanes are finished
 
 Merge all finished branches in a throwaway worktree, in the planned order, and run the repository-wide build, lint, `deps`,
 `knip` and `check:packages` there. This finds the conflicts in files that every lane touches: lint suppressions, API
@@ -59,5 +63,5 @@ snapshots, docs indexes. Each conflict goes to the lane that owns the file. Writ
 - Behaviour stays. A change outside the accepted list that would give another answer, or admit or refuse other callers, is
   left out and reported.
 - A point that turns out wrong, or costs more than it removes, is not built. Say why with path:line.
-- Somebody who meets a security fault tells the owner or the agent that leads, in two lines, and writes it nowhere else: no
-  commit, changeset, test name, docs page or PR text.
+- A security fault is reported privately to the owner or the agent that leads, not in a commit, changeset, test, docs page
+  or PR. It is not repaired as part of the refactoring.

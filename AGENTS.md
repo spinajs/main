@@ -11,5 +11,4 @@ If your tool does not load these files by itself, open them:
   `.claude/skills/refactoring/SKILL.md`, with the briefs next to it.
 - **Before you edit a package:** `packages/<name>/CLAUDE.md`; when there is none, `docs/<name>/`.
 
-For every agent you start follow "Briefs for other agents" in `CLAUDE.md`: name the sections, and copy their text only when
-the agent cannot read this repository.
+For every agent you start follow "Briefs for other agents" in `CLAUDE.md`.

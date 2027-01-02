@@ -59,5 +59,5 @@ No queue: a message is not kept for a process that is down, not sent again after
 
 - [`@spinajs/cache`](../cache/README.md): named caches. An invalidation is a message on this bus, and every cache listens to it.
 - [`@spinajs/cache-orm`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) and [`@spinajs/cache-redis`](../cache-redis/02-message-transport.md): the transports that reach other processes.
-- [`@spinajs/authn-cache`](../authn-cache/README.md), [`@spinajs/authz-cache`](../authz-cache/README.md) and [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process): send revoked credentials, access changes and tenant changes over this bus.
+- [`@spinajs/authn-token` and `@spinajs/authn-keys`](../authn/16-credential-changes.md), [`@spinajs/authz-cache`](../authz-cache/README.md) and [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process): send revoked credentials, access changes and tenant changes over this bus.
 - [`@spinajs/queue`](../queue/README.md): jobs and events that must not be lost.

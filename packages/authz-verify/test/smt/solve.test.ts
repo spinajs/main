@@ -114,6 +114,12 @@ describe('the z3 adapter', function () {
     const v = await bounded(invoicesIR(), implies('invoice:read', 'invoice:approve'), { k: 2, solver: () => Promise.resolve(solver) });
     expect(v).to.deep.include({ result: 'unknown', engine: 'bounded', message: 'z3 answered unknown: timeout' });
   });
+
+  it('loads z3 again for the first query after a release', async () => {
+    await releaseSolver();
+    const again = await z3Solver();
+    expect(await again!.solve(new Map(), [{ var: 'a' }])).to.deep.equal({ holds: new Set(['a']), values: new Map() });
+  });
 });
 
 describe('bounded engine without a solver', () => {

@@ -18,7 +18,6 @@ import { relation } from '../context/relation.js';
 import { ceilingOf } from '../pipeline/delegate.js';
 import { admits, contextCacheKey, earliest, principalCacheId } from '../support/misc.js';
 import { logAt } from '../support/plumbing.js';
-import { generationVersions } from '../pipeline/index.js';
 import { scopeFaulted, tagsOf } from '../cache/store.js';
 import { CachedPlan } from '../types.js';
 import type { Engine, Run } from '../types.js';
@@ -27,7 +26,7 @@ import type { Engine, Run } from '../types.js';
 export function planKey(engine: Engine, principal: Principal, def: PermissionDef, type: ResourceType, run: Run): string | undefined {
   if (run.versions === undefined) return undefined;
   const state = principalState(principal);
-  return state === undefined ? undefined : l1Key('plan', engine.domain, JSON.stringify([state, def.name, type, generationVersions(engine, run.versions)]));
+  return state === undefined ? undefined : l1Key('plan', engine.domain, JSON.stringify([state, def.name, type, run.versions]));
 }
 
 export function cachedPlan(engine: Engine, key: string, run: Run): AccessPlan | undefined {
@@ -84,7 +83,7 @@ function keptPlan(engine: Engine, plan: AccessPlan, parts: { readonly principal:
   const until = earliest([plan.kind === 'filter' ? plan.validUntil : undefined, run.nested.until]);
   const ttlMs = Math.min(engine.config.cacheTtlSeconds * 1000, until === undefined ? Infinity : until.getTime() - run.instant.getTime());
   if (state === undefined || tags === undefined || !Number.isFinite(ttlMs) || ttlMs <= 0) return plan;
-  const cache: AccessPlanCache = { key: JSON.stringify([engine.domain, state, def.name, type, generationVersions(engine, run.versions)]), tags, ttlMs };
+  const cache: AccessPlanCache = { key: JSON.stringify([engine.domain, state, def.name, type, run.versions]), tags, ttlMs };
   return deepFreeze({ ...plan, cache });
 }
 

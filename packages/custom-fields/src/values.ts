@@ -3,6 +3,7 @@ import { MetadataRelation } from '@spinajs/orm';
 import type { MetadataModel, ModelBase } from '@spinajs/orm';
 import type { CustomFieldsSpec, MetadataRows } from './custom-field-models.js';
 import type { CustomFieldDefinitionSet, CustomFieldsMode } from './definition-set.js';
+import { fieldValue } from './definition-set.js';
 import { CustomFieldDefinitions } from './definitions.js';
 import type { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
 import { FIELD_TYPES, STORAGE_PREFIX, clientForm, storageKey } from './types.js';
@@ -49,16 +50,13 @@ export class CustomFieldValues {
     const field = this.Definitions.get(key);
     if (field === undefined) return undefined;
     if (this.Changes.has(key)) return this.Changes.get(key);
-    const type = FIELD_TYPES[field.Type];
-    if (this.Stored.has(key)) return type.fromStored(this.Stored.get(key));
-    return field.Default === null ? undefined : type.fromStored(type.toStored(field.Default));
+    return fieldValue(field, this.Stored);
   }
 
   /** The fields that have a value, in the form a client reads; undefined before `load()`. */
   public toObject(): Record<string, unknown> | undefined {
     if (this.Definitions === undefined || this.Stored === undefined) return undefined;
-    const values = this.Definitions.fields.map((f): [string, unknown] => [f.Key, clientForm(f.Type, this.get(f.Key))]);
-    return Object.fromEntries(values.filter(([, value]) => value !== undefined && value !== null));
+    return this.Definitions.clientValues((f) => this.get(f.Key));
   }
 
   /** Changes a value until `save()` stores it; `null` removes it, `undefined` changes nothing. */

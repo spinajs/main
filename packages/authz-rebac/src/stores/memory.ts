@@ -1,4 +1,4 @@
-import { compareStrings } from '@spinajs/util';
+import { ListenerSet, compareStrings } from '@spinajs/util';
 import type { PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 
 import { TupleCaveatConflict, TupleStore } from '../contracts.js';
@@ -17,7 +17,7 @@ export interface TupleWriteResult {
 export class MemoryTupleStore extends TupleStore {
   readonly name: string = 'memory';
   private readonly tuples = new Map<string, Tuple>();
-  private readonly listeners = new Set<(version: string) => void>();
+  private readonly listeners = new ListenerSet<string>();
   private revision = 0;
 
   constructor(initial: readonly Tuple[] = []) {
@@ -82,7 +82,7 @@ export class MemoryTupleStore extends TupleStore {
       added.push(t);
     }
     const version = String(++this.revision);
-    for (const fn of [...this.listeners]) fn(version);
+    this.listeners.emit(version);
     return { version, added, removed };
   }
 
@@ -133,8 +133,7 @@ export class MemoryTupleStore extends TupleStore {
   }
 
   onWrite(fn: (version: string) => void): () => void {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    return this.listeners.add(fn);
   }
 }
 

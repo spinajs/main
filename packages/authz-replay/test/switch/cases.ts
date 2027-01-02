@@ -180,7 +180,7 @@ export const SWITCH_CASES: readonly SwitchCase[] = [
     async run(stack) {
       const { id, grant } = await viewerDecision(stack, false);
       let n = 0;
-      return { id, race: () => stack.inTx(async (tx) => void (await stack.assignments.setTags(grant, [`race-${++n}`], tx))) };
+      return { id, race: () => stack.inTx(async (tx) => void (await stack.assignments.update(grant, { tags: [`race-${++n}`] }, ROOT, tx))) };
     },
     check(r) {
       expect(r.replay).to.not.equal('divergent');

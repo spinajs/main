@@ -1,5 +1,5 @@
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import type { ISelectQueryBuilder, IWhereBuilder, MetadataModel, WhereFunction } from '@spinajs/orm';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import { CustomFieldModels } from './custom-field-models.js';
@@ -7,6 +7,7 @@ import type { CustomFieldsSpec, MetadataRows } from './custom-field-models.js';
 import type { CustomFieldChange, CustomFieldChangeOptions, CustomFieldInput } from './definition-input.js';
 import { CustomFieldDefinitionSet } from './definition-set.js';
 import type { CustomFieldsMode } from './definition-set.js';
+import { CustomFieldValuesUnreadable } from './errors.js';
 import { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
 import { OPERATORS, filterByStoredValue } from './query.js';
 import { CHOICE_VALUE, CUSTOM_FIELD_KEY, CUSTOM_FIELD_TYPES, FIELD_TYPES, clientForm, storageKey } from './types.js';
@@ -35,8 +36,13 @@ export class CustomFieldDefinitions {
   @Autoinject(DataValidator)
   protected Validator: DataValidator;
 
-  /** The fields defined for `entity`, read from the database on each call. */
+  /**
+   * The fields defined for `entity`, read from the database on each call.
+   *
+   * @throws ResourceNotFound when no model takes custom fields as `entity`
+   */
   public async of(entity: string): Promise<CustomFieldDefinitionSet> {
+    this.specOf(entity);
     return new CustomFieldDefinitionSet(entity, await CustomFieldDefinition.where({ Entity: entity }).orderBy('Position').orderBy('Key'));
   }
 
@@ -196,7 +202,7 @@ export class CustomFieldDefinitions {
     }
     const count = await spec.metadata.query().where('Key', storageKey(key)).whereIn(spec.foreignKey, this.owners(spec)).selectCount();
     if (count > 0) {
-      throw new InvalidOperation(`custom field ${key} of ${spec.entity} has ${count} stored value(s) that a ${to} field cannot read; change it with { force: true } to delete them`);
+      throw new CustomFieldValuesUnreadable(`custom field ${key} of ${spec.entity} has ${count} stored value(s) that a ${to} field cannot read; change it with { force: true } to delete them`);
     }
   }
 

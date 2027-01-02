@@ -68,7 +68,7 @@ Pages about shipping an app. Each one lives in the folder of the package it belo
 
 | Page | What it covers |
 | --- | --- |
-| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails |
+| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails, custom fields |
 
 ## Build, manifest and tooling
 
@@ -161,6 +161,7 @@ Models, SQL drivers, migrations, file systems, and configuration kept outside co
 | [`@spinajs/tenancy-orm`](tenancy-orm/README.md) | Limits `@Tenant()` models to the rows of the current tenant; keeps the tenants table | Integration |
 | [`@spinajs/intl-orm`](intl-orm/README.md) | Per-language values of model columns, loaded per entity or per query | Integration |
 | [`@spinajs/custom-fields`](custom-fields/README.md) | Fields of a model that an app defines at run time, kept in its metadata table | Core |
+| [`@spinajs/custom-fields-http`](custom-fields-http/README.md) | Custom fields over HTTP: filter, sort and search columns of a list, and routes for the definitions | Integration |
 | [`@spinajs/orm-threading`](orm-threading/README.md) | Mutex in a database table, for processes that share the database | Integration |
 | [`@spinajs/dynamodb`](dynamodb/README.md) | Creates DynamoDB tables with item expiry for stores, and an in-memory client for tests | Core |
 | [`@spinajs/orm-sql`](orm-sql/README.md) | The SQL layer the drivers build on; installed with a driver | Core |
@@ -196,7 +197,6 @@ Who is calling, what they may do, and the accounts and teams behind both.
 | [`@spinajs/authn-totp`](authn-totp/README.md) | One-time codes from an authenticator app as the second factor, with recovery codes | Driver |
 | [`@spinajs/authn-webauthn`](authn-webauthn/README.md) | Passkey login, and WebAuthn as a second factor | Driver |
 | [`@spinajs/authn-keys`](authn-keys/README.md) | Public-key authentication for users, services and agents, with signed requests | Driver |
-| [`@spinajs/authn-cache`](authn-cache/README.md) | Sends token and key revocations to other processes over the message bus | Integration |
 | [`@spinajs/principal`](principal/README.md) | The `Principal` type and the keys that authentication, authorization and audit share | Contracts |
 | [`@spinajs/authz-abac`](authz-abac/README.md) | Permit and deny policies with conditions on principal, resource and environment | Core |
 | [`@spinajs/authz-rebac`](authz-rebac/README.md) | Access that follows relations such as folder and viewer, in the style of Zanzibar | Core |

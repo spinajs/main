@@ -8,20 +8,9 @@ export function accessField(): string {
   return cfg<string>('authz.orm.accessField');
 }
 
-// dehydrate() emits descriptor columns only, so the answers ride on per-instance overrides.
 function attach(model: ModelBase, field: string, access: Readonly<Record<string, boolean>>): void {
-  Object.defineProperty(model, field, { value: access, enumerable: true, configurable: true, writable: true });
-  for (const method of ['dehydrate', 'dehydrateWithRelations'] as const) {
-    const base = (model as unknown as Record<string, (...a: unknown[]) => Record<string, unknown>>)[method];
-    Object.defineProperty(model, method, {
-      configurable: true,
-      writable: true,
-      enumerable: false,
-      value: function (this: ModelBase, ...args: unknown[]) {
-        return { ...base.apply(this, args), [field]: (this as unknown as Record<string, unknown>)[field] };
-      },
-    });
-  }
+  Object.assign(model, { [field]: access });
+  model._alsoOutput = [...(model._alsoOutput ?? []), field];
 }
 
 /** Moves the `__authz_access_<i>` columns of each raw row onto the hydrated model as `{ [permission]: boolean }`. */
