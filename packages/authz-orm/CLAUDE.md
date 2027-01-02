@@ -57,8 +57,7 @@ loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 They are being replaced. Do not copy or extend them; `using-di`, `using-configuration`, `using-log` and `using-orm` have
 the rules:
 
-- `ormLog()`, and the `warnOnce` in `changelog/policy-source.ts`: use a `@Logger` property and its `warnOnce()`.
-  `@spinajs/log-common` may be added to the dependencies.
+- `ormLog()`, left for `recordAudit()` and `afterCommit()` only, which are not in a class: a class has a `@Logger` property.
 - `accessField()`, `requireHistory()` and other readers of one configuration value: use `@Config` in the class.
 - State of the module: the maps of `registry.ts`, the `columnHook` flag in `changelog/db-changelog.ts`. A list of marked
   models uses `DeclaredModels` (`using-orm`); whether `ColumnChangeObserver` is registered, the container knows.
