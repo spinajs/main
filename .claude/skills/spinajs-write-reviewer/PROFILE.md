@@ -48,17 +48,17 @@ Once the file of an area exists, its front matter says what it covers. Keep only
 
 | File | Covers |
 | --- | --- |
-| `architecture.md` | the whole PR, every package |
+| `architecture.md` | written |
 | `log.md` | `log`, `log-common`, `log-otlp`, `log-source-graphana-loki`, `internal-logger` |
 | `di.md` | `di`, `reflection`; injection, lifecycle and hardwired classes in any package |
-| `orm.md` | `orm`, `orm-sql`, the engine drivers, `orm-cli`, `orm-http`, `orm-api`, `orm-history`, `orm-threading`, `orm-conformance`; models and migrations in any package |
+| `orm.md` | `orm`, `orm-sql`, the engine drivers, `orm-cli`, `orm-http`, `orm-history`, `orm-threading`, `orm-conformance`; models and migrations in any package |
 | `configuration.md` | `configuration`, `configuration-*` |
 | `fs.md` | `fs`, `fs-*`, `upload` |
-| `http.md` | `http`, `http-*`, `validation`, `session-provider-*`; controllers in any package |
+| `http/index.md` and its subfiles | written |
 | `cli.md` | `cli`, `create-spinajs`; commands in any package |
 | `bootstrap.md` | bootstrapper classes and application startup in any package |
 | `queue.md` | `queue`, `queue-*`; jobs and events in any package |
-| `util.md` | `util`, `exceptions`; local copies of helpers in any package |
+| `util.md` | `util`; local copies of helpers in any package. `exceptions` is in `http/errors.md` |
 | `hooks-events.md` | `hooks`, `message-bus`; container events in any package |
 | `metrics.md` | `metrics`, `telemetry`, `telemetry-*`, `tracing` |
 | `templates.md` | `templates`, `templates-*`, `template-mjml` |
