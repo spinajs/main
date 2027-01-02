@@ -19,23 +19,9 @@ import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
-import { ACTIVE_ROLE_KEY, activeRoleCeiling } from './active-role.js';
 import { hookFailure } from '../hooks.js';
 
-/**
- * The session data key of the impersonation block: `{ startedAt, actorRoles? }`, the start as an ISO string and the
- * `ceiling.roles` of the actor's role switch at start. Not under ActiveRole, which would narrow the target.
- */
-export const IMPERSONATION_BLOCK = SessionKeys.Impersonation.name;
-
 export type ImpersonationStart = { readonly ok: true; readonly session: SessionHandle } | { readonly ok: false };
-
-export interface ImpersonationConfig {
-  readonly requirePassword: boolean;
-  readonly requireMfa: boolean;
-  readonly maxMinutes: number;
-  readonly clockSkewSeconds: number;
-}
 
 type About = { readonly identity?: IdentityRef; readonly actor?: PrincipalRef; readonly session?: string };
 
@@ -69,8 +55,17 @@ function actingFacts(f: AuthnFacts): AuthnFacts {
  */
 @PerChildInstance()
 export class AuthnImpersonationService extends AsyncService {
-  @Config('authn.impersonation')
-  protected Settings: ImpersonationConfig;
+  @Config('authn.impersonation.requirePassword')
+  protected RequirePassword: boolean;
+
+  @Config('authn.impersonation.requireMfa')
+  protected RequireMfa: boolean;
+
+  @Config('authn.impersonation.maxMinutes')
+  protected MaxMinutes: number;
+
+  @Config('authn.impersonation.clockSkewSeconds')
+  protected ClockSkewSeconds: number;
 
   @Config('authn.session.expiration.maxLifetime')
   protected MaxLifetimeMinutes: number;
@@ -145,14 +140,14 @@ export class AuthnImpersonationService extends AsyncService {
       if (!stored) return await this.refuseStart(ctx, 'not_active', about);
       const actor = refOf(stored.identity);
       about = { actor, ...(isRef(target) ? { identity: refOf(target) } : {}), ...this.handleOf(stored) };
-      const actorCeiling = activeRoleCeiling(stored);
+      const actorCeiling = stored.roleCeiling;
       const refused = await this.startRefusal(stored, target, ctx, reauth);
       if (refused) return await this.refuseStart(ctx, refused.reason, about, refused.data);
       const targetRef = refOf(target);
 
       const swap = async (): Promise<ImpersonationStart> => {
         issued = await this.Sessions.issue(targetRef, { ...ownFacts(stored.facts), impersonator: actor });
-        await this.Sessions.set(issued, IMPERSONATION_BLOCK, { startedAt: ctx.now.toISOString(), ...(actorCeiling ? { actorRoles: [...(actorCeiling.roles ?? [])] } : {}) });
+        await this.Sessions.set(issued, SessionKeys.Impersonation.name, { startedAt: ctx.now.toISOString(), ...(actorCeiling ? { actorRoles: [...(actorCeiling.roles ?? [])] } : {}) });
         const now = await this.Sessions.restore(issued.id);
         // A parallel start, or an endFor of the actor, ended the old session first.
         if (!(await this.Sessions.revoke(stored.handle))) {
@@ -197,8 +192,8 @@ export class AuthnImpersonationService extends AsyncService {
       const swap = async (): Promise<SessionHandle | null> => {
         issued = await this.Sessions.issue(refOf(impersonator), ownFacts(stored.facts));
         const { actorCeiling } = live.block;
-        // No role is stored as '', which activeRoleCeiling narrows to no role as it did the actor's malformed value.
-        if (actorCeiling) await this.Sessions.set(issued, ACTIVE_ROLE_KEY, actorCeiling.roles?.[0] ?? '');
+        // No role is stored as '', which narrows to no role as it did the actor's malformed value.
+        if (actorCeiling) await this.Sessions.set(issued, SessionKeys.ActiveRole.name, actorCeiling.roles?.[0] ?? '');
         const now = await this.Sessions.restore(issued.id);
         if (!(await this.Sessions.revoke(stored.handle))) {
           await this.Sessions.revoke(issued);
@@ -228,15 +223,15 @@ export class AuthnImpersonationService extends AsyncService {
     if (sameRef(stored.identity, target)) return { reason: 'self' };
     // Sessions are for users only (D12).
     if (target.type !== 'user') return { reason: 'non_user_target' };
-    if (this.Settings.requireMfa && stored.facts.assurance !== 'aal2') return { reason: 'mfa_required' };
+    if (this.RequireMfa && stored.facts.assurance !== 'aal2') return { reason: 'mfa_required' };
     const actorRefused = await this.Status.refusal(stored.identity);
     if (actorRefused) return { reason: actorRefused };
-    if (this.Settings.requirePassword && !(await this.Fresh.check(stored.handle, { ...ctx, session: stored.handle, purpose: 'reauth' }, reauth))) {
+    if (this.RequirePassword && !(await this.Fresh.check(stored.handle, { ...ctx, session: stored.handle, purpose: 'reauth' }, reauth))) {
       return { reason: 'not_fresh' };
     }
     const targetRefused = await this.Status.refusal(target);
     if (targetRefused) return { reason: `target_${targetRefused}` };
-    return this.denial(refOf(stored.identity), actingFacts(stored.facts), refOf(target), activeRoleCeiling(stored));
+    return this.denial(refOf(stored.identity), actingFacts(stored.facts), refOf(target), stored.roleCeiling);
   }
 
   private async restore(s: Session | SessionHandle): Promise<Session | null> {
@@ -248,7 +243,7 @@ export class AuthnImpersonationService extends AsyncService {
   private live(stored: Session, ctx: AuthnContext): Live {
     const block = this.block(stored, ctx);
     if (block === null) return { ending: { type: 'impersonation.end', reason: 'invalid_block' } };
-    if (ctx.now.getTime() - block.startedAt.getTime() >= TimeSpan.fromMinutes(this.Settings.maxMinutes).totalMilliseconds) return { ending: { type: 'impersonation.expire', reason: 'max_minutes' } };
+    if (ctx.now.getTime() - block.startedAt.getTime() >= TimeSpan.fromMinutes(this.MaxMinutes).totalMilliseconds) return { ending: { type: 'impersonation.expire', reason: 'max_minutes' } };
     if (this.beyondLifetime(stored.facts, ctx)) return { ending: { type: 'impersonation.end', reason: 'session_lifetime' } };
     return { block };
   }
@@ -265,7 +260,7 @@ export class AuthnImpersonationService extends AsyncService {
     if (block === undefined) return { startedAt: authenticated };
     if (block === null) return null;
     const t = block.startedAt.getTime();
-    const skewMs = this.Settings.clockSkewSeconds * 1000;
+    const skewMs = this.ClockSkewSeconds * 1000;
     if (t > ctx.now.getTime() + skewMs || t < authenticated.getTime() - skewMs) return null;
     return { startedAt: block.startedAt, ...(block.actorRoles ? { actorCeiling: { roles: [...block.actorRoles] } } : {}) };
   }

@@ -21,15 +21,14 @@ and the role ceiling, so it is described here too.
   - `endFor(impersonator, { except? })` revokes every session of an identity,
     the impersonations it runs included. Call it when you ban or deactivate an
     identity or change or reset its password (SR-06). It audits nothing.
-- `IMPERSONATION_BLOCK`: the session data key of the block described below. `session.impersonation` reads it.
 - `ImpersonationGuard` (`contracts/impersonation.ts`):
   `allowed(actor, target)` answers `{ ok: true }` or `{ ok: false, code }` with
   `forbidden`, `protected_role` or `escalation`. `AuthzImpersonationGuard` in
   `@spinajs/users` implements it over authz (`authn.*` never imports authz).
   `start` asks it, and `principalOf` on every request of an impersonation
   session.
-- `ACTIVE_ROLE_KEY` and `activeRoleCeiling(session)`: the role chosen by a role
-  switch (`session.activeRole`), as a ceiling `{ roles: [role] }` that narrows the principal.
+- `session.roleCeiling`: the role chosen by a role switch (`session.activeRole`),
+  as a ceiling `{ roles: [role] }` that narrows the principal.
 
 ## DI registration
 
@@ -81,7 +80,8 @@ never treats an impersonation as fresh.
 
 ### The session block
 
-The new session holds one data entry, `IMPERSONATION_BLOCK`:
+The new session holds one data entry, `SessionKeys.Impersonation`, read by
+`session.impersonation`:
 `{ startedAt, actorRoles? }`. `startedAt` is an ISO time. `actorRoles` holds
 the role of the actor's active-role switch at the start (at most one), because
 a role switch and an impersonation are separate narrowings: the block does not

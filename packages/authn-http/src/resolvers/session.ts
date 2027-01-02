@@ -1,17 +1,15 @@
 import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { AuthnImpersonationService, IdentityStatusCheck, activeRoleCeiling } from '@spinajs/authn';
+import { AuthnImpersonationService, IdentityStatusCheck } from '@spinajs/authn';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import type { Request } from '@spinajs/http';
 
 import { AuthnPrincipalResolver } from '../api.js';
 
-export { ACTIVE_ROLE_KEY } from '@spinajs/authn';
-
 /** `principal` of `session`, narrowed by the session's role switch: the principal every request on it resolves to. */
-export async function narrowedBySwitch(container: IContainer, session: Pick<Session, 'identity' | 'facts' | 'activeRole'>, principal: Principal): Promise<Principal> {
-  const ceiling = activeRoleCeiling(session);
+export async function narrowedBySwitch(container: IContainer, session: Pick<Session, 'identity' | 'facts' | 'roleCeiling'>, principal: Principal): Promise<Principal> {
+  const ceiling = session.roleCeiling;
   if (!ceiling) return principal;
   const factory = await container.resolve(PrincipalFactory);
   return factory.principalOf(session.identity, session.facts, { ceiling });

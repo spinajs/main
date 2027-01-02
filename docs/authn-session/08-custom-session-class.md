@@ -26,7 +26,7 @@ Rules for the subclass:
 - Keep `@NewInstance()`, and repeat it whenever the class carries another DI decorator. A shared instance is refused.
 - Do not depend on an `AsyncService`: sessions are built synchronously, and the resolve would return a `Promise`, which is refused.
 - `@Autoinject` fields are assigned after the constructor runs; the constructor sees them as `undefined`.
-- Do not override `activeRole`, `impersonation`, `impersonator`, `pendingSteps`, `get` or `has`, and do not filter `init.data`. authn reads the role narrowing and the impersonation block through them.
+- Do not override `activeRole`, `roleCeiling`, `impersonation`, `impersonator`, `pendingSteps`, `get` or `has`, and do not filter `init.data`. authn reads the role narrowing and the impersonation block through them.
 
 ```ts sample
 import { DI, NewInstance } from '@spinajs/di';

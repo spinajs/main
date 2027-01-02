@@ -22,6 +22,7 @@ import type { AuthnFacts, Ceiling, Principal } from '../contracts/principal.js';
 import { AuthnService, PrincipalFactory } from '../contracts/service.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
+import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
 import type { AuthenticationStrategy, ExternalLinkingSwitches } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
@@ -43,7 +44,6 @@ import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
 import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
 import { hookFailure, hookRefusalOf } from '../hooks.js';
-import { ACTIVE_ROLE_KEY } from '../impersonation/active-role.js';
 
 type Success = Extract<AuthenticationResult, { status: 'success' }>;
 type MfaAbout = { readonly identity: IdentityRef; readonly strategy: string; readonly session?: string };
@@ -626,7 +626,7 @@ export class DefaultAuthnService extends AuthnService {
   private async storeStartCeiling(session: SessionHandle, ceiling: unknown): Promise<Ceiling | undefined> {
     if (ceiling === undefined) return undefined;
     const role = activeRoleOf(ceiling);
-    await this.Sessions.set(session, ACTIVE_ROLE_KEY, role);
+    await this.Sessions.set(session, SessionKeys.ActiveRole.name, role);
     return { roles: role === '' ? [] : [role] };
   }
 

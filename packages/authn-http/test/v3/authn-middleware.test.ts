@@ -17,7 +17,7 @@ import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spin
 import type { Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStatusCheck, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IdentityStatusCheck, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -383,7 +383,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
 
     it('an impersonation session gives the target with authn.impersonator', async () => {
       const h = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
-      await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      await s.issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const p = await principalWith({ Cookie: cookieOf(h.id) });
       expect(p).to.include({ type: 'user', id: bob.id });
       expect(p.authn.impersonator).to.deep.eq({ type: 'user', id: alice.id });
@@ -392,7 +392,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     it('SR-06 a banned impersonator ends the impersonation and every session of the impersonator', async () => {
       const own = await s.issuer.issue(alice, FACTS());
       const h = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
-      await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      await s.issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const bobOwn = await s.issuer.issue(bob, FACTS());
       s.identities.setStatus(alice, { banned: true });
       expect(await principalWith({ Cookie: cookieOf(h.id) })).to.eq(null);
@@ -404,7 +404,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     it('an expired impersonation yields no principal and revokes nothing else', async () => {
       const own = await s.issuer.issue(alice, FACTS());
       const h = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
-      await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() });
+      await s.issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() });
       expect(await principalWith({ Cookie: cookieOf(h.id) })).to.eq(null);
       expect(await s.issuer.restore(own.id)).to.not.eq(null);
     });
