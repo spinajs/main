@@ -4,7 +4,7 @@ import { TenantContext } from '@spinajs/principal';
 
 const tenants = new AsyncLocalStorage<string>();
 
-class TestTenantContext extends TenantContext {
+export class TestTenantContext extends TenantContext {
   public current(): string | undefined {
     return tenants.getStore();
   }

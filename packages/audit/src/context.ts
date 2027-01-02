@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Autoinject, DI } from '@spinajs/di';
+import { Autoinject, Container, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { TenantContext, UNATTENDED, principalKey } from '@spinajs/principal';
 import { isPlainObject } from '@spinajs/util';
@@ -50,8 +50,8 @@ function effectivePrincipal(): Ref | undefined {
  * the client address; authz's `AuthzDecision`; the scoped `IdempotencyKey`. The tenant is that of the registered `TenantContext`.
  */
 export class AmbientAuditContext extends AuditContext {
-  @Autoinject(TenantContext, { optional: true })
-  protected Tenant: TenantContext | undefined;
+  @Autoinject(Container)
+  protected Container: IContainer;
 
   actor(): string {
     const principal = effectivePrincipal();
@@ -81,9 +81,9 @@ export class AmbientAuditContext extends AuditContext {
     return typeof address === 'string' && address !== '' ? address.slice(0, AUDIT_WIDTHS.origin) : undefined;
   }
 
-  /** The tenant id, '*' across all tenants, nothing outside a scope. */
+  /** The tenant id, '*' across all tenants, nothing outside a scope. Asked at each call: tenancy may be loaded later. */
   override tenant(): string | undefined {
-    return this.Tenant?.current();
+    return this.Container.resolveOptional(TenantContext)?.current();
   }
 
   /** The allowing decision of the entry point's `@Access` (authz-http, http-socket); none under runAs, which drops it. */
