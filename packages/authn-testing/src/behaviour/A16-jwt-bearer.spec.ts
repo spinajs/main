@@ -111,6 +111,7 @@ export const A16: AuthnRule = defineRule('A16', 'JWT bearers only from configure
       async run(h, k) {
         const a = await seedUser(h, ALICE);
         await linkSubject(h.links, a);
+        expectSuccess(await auth(h, k, { kind: 'bearer', token: jwt(k) }, { purpose: 'request' }), 'a good token under the same configuration');
         expectFail(await auth(h, k, { kind: 'bearer', token: row.token(k) }, { purpose: 'request' }));
       },
     }),
