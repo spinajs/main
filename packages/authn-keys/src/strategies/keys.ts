@@ -2,7 +2,7 @@ import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { isValidKid } from '../jwk/keys.js';
+import { isValidField, kidField } from '@spinajs/authn/schemas';
 import { KeySignatures } from '../jwk/key-signatures.js';
 import { isUsableKey } from '../registry/registry.js';
 
@@ -30,7 +30,7 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
 
   /** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
   protected throttleKeysOf(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {
-    const id = kid !== null && isValidKid(kid) ? `key:${kid}` : 'key:?';
+    const id = kid !== null && isValidField(kidField, kid) ? `key:${kid}` : 'key:?';
     return [
       { kind: 'account', value: id },
       { kind: 'account-ip', value: `${id}|${ctx.ip ?? ''}` },
@@ -42,7 +42,7 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
    * revoked or expired key, so the signature work costs what its real one would.
    */
   protected async usableKey(kid: string, ctx: AuthnContext): Promise<{ readonly key: KeyRecord } | { readonly key: null; readonly reason: AuthnFailure; readonly alg?: KeyAlgorithm }> {
-    const key = isValidKid(kid) ? await this.Registry.byId(kid) : null;
+    const key = isValidField(kidField, kid) ? await this.Registry.byId(kid) : null;
     if (!key) {
       return { key: null, reason: 'invalid_credentials' };
     }

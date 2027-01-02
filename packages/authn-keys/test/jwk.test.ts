@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto, { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
-import { checkPublicJwk, isCanonicalPoint, isSmallOrder, isValidKid, KeySignatures, SMALL_ORDER, thumbprint } from '../src/jwk/index.js';
+import { checkPublicJwk, isCanonicalPoint, isSmallOrder, KeySignatures, SMALL_ORDER, thumbprint } from '../src/jwk/index.js';
 import { DI } from '@spinajs/di';
 import { decodeB64url } from '@spinajs/util/crypto';
 
@@ -114,15 +114,7 @@ describe('jwk: P-256 and other key types', () => {
   });
 });
 
-describe('jwk: kid and key objects', () => {
-  it('kid is 1–64 of [A-Za-z0-9._-]', () => {
-    assert.ok(isValidKid('rt-2026_10.a'));
-    assert.ok(isValidKid('a'.repeat(64)));
-    for (const bad of ['', 'a'.repeat(65), 'a b', 'a/b', 'ä', 'a:b', 1]) {
-      assert.strictEqual(isValidKid(bad), false, String(bad));
-    }
-  });
-
+describe('jwk: key objects', () => {
   it('KeySignatures refuses a material whose alg does not fit its key or whose key is weak', async () => {
     const signatures = await DI.resolve(KeySignatures);
     const verify = (material: object) => signatures.verify(material as never, Buffer.from('m'), Buffer.alloc(64, 1));

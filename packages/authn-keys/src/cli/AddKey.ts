@@ -3,7 +3,9 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { CLI_ACTOR, KeyRegistry, cliContext } from '@spinajs/authn/contracts';
 import type { KeyRegistration } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ownerArg, readPublicJwk } from './common.js';
+import { parseIsoInstant } from '@spinajs/util';
+import { KEY_OWNER_TYPES } from '../registry/store.js';
+import { readPublicJwk } from './common.js';
 
 interface AddKeyOptions {
   jwk?: string;
@@ -15,7 +17,7 @@ interface AddKeyOptions {
 
 /** Services and agents only: a user registers a key with a proof of possession, which the CLI cannot give. */
 @Command('authn:key-add', 'Registers an Ed25519 or P-256 public key for a service or an agent')
-@Argument({ name: 'ownerType', required: true, description: 'service or agent', choices: ['service', 'agent'] })
+@Argument({ name: 'ownerType', required: true, description: 'service or agent', choices: KEY_OWNER_TYPES.filter((type) => type !== 'user') })
 @Argument('ownerId', true, 'id of the service or agent')
 @Option('--jwk <json>', false, 'the public JWK as JSON')
 @Option('--file <path>', false, 'a file with the public JWK (JSON) or a PEM public key')
@@ -27,17 +29,12 @@ export class AddKey extends CliCommand {
   protected Registry: KeyRegistry;
 
   public async execute(ownerType: string, ownerId: string, options: AddKeyOptions): Promise<void> {
-    const owner = ownerArg(ownerType, ownerId);
-    if (owner.type === 'user') {
-      throw new InvalidArgument('a user registers a key with a proof of possession, through POST /user/keys');
-    }
-    const expiresAt = options.expires === undefined ? undefined : new Date(options.expires);
-    // Without a zone, Date reads the time as local, which differs per host.
-    if (expiresAt !== undefined && (Number.isNaN(expiresAt.getTime()) || !/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(options.expires!))) {
+    const expiresAt = parseIsoInstant(options.expires);
+    if (options.expires !== undefined && !expiresAt) {
       throw new InvalidArgument(`--expires is not an ISO 8601 instant with Z or an offset: ${options.expires}`);
     }
     const reg = {
-      owner,
+      owner: { type: ownerType, id: ownerId },
       actor: CLI_ACTOR,
       jwk: readPublicJwk(options),
       ...(options.kid !== undefined ? { kid: options.kid } : {}),

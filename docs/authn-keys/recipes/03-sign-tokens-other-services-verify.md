@@ -76,7 +76,7 @@ export class ReportTicketIssuer {
 import { Autoinject, Injectable } from '@spinajs/di';
 import { JwsVerifier } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsKey } from '@spinajs/authn/contracts';
-import { checkPublicJwk, isValidKid } from '@spinajs/authn-keys';
+import { checkPublicJwk } from '@spinajs/authn-keys';
 import { UnexpectedServerError } from '@spinajs/exceptions';
 import { RefreshingCache } from '@spinajs/util';
 
@@ -122,7 +122,7 @@ export class ReportTickets {
     const keys: JwsKey[] = [];
     for (const entry of body.keys ?? []) {
       const material = checkPublicJwk(entry);
-      if (material && isValidKid(entry.kid)) {
+      if (material && typeof entry.kid === 'string') {
         keys.push({ ...material, kid: entry.kid });
       }
     }

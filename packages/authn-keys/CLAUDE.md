@@ -47,7 +47,7 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Where a change reaches further
 
 - **Signed and stored formats, which clients or rows already hold:** `challengeSigningInput`, `assertionIssuer`,
-  `signatureBase`, `thumbprint`, `encodePrincipalRef`, `encodeCeiling`. After a change to the key of `claimOnce`, a
+  `signatureBase`, `thumbprint`, `encodeCeiling`, and `principalKey` in `created_by`. After a change to the key of `claimOnce`, a
   request that was accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in
   `authn_secret`.
 - **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
@@ -56,8 +56,3 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   assertion (`extractors/bearer.ts`). For that reader `assertion.typ` is in the schema of `authn`, not in this one.
 - **A new per-request credential kind goes into both `KEY_KINDS`**: `authn/src/service/default-authn-service.ts`, or its
   audit events are called `token.use`, and `authn-http/src/resolvers/credential.ts`, or no request is signed in with it.
-
-## Old patterns
-
-They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
-`encodePrincipalRef`, `decodePrincipalRef`, `createHash('sha256')` by hand.

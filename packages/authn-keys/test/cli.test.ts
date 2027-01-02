@@ -85,15 +85,17 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
     const p = await keysParts({}, 'memory');
     const kp = generateKeyPair('EdDSA');
     const cmd = command(AddKey, p);
-    await assert.rejects(cmd.execute('user', 'u-1', { jwk: JSON.stringify(kp.publicJwk) }), /proof of possession/);
-    await assert.rejects(cmd.execute('group', 'g', { jwk: JSON.stringify(kp.publicJwk) }), /owner type/);
+    await assert.rejects(cmd.execute('user', 'u-1', { jwk: JSON.stringify(kp.publicJwk) }), /invalid_proof/);
+    await assert.rejects(cmd.execute('group', 'g', { jwk: JSON.stringify(kp.publicJwk) }), /a user, a service or an agent/);
     await assert.rejects(cmd.execute('service', 's', {}), /exactly one of --jwk or --file/);
     await assert.rejects(cmd.execute('service', 's', { jwk: '{', file: 'x' }), /exactly one/);
     await assert.rejects(cmd.execute('service', 's', { jwk: 'not json' }), /neither JSON nor a PEM/);
     await assert.rejects(cmd.execute('service', 's', { jwk: JSON.stringify(kp.publicJwk), expires: 'tomorrow' }), /ISO 8601/);
     await assert.rejects(cmd.execute('service', 's', { jwk: JSON.stringify(kp.publicJwk), kid: 'a b' }), /invalid_key/);
     await assert.rejects(cmd.execute('service', 's', { jwk: JSON.stringify(kp.publicJwk), expires: '2099-01-01T00:00:00' }), /with Z or an offset/);
-    await assert.rejects(cmd.execute('service', 's', { jwk: JSON.stringify(kp.publicJwk), expires: '2099-01-01' }), /with Z or an offset/);
+    for (const expires of ['2099-01-01', '2099-02-30T00:00:00Z', '2099-01-01T00:00:00+0100']) {
+      await assert.rejects(cmd.execute('service', 's', { jwk: JSON.stringify(kp.publicJwk), expires }), /with Z or an offset/, expires);
+    }
     await cmd.execute('service', 's', { jwk: JSON.stringify(kp.publicJwk) });
     await assert.rejects(cmd.execute('service', 's2', { jwk: JSON.stringify(kp.publicJwk) }), /duplicate/);
   });
