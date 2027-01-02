@@ -13,8 +13,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - `test/v3-app/*.test.ts` start one app and run the files of `suites/` in order: the groups-off cases come first, since
   a service once registered stays. Pick a suite with `--grep` on its `*.test.ts`; `suites/*.ts` run nothing alone.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
-- `switched-on`, `route-groups-boot`, `check-config-cli`, `fresh-auth-export`, `di-name-clash`, `authn-api-contract` and
-  `openapi` read the built `lib/`: build first.
+- `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and `openapi` read the
+  built `lib/`: build first.
 
 ## Invariants
 
