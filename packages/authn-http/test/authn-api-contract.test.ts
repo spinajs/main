@@ -166,7 +166,7 @@ describe('authn-http contracts (api.ts)', function () {
       expect(c.AuthnPrincipalResolver.doc).to.contain('null');
       expect(c.AuthnPrincipalResolver.doc).to.contain('AuthnService.authenticate(credentials, ctx)');
       expect(c.AuthnPrincipalResolver.doc).to.contain('AuthnService.principalOf');
-      expect(text).to.contain('check handle.state; only AuthnPrincipal means authenticated (SR-07)');
+      expect(text).to.contain('check handle.state; only AuthnPrincipal means authenticated');
     });
   });
 

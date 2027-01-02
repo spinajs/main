@@ -1,20 +1,18 @@
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, MountWhen, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
 import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/fields.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { contextOf } from '../routes.js';
 
 /**
  * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off
@@ -33,8 +31,9 @@ import { contextOf } from '../routes.js';
 @BasePath('/')
 @MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  // Not lazy: built at boot, so a wrong password setting stops the start.
+  @Autoinject(PasswordService)
+  protected Passwords!: PasswordService;
 
   /**
    * Password policy
@@ -46,7 +45,7 @@ export class AuthnPasswordController extends BaseController {
   @Get('auth/password/policy')
   @Public('a visitor who chooses a password needs its rules')
   public async policy() {
-    return new Ok({ ...this.Passwords!.policy() });
+    return new Ok({ ...this.Passwords.policy() });
   }
 
   /**
@@ -64,9 +63,9 @@ export class AuthnPasswordController extends BaseController {
   @BotCheck('password_reset')
   @IpThrottle('reset', resetRequestThrottled)
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
-  public async requestReset(@Body({ required: true }) body: AuthnPasswordResetRequestBody, @ClientContext() client: AuthnClientContext) {
+  public async requestReset(@Body({ required: true }) body: AuthnPasswordResetRequestBody, @RequestContext('login', { session: false }) ctx: AuthnContext) {
     try {
-      const result = await this.Passwords!.requestReset(body.login, contextOf(client, 'login'));
+      const result = await this.Passwords.requestReset(body.login, ctx);
       if (result.status === 'throttled') return resetRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
@@ -93,11 +92,11 @@ export class AuthnPasswordController extends BaseController {
   @AuthnRateLimit('passwordReset', throttledLogin)
   @IpThrottle('reset', throttledLogin)
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, login: uniformFailure, secret: uniformFailure }, uniformFailure))
-  public async reset(@Body({ required: true }) body: AuthnPasswordResetBody, @ClientContext() client: AuthnClientContext) {
+  public async reset(@Body({ required: true }) body: AuthnPasswordResetBody, @RequestContext('login', { session: false }) ctx: AuthnContext) {
     const mismatch = mismatchOf(body);
     if (mismatch) return mismatch;
 
-    const result = await this.Passwords!.redeemReset(body.login, body.secret, body.password, contextOf(client, 'login'));
+    const result = await this.Passwords.redeemReset(body.login, body.secret, body.password, ctx);
     switch (result.status) {
       case 'reset':
         return resetAck();
@@ -130,12 +129,11 @@ export class AuthnPasswordController extends BaseController {
   @AuthnSessionRateLimit('passwordChange', { answer: throttledPassword })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, oldPassword: uniformFailure }, unknownField))
-  public async change(@Body({ required: true }) body: AuthnPasswordChangeBody, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async change(@Body({ required: true }) body: AuthnPasswordChangeBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
     const mismatch = mismatchOf(body);
     if (mismatch) return mismatch;
 
-    const result = await this.Passwords!.change(session.identity, body.oldPassword, body.password, session.handle, contextOf(client, 'reauth', session.handle));
+    const result = await this.Passwords.change(session.identity, body.oldPassword, body.password, session.handle, ctx);
     switch (result.status) {
       case 'changed':
         return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });

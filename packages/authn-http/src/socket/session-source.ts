@@ -18,9 +18,9 @@ import { clientContext } from '../v3/context.js';
 /**
  * The browser session cookie as a socket principal: AuthnMiddleware's restore and SessionPrincipalResolver for a handshake.
  * Order 40, before AuthnCredentialSource ( 50 ): an active session wins over bearer credentials, as in http. A pending
- * session, or an unknown, ended or forged cookie, gives null, so a bearer token is still tried ( SR-07 ); an active
+ * session, or an unknown, ended or forged cookie, gives null, so a bearer token is still tried; an active
  * session that gives no principal refuses the handshake, as http tries no bearer credentials beside it. http-socket
- * refuses a cross-site handshake before any source runs ( SR-12 ). Revalidation reads the session again and slides
+ * refuses a cross-site handshake before any source runs. Revalidation reads the session again and slides
  * it only for client activity, so logout, revocation, an id rotation or the idle timeout of an idle socket closes it.
  */
 @Injectable(SocketPrincipalSource)
@@ -37,7 +37,7 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   @Autoinject(SessionPrincipalResolver)
   protected Resolver!: SessionPrincipalResolver;
 
-  // appEnvOf reads the Configuration's Env for the SR-16 "no env named" rule, which @Config cannot give
+  // appEnvOf reads the Configuration's Env, where an app that names no environment counts as production; @Config cannot give that
   @Autoinject(Configuration)
   protected Configuration!: Configuration;
 

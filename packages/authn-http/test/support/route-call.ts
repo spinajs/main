@@ -4,12 +4,17 @@ import type { IContainer } from '@spinajs/di';
 import type * as express from 'express';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 
+import { AuthnClientContextArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
-import { clientOf } from '../../src/v3/client.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
 let validator: DataValidator | undefined;
+
+/** The route arguments of this package by the name a parameter asks for, as @spinajs/http finds them. */
+const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg(), new AuthnRequestContextArg()].map((arg) => [arg.constructor.name, arg]));
+
+const priorityOf = (param: { Type: unknown }): number => AUTHN_ARGS.get(String(param.Type))?.Priority ?? 0;
 
 /** A DataValidator with the shipped options (authn.* schemas strict), outside any container. */
 async function validatorOf(): Promise<DataValidator> {
@@ -67,10 +72,11 @@ async function argOf(v: DataValidator, param: IRoute['Parameters'] extends Map<u
     }
     case String(ParameterType.Req):
       return req;
-    case 'AuthnClientContextArg':
-      return clientOf(req);
-    default:
-      throw new Error(`route-call: no stand-in for a ${String(param.Type)} argument`);
+    default: {
+      const arg = AUTHN_ARGS.get(String(param.Type));
+      if (!arg) throw new Error(`route-call: no stand-in for a ${String(param.Type)} argument`);
+      return (await arg.extract({ Payload: {} }, [], param, req)).Args;
+    }
   }
 }
 
@@ -98,7 +104,7 @@ export async function callRoute(controller: IController, method: string, req: Re
   const v = await validatorOf();
   const { route, descriptor } = routeOf(controller, method);
   const handlers = [...(route.ErrorHandlers ?? []), ...(descriptor.ErrorHandlers ?? [])];
-  const ctx = { req, route, controller, container: container ?? (controller as unknown as { Container: IContainer }).Container };
+  const ctx = { req, route, controller, container: container ?? (controller as unknown as { _container: IContainer })._container };
   try {
     for (const m of route.Middlewares ?? []) {
       if (m.Type !== AuthnIpThrottleMiddleware) continue;
@@ -110,7 +116,8 @@ export async function callRoute(controller: IController, method: string, req: Re
   } catch (err) {
     return handled(err, 'middleware', handlers, ctx);
   }
-  const params = [...route.Parameters.values()].sort((a, b) => a.Index - b.Index);
+  // As @spinajs/http: of equal priority the last parameter first.
+  const params = [...route.Parameters.values()].sort((a, b) => priorityOf(b) - priorityOf(a) || b.Index - a.Index);
   let args: unknown[];
   try {
     args = [];

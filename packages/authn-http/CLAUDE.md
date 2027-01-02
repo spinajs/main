@@ -38,15 +38,27 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   asks `hasRegistered` before it resolves, or a missing service stops the start. Only what can change while the app runs,
   or differs per route, uses the policy `RouteOn`, first in the only group of its scope. A route left without a policy
   carries `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
-- **New code takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot of
-  an app that does not have them. Today's controllers still call `this.Container.resolve(X)` per call.
+- **A controller takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot
+  of an app that does not have them. Two stay `@Autoinject`, so that a wrong setting stops the start: `PasswordService`
+  in the password and `MfaEnrolmentService` in the MFA enrolment controller. http never builds an unmounted controller.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
 - **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** The handler refuses
   a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
-- **Parameter order is behaviour:** http reads arguments from the last to the first, so `:uuid` is last where 404 wins.
+- **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
+  `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
+  and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
+  `mfa_pending` where `@ActiveSession()` answers `session_required`. `@PendingSession()` and `@CurrentSession()` are not
+  exported. The `AuthnContext` comes from `@RequestContext(purpose)`, with `session: false` on a public route, not from
+  `contextOf(client, ...)`. A password check in an action gets that context: one request has one time in the audit and
+  the throttle.
+- **A route ends a session through `SessionEnder`** (`v3/session-ender.ts`), never through `SessionIssuer.revoke*`, which
+  runs no hook and audits nothing. The refusal of a hook is audited there; the route only answers it. One
+  exception: the impersonation route takes back a session it has just issued.
+- **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
+  last where 404 wins. Session and principal come after them (-10), so a refused body answers first.
 
 ## Where a change reaches further
 
@@ -61,5 +73,6 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container (`v3/routes.ts`, `v3/logout-extension.ts`, `publishAuthnEvent`, `mfaPolicyOf`), `pendingSessionKey`, a
-`catch` with `refusedByHook`, `this.Container.resolve(X)` in a controller, the own 429 response class.
+the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`, `narrowedBySwitch`,
+`v3/logout-extension.ts`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
+429 response class.

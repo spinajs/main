@@ -216,13 +216,15 @@ export function accountInputSuite(): void {
       expect(throttle.attempts.filter((a) => a.flow === 'mfa')).to.have.length(0);
     });
 
-    it('the session checks still answer first: an active session 403 mfa_not_pending, a pending one 403 mfa_pending on step-up', async () => {
+    it('the session checks still answer first: an active session 403 mfa_not_pending, on step-up a pending one 403 mfa_pending and none 401 unauthenticated', async () => {
       const active = await loggedIn(await seedUser());
       const verify = await active.post('/auth/mfa/verify', {});
       expect([verify.status, (verify.body as { error?: unknown }).error]).to.deep.eq([403, 'mfa_not_pending']);
       const pending = await pendingClient();
       const stepUp = await pending.post('/auth/mfa/step-up', {});
       expect([stepUp.status, (stepUp.body as { error?: unknown }).error]).to.deep.eq([403, 'mfa_pending']);
+      const anonymous = await new Client().post('/auth/mfa/step-up', {});
+      expect([anonymous.status, (anonymous.body as { error?: unknown }).error]).to.deep.eq([401, 'unauthenticated']);
     });
 
     it('step-up of an active session answers the uniform failure to a body the schema refuses', async () => {

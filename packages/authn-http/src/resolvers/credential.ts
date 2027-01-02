@@ -21,7 +21,7 @@ abstract class CredentialPrincipalResolver extends AuthnPrincipalResolver {
   }
 }
 
-/** Order 45: jws-assertion and http-signature credentials. The key owner (user, service or agent per the key record) with the key's scope as ceiling (§22.10). */
+/** Order 45: jws-assertion and http-signature credentials. The key owner (user, service or agent per the key record) with the key's scope as ceiling. */
 @PerChildInstance()
 export class KeyPrincipalResolver extends CredentialPrincipalResolver {
   public readonly order: number = 45;
@@ -31,8 +31,8 @@ export class KeyPrincipalResolver extends CredentialPrincipalResolver {
 
 /**
  * Order 50: bearer credentials. An spt_ token gives its owner with ceiling.roles = the token's roles plus its Scope ceiling;
- * Scope.agent gives an agent principal, onBehalfOf the owner, delegation 'inherit', ceiling reason 'out_of_scope' (A15).
- * A JWT gives the linked user (§22.9).
+ * Scope.agent gives an agent principal, onBehalfOf the owner, delegation 'inherit', ceiling reason 'out_of_scope'.
+ * A JWT gives the linked user.
  */
 @PerChildInstance()
 export class TokenPrincipalResolver extends CredentialPrincipalResolver {

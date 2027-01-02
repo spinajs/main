@@ -7,16 +7,17 @@ import { Ok, Redirect } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { Session } from '@spinajs/authn/contracts';
-import type { AuthnEvent, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, SessionHandle } from '@spinajs/authn/contracts';
 import type { Hooks } from '@spinajs/hooks';
 import { kitHooks } from '@spinajs/authn-testing';
 
 import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
-import { clientOf } from '../../src/v3/client.js';
+import { SessionEnder } from '../../src/v3/session-ender.js';
+import { bindContainer } from '../support/bind-container.js';
+import { callRoute } from '../support/route-call.js';
 
-// The handler's arguments as the route extracts them from `req`.
-const logoutOf = (c: AuthnLoginController, req: Request) => c.logout(clientOf(req), req.get('sec-fetch-mode') as string, req.get('accept') as string, req);
+const logoutOf = (c: AuthnLoginController, req: Request) => callRoute(c, 'logout', req);
 
 /** The Hooks DI injects into the controller, with no hook registered. */
 let hooks: Hooks;
@@ -60,7 +61,7 @@ function world(): World {
   const audited: string[] = [];
   const warned: unknown[][] = [];
   const extensions: AuthnLogoutExtension[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void audited.push(e.type) };
+  const audit = { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void audited.push(e.type) };
   const container = {
     resolve: async (type: unknown) => {
       if (type === AuthnAudit) return audit;
@@ -75,7 +76,7 @@ function world(): World {
     },
   };
   const controller = new AuthnLoginController();
-  Object.assign(controller, { Container: container, Sessions: sessions, Hooks: hooks, _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
+  Object.assign(bindContainer(controller, container), { Ender: Object.assign(bindContainer(new SessionEnder(), container), { Sessions: sessions, Hooks: hooks }), _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
   Object.defineProperty(controller, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
   Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
 
