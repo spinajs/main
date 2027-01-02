@@ -108,7 +108,7 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 
 `name` titles the outer `describe`. `make` runs once per case and must return a store that holds no data, so clear shared tables at its start. If the subject has a `dispose()` it runs after the case. `ConformanceOptions` is `{ timeoutMs?: number; bdd?: BddApi }`; `timeoutMs` bounds one case (10 s by default).
 
-`KeyStorePort` describes the shape of `KeyStore` structurally, because the kit does not depend on `@spinajs/authn-keys`; the stores of that package are assignable to it as they are. `MfaStorePort` is an `MfaSecretStore`, and `RecoveryCodeStorePort` a `RecoveryCodeStore`, with an optional `dump` and `dispose`.
+`KeyStorePort` describes the shape of `KeyStore` structurally, because the kit does not depend on `@spinajs/authn-keys`; the stores of that package are assignable to it as they are. `MfaStorePort` is an `MfaSecretStore` with an optional `dump` and `dispose`, and `RecoveryCodeStorePort` a `RecoveryCodeStore` with an optional `dispose`.
 
 | Runner | Cases |
 | --- | --- |
@@ -118,7 +118,7 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 | `runRecoveryCodeStoreConformance` | `issue` returns distinct codes, each good once, and voids the old set; a code works for its own identity only; one of 10 parallel redeems wins; `remove` and a set of 0 codes leave none |
 | `runTokenServiceConformance` | `create` returns the plaintext once and `list` never holds it; `validate` accepts the plaintext, fails with `invalid_credentials` for an unknown token, `revoked` after `revoke` and `expired` after expiry; `revoke` by another owner is `false` (no IDOR); `revokeAllFor` returns the count of live tokens and invalidates them, agent tokens included; `create` refuses a missing expiry or one not after now with `invalid_expiry`; `rotate` returns a new plaintext for the same token, ends the old one at once or after `graceSeconds` (and at the token's own expiry or revoke), keeps only one old secret in grace, is owner-bound (`not_found`) and refuses a bad grace; `update` narrows roles to a subset (`invalid_scope` for an added role, an empty list or an agent token), moves the expiry earlier only (`invalid_expiry`), renames, and is owner-bound; a cached validation sees a rotation or an update at once |
 
-`runMfaStoreConformance` and `runRecoveryCodeStoreConformance` also check that the storage holds no raw recovery code. Give the store a `dump(id)` that returns everything it holds for the identity as text (raw SQL for a database store); without it that case passes without checking.
+`runMfaStoreConformance` also checks that the storage holds no raw recovery code. Give the store a `dump(id)` that returns everything it holds for the identity as text (raw SQL for a database store); without it that case passes without checking.
 
 `TokenServiceUnderTest` is `{ service, owners, dispose? }`. `owners.make()` returns a new identity the service accepts as a token owner (for a database service, one with its user row inserted). The cases pass `clock.ctx()` as the context and tick the clock to expire tokens, so the service must take its time from `ctx.now`.
 
