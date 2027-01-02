@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import '../register-schema.js';
@@ -10,6 +10,7 @@ import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, normalizeHeaders, repeatedHeader, withProblemFields } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
+import { AuthnAudit } from '@spinajs/authn';
 import { CredentialExtractor, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Principal, Session, SignedRequest } from '@spinajs/authn/contracts';
 import { PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, assertSessionCookieSecret, sessionCookieName } from '@spinajs/authn-session';
@@ -21,7 +22,6 @@ import { publicOriginOf } from '../extractors/signature.js';
 import { logHash, unsignSessionCookie, warnNoLiveSession } from '../session-cookie.js';
 import { clientOf } from '../v3/client.js';
 import { contextOf } from '../v3/context.js';
-import { publishAuthnEvent } from '../policies/v3/audit.js';
 import '../hooks.js';
 
 const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;
@@ -68,6 +68,9 @@ export class AuthnMiddleware extends ServerMiddleware {
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -141,7 +144,7 @@ export class AuthnMiddleware extends ServerMiddleware {
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.request');
       if (!refusal) throw err;
-      await publishAuthnEvent(this.Container, req, { type: 'request.refuse', outcome: 'failure', reason: refusal.reason, ...(principal ? { identity: { type: principal.type, id: principal.id } } : {}) });
+      await (await this.Audit).publishIn({ now: new Date(), ip: clientOf(req).ip }, { type: 'request.refuse', outcome: 'failure', reason: refusal.reason, ...(principal ? { identity: { type: principal.type, id: principal.id } } : {}) });
       // @spinajs/http spreads the error's own props into the 403 body.
       throw withProblemFields(new Forbidden('the request was refused'), { error: 'action_refused', code: refusal.code });
     }

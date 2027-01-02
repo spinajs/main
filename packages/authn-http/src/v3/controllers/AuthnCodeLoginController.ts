@@ -1,7 +1,9 @@
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, MountWhen, Post, Public } from '@spinajs/http';
+import { AuthnAudit } from '@spinajs/authn';
 import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 
@@ -14,7 +16,7 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { AcceptedResponse, NO_STORE } from '../responses.js';
-import { completeLogin, contextOf, publishAuthnEvent } from '../routes.js';
+import { completeLogin, contextOf } from '../routes.js';
 import '../../hooks.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
@@ -40,6 +42,9 @@ export class AuthnCodeLoginController extends BaseController {
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
 
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
+
   /**
    * Request a login code
    * Body `{ login }`. Answers 202 `{ Ok: true }` at once, whether or not the account exists and whether or not a mail goes
@@ -64,16 +69,16 @@ export class AuthnCodeLoginController extends BaseController {
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.code.request');
       // The answer of any other login: only the audit tells.
-      if (refusal) return this.refused(client, refusal.reason);
+      if (refusal) return this.refused(ctx, refusal.reason);
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A login code request failed: ${errorName}');
     }
     return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
   }
 
-  private async refused(client: AuthnClientContext, reason: string) {
+  private async refused(ctx: AuthnContext, reason: string) {
     try {
-      await publishAuthnEvent(this.Container, client, { type: 'code.request', outcome: 'failure', reason, data: { via: 'login' } });
+      await (await this.Audit).publishIn(ctx, { type: 'code.request', outcome: 'failure', reason, data: { via: 'login' } });
     } catch (err) {
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A refused login code request could not be audited: ${errorName}');
     }

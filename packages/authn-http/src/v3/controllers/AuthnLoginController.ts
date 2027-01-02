@@ -1,11 +1,12 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import '../../register-schema.js';
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Ok, Post, Public, Redirect, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
+import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
@@ -20,7 +21,7 @@ import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { runLogoutExtensions } from '../logout-extension.js';
-import { answerFor, auditEnded, completeLogin, contextOf, isNavigation, pendingAnswer, pendingSteps, publishAuthnEvent } from '../routes.js';
+import { answerFor, auditEnded, completeLogin, contextOf, isNavigation, pendingAnswer, pendingSteps } from '../routes.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
 import '../../webhook/sink.js';
@@ -47,6 +48,9 @@ export class AuthnLoginController extends BaseController {
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
@@ -98,13 +102,14 @@ export class AuthnLoginController extends BaseController {
   ) {
     const session = client.session;
     if (!session) throw unauthenticated('there is no session to end');
+    const ctx = contextOf(client, 'request', session.handle);
     try {
       await this.Hooks.run(
         'authn.logout',
-        { session: { ...session }, ctx: contextOf(client, 'request', session.handle) },
+        { session: { ...session }, ctx },
         async () => {
           await this.Sessions.revoke(session.handle);
-          await auditEnded(this.Container, client, session, 'logout', 'logout');
+          await auditEnded(this.Container, ctx, session, 'logout', 'logout');
         },
         { mutable: [] },
       );
@@ -112,7 +117,7 @@ export class AuthnLoginController extends BaseController {
       const refusal = hookRefusalOf(err, 'authn.logout');
       if (!refusal) throw err;
       const { sessionHandle } = session.facts;
-      await publishAuthnEvent(this.Container, client, { type: 'logout', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+      await (await this.Audit).publishIn(ctx, { type: 'logout', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
       return hookRefusedAnswer(refusal.code);
     }
     const redirect = await runLogoutExtensions(this.Container, session, req, this.Log);

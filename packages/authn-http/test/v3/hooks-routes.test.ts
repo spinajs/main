@@ -29,6 +29,7 @@ import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegis
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -110,7 +111,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const hooks = await kitHooks([hook, ...extra]);
   const sessions = new MemorySessionIssuer();
   const events: AuthnEvent[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e), publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (ctx: AuthnContext, e: AuthnEvent) => void events.push({ ip: ctx.ip, ...e }) };
   const services = new Map<unknown, unknown>([
     [AuthnAudit, audit],
     [FreshAuthCheck, { confirm: async () => ({ ok: true }), lacksRecentMfa: async () => false }],
@@ -129,7 +130,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
 
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
-    Object.assign(controller, { Container: container, Hooks: hooks, Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Sessions: sessions });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };
@@ -564,7 +565,7 @@ describe('action hooks on the 3.0 routes', function () {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
       const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer({ 'authn.token.headerName': 'x-api-key', ...values }));
-      Object.assign(middleware, { Container: w.container, Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
+      Object.assign(bindContainer(middleware, w.container), { Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;
       seen.req = req;
@@ -595,7 +596,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.refuse('authn.request', CODE);
       await authenticate(w, { 'authn.http.hooks.request': true });
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['request.refuse', 'failure', `hook:${CODE}`]]);
-      expect(w.events[0].identity).to.deep.equal({ type: 'user', id: 'alice-1' });
+      expect(w.events[0]).to.deep.include({ identity: { type: 'user', id: 'alice-1' }, ip: '192.0.2.7' });
     });
 
     it('on, with an identity that cannot be cloned, a hook still changes nothing of the principal the request gets', async () => {
