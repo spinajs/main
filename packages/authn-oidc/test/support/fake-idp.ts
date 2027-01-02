@@ -3,6 +3,7 @@ import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import type { JWK } from 'jose';
 import { OidcHttpClient } from '../../src/http/client.js';
 import type { OidcHttpHeaders, OidcHttpResponse } from '../../src/http/client.js';
+import { BACKCHANNEL_LOGOUT_EVENT } from '../../src/token/logout-token.js';
 
 export interface FakeRequest {
   readonly method: 'GET' | 'POST';
@@ -146,6 +147,13 @@ export class FakeIdp extends OidcHttpClient {
   /** A compact JWS over `payload` with the key's alg and kid (override the header members with `header`). */
   async sign(key: FakeIdpKey, payload: string, header: Record<string, unknown> = {}): Promise<string> {
     return new CompactSign(new TextEncoder().encode(payload)).setProtectedHeader({ alg: key.alg, kid: key.kid, ...header }).sign(key.privateKey);
+  }
+
+  /** A back-channel logout token; a claim set to undefined is left out. */
+  async logoutToken(claims: Readonly<Record<string, unknown>>, opts: { readonly key?: FakeIdpKey; readonly header?: Record<string, unknown> } = {}): Promise<string> {
+    const now = Math.floor(Date.now() / 1000);
+    const body = { iss: this.issuer, aud: this.clientId, iat: now, exp: now + 120, jti: b64url(randomBytes(12)), events: { [BACKCHANNEL_LOGOUT_EVENT]: {} }, ...claims };
+    return this.sign(opts.key ?? this.keys[0], JSON.stringify(body), { typ: 'logout+jwt', ...opts.header });
   }
 
   /**
