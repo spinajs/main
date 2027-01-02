@@ -1,47 +1,15 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Bootstrapper, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, Controllers, HttpServer } from '@spinajs/http';
-import { fsService } from '@spinajs/fs';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { JwsSigner } from '@spinajs/authn/contracts';
 import type { JwsKey, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { generateKeyPair } from '@spinajs/authn-testing';
 
-// Loaded before Controllers builds the HttpServer, as an app imports the package: its server middlewares are mounted.
-import '../../src/v3/register.js';
-import { TestConfiguration, req, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
+import { AuthnJwksController } from '../../src/v3/controllers/AuthnJwksController.js';
+import { bind, startHttpApp } from './app.js';
+import type { HttpApp } from './app.js';
 
-class JwksRouteConfiguration extends TestConfiguration {}
-
-const JWKS_PATH = '.well-known/jwks.json';
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'];
 const PRIVATE_VALUE = 'private-member-value';
-
-// Same as releaseHttpServer() of packages/http/test/common.ts, which imports http's sources and so cannot be shared.
-async function releaseHttpServer(): Promise<void> {
-  await DI.get(HttpServer)?.stop();
-  DI.uncache(HttpServer);
-  DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type);
-  DI.uncache(BaseController);
-}
-
-interface Answer {
-  status: number;
-  text: string;
-  headers: Record<string, string>;
-  body: { error?: string; detail?: string; keys: Record<string, unknown>[] };
-}
-
-async function get(accept?: string): Promise<Answer> {
-  const call = req().get(JWKS_PATH);
-  const res = await (accept === undefined ? call : call.set('Accept', accept));
-  return { status: res.status, text: res.text, headers: res.header as Record<string, string>, body: res.body as Answer['body'] };
-}
 
 // A key whose jwk also carries private members, as a careless signer could hand over: the route must drop them.
 function leakyKey(alg: KeyAlgorithm, kid: string): JwsKey {
@@ -64,54 +32,39 @@ class StubJwsSigner extends JwsSigner {
   }
 }
 
+/** The app with the JWKS route, over the signer when there is one: the route mounts at start. */
+const startJwksApp = (signer?: JwsSigner): Promise<HttpApp> =>
+  startHttpApp({
+    controllers: [AuthnJwksController],
+    register: (c) => {
+      if (signer) bind(c, JwsSigner, 'JwksRouteSigner', signer);
+    },
+  });
+
 describe('GET /.well-known/jwks.json', function () {
   this.timeout(30000);
 
   const keys = [leakyKey('EdDSA', 'k1'), leakyKey('ES256', 'k2')];
+  let app: HttpApp;
 
-  before(async () => {
-    restoreHttpErrorMap();
+  async function get(accept = '*/*') {
+    const res = await app.send('/.well-known/jwks.json', { headers: { Accept: accept } });
+    return { ...res, body: res.body as { detail?: string; keys: Record<string, unknown>[] } };
+  }
 
-    DI.unregister(JwksRouteConfiguration);
-    DI.register(JwksRouteConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+  afterEach(() => app?.dispose());
 
-    for (const b of await DI.resolve(Array.ofType(Bootstrapper))) await b.bootstrap();
-
-    await DI.resolve(Configuration);
-    await DI.resolve(fsService);
-    await migrateTestDatabase();
-    await DI.resolve(Controllers);
-    await startHttpServer();
-  });
-
-  after(async () => {
-    await releaseHttpServer();
-    DI.unregister(JwksRouteConfiguration);
-    DI.uncache(JwksRouteConfiguration);
-    DI.uncache(Configuration);
-    DI.uncache(Orm);
-    DI.uncache(OrmMigrator);
-    DI.uncache(OrmMigrationGuard);
-  });
-
-  describe('without a JwsSigner', () => {
-    it('answers as a path no route serves, also to an anonymous caller', async () => {
-      const res = await get('application/json');
-      expect(res.status).to.eq(404);
-      expect(res.body).to.not.have.property('error');
-      expect(res.body.detail).to.match(/^Route not found/);
-    });
+  it('without a JwsSigner answers as a path no route serves, also to an anonymous caller', async () => {
+    app = await startJwksApp();
+    const res = await get('application/json');
+    expect(res.status).to.eq(404);
+    expect(res.body).to.not.have.property('error');
+    expect(res.body.detail).to.match(/^Route not found/);
   });
 
   describe('with a JwsSigner', () => {
-    before(async () => {
-      const signer = new StubJwsSigner(keys);
-      DI.register({ JwksRouteSigner: () => signer }.JwksRouteSigner).as(JwsSigner);
-      // The route mounts at start.
-      await releaseHttpServer();
-      await DI.resolve(Controllers);
-      await startHttpServer();
+    beforeEach(async () => {
+      app = await startJwksApp(new StubJwsSigner(keys));
     });
 
     it('answers 200 with the JWK Set media type and a five minute public cache', async () => {

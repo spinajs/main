@@ -1,14 +1,5 @@
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { MigrationTransactionMode } from '@spinajs/orm';
-import { join, normalize, resolve } from 'path';
-import chai from 'chai';
-import chaiAsPromised from 'chai-as-promised';
-
-chai.use(chaiAsPromised);
-
-export function dir(path: string) {
-  return resolve(normalize(join(process.cwd(), 'test', path)));
-}
+import type { Configuration } from '@spinajs/configuration';
+import { join, normalize } from 'path';
 
 /**
  * Path fragments of THIS package's own compiled output.
@@ -62,64 +53,5 @@ export function dropOwnCompiledDirs(cfg: Configuration): void {
       ['system', 'dirs', kind],
       dirs.filter((d) => !OWN_COMPILED_DIRS.some((fragment) => normalize(d).includes(fragment)) && !(kind === 'controllers' && FOREIGN_COMPILED_CONTROLLERS.test(d))),
     );
-  }
-}
-
-/**
- * Boots in-memory sqlite with rbac; the token migrations come from `@spinajs/authn-token`.
- * No http server.
- */
-export class DbTestConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    dropOwnCompiledDirs(this);
-  }
-
-  protected onLoad(): unknown {
-    return {
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-      authn: {
-        session: {
-          service: 'MemorySessionStore',
-          allowMemoryStore: true,
-          expiration: { service: 'SlidingCappedExpiration', ttl: 120, maxLifetime: 1440 },
-          cookie: {},
-        },
-        local: {
-          policy: {
-            rule: { pattern: '^(?=.*\\d).{8,}$', type: 'string' },
-          },
-          reset: { ttlSeconds: 60 * 60 },
-        },
-        token: {
-          generation: { service: 'SecureRandomTokenProvider' },
-          prefix: 'spt_',
-          length: 32,
-          headerName: 'x-api-key',
-          lastUsedUpdateInterval: 60,
-        },
-      },
-      queue: {
-        default: 'default-test-queue',
-        connections: [{ service: 'BlackHoleQueueClient', name: 'default-test-queue' }],
-      },
-      db: {
-        DefaultConnection: 'sqlite',
-        Connections: [
-          {
-            Driver: 'orm-driver-sqlite',
-            Filename: ':memory:',
-            Name: 'sqlite',
-            Migration: {
-              Table: 'orm_migrations',
-              Transaction: { Mode: MigrationTransactionMode.PerMigration },
-            },
-          },
-        ],
-      },
-    };
   }
 }
