@@ -178,9 +178,6 @@ const PUBLIC_EXPORTS = [
   'AbsoluteExpiration',
   'DefaultSessionIssuer',
   'MemorySessionStore',
-  'SESSION_IP_KEY',
-  'SESSION_PENDING_STEPS_KEY',
-  'SESSION_USER_AGENT_KEY',
   'SessionExpirationProvider',
   'SessionProvider',
   'SessionWriteConflict',
@@ -192,8 +189,6 @@ const PUBLIC_EXPORTS = [
   'decodeSessionData',
   'encodeSessionData',
   'peekingSessions',
-  'refFromKey',
-  'refMatches',
   'sessionHandleOf',
   'storageKeyOf',
 ];

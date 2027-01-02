@@ -14,24 +14,10 @@ import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
 import { SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
-import { refMatches } from './match.js';
+import { belongsTo } from './match.js';
 import { checkedStorageKey, externalKeyOf, sessionHandleOf, storageKeyOf } from './session-ids.js';
 import { FACTS_KEY, PENDING_KEY, externalKeyOfData, externalOf, isExternalPart, readFacts, readPendingSteps, toStored } from './stored-facts.js';
 import type { StoredFacts } from './stored-facts.js';
-
-/** Client IP shown by `list`; set by the HTTP layer through `set` (the issuer takes no request context). */
-export const SESSION_IP_KEY = SessionKeys.Ip.name;
-
-/** Client user agent shown by `list`; set like SESSION_IP_KEY. */
-export const SESSION_USER_AGENT_KEY = SessionKeys.UserAgent.name;
-
-/**
- * In `restore(...).data` of a pending session only: the MFA steps it waits for, a frozen,
- * non-empty `readonly string[]`. Absent when the session was issued with no steps: the flow
- * then picks them from the subject's enrolled factors and must never elevate on no step.
- * Reserved, so `set` refuses it.
- */
-export const SESSION_PENDING_STEPS_KEY = SessionKeys.PendingSteps.name;
 
 const RESERVED_PREFIX = 'authn:';
 const LAST_SEEN_KEY = 'authn:lastSeenAt';
@@ -233,7 +219,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       return false;
     }
     for (const session of await this.Store.listBySubject(ref(subject))) {
-      if (refMatches(session.Subject, subject) && sessionHandleOf(session.SessionId) === handle) {
+      if (belongsTo(session, subject) && sessionHandleOf(session.SessionId) === handle) {
         return this.Store.delete(session.SessionId);
       }
     }
@@ -244,7 +230,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const currentKey = checkedStorageKey(opts?.current?.id);
     const sessions = await this.Store.listBySubject(ref(subject));
     return sessions
-      .filter((session) => session.State === 'active' && refMatches(session.Subject, subject))
+      .filter((session) => session.State === 'active' && belongsTo(session, subject))
       .map((session) => {
         const lastSeen = session.Data.get(LAST_SEEN_KEY);
         const ip = SessionKeys.Ip.decode(session.Data.get(SessionKeys.Ip.name));
@@ -311,7 +297,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const data = new Map<string, unknown>([...session.Data].filter(([k]) => !k.startsWith(RESERVED_PREFIX)));
     const steps = session.State === 'pending' ? readPendingSteps(session.Data) : null;
     if (steps) {
-      data.set(SESSION_PENDING_STEPS_KEY, steps);
+      data.set(SessionKeys.PendingSteps.name, steps);
     }
     return data;
   }

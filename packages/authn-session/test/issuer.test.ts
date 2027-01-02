@@ -1,11 +1,11 @@
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import { DI, NewInstance } from '@spinajs/di';
-import { Session, SessionIssuer } from '@spinajs/authn/contracts';
+import { Session, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { DefaultSessionIssuer, MemorySessionStore, SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
 
@@ -402,8 +402,8 @@ describe('DefaultSessionIssuer', () => {
       const c = fake();
       const { issuer } = await setup();
       const h1 = await issuer.issue(alice, facts());
-      await issuer.set(h1, SESSION_IP_KEY, '203.0.113.5');
-      await issuer.set(h1, SESSION_USER_AGENT_KEY, 'kit-agent');
+      await issuer.set(h1, SessionKeys.Ip.name, '203.0.113.5');
+      await issuer.set(h1, SessionKeys.UserAgent.name, 'kit-agent');
       const h2 = await issuer.issue(alice, facts());
       await issuer.issue(bob, facts());
 

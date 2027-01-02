@@ -90,13 +90,13 @@ authn: {
 | Store | `SessionProvider`, picked by name from `authn.session.service` through `@AutoinjectService` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` | [Session stores](04-session-stores.md), [Writing a session store](05-writing-a-session-store.md) |
 | Restored session | `Session` (from `@spinajs/authn/contracts`), built per restore | `Session` | Your subclass | [Custom session class](08-custom-session-class.md) |
 
-Exports used with the issuer:
+Names used with the issuer. `SessionKeys` is an export of `@spinajs/authn/contracts`, the others of this package:
 
-| Export | Value | Use |
+| Name | Value | Use |
 | --- | --- | --- |
-| `SESSION_IP_KEY` | `'Ip'` | Data key of the client IP; `@spinajs/authn-http` and `@spinajs/authn-oidc` write it with `set` after a login, `list` shows it |
-| `SESSION_USER_AGENT_KEY` | `'UserAgent'` | Data key of the client user agent, written and shown like `SESSION_IP_KEY` |
-| `SESSION_PENDING_STEPS_KEY` | `'authn:pendingSteps'` | In `restore(...).data` of a pending session only: the MFA steps it waits for, a frozen non-empty array. Absent when the session was issued with no steps. `set` refuses it |
+| `SessionKeys.Ip` | `'Ip'` | Data key of the client IP; `@spinajs/authn-http` and `@spinajs/authn-oidc` write it with `set` after a login, `list` shows it |
+| `SessionKeys.UserAgent` | `'UserAgent'` | Data key of the client user agent, written and shown like `SessionKeys.Ip` |
+| `SessionKeys.PendingSteps` | `'authn:pendingSteps'` | In `restore(...).data` of a pending session only: the MFA steps it waits for, a frozen non-empty array; read it with `session.pendingSteps`. Absent when the session was issued with no steps. `set` refuses it |
 | `storageKeyOf(rawId)` | sha256 hex of `rawId` | The key a store sees for a raw id |
 | `sessionHandleOf(storageKey)` | sha256 hex of a domain-separated storage key | The handle `list` shows and `AuthnFacts.sessionHandle` carries |
 | `peekingSessions(fn)` | `Promise` of `fn()` | Runs `fn` with every `DefaultSessionIssuer.restore()` in it working as `peek` |
@@ -106,7 +106,7 @@ Exports used with the issuer:
 - **Hashed ids.** A store holds only `sha256(rawId)`. A stored hash used as a cookie value is hashed again and finds nothing, so a leaked store row does not give a working cookie.
 - **Facts are the issuer's.** `AuthnFacts.sessionHandle` passed to `issue` is ignored; the handle is always derived from the storage key. The impersonator comes from the row, not from the stored facts.
 - **Reserved data keys.** `set` throws `InvalidArgument` for a key that starts with `authn:` and for `Subject`, `State` and `Impersonator`. Data can therefore never change the subject, the state or the assurance of a session.
-- **Hidden entries.** `Session.data` holds every entry except those starting with `authn:`; a pending session also gets `SESSION_PENDING_STEPS_KEY`.
+- **Hidden entries.** `Session.data` holds every entry except those starting with `authn:`; a pending session also gets `SessionKeys.PendingSteps`.
 - **Errors.** `rotate`, `elevate`, `reissue` and `set` throw `InvalidArgument('Malformed session handle')` for a handle whose id is not a string of 1 to 128 characters, and `InvalidOperation('Unknown or expired session')` for a missing or expired row, or one without readable sign-in facts. `elevate` throws `InvalidOperation('Only a pending session can be elevated')` for an active session, and `reissue` throws `InvalidOperation('Only an active session can be reissued')` for a pending one. `restore` and `peek` never throw for a bad id; they answer `null`.
 - **Revocation wins.** `restore`, `set`, `rotate`, `elevate` and `reissue` write through update-only `touch` or check the old row before keeping a copy. A logout or ban that lands in parallel is never undone. Of parallel rotations, elevations or reissues of one session exactly one succeeds.
 - **Requests of one session run in parallel.** `restore` and `set` each write one entry of the data, so neither puts back an old value of another entry, in a store whose [`touch`](05-writing-a-session-store.md#how-it-works) supports `only`. Two cases remain:
