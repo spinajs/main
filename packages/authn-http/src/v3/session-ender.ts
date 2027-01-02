@@ -3,7 +3,7 @@ import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, IdentityRef, PrincipalRef, Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 
@@ -41,7 +41,7 @@ export class SessionEnder {
    */
   public async logout(session: Session, ctx: AuthnContext, origin: string | undefined): Promise<string | undefined> {
     await this.refusable('authn.logout', ctx, { type: 'logout', ...aboutOf(session) }, () =>
-      runHookedAction(this.Hooks, 'authn.logout', { session, ctx }, () => this.end(session, ctx, 'logout', 'logout'), { mutable: [] }),
+      this.Hooks.run('authn.logout', { session: { ...session }, ctx }, () => this.end(session, ctx, 'logout', 'logout'), { mutable: [] }),
     );
     return this.afterLogout(session, ctx, origin);
   }
@@ -98,7 +98,7 @@ export class SessionEnder {
 
   private revoking(owner: IdentityRef, handle: string, ctx: AuthnContext, revoke: () => Promise<number>): Promise<number> {
     return this.refusable('authn.sessions.revoke', ctx, { type: 'session.revoke', identity: refOf(owner) }, () =>
-      runHookedAction(this.Hooks, 'authn.sessions.revoke', { subject: refOf(owner), handle, ctx }, revoke, { mutable: [] }),
+      this.Hooks.run('authn.sessions.revoke', { subject: refOf(owner), handle, ctx }, revoke, { mutable: [] }),
     );
   }
 

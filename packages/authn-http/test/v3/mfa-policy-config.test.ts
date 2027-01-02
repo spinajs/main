@@ -36,31 +36,25 @@ describe('the MfaPolicy authn.mfa.policy.service names', () => {
   });
 
   for (const type of [MfaSatisfied, PendingMfaEnrolment]) {
-    it(`${type.name} is built with it, and is not built for an unknown name or a service that is no MfaPolicy`, async () => {
+    it(`${type.name} is built with it, and is not built for an unknown name`, async () => {
       const build = async (service: string) => {
         const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy: { service } } } } });
         child.register(named).as(MfaPolicy);
-        child.register({ NoPolicy: () => ({}) }.NoPolicy).as(MfaPolicy);
         child.register<unknown>(type).asSelf();
         return child.resolve(type);
       };
       expect(await build('CustomPolicy')).to.have.property('Policy', policy);
-      for (const service of ['Missing', 'NoPolicy']) {
-        const error = await build(service).catch((e: unknown) => e);
-        expect(error, service).to.be.instanceOf(InvalidOption);
-        expect(String(error), service).to.contain('authn.mfa.policy.service');
-      }
+      const error = await build('Missing').catch((e: unknown) => e);
+      expect(error).to.be.instanceOf(InvalidOption);
+      expect(String(error)).to.contain('authn.mfa.policy.service');
     });
   }
 
-  it('LoginAnswers finds the registration by the configured name, and refuses an unknown name or a service that is no MfaPolicy', async () => {
+  it('LoginAnswers finds the registration by the configured name, and refuses an unknown name', async () => {
     expect(await (await loginAnswers('CustomPolicy')).mfaPolicy()).to.eq(policy);
     const unknown = await (await loginAnswers('Missing')).mfaPolicy().catch((e: unknown) => e);
     expect(unknown).to.be.instanceOf(InvalidOption);
     expect(String(unknown)).to.contain('no MfaPolicy is registered');
-    const wrong = await (await loginAnswers('NoPolicy', { NoPolicy: () => ({}) }.NoPolicy)).mfaPolicy().catch((e: unknown) => e);
-    expect(wrong).to.be.instanceOf(InvalidOption);
-    expect(String(wrong)).to.contain('is not an MfaPolicy');
   });
 
   it('pendingSteps asks the named policy unless the session stored its steps', async () => {

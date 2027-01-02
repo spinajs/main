@@ -4,7 +4,7 @@ import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di
 import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
-import { MFA_POLICY_SERVICE, mfaEnrolmentRefusal } from '@spinajs/authn';
+import { mfaEnrolmentRefusal } from '@spinajs/authn';
 import { AuthnResponseExtension, AuthnService, MfaPolicy, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
@@ -113,7 +113,7 @@ export class LoginAnswers {
 
   /** The policy `authn.mfa.policy.service` names, looked up per call. */
   public mfaPolicy(): Promise<MfaPolicy> {
-    return resolveNamedService(this.Container, 'authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE);
+    return resolveNamedService(this.Container, 'authn.mfa.policy.service', MfaPolicy);
   }
 
   /**

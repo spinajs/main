@@ -137,10 +137,7 @@ export class AuthnMfaController extends BaseController {
 
   /** The steps an active session can step up with. */
   protected async enrolledSteps(session: Session): Promise<string[]> {
-    const policy = await this.Answers.mfaPolicy();
-    const names: string[] = [];
-    for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) names.push(s.name);
-    return secondSteps(session, names);
+    return secondSteps(session, await (await this.Answers.mfaPolicy()).enrolledSteps(session.identity));
   }
 
   // A step-up reissues a session that already started: its ActiveRole, maybe switched since, stays.

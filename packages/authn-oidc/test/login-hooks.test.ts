@@ -270,19 +270,19 @@ describe('authn-oidc action hooks', function () {
     expect(input.sid).to.eq('idp-1');
   });
 
-  it('with no hook registered, the back-channel logout never calls the runner', async () => {
+  it('with no hook registered, the back-channel logout builds no hook context', async () => {
     const w = await open(() => []);
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-alice' });
     const a1 = await w.login('kc-alice', 'idp-1');
-    const run = sinon.spy(DefaultHooks.prototype, 'run');
+    const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
     try {
       const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
       expect(answerOf(res).status).to.eq(200);
       expect(await w.sessions.restore(a1.id)).to.eq(null);
-      expect(run.callCount).to.eq(0);
+      expect(createContext.callCount).to.eq(0);
     } finally {
-      run.restore();
+      createContext.restore();
     }
   });
 });

@@ -5,12 +5,12 @@
 ## How it works
 
 1. The action runs its own security checks first: the session state, the throttle, the identity status.
-2. It calls `Hooks.run(action, input, impl, { mutable, refusable })`. With no matching hook (`Hooks.has(action)` is false) the action runs as is: no input, no copies, no runner call.
+2. It calls `Hooks.run(action, input, impl, { mutable, onRefused })`. With no matching hook the action runs as is and nothing is copied.
 3. The `before` hooks run. They may change the mutable keys or refuse with `ctx.refuse(code)`.
 4. The action runs with the merged input. A change to any other key is dropped.
-   The values under the keys a hook may not change (the identity, the target, the session handles, the external subject, `ctx`) reach it as deep, frozen copies (`hookView`): a write in place throws in the hook, and the action only ever reads the values it held before the hooks ran. A mutable key (`credentials`, `attributes`) is a copy the hook may change (`hookCopy`).
-   A value `structuredClone` cannot copy (a function, or a class instance such as an ORM model holding its container) is copied as far as it is plain data: plain objects, arrays, `Date`s, `Map`s and `Set`s become frozen copies (`ceiling.roles` included), and only the leaves that cannot be cloned are shared by reference, unfrozen. Such a leaf (for example `principal.identity`, the users `User` model) is the caller's object: a hook must not change it.
-   A copy loses the getters of its class: a `Session` copied for a hook is plain data, without `state`, `impersonator` or `activeRole`. Read those from the session handle and facts in the input.
+   The values under the keys a hook may not change (the identity, the target, the session handles, the external subject, `ctx`) reach it as deep, frozen copies: a write in place throws in the hook, and the action only ever reads its own values. A mutable key (`credentials`, `attributes`) is a copy the hook may change.
+   A class instance inside the input (for example `principal.identity`, the users `User` model) is the caller's object, passed as it is: a hook must not change it. See [Writing a hook](../hooks/01-writing-a-hook.md#important-behaviour).
+   A `Session` in an input is plain data, without `state`, `impersonator` or `activeRole`. Read those from its `handle` and `facts`.
 5. The `after` hooks see the input and the result, failure results included. The `failed` hooks see an error the action threw.
 6. A refusal, or a `before` hook that throws or times out, never reaches the caller as an error. The action gives its refused answer (see the table below) and audits the real reason: `hook:<code>` for a refusal, `hook_error` for a hook that failed (its data names the hook class and `failure`: `error`, `timeout` or `depth`).
 
@@ -162,44 +162,22 @@ The satellite packages run their own actions (passwords, keys, tokens, passkeys,
 
 ## Running an action from another package
 
-The helpers below are exported from `@spinajs/authn` and from the `@spinajs/authn/hooks` subpath. The satellite packages (`authn-local`, `authn-token`, `authn-keys`, `authn-totp`, `authn-webauthn`, `authn-http`) and `@spinajs/users` run their actions with `runHookedAction`; `@spinajs/authn-oidc` runs `authn.logout.backchannel` with `hookView`. Use them when your package runs an action of its own.
+Call `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md): it copies the input and the output for the hooks, and its `onRefused` option answers a run they stopped. The helpers below turn a refusal into an audit event and an answer. They are exported from `@spinajs/authn` and from the `@spinajs/authn/hooks` subpath.
 
 | Export | What it does |
 | --- | --- |
-| `runHookedAction(hooks, action, input, impl, opts)` | Runs `action` through `hooks` on copies and returns `impl`'s own result. See below. |
-| `hookView(value)` | A deep, frozen copy for a key hooks may not change. For a value `structuredClone` refuses, its plain data is copied and frozen and only the uncloneable leaves (class instances, functions) are shared, unfrozen. A primitive is returned as is. |
-| `hookCopy(value)` | A deep copy for a mutable key; for a value `structuredClone` refuses, its plain data is copied and the uncloneable leaves are shared. A hook's in-place change to the plain data never reaches the caller's object. |
-| `hookRefusalOf(err, action)` | Maps an error `Hooks.run(action, ...)` threw to a `HookRefusal`: `{ code, reason: 'hook:<code>' }` for an `ActionRefused`, `{ code: 'hook_error', reason: 'hook_error', data: { hook, failure } }` for an `ActionHookFailed`. Returns `null` for any other error, and for a refusal or failure of another action (a nested run). |
-| `HookRefusal` | `{ code, reason, data? }`: `code` is what the refused action answers with, `reason` and `data` go to the audit event. |
+| `hookFailure(refusal)` | The `{ reason, data? }` of the audit event, from the error `onRefused` gets: `hook:<code>` for an `ActionRefused`, `hook_error` with `data: { hook, failure }` for an `ActionHookFailed`. |
+| `hookRefusalOf(err, action)` | For a `catch` around an action: the same with the `code` to answer with (the hook's, or `hook_error`), as a `HookRefusal`. `null` for any other error, and for a refusal or failure of another action (a nested run). |
+| `HookFailure`, `HookRefusal` | The types of the two. |
 | `CredentialAdminRule`, `runCredentialAdmin`, `credentialAdminRuleRegistered`, `CREDENTIAL_ADMIN_REFUSALS`, `CREDENTIAL_ADMIN_RULE_ORDER`, `CredentialAdminInput`, `CredentialAdminVerdict`, `CredentialAdminRefusal` | `authn.admin.credentials`; see [above](#authnadmincredentials-and-credentialadminrule). |
 | `AuthnLoginInput`, `AuthnLoginIdentifiedInput`, `AuthnMfaVerifyInput`, `AuthnReauthInput`, `AuthnStepUpInput`, `AuthnSessionStartInput`, `AuthnImpersonationStartInput`, `AuthnImpersonationStopInput`, `AuthnLinkInput`, `AuthnUnlinkInput` | The input types of the authn actions. Importing the module also brings their `HookActions` declaration. |
 
-### `runHookedAction`
-
-```ts
-function runHookedAction<A extends ActionName, R>(
-  hooks: Hooks,
-  action: A,
-  input: InputOf<A>,
-  impl: (input: InputOf<A>) => Promise<R>,
-  opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> },
-): Promise<R>;
-```
-
-1. It asks `hooks.has(action)`. With no matching hook it returns `impl(input)`: nothing is copied and the runner is not called.
-2. It builds the hook input key by key: `hookCopy` for a key in `opts.mutable`, `hookView` for every other key.
-3. It calls `hooks.run(action, copies, ..., opts)`. `impl` gets the merged input: the hooks' changes to the mutable keys, the frozen copies of the rest.
-4. The `after` hooks get a `hookView` of `opts.output(result)`, or of the result itself without `opts.output`. Use `output` to leave a credential out of what hooks see, or to add a value the result lacks.
-5. It returns `impl`'s own result, never a copy a hook could have touched.
-
-A refusal or a failed `before` hook throws from `runHookedAction` as it does from `Hooks.run`: catch it and pass it to `hookRefusalOf`. A non-null answer is this action's refusal: audit its `reason` and `data`, and give the action's refused answer with its `code`. Rethrow any other error, a nested action's refusal included.
-
-`impl` must read the keys it does not declare mutable from values it captured before the call, never from the merged input. Those keys are copies made for the hooks.
-
 ```ts sample
+import { hookFailure } from '@spinajs/authn/hooks';
+import type { HookFailure } from '@spinajs/authn/hooks';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import type { Hooks } from '@spinajs/hooks';
+import { Autoinject } from '@spinajs/di';
+import { Hooks } from '@spinajs/hooks';
 
 export interface DeviceTrustInput {
   readonly identity: IdentityRef;
@@ -217,38 +195,41 @@ export abstract class TrustedDevices {
   abstract trust(identity: IdentityRef, labels: Readonly<Record<string, string>>): Promise<void>;
 }
 
+/** The app's own record of refusals; an AuthnEvent goes to AuthnAudit.publishIn. */
+export abstract class DeviceAudit {
+  abstract refused(identity: IdentityRef, why: HookFailure): Promise<void>;
+}
+
 /** Trusts a device for an identity; hooks may relabel it or refuse. */
 export class DeviceTrust {
-  constructor(
-    private readonly hooks: Hooks,
-    private readonly devices: TrustedDevices,
-    private readonly audit: (reason: string, data?: Readonly<Record<string, unknown>>) => Promise<void>,
-  ) {}
+  @Autoinject(Hooks)
+  protected Hooks: Hooks;
+
+  @Autoinject(TrustedDevices)
+  protected Devices: TrustedDevices;
+
+  @Autoinject(DeviceAudit)
+  protected Audit: DeviceAudit;
 
   async trust(identity: IdentityRef, labels: Record<string, string>, ctx: AuthnContext): Promise<{ ok: boolean }> {
-    try {
-      return await runHookedAction(
-        this.hooks,
-        'devices.trust',
-        { identity, labels, ctx },
-        async (input) => {
-          // The identity comes from the closure; only the mutable labels come from the hooks.
-          await this.devices.trust(identity, input.labels);
-          return { ok: true };
+    return this.Hooks.run(
+      'devices.trust',
+      { identity, labels, ctx },
+      async (input) => {
+        await this.Devices.trust(identity, input.labels);
+        return { ok: true };
+      },
+      {
+        mutable: ['labels'],
+        onRefused: async (refusal) => {
+          await this.Audit.refused(identity, hookFailure(refusal));
+          return { ok: false };
         },
-        { mutable: ['labels'] },
-      );
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'devices.trust');
-      if (!refusal) throw err;
-      await this.audit(refusal.reason, refusal.data);
-      return { ok: false };
-    }
+      },
+    );
   }
 }
 ```
-
-To run an action without `runHookedAction`, follow the same steps by hand: ask `Hooks.has(action)` first, build the input from `hookView` and `hookCopy`, call `Hooks.run`, and pass its error to `hookRefusalOf`.
 
 `@spinajs/authn/hooks` imports the `@spinajs/hooks` root, which registers `DefaultHooks` as `Hooks` and the `hooks.*` configuration schema.
 

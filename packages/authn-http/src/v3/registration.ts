@@ -4,7 +4,7 @@ import { AuthnAudit } from '@spinajs/authn';
 import { IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import type { RegistrationInput, RegistrationOutput } from '../hooks.js';
 
@@ -62,7 +62,7 @@ export class SelfRegistration {
 
     let result: RegistrationOutput;
     try {
-      result = await runHookedAction(this.Hooks, 'authn.registration', { login, email, ctx }, (input) => this.registered(input, request, ctx), { mutable: ['login', 'email'] });
+      result = await this.Hooks.run('authn.registration', { login, email, ctx }, (input) => this.registered(input, request, ctx), { mutable: ['login', 'email'] });
     } catch (err) {
       return this.refused(err, ctx);
     }
