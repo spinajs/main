@@ -15,8 +15,8 @@ import { disposeTestApps } from '@spinajs/testing';
 import { keysParts } from './harness.js';
 
 @NewInstance()
-@Injectable('KeyCliRecorder')
-class Recorder extends LogTarget<ICommonTargetOptions> {
+@Injectable()
+class KeyCliRecorder extends LogTarget<ICommonTargetOptions> {
   public readonly lines: string[] = [];
 
   public write({ Variables }: ILogEntry): void {
@@ -32,7 +32,7 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
   async function keys() {
     const parts = await keysParts({}, 'sqlite');
     log = DI.resolve(Log, ['authn-keys']);
-    printed = (log.addTarget({ name: 'KeyCli', type: 'KeyCliRecorder' }, { level: 'info' }) as Recorder).lines;
+    printed = (log.addTarget({ name: 'KeyCli', type: 'KeyCliRecorder' }, { level: 'info' }) as KeyCliRecorder).lines;
     return parts;
   }
 
