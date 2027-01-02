@@ -97,11 +97,14 @@ describe('StrategyRegistry', function () {
     });
 
     it('fails on an unknown service name, naming the entry and what is registered', async () => {
-      await assert.rejects(boot([LOCAL, entry('ghost', 'NoSuchStrategy')]), (e: Error) => {
+      const app = await start(withSchema({ strategies: [LOCAL, entry('ghost', 'NoSuchStrategy')] }));
+
+      await assert.rejects(app.resolve(StrategyRegistry), (e: Error) => {
         assert.ok(e instanceof ServiceNotFound);
         assert.match(e.message, /^authn\.strategies entry "ghost": no AuthenticationStrategy is registered as service "NoSuchStrategy" \(registered: .*"LocalPassword".*\)$/);
         return true;
       });
+      assert.ok(!app.container.has(StrategyRegistry));
     });
 
     const broken: [string, unknown[], RegExp][] = [
