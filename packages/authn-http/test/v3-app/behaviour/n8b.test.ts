@@ -5,7 +5,9 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import { FakeClock, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Facet, HttpResponse } from '@spinajs/authn-testing';
 
+import { expectFailureBody } from '../answers.js';
 import { Client, clearLog, logLines } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { mfaEnrolmentRoutesSuite } from '../suites/mfa-enrolment.js';
 import { ownFactorSuite } from '../suites/own-factor.js';
 import { keyRoutesSuite } from '../suites/keys.js';
@@ -72,9 +74,10 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
   describe('lane cases on authn-local and authn-orm', function () {
     this.timeout(60000);
     let h: LaneHarness;
+    const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'lane', clock: new FakeClock(), config: {} });
+      h = await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'lane', clock, config: {} });
       clearLog();
     });
 
@@ -120,8 +123,7 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
       const c = new Client();
       await c.send(ROUTES.login!(ALICE.login, ALICE.password));
       const wrong = await c.send(PASSWORD_ROUTES.passwordChange!('Not-The-Pass-1', 'Lane-New-Pass-2'));
-      expect(wrong.status).to.eq(401);
-      expect(wrong.headers['retry-after']).to.eq(undefined);
+      expectFailureBody(wrong);
       expect((await c.send(ROUTES.whoami!())).status, 'the session stays').to.eq(200);
       expect((await new Client().send(ROUTES.login!(ALICE.login, ALICE.password))).status, 'the password stays').to.eq(200);
     });
