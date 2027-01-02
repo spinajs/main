@@ -93,9 +93,9 @@ GET /orders/summary?aggregate={"groupBy":["Status"],"measures":[{"name":"total",
 
 ```ts
 @Get()
-public async list(@Filter(Order) filter: IFilterRequest, @Query() pagination: PaginationDTO) {
-  const page = await readList(Order, { filter, pagination });
-  return new Ok(page.rows, { Headers: [{ Name: 'X-Total-Count', Value: `${page.total}` }] });
+@Paged()
+public list(@Filter(Order) filter: IFilterRequest, @Query() pagination: PaginationDTO) {
+  return listReply(Order, { filter, pagination });
 }
 
 @Get('totals')

@@ -318,7 +318,7 @@ Vary: Accept
 The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` when the client wants the plain reply.
 
 - **Which type wins.** The formats of `http.AcceptHeaders` come first, then `text/plain`, then the export types, and the client's order and `q` values count. `*/*` and a missing `Accept` never export. A type that nothing offers leaves the argument `undefined`, so the plain reply answers 406.
-- **The cap is yours to check.** `ExportResponse` does not count rows. Count them in the handler and refuse more than `exported.maxRows`, as above, before you return the reply.
+- **The cap is yours to check.** For a list of a model, [`listReply`](../orm-http/14-exports.md) of `@spinajs/orm-http` does it. `ExportResponse` does not count rows. Count them in the handler and refuse more than `exported.maxRows`, as above, before you return the reply.
 - **Accept JSON too.** An error is JSON, so a client that accepts only `text/csv` gets 406 in place of the 400, 401 or 403. Send `Accept: text/csv, application/json;q=0.5`.
 - **Rows are read after the handler returned,** in the async context in which the `ExportResponse` was built: the principal and the tenant of the handler, also inside `runAs()` or `runInTenant()`. Build the reply inside the handler. One built later, outside that context, reads with the rights of that later code.
 - **Field filters apply.** `@Access(..., { fields: 'filter' })` of `@spinajs/authz-http` removes the fields the caller may not read from each row before a column reads it. The column stays in the file with its heading, and its cells are empty. A `value` function gets the filtered row, as JSON has it: a hidden field is `undefined`, a date is an ISO string.
