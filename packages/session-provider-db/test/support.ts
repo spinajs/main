@@ -82,24 +82,22 @@ export async function logged<T>(run: () => Promise<T>): Promise<[T, { level: Log
 
 export type Step = [after: QueryContext, change: () => Promise<unknown>];
 
-/** Runs each change once, in order, right after the next statement of its kind; `reads` counts the selects of the code under test. */
-export async function interleave(...steps: Step[]): Promise<{ reads: number; left: Step[] }> {
+/** Runs each change once, in order, right after the next statement of its kind; `left` holds those that did not run yet. */
+export async function interleave(...steps: Step[]): Promise<{ left: Step[] }> {
   const db = (await sessionConnection()) as SqliteOrmDriver;
   const execute = db.executeOnDb.bind(db);
-  const state = { reads: 0, left: steps };
   let changing = false;
   sinon.stub(db, 'executeOnDb').callsFake(async (stmt, params, context) => {
     const result: unknown = await execute(stmt, params, context);
     if (changing) {
       return result;
     }
-    state.reads += context === QueryContext.Select ? 1 : 0;
-    if (state.left[0]?.[0] === context) {
+    if (steps[0]?.[0] === context) {
       changing = true;
-      await state.left.shift()![1]();
+      await steps.shift()![1]();
       changing = false;
     }
     return result;
   });
-  return state;
+  return { left: steps };
 }

@@ -151,7 +151,7 @@ export class DbSessionStore extends SessionProvider {
     const expressions = Container.resolve(SqlExpressions);
     const text = expressions.castText(quoter.quote('Data'));
     // Read and UPDATE share it: a row only the UPDATE refuses would be read again until renewStored gives up.
-    const renewable = { SessionId: session.SessionId, State: session.State, ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null };
+    const renewable = { SessionId: session.SessionId, State: session.State };
 
     return this.renewStored(
       session,

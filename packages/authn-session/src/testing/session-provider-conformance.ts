@@ -484,14 +484,12 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
       it('a view with another owner does not change the owner, the Creation, the ExternalKey and the Tenant of the row', async () => {
         const { provider, read } = await saved({ Impersonator: userRef('admin'), ExternalKey: 'ek-1', Tenant: 'acme' });
         const row = await read();
-        const other = { Subject: userRef('mallory'), Creation: row.Creation.minus({ minutes: 1 }), ExternalKey: 'ek-2', Tenant: 'globex' };
+        const other = { Subject: userRef('mallory'), Impersonator: userRef('mallory'), Creation: row.Creation.minus({ minutes: 1 }), ExternalKey: 'ek-2', Tenant: 'globex' };
 
         await provider.touch({ ...row, ...other, Data: new Map([['seen', 1]]) });
-        expect([...(await read()).Data], 'the view was written').to.deep.equal([['seen', 1]]);
-        // No check of the answer: a store may refuse the view of another impersonator.
-        await provider.touch({ ...row, ...other, Impersonator: userRef('mallory') });
 
         const after = await read();
+        expect([...after.Data], 'the view was written').to.deep.equal([['seen', 1]]);
         expect([{ ...after.Subject }, { ...after.Impersonator }]).to.deep.equal([userRef('u-1'), userRef('admin')]);
         expect([after.Creation.toMillis(), after.ExternalKey, after.Tenant]).to.deep.equal([row.Creation.toMillis(), 'ek-1', 'acme']);
         expect(ids(await provider.listBySubject(userRef('mallory'), { includeImpersonations: true }))).to.deep.equal([]);
