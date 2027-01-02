@@ -35,8 +35,9 @@ Tests use an in-memory SQLite or PGlite connection: `docs/testing-orm/01-test-da
 - The timestamped class name of a migration is its identity: never rename a released one. `up()` uses only the driver it
   gets. Rows that need a model go to `data()`, which can run again and must be repeatable.
 - Request data goes to `new Model(data)`, `fill()` or `update()`, never to `hydrate()`, which accepts guarded columns.
-- Dates, booleans, JSON and 64-bit numbers get their decorator on the model: `@DateTime`, `@Bool`, `@Json`, `@Int64`. The
-  first two take `{ nullable: true }`. No converter and no cast helper in the code that reads the rows.
+- Dates, booleans, JSON in a text column and 64-bit numbers get their decorator on the model: `@DateTime`, `@Bool`,
+  `@Json`, `@Int64`. The first two take `{ nullable: true }`. A native JSON column needs no `@Json`, and `@CreatedAt` and
+  its siblings need no `@DateTime`. No converter and no cast helper in the code that reads the rows.
 - One conditional statement and its affected rows decide about a limit or a single use. A read before it may only refuse
   early: two requests can both pass it.
 - `afterQueryCreation` sees no table, conditions or values. Add filters in `beforeQueryExecution`, and

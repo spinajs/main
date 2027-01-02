@@ -49,7 +49,8 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
     operation itself gives the answer, such as a record the service does not find.
 - A controller holds no logic that a command, a job or a second route would need: that is a service.
 - What holds for every route of a controller stands once on the class, such as `@Middleware(NoStore)` or `@Policy`. A
-  setting that switches all its routes off is `@MountWhen` on the class, not a check in each action.
+  setting that switches all its routes off at the start of the app is `@MountWhen` on the class, not a check in each
+  action. It is read once per boot: a setting that operators change while the app runs needs a policy or a middleware.
 - Return a `Response` or throw. A direct write to `res` skips the `onAfter` hooks. In `onAround`, use `sendReply`.
 - Throw the exceptions of `@spinajs/exceptions`, or subclasses, from services: the status follows from the class. Do not
   catch and convert in the action: `@HandleException` on a `Response` maps an exception class, `@OnError` answers an error

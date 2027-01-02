@@ -34,8 +34,8 @@ Take the smallest boot that reaches the code:
 
 - An assertion must be able to fail: break the code once and see it red. Usual traps: a check that a value is empty when
   it always is, two refusals with the same code, a test that awaits what it should prove.
-- Test a rule once, on the highest level that reaches it without a detour. Test a route with a request, not with a
-  dispatcher of your own.
+- Test a rule once, where its caller meets it: a rule of a route with a request, not with a dispatcher of your own, and a
+  rule of a service on the service.
 - A service that DI builds in production is built by DI in at least one test. Where every test uses `new`, nobody notices
   an injection that is missing.
 - Delete a test only when it is a copy, and name the living one in the PR body, or when it proves nothing.

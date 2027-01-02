@@ -44,8 +44,9 @@ a container per tenant.
 - The default lifetime keeps the first instance and ignores the arguments of later resolves. A class resolved with
   arguments needs `@NewInstance()` or `@PerInstanceCheck()`.
 - A registered singleton is built in the container that registered it, usually the root, with the dependencies found
-  there. A service that keeps a store, or another dependency that an app may replace in a child container, is
-  `@PerChildInstance()`; otherwise the child gets the one of the root.
+  there. Only a service that must follow a replacement in a child container, such as one that keeps a store of that
+  container, is `@PerChildInstance()`, and so is every registered service that injects it: a singleton of the root still
+  holds the instance of the root.
 - Keys are class names, so an injectable class needs a name that is unique across all packages: `BillingClock`, not
   `Clock`. This also holds for the parts of a service that you split.
 - Inject the contract, not the default implementation. Otherwise a replacement does not reach your code.
