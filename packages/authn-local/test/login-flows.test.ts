@@ -18,7 +18,7 @@ describe('the local password service behind AuthnService', function () {
 
   const start = async (authn?: Parameters<typeof startLogin>[0]) => {
     app = await startLogin(authn);
-    alice = await app.addUser(LOGIN, PASSWORD);
+    alice = await app.seed.user({ login: LOGIN, password: PASSWORD });
   };
 
   const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: clock.now(), purpose: 'login', ip: '198.51.100.4', ...over });

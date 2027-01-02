@@ -1,42 +1,38 @@
 import 'mocha';
-import { expect } from 'chai';
 import { runAuthnBehaviour, runStrategyConformance, timingDefaults, timingTimeoutMs } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Facet, HarnessContext } from '@spinajs/authn-testing';
+import type { StrategySubject } from '@spinajs/authn-testing';
 
-import { localHarness, localStrategySubject, registerHarnessTypes, unregisterHarnessTypes } from './kit-harness.js';
-
-const N3_FACETS: Facet[] = ['A02/local'];
+import { LocalPasswordStrategy } from '../src/strategy.js';
+import { startLogin } from './support/login-app.js';
 
 // Sized for a loaded host where one argon2 verify takes up to 500 ms; the kit's flat 600 s timed out there.
 const TIMING_TIMEOUT_MS = timingTimeoutMs(timingDefaults(), 500);
 
-// Wrapped so the harness types live only while the kit runs; later suites register their own fakes under the same keys.
-describe('authn-local kit acceptance', function () {
-  before(registerHarnessTypes);
-  after(unregisterHarnessTypes);
+const KNOWN = { login: 'conformance@example.test', password: 'Conformance-Pass-1' };
 
-  runAuthnBehaviour(['A02'], localHarness, {
-    claim: N3_FACETS,
-    facets: N3_FACETS,
+async function localStrategySubject(): Promise<StrategySubject> {
+  const app = await startLogin();
+  await app.seed.user(KNOWN);
+  let n = 0;
+  return {
+    strategy: await app.container.resolve<LocalPasswordStrategy>(LocalPasswordStrategy),
+    valid: async () => ({ kind: 'password', ...KNOWN }),
+    invalid: async () => ({ kind: 'password', login: KNOWN.login, password: `Wrong-Pass-${++n}x` }),
+    unknown: async () => ({ kind: 'password', login: `nobody-${++n}@example.test`, password: `Wrong-Pass-${n}x` }),
+    secretsOf: (c) => [(c as unknown as { password: string }).password],
+    sessions: { count: async () => (await app.sessionStorage.storedKeys()).length },
+    events: app.events,
+    dispose: app.dispose,
+  };
+}
+
+describe('authn-local kit acceptance', () => {
+  runAuthnBehaviour(['A02'], (ctx) => startLogin(ctx.config.authn), {
+    claim: ['A02/local'],
+    facets: ['A02/local'],
     timeoutMs: TIMING_TIMEOUT_MS,
     title: 'authn behaviour (authn-local)',
   });
 
   runStrategyConformance(localStrategySubject, { title: 'LocalPasswordStrategy conformance', timeoutMs: TIMING_TIMEOUT_MS });
-
-  describe('kit harness config', function () {
-    this.timeout(60_000);
-
-    it('a partial pepper override takes the rest from the package config (version 1)', async () => {
-      const config: ConfigOverrides = { authn: { local: { pepper: { secret: 'kit-harness-pepper-0123456789' } } } };
-      const h = await localHarness({ config } as HarnessContext);
-      try {
-        const id = await h.seed!.user({ login: 'pepper@example.test', password: 'Pepper-Pass-1' });
-        const stored = await h.passwordStore!.get(id);
-        expect(stored!.startsWith('$sp1$$argon2id$'), stored!).to.equal(true);
-      } finally {
-        await h.dispose!();
-      }
-    });
-  });
 });

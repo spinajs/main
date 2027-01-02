@@ -245,7 +245,7 @@ describe('plan C1 acceptance', function () {
             await driver.del().from('users').where('Id', id);
           }
         },
-      } satisfies Harness;
+      } satisfies Harness & { password: LocalPasswordService };
     }
 
     runAuthnBehaviour(['A08'], harness, { facets: ['A08/lifecycle'], claim: ['A08/lifecycle'], timeoutMs: 60000 });

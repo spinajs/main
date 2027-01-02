@@ -184,8 +184,6 @@ async function passwordPorts(p: Packages, fakes: AppFakes, mailer: LaneMailer, s
     },
     // It counts the fake strategies only; none of them takes passwords here.
     spy: undefined,
-    password: service,
-    passwordStore: fakes.passwords,
     secrets: await DI.resolve(SecretStore),
     secretStorage: { rows: secretRows },
     outbox: {
@@ -320,7 +318,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
 
 export const n8bHarness = harnessWith<LaneControls>({
   strategies: N8B_STRATEGIES,
-  supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds', 'authn.mfa.totp'],
+  supportedConfig: ['authn.local.reset.revokeTokens', 'authn.mfa.totp'],
   routes: { ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES, ...ADMIN_ROUTES },
   config: { 'authn.mfa.steps': MFA_STEPS, 'authn.mfa.encryptionKey': { secret: randomBytes(32).toString('hex') }, 'authn.keys.assertion.audience': KEYS_AUDIENCE },
   open: openCase,

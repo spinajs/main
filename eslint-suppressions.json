@@ -182,11 +182,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/test/kit-harness.ts": {
-    "@typescript-eslint/no-unsafe-function-type": {
-      "count": 3
-    }
-  },
   "packages/authn-local/test/reset.test.ts": {
     "promise/param-names": {
       "count": 1

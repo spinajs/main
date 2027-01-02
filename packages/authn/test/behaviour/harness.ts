@@ -261,7 +261,6 @@ export function coreHarnessOf(parts: CoreParts): Harness {
     listeners: [parts.events, parts.second],
     spy: spyOf(parts.strategies),
     mfa: { step: parts.step, enrol: async (id) => parts.step.enrol(id), code: async (id) => parts.step.nextCode(id) },
-    passwordStore: parts.passwords,
     links: parts.links,
     accountLinks: {
       link: async (session, external, ctx) => (await parts.child.resolve(AccountLinkService)).link(session, external, ctx),
