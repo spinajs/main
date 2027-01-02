@@ -36,6 +36,15 @@ describe('the @spinajs/authn/boot entry', () => {
     expect(Object.keys(boot)).to.include.members(['checkAuthnConfig', 'checkAuthnSecrets', 'authnSecretFindings', 'secretStoringSteps', 'safeMessage', 'authnAppEnv', 'authnEnvFellBack', 'AUTHN_ENV_FALLBACK_WARNING', 'AUTHN_PUBLIC_COOKIE_SECRET']);
   });
 
+  it('holds the actor of the operator commands, a frozen system principal, and a fresh context that names the CLI', () => {
+    expect(boot.CLI_ACTOR).to.deep.eq({ type: 'system', id: 'cli' });
+    expect(Object.isFrozen(boot.CLI_ACTOR)).to.eq(true);
+    const ctx = boot.cliContext();
+    expect(ctx).to.include({ purpose: 'request', userAgent: 'spinajs-cli' });
+    expect(ctx.now).to.be.instanceOf(Date);
+    expect(boot.cliContext()).to.not.eq(ctx);
+  });
+
   it('is not re-exported from the root entry', () => {
     expect(Object.keys(root).filter((name) => name in boot)).to.deep.eq([]);
   });

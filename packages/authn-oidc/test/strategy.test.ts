@@ -1,8 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { Credentials } from '@spinajs/authn/contracts';
-import { authnFailureResponse } from '@spinajs/authn-http';
+import { authnFailureResponse, AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 import { sha256 } from '@spinajs/util/crypto';
 
 import { hasRequiredClaims, mapClaims, rawClaims, readClaim } from '../src/claims.js';

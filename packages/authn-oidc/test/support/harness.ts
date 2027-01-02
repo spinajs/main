@@ -1,4 +1,5 @@
-import { AUTHN_FAILURE_BODY, MemoryNonceStore } from '@spinajs/authn';
+import { MemoryNonceStore } from '@spinajs/authn';
+import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 import type { Credentials, ExternalSubject, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeStrategy, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';

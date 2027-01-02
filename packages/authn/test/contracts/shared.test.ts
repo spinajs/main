@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import * as util from '@spinajs/util';
 
-import { AUTHN_FAILURE_BODY, CLI_ACTOR, PASSWORD_HARD_CAP, backoffDelayMs, cliContext, identityThrottleKeys, ipKey, sameRef } from '../../src/contracts/index.js';
+import { PASSWORD_HARD_CAP, backoffDelayMs, identityThrottleKeys, ipKey, sameRef } from '../../src/contracts/index.js';
 
 const expect = chai.expect;
 
@@ -57,21 +57,6 @@ describe('shared authn contracts', () => {
       expect(ipKey(ctx('2001:db8::1'), 64)).to.deep.eq(ipKey(ctx('2001:db8::2'), 64));
       expect(ipKey(ctx('2001:db8:0:1::1'), 64)).to.not.deep.eq(ipKey(ctx('2001:db8::1'), 64));
     });
-  });
-
-  it('the CLI actor is a frozen system principal and its context names the CLI', () => {
-    expect(CLI_ACTOR).to.deep.eq({ type: 'system', id: 'cli' });
-    expect(Object.isFrozen(CLI_ACTOR)).to.eq(true);
-    const ctx = cliContext();
-    expect(ctx).to.include({ purpose: 'request', userAgent: 'spinajs-cli' });
-    expect(ctx.now).to.be.instanceOf(Date);
-    expect(cliContext()).to.not.eq(ctx);
-  });
-
-  it('the failure body carries the code and the message, frozen', () => {
-    expect(JSON.parse(JSON.stringify(AUTHN_FAILURE_BODY))).to.deep.eq({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' }, message: 'login or password incorrect' });
-    expect(Object.isFrozen(AUTHN_FAILURE_BODY)).to.eq(true);
-    expect(Object.isFrozen(AUTHN_FAILURE_BODY.error)).to.eq(true);
   });
 
   it('the password hard cap is 1024', () => {

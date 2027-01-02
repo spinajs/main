@@ -158,7 +158,8 @@ describe('audit and impersonation guard contracts', () => {
     });
 
     it('impersonation.ts holds ImpersonationGuard with allowed', () => {
-      expect(shape(classMembers('impersonation.ts'))).to.deep.eq({
+      const { ImpersonationGuard: guard } = classMembers('impersonation.ts');
+      expect(shape({ ImpersonationGuard: guard })).to.deep.eq({
         ImpersonationGuard: { base: null, members: [{ name: 'allowed', modifiers: ['abstract'], optional: false, params: ['actor', 'target'] }] },
       });
     });

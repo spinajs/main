@@ -4,13 +4,11 @@ import { BadRequestResponse, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, Ok, 
 import type { ActionName } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ICookie, IResponseHeader } from '@spinajs/http';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { appEnvOf, clearSessionCookie, sessionCookie } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 
-// Also the body @spinajs/http makes of a thrown authnFailed() in production.
-export { AUTHN_FAILURE_BODY };
+import { AUTHN_FAILURE_BODY } from '../policies/v3/errors.js';
 
 export { NO_STORE };
 

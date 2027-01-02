@@ -4,7 +4,8 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
-import { CLI_ACTOR, IdentityStore, PasswordService, cliContext } from '@spinajs/authn/contracts';
+import { IdentityStore, PasswordService } from '@spinajs/authn/contracts';
+import { CLI_ACTOR, cliContext } from '@spinajs/authn/boot';
 
 import { LocalPasswordPolicy } from '../policy.js';
 

@@ -2,7 +2,8 @@ import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { Log, Logger } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { CLI_ACTOR, IdentityStore, cliContext } from '@spinajs/authn/contracts';
+import { IdentityStore } from '@spinajs/authn/contracts';
+import { CLI_ACTOR, cliContext } from '@spinajs/authn/boot';
 import { TotpService } from '../service/totp-service.js';
 
 /** Replaces `rbac:user-enable-2fa`, which handed a TOTP secret to the operator (SR-10). */

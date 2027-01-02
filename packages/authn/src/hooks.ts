@@ -1,5 +1,4 @@
-import type { AuthenticationResult, AuthnContext, Credentials, ExternalSubject, IdentityRef } from './contracts/credentials.js';
-import type { CredentialAdminAction } from './contracts/hooks.js';
+import type { AuthenticationResult, AuthnContext, CredentialAdminAction, Credentials, ExternalSubject, IdentityRef } from './contracts/credentials.js';
 import type { Ceiling, Principal } from './contracts/principal.js';
 import type { SessionHandle } from './contracts/session.js';
 import type { ImpersonationStart } from './impersonation/impersonation-service.js';

@@ -1,7 +1,8 @@
 import { Log, Logger } from '@spinajs/log';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { Autoinject } from '@spinajs/di';
-import { CLI_ACTOR, TokenService, cliContext } from '@spinajs/authn/contracts';
+import { TokenService } from '@spinajs/authn/contracts';
+import { CLI_ACTOR, cliContext } from '@spinajs/authn/boot';
 import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { hasMethod } from '../service/has-method.js';

@@ -6,13 +6,13 @@ import type { IContainer } from '@spinajs/di';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_FAILURE_BODY, AuthnService, IdentityStore } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityStore } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { MemorySessionIssuer } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
-import { PASSWORD_HARD_CAP } from '../../src/v3/index.js';
+import { PASSWORD_HARD_CAP, AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
 import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
 import { AuthnReauthBody } from '../../src/dto/reauth.js';
 import { ActiveSessionOnly } from '../../src/policies/v3/session-state.js';

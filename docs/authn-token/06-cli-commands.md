@@ -6,7 +6,7 @@ Three `spinajs` commands manage API tokens from a terminal or a scheduler: creat
 
 1. The package config adds its `lib/cli` directory to `system.dirs.cli`, under `node_modules/@spinajs/authn-token` of `WORKSPACE_ROOT_PATH` (or the working directory) and one directory up. The `spinajs` bin finds the commands there; see [Command discovery](../cli/05-command-discovery.md).
 2. Every command extends `CliCommand` and injects `TokenService` with `@Autoinject`. The CLI resolves only the command it runs; `DbTokenService` and `UsersTableTokenOwnerResolver` inject the `Orm`, so resolving the command boots the ORM. A `TokenService` of your own that queries models injects the `Orm` too. The boot fails while a migration is pending or failed: run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) first.
-3. `authn:token-create` calls the service with `ctx = { now: new Date(), purpose: 'request' }`; `authn:token-delete` with `cliContext()` from `@spinajs/authn/contracts`, which adds `userAgent: 'spinajs-cli'`.
+3. `authn:token-create` calls the service with `ctx = { now: new Date(), purpose: 'request' }`; `authn:token-delete` with `cliContext()` from `@spinajs/authn/boot`, which adds `userAgent: 'spinajs-cli'`.
 4. A failure sets `process.exitCode = 1` and logs an error on the `authn-token` logger; the commands never throw out of `execute`.
 
 ### `authn:token-create <ownerUuid>`
@@ -20,7 +20,7 @@ Three `spinajs` commands manage API tokens from a terminal or a scheduler: creat
 
 ### `authn:token-delete <uuid>`
 
-1. It calls `DbTokenService.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })`, with `CLI_ACTOR = { type: 'system', id: 'cli' }` from `@spinajs/authn/contracts`: the token is revoked whoever owns it.
+1. It calls `DbTokenService.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })`, with `CLI_ACTOR = { type: 'system', id: 'cli' }` from `@spinajs/authn/boot`: the token is revoked whoever owns it.
 2. It logs `Token <uuid> revoked`, or a warning when the token is unknown or already revoked (exit code `0`).
 3. The row is revoked, not deleted; `authn:token-delete-expired` removes it later. A `TokenService` without `revokeById` fails the command with `InvalidOperation`.
 
@@ -62,7 +62,8 @@ npx spinajs authn:token-delete-expired
 Write your own token command when operators need a task the shipped ones lack, such as revoking every token of a user during an incident. Extend `CliCommand`, inject `TokenService`, and put the file in a directory listed in `system.dirs.cli`. `DbTokenService` injects the `Orm`, so resolving the command boots the ORM, which fails until [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) has applied the migrations.
 
 ```ts sample
-import { CLI_ACTOR, TokenService, cliContext } from '@spinajs/authn/contracts';
+import { CLI_ACTOR, cliContext } from '@spinajs/authn/boot';
+import { TokenService } from '@spinajs/authn/contracts';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { Autoinject } from '@spinajs/di';
 

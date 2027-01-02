@@ -59,22 +59,6 @@ export declare class AuthnListenerFailed extends CodedHttpException<"authn_liste
 }
 ```
 
-## src/contracts/cli.ts
-
-```ts
-import type { AuthnContext } from "./credentials.js";
-import type { PrincipalRef } from "./principal.js";
-/** The actor of every operator command, so the audit tells it apart from an owner acting on their own credentials. */
-export declare const CLI_ACTOR: PrincipalRef;
-export declare function cliContext(): AuthnContext;
-
-// values
-const CLI_ACTOR = Object.freeze({
-    type: "system",
-    id: "cli"
-});
-```
-
 ## src/contracts/credential-tags.ts
 
 ```ts
@@ -131,6 +115,8 @@ export interface SignedRequest {
     readonly headers: Readonly<Record<string, string>>;
     readonly body?: Uint8Array;
 }
+/** The credential admin routes of authn-http; the `action` of `authn.admin.credentials` (CredentialAdminRule, `@spinajs/authn/hooks`). */
+export type CredentialAdminAction = "password-reset" | "mfa-reset" | "sessions" | "tokens";
 /** Facts about the attempt, filled by authn-http or the caller. */
 export interface AuthnContext {
     /** From the trusted-proxy chain only (A05). */
@@ -252,31 +238,6 @@ export declare abstract class CredentialExtractor {
 }
 ```
 
-## src/contracts/failure.ts
-
-```ts
-declare const AUTHN_FAILURE: Readonly<{
-    code: "E_AUTH_FAILED";
-    message: "login or password incorrect";
-}>;
-/** The one 401 body of every authentication failure (A02): login, MFA completion, inline re-authentication and the OIDC callback. */
-export declare const AUTHN_FAILURE_BODY: Readonly<{
-    error: typeof AUTHN_FAILURE;
-    message: string;
-}>;
-export {};
-
-// values
-const AUTHN_FAILURE = Object.freeze({
-    code: "E_AUTH_FAILED",
-    message: "login or password incorrect"
-});
-const AUTHN_FAILURE_BODY = Object.freeze({
-    error: AUTHN_FAILURE,
-    message: AUTHN_FAILURE.message
-});
-```
-
 ## src/contracts/fresh.ts
 
 ```ts
@@ -291,27 +252,6 @@ export declare function isFresh(facts: Pick<AuthnFacts, "authenticatedAt" | "imp
  * session that reached aal2 by another way (an external provider) or was stored before `mfaAt` existed is not fresh.
  */
 export declare function isMfaFresh(facts: Pick<AuthnFacts, "mfaAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
-```
-
-## src/contracts/hooks.ts
-
-```ts
-import type { Principal } from "./principal.js";
-export type { IAuthnPrincipalStorage } from "@spinajs/principal";
-/** Registered with Array.ofType; users' AccessResponseExtension adds `Access` (D26). */
-export declare abstract class AuthnResponseExtension {
-    /** Adds fields to body, the answer being built. */
-    abstract extend(kind: "login" | "mfa" | "role-switch" | "impersonation" | "whoami", principal: Principal, body: Record<string, unknown>): Promise<void>;
-}
-/** users: RbacRoleSource over the RBAC summary; none registered ⇒ role switch off. */
-export declare abstract class RoleSource {
-    abstract rolesOf(principal: Principal): Promise<readonly {
-        role: string;
-        requirePassword: boolean;
-    }[]>;
-}
-/** The credential admin routes of authn-http (A25); the `action` of `authn.admin.credentials` (CredentialAdminRule, `@spinajs/authn/hooks`). */
-export type CredentialAdminAction = "password-reset" | "mfa-reset" | "sessions" | "tokens";
 ```
 
 ## src/contracts/identity.ts
@@ -412,6 +352,13 @@ export declare abstract class ImpersonationGuard {
         code: "forbidden" | "protected_role" | "escalation";
     }>;
 }
+/** users: RbacRoleSource over the RBAC summary; none registered ⇒ role switch off. */
+export declare abstract class RoleSource {
+    abstract rolesOf(principal: Principal): Promise<readonly {
+        role: string;
+        requirePassword: boolean;
+    }[]>;
+}
 ```
 
 ## src/contracts/index.ts
@@ -435,10 +382,8 @@ export * from "./token.js";
 export * from "./keys.js";
 export * from "./jws.js";
 export * from "./extractor.js";
-export * from "./hooks.js";
+export * from "./response-extension.js";
 export * from "./fresh.js";
-export * from "./cli.js";
-export * from "./failure.js";
 export * from "./nonce.js";
 export * from "./passkeys.js";
 export * from "./credential-tags.js";
@@ -1087,7 +1032,18 @@ const PASSWORD_HARD_CAP = 1024;
 
 ```ts
 export { SYSTEM, UNATTENDED, principalKey, parsePrincipalKey, sameRef, ceilingHash } from "@spinajs/principal";
-export type { ResourceType, ResourceRef, PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling } from "@spinajs/principal";
+export type { ResourceType, ResourceRef, PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling, IAuthnPrincipalStorage } from "@spinajs/principal";
+```
+
+## src/contracts/response-extension.ts
+
+```ts
+import type { Principal } from "./principal.js";
+/** Registered with Array.ofType; users' AccessResponseExtension adds `Access` (D26). */
+export declare abstract class AuthnResponseExtension {
+    /** Adds fields to body, the answer being built. */
+    abstract extend(kind: "login" | "mfa" | "role-switch" | "impersonation" | "whoami", principal: Principal, body: Record<string, unknown>): Promise<void>;
+}
 ```
 
 ## src/contracts/secrets.ts
