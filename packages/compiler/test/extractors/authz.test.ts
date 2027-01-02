@@ -74,8 +74,10 @@ describe('authz section', () => {
     expect(entry('job:Reindex')).to.deep.include({ kind: 'queue-handler', access: [[access('doc:update')]] });
     expect(entry('job:Reindex')).to.not.have.property('system');
     expect(entry('job:Sweep')).to.deep.include({ access: [], system: 'purges expired drafts of every tenant' });
+    expect(entry('job:SendMail')).to.deep.include({ kind: 'queue-handler', access: [[{ type: 'Public', options: ['the attachments are checked when they are read'] }]] });
+    expect(entry('job:Unreasoned')).to.deep.include({ kind: 'queue-handler', access: [] });
     expect(entry('event:DocSeen')).to.deep.include({ kind: 'queue-handler', access: [] });
-    expect(authz.entryPoints.filter((e) => e.kind === 'queue-handler').map((e) => e.id)).to.deep.equal(['job:Reindex', 'job:Sweep', 'event:DocSeen', 'event:DocPublished']);
+    expect(authz.entryPoints.filter((e) => e.kind === 'queue-handler').map((e) => e.id)).to.deep.equal(['job:Reindex', 'job:Sweep', 'job:SendMail', 'job:Unreasoned', 'event:DocSeen', 'event:DocPublished']);
     expect(entry('nightly')).to.deep.include({ kind: 'schedule', system: 'nightly reindex' });
     expect(entry('docs:sync')).to.deep.include({ kind: 'cli', access: [] });
   });

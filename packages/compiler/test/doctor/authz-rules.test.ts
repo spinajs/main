@@ -51,6 +51,7 @@ describe('AUTHZ003 socket-without-policy', () => {
 
 describe('AUTHZ004 handler-without-policy and AUTHZ009 system-without-reason', () => {
   const job = (className: string, runAs?: string) => ({ className, kind: 'job' as const, payload: { text: className }, options: runAs ? { runAs } : {}, source: src('src/app.ts', 1) });
+  const open: PolicyRef = { type: 'Public', options: ['the attachments are checked when they are read'] };
   const m = withAuthz(
     [
       entry('queue-handler', 'job:Plain', 1),
@@ -59,21 +60,24 @@ describe('AUTHZ004 handler-without-policy and AUTHZ009 system-without-reason', (
       entry('queue-handler', 'job:Reasoned', 4, { system: 'nightly purge' }),
       entry('queue-handler', 'job:SysWithAccess', 5, { access: [[access('invoice:send')]] }),
       entry('queue-handler', 'event:Seen', 6),
+      entry('queue-handler', 'job:Open', 11, { access: [[open]] }),
+      entry('queue-handler', 'job:SysOpen', 12, { access: [[open]] }),
       entry('schedule', 'nightly', 7),
       entry('schedule', 'hourly', 8, { system: 'refreshes the rates' }),
       entry('cli', 'docs:sync', 9),
       { ...entry('cli', 'orm:migrate', 10), source: src('src/cli.ts', 10, '@spinajs/orm-cli') },
     ],
-    { queueMessages: [job('Plain'), job('Sys', 'system'), job('Declared', 'initiator'), job('Reasoned', 'system'), job('SysWithAccess', 'system')] },
+    { queueMessages: [job('Plain'), job('Sys', 'system'), job('Declared', 'initiator'), job('Reasoned', 'system'), job('SysWithAccess', 'system'), job('Open', 'initiator'), job('SysOpen', 'system')] },
   );
 
-  it('warns about an app queue handler with neither access nor @SystemTask, naming runAs system', () => {
+  it("warns about an app queue handler with neither access nor @SystemTask, naming runAs system; access 'none' is enough only without it", () => {
     const found = handlerWithoutPolicy.run(m, ctx());
-    expect(codes(found)).to.deep.equal(['AUTHZ004:warning:1', 'AUTHZ004:warning:2', 'AUTHZ004:warning:6']);
+    expect(codes(found)).to.deep.equal(['AUTHZ004:warning:1', 'AUTHZ004:warning:2', 'AUTHZ004:warning:6', 'AUTHZ004:warning:12']);
     expect(found.map((d) => d.message)).to.deep.equal([
       'job:Plain is a queue handler with no @Job({ access }) and no @SystemTask(reason).',
       "job:Sys is a queue handler with no @Job({ access }) and no @SystemTask(reason). It runs as SYSTEM: runAs: 'system' needs @SystemTask(reason) as well.",
       'event:Seen is a queue handler with no @SystemTask(reason) on its event class.',
+      "job:SysOpen is a queue handler with no @Job({ access }) and no @SystemTask(reason). It runs as SYSTEM: runAs: 'system' needs @SystemTask(reason) as well.",
     ]);
   });
 

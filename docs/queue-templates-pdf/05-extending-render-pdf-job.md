@@ -24,7 +24,7 @@ Subclass `RenderPdfJob` to change what every render does without touching caller
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Job(opts?)` | class | `{ runAs?: 'initiator' \| 'system' }` | Marks the class as a job. `RenderPdfJob` uses `@Job()` with no `runAs`. A subclass needs its own `@Job()` for its own `runAs`: the options are read from the message class's **own** metadata |
+| `@Job(opts?)` | class | `{ runAs?: 'initiator' \| 'system' }` and the other `JobOptions` | Marks the class as a job. `RenderPdfJob` has no `runAs` and declares `access: 'none'`. A subclass needs its own `@Job()` for its own `runAs`: the options are read from the message class's **own** metadata |
 | `@NewInstance()` | class | none | A fresh instance per delivery. `@Job()` applies it, and a subclass inherits it |
 
 ## Services and extension points

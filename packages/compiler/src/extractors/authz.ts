@@ -111,7 +111,9 @@ function systemTasks(files: readonly ts.SourceFile[], ctx: ExtractorContext): Ma
   return out;
 }
 
-const accessFromOptions = (value: unknown): PolicyRef[][] => {
+/** `access: 'none'` is recorded as a `@Public(reason)` route is; without its reason it counts as undeclared. */
+const accessFromOptions = (value: unknown, reason: unknown): PolicyRef[][] => {
+  if (value === 'none') return typeof reason === 'string' && reason.trim() !== '' ? [[{ type: 'Public', options: [reason] }]] : [];
   const permissions = typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((p): p is string => typeof p === 'string') : [];
   return permissions.length ? [[{ type: 'AccessPolicy', options: permissions }]] : [];
 };
@@ -124,8 +126,8 @@ function systemEntry(kind: EntryPoint['kind'], id: string, source: SourceRef, sy
 function jobEntryPoint(st: ts.Statement, ctx: ExtractorContext, system: Map<string, string>): EntryPoint | undefined {
   if (!ts.isClassDeclaration(st) || !st.name || isAbstractClass(st) || !ctx.isSubclassOf(st, 'QueueJob', '@spinajs/queue')) return undefined;
   // extractQueueMessages notes a non-literal option of this decorator.
-  const options = literalValue(findDecorator(st, 'Job')?.args[0], { checker: ctx.checker, info: () => undefined }) as { access?: unknown } | undefined;
-  return systemEntry('queue-handler', `job:${st.name.text}`, ctx.sourceRef(st), system, accessFromOptions(options?.access));
+  const options = literalValue(findDecorator(st, 'Job')?.args[0], { checker: ctx.checker, info: () => undefined }) as { access?: unknown; reason?: unknown } | undefined;
+  return systemEntry('queue-handler', `job:${st.name.text}`, ctx.sourceRef(st), system, accessFromOptions(options?.access, options?.reason));
 }
 
 function isConsumeCall(node: ts.Node, ctx: ExtractorContext): node is ts.CallExpression {

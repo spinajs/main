@@ -7,7 +7,7 @@ import { emailSend } from '../helpers.js';
  * Job for sending emails in background, as the principal that queued it. A mail queued without a principal, or by a
  * delegated or impersonating one (authz-queue does not stamp those), runs unattended: a guarded attachment is refused.
  */
-@Job({ runAs: 'initiator' })
+@Job({ runAs: 'initiator', access: 'none', reason: 'a guarded file system checks the user when an attachment is read' })
 export class EmailSend extends QueueJob implements IEmail {
   public to: string[];
   public cc?: string[];

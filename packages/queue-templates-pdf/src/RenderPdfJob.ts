@@ -19,7 +19,7 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
  * work (Chromium, template compile, fs upload) runs in the forked worker; this
  * class only supervises it.
  */
-@Job()
+@Job({ access: 'none', reason: 'renders what the message holds; the worker process has no user, so a guarded file system refuses it' })
 export class RenderPdfJob extends QueueJob {
   @Logger('RenderPdfJob')
   protected Log: Log;

@@ -17,7 +17,7 @@ raise no error: they show a row or run an action that nobody allowed.
 | List, count or bulk write of allowed rows | `Model.query().accessible('invoice:read')` | `authz-orm/01-access-lists.md` |
 | A model whose rows need permission | `@AccessResource(type)`, `@Parent(type)`, `@Owner()`; `registerAccessResource()` for a class you do not own | `authz-orm/04-access-resources.md` |
 | Work without a user | `runAs(SYSTEM, 'why', fn)` of the service | `authz/recipes/03-run-code-without-a-user.md` |
-| A background job | `@Job({ runAs: 'initiator' })`, or `'system'` with `access` or `@SystemTask(reason)` | `authz-queue/01-job-authorization.md` |
+| A background job | `@Job({ runAs: 'initiator', access })`, with `access: 'none'` and a `reason` when it needs no permission; or `runAs: 'system'` with `access` or `@SystemTask(reason)` | `authz-queue/01-job-authorization.md` |
 | Files | `authz.fs.<name>` with `mode: 'enforce'`; `FsAcl` to share; `fromFsPath` for a route | `authz-fs/README.md` |
 | Change roles, rules, policies or shares | `admin().executeOrThrow(actor, commands, { reason })`; `execute()` returns the failures instead | `authz/10-authz-admin.md` |
 | Rights over HTTP for an admin screen | Install `@spinajs/authz-http-admin` | `authz-http-admin/README.md` |

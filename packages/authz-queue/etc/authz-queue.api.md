@@ -23,8 +23,13 @@ export interface Initiator {
 // JobOptions (@spinajs/queue)
 export interface JobOptions {
     runAs?: "initiator" | "system";
-    /** Permissions the principal the job runs as must hold, any one of them, before `execute`; a `QueueMessageHook` ( authz-queue ) checks them. */
+    /**
+     * Permissions the principal the job runs as must hold, any one of them, before `execute`; a `QueueMessageHook` ( authz-queue ) checks them.
+     * 'none': nothing is checked before the job, and `reason` says why that is safe.
+     */
     access?: string | readonly string[];
+    /** Why the job needs no permission; required with `access: 'none'`. */
+    reason?: string;
     /** The resource `access` is checked on; default: the type-level resource of each permission ( `invoice:send` checks `{ type: 'invoice' }` ). */
     resource?: (message: any) => {
         type: string;

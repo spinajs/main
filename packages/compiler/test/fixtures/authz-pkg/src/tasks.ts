@@ -10,6 +10,12 @@ export class Reindex extends QueueJob { public async execute(): Promise<void> {}
 @SystemTask('purges expired drafts of every tenant')
 export class Sweep extends QueueJob { public async execute(): Promise<void> {} }
 
+@Job({ runAs: 'initiator', access: 'none', reason: 'the attachments are checked when they are read' })
+export class SendMail extends QueueJob { public async execute(): Promise<void> {} }
+
+@Job({ access: 'none' })
+export class Unreasoned extends QueueJob { public async execute(): Promise<void> {} }
+
 @Event()
 export class DocSeen extends QueueEvent { public id: string }
 

@@ -247,6 +247,19 @@ describe('queue message hooks', function () {
     expect(jobOptions(new Misspelt())).to.deep.equal({});
   });
 
+  it("access 'none' needs a reason and leaves nothing to check", () => {
+    @Job({ runAs: 'initiator', access: 'none', reason: 'the attachments are checked when they are read' })
+    class SendMail extends QueueJob {
+      public async execute() {
+        return null;
+      }
+    }
+
+    expect(jobOptions(new SendMail())).to.deep.equal({ runAs: 'initiator' });
+    expect(() => Job({ access: 'none' })).to.throw("@Job access 'none' needs a reason");
+    expect(() => Job({ access: 'none', reason: ' ' })).to.throw("@Job access 'none' needs a reason");
+  });
+
   it('refuses an empty access list, and reads a malformed one as declared and empty', () => {
     expect(() => Job({ access: [] })).to.throw('@Job access needs a permission');
     expect(() => Job({ access: [''] })).to.throw('@Job access needs a permission');
