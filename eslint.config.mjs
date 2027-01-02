@@ -35,6 +35,27 @@ const OLD_HELPER_COPIES = [
   'packages/util/src/{args.ts,json.ts,string.ts}',
 ];
 
+// Files that printed with `console` before the rule existed. The same here: take files out, never add one.
+const OLD_CONSOLE = [
+  'packages/authn-http/src/{cli/AuthnCheckConfig.ts,v3/register.ts}',
+  'packages/authn-totp/src/cli/Generate2FaQrCode.ts',
+  'packages/authz/src/cli/base.ts',
+  'packages/authz-convert/src/cli.ts',
+  'packages/cli/src/cliLog.ts',
+  'packages/cli/src/cli/{AuthzExport,AuthzImport,DumpConfig,GenerateAsyncApi,GenerateClient,GenerateConfigTypes,GenerateOpenApi,Upgrade}.ts',
+  'packages/electron/src/electronRendererLogger.ts',
+  'packages/email-verification/src/cli/{AllowDomains,BlockDomains,CheckEmail,ListDomains,SyncLists,UnlistDomains}.ts',
+  'packages/manifest/src/runtime.ts',
+  'packages/orm-cli/src/cli/{MigrateCreate,MigrateStatus,MigrateUp}.ts',
+  'packages/scheduler/src/cli-support/SchedulerCommand.ts',
+  'packages/templates/src/cli/render.ts',
+  'packages/tenancy-orm/src/cli/commands/{tenant-create,tenant-delete,tenant-export,tenant-list,tenant-migrate-resolve,tenant-migrate,tenant-resume,tenant-rls,tenant-suspend}.ts',
+  'packages/upload/src/cli/UploadSweep.ts',
+];
+
+// Test support and the example app: they ship in `src/` but are no part of an application.
+const TEST_KITS = ['packages/{authn-testing,authz-testing,http-socket-example,simulation,testing,testing-orm}/src/**', 'packages/*/src/testing/**'];
+
 export default defineConfig(
   {
     ignores: [
@@ -112,6 +133,16 @@ export default defineConfig(
       'max-depth': ['error', 4],
       'max-nested-callbacks': ['error', 3],
     },
+  },
+  {
+    files: ['packages/*/src/**/*.ts'],
+    // What writes the log, and the packages below it, have no logger to use.
+    ignores: [...TEST_KITS, 'packages/{di,exceptions,internal-logger,log,log-common,util}/src/**'],
+    rules: { 'no-console': 'error' },
+  },
+  {
+    files: OLD_CONSOLE,
+    rules: { 'no-console': 'warn' },
   },
   {
     files: dependentsOfExceptions(),
