@@ -163,7 +163,8 @@ export abstract class SocketPrincipalSource {
 
   public abstract readonly order: number;
 
-  public abstract authenticate(handshake: ISocketHandshake): Promise<Principal | null>;
+  /** `check` is set when `revalidate` asks again for a live connection; a handshake has none. A source that ignores it may take one parameter. */
+  public abstract authenticate(handshake: ISocketHandshake, check?: ISocketRevalidation): Promise<Principal | null>;
 
   /**
    * Re-checks a live connection every `http.socket.auth.revalidateMs` ( expiry, revocation ). By
@@ -177,12 +178,12 @@ export abstract class SocketPrincipalSource {
    *   not 'valid' either, it is refused and closed. Commands are served during the grace window.
    *
    * `check` tells what triggered the check and whether the client was active since the last 'valid' one; the default
-   * ignores it. It is optional, so a source that overrides this method with two parameters still compiles.
+   * hands it to `authenticate`. It is optional, so a source that overrides this method with two parameters still compiles.
    */
-  public async revalidate(handshake: ISocketHandshake, principal: Principal, _check?: ISocketRevalidation): Promise<SocketRevalidationResult> {
+  public async revalidate(handshake: ISocketHandshake, principal: Principal, check: ISocketRevalidation = { trigger: 'sweep', active: false }): Promise<SocketRevalidationResult> {
     let again: Principal | null;
     try {
-      again = await this.authenticate(handshake);
+      again = await this.authenticate(handshake, check);
     } catch (err) {
       // a throttled refusal ( retryAfterMs ) says "not now", not "no"
       const refused = err instanceof AuthenticationFailed || (err instanceof SocketException && err.code === 'unauthenticated' && err.retryAfterMs === undefined);

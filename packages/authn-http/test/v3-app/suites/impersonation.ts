@@ -48,7 +48,7 @@ export function impersonationSuite(): void {
     expect(p.id).to.eq(target.ref.id);
     expect(p.authn.impersonator).to.deep.eq({ type: 'user', id: admin.ref.id });
     const row = (await (await loggedIn(target)).get('/user/sessions')).body.find((s: { Current: boolean }) => !s.Current);
-    expect(row, 'the target sees the impersonation session with the stamped client').to.include({ UserAgent: 'v3-app-admin' });
+    expect(row, 'the target sees the impersonation session with its client').to.include({ UserAgent: 'v3-app-admin' });
     expect(row.Ip).to.be.a('string');
   });
 

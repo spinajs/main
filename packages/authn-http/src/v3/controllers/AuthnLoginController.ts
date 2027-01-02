@@ -13,7 +13,8 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { OnHookRefusal, authnClearedSessionCookie } from '../responses.js';
+import { OnHookRefusal } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
@@ -34,6 +35,9 @@ const isNavigation = (fetchMode: string | undefined, accept: string | undefined)
 @BasePath('auth')
 @Middleware(NoStore)
 export class AuthnLoginController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(SessionEnder)
   protected Ender!: SessionEnder;
 
@@ -89,7 +93,7 @@ export class AuthnLoginController extends BaseController {
     const redirect = await this.Ender.logout(session, ctx, origin);
     const directives = this.ClearSiteData;
     const options = {
-      Coockies: [authnClearedSessionCookie(this._cfg)],
+      Coockies: [this.Cookies.clear()],
       Headers: directives.length > 0 ? [{ Name: 'Clear-Site-Data', Value: directives.map((d) => `"${d}"`).join(', ') }] : [],
     };
     if (redirect === undefined) return new Ok(null, options);

@@ -8,13 +8,12 @@ import { ActiveSession, AuthnPrincipal, ClientContext, FreshCredentials, Request
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import { stampClient } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, MfaSatisfied } from '../index.js';
 import { malformed, refused } from '../../policies/v3/errors.js';
-import { authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
@@ -31,6 +30,9 @@ const invalidTarget = invalid('invalid_target', 'target must be a user id or { t
 @Middleware(NoStore)
 @MountWhen(registered(ImpersonationGuard))
 export class AuthnImpersonationController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @LazyInject(AuthnImpersonationService)
   protected Impersonation!: Promise<AuthnImpersonationService>;
 
@@ -82,10 +84,9 @@ export class AuthnImpersonationController extends BaseController {
     // only with the password, which it then needs too.
     const started = await service.start(session.handle, body.targetRef(), ctx, credentials);
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
-    await stampClient(this.Sessions, started.session, ctx);
     const principal = await (await this.Principals).principalOf(started.session, ctx);
-    if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)] });
-    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)] });
+    if (!principal) return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()] });
+    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [this.Cookies.set(started.session)] });
   }
 
   /**
@@ -109,9 +110,8 @@ export class AuthnImpersonationController extends BaseController {
     const own = back ? await (await this.Principals).principalOf(back, ctx) : null;
     if (!back || !own) {
       if (back) await sessions.revoke(back);
-      return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)] });
+      return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()] });
     }
-    await stampClient(sessions, back, ctx);
-    return new Ok(await this.Answers.answerFor('impersonation', own), { Coockies: [authnSessionCookie(this._cfg, back)] });
+    return new Ok(await this.Answers.answerFor('impersonation', own), { Coockies: [this.Cookies.set(back)] });
   }
 }

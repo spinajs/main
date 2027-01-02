@@ -13,7 +13,7 @@ const REFUSALS: Record<Refusal, string> = {
   escalation: 'the user holds rights you do not hold',
 };
 
-// @spinajs/http spreads an error's own enumerable props into the body: { error, message }, as authn-http answers.
+// @spinajs/http spreads an error's own enumerable props into the problem document, so `error` holds the code, as authn-http answers.
 const coded = <E extends Error>(err: E, code: string): E => withProblemFields(err, { error: code });
 
 /**

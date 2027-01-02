@@ -1,6 +1,10 @@
-import { FakeIdentityStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { Harness, HarnessContext, SessionStoragePort } from '@spinajs/authn-testing';
 import type { SessionIssuer } from '@spinajs/authn/contracts';
+import type { HarnessFactory } from '../behaviour/types.js';
+import { FakeIdentityStore } from '../fakes/identity.js';
+import { MemoryPasswordCredentialStore } from '../fakes/passwords.js';
+import { fakeSeedPort } from '../fakes/seed.js';
+import { UnsupportedConfig } from '../harness/errors.js';
+import type { SessionStoragePort } from '../harness/ports.js';
 
 /** What a store package hands the kit: the issuer over its store, raw access to the stored rows, and cleanup. */
 export interface SessionBackend {
@@ -9,15 +13,14 @@ export interface SessionBackend {
   dispose(): Promise<void>;
 }
 
-/** Builds a backend for one kit case from the `authn.session` config the case asks for. */
+/** Builds a backend for one case from the `authn.session` configuration the case asks for. */
 export type SessionBackendFactory = (sessionConfig: Record<string, unknown>) => Promise<SessionBackend>;
 
 /**
- * Harness factory for `runSessionIssuerConformance`: applies the case's
- * `authn.session` overrides (`expiration` means SlidingCappedExpiration in
- * minutes, kit README) over the shipped defaults.
+ * Harness factory for `runSessionIssuerConformance` over the session store named `service`: the case's `authn.session`
+ * settings over the shipped defaults. Any other setting is an `UnsupportedConfig`.
  */
-export function sessionKitHarness(service: string, factory: SessionBackendFactory): (ctx: HarnessContext) => Promise<Harness> {
+export function sessionKitHarness(service: string, factory: SessionBackendFactory): HarnessFactory {
   return async (ctx) => {
     const { authn, ...rest } = ctx.config;
     const { session, ...otherAuthn } = authn ?? {};

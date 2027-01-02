@@ -48,9 +48,8 @@ export declare abstract class AuthnEventListener {
 }
 /**
  * A blocking listener did not take a success event, so the operation that raised it stops. `@spinajs/http` answers it
- * 503 with the code `authn_listener_failed`: the caller is not at fault and may try again. Not an InvalidOperation,
- * which the session routes of authn-http read as an ended session. The message is the problem document's `detail`, so it
- * names neither the listener nor the event: those are fields for the log.
+ * 503 with the code `authn_listener_failed`: the caller is not at fault and may try again. The message is the problem
+ * document's `detail`, so it names neither the listener nor the event: those are fields for the log.
  */
 export declare class AuthnListenerFailed extends CodedHttpException<"authn_listener_failed"> {
     readonly listener: string;
@@ -220,16 +219,6 @@ export type AuthenticationResult = {
     readonly reason: AuthnFailure;
     /** Set only when reason is 'throttled'; the HTTP layer sends it as Retry-After (A02, A06). */
     readonly retryAfterSeconds?: number;
-};
-/** The answer of AuthnService.reauthenticateSession; `session_ended`: the session ended while it was issued again. */
-export type SessionReauthentication = (Extract<AuthenticationResult, {
-    status: "success";
-}> & {
-    readonly session: SessionHandle;
-}) | Extract<AuthenticationResult, {
-    status: "failure";
-}> | {
-    readonly status: "session_ended";
 };
 /** Goes to audit only; HTTP answers one shape for all of them (A02). */
 export type AuthnFailure = "invalid_credentials" | "throttled" | "unsupported_credentials" | "expired" | "revoked" | "not_linked" | "unverified_address";
@@ -1157,7 +1146,7 @@ export declare abstract class SecretStore {
 
 ```ts
 import { AsyncService } from "@spinajs/di";
-import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, SessionReauthentication } from "./credentials.js";
+import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef } from "./credentials.js";
 import type { AuthnFacts, Ceiling, Principal } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 import type { AuthenticationStrategy } from "./strategy.js";
@@ -1173,9 +1162,10 @@ export declare abstract class AuthnService extends AsyncService {
     abstract reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean>;
     /**
      * `reauthenticate`, and on success the session under a new id with `authenticatedAt` = ctx.now, so the fresh authentication
-     * lasts. Every failure answers invalid_credentials, a throttled one too and without a wait.
+     * lasts. Every failure answers invalid_credentials, a throttled one too and without a wait. Throws SessionEnded when the
+     * session ended meanwhile.
      */
-    abstract reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication>;
+    abstract reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult>;
     /**
      * Step-up of an active aal1 session, or the second factor asked again at aal2: verifies `step` (an enrolled step of the
      * MFA policy, or 'recovery' for a recovery code) with `response`; success reissues the session at aal2 under a new id.
@@ -1203,7 +1193,6 @@ export declare abstract class PrincipalFactory {
 ## src/contracts/session-state.ts
 
 ```ts
-import type { IContainer } from "@spinajs/di";
 import type { IdentityRef } from "./credentials.js";
 import type { AuthnFacts, Ceiling, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
@@ -1261,11 +1250,6 @@ export declare class Session {
     has(key: SessionKey<unknown>): boolean;
     get<T>(key: SessionKey<T>): T | undefined;
 }
-/**
- * `value` itself when it is a Session, else the class registered as Session in `container` (Session when none is),
- * built from `value`. A registered class must be @NewInstance() and must not depend on an AsyncService.
- */
-export declare function resolveSession(container: IContainer, value: Session | SessionInit): Session;
 
 // values
 const SessionKeys = Object.freeze({
@@ -1275,13 +1259,13 @@ const SessionKeys = Object.freeze({
     UserAgent: sessionKey("UserAgent", nonEmpty),
     PendingSteps: sessionKey("authn:pendingSteps", pendingSteps)
 });
-const handedOut = new WeakSet<Session>();
 ```
 
 ## src/contracts/session.ts
 
 ```ts
-import type { IdentityRef } from "./credentials.js";
+import { AuthenticationFailed } from "@spinajs/exceptions";
+import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { AuthnFacts } from "./principal.js";
 import type { Session } from "./session-state.js";
 export interface SessionHandle {
@@ -1297,23 +1281,48 @@ export interface SessionFactsChange {
     /** Only after a step was verified. */
     readonly mfaAt?: Date;
 }
-/** Implemented by @spinajs/authn-session. */
+/** The session of a call has ended meanwhile: a logout, a ban or its expiry. `@spinajs/http` answers 401. */
+export declare class SessionEnded extends AuthenticationFailed {
+    static readonly problemFields: string[];
+    readonly error = "unauthenticated";
+    constructor();
+}
+export interface SessionIssueOptions {
+    readonly pending?: {
+        readonly steps: readonly string[];
+    };
+    readonly client?: Pick<AuthnContext, "ip" | "userAgent">;
+}
+/** A row of `SessionIssuer.list`. */
+export interface ListedSession {
+    handle: string;
+    createdAt: Date;
+    lastSeenAt: Date;
+    ip?: string;
+    userAgent?: string;
+    /** Set on the row of the handle `list` was asked with. */
+    current?: boolean;
+}
+/**
+ * Implemented by @spinajs/authn-session. `rotate`, `elevate`, `reissue` and `set` throw `SessionEnded` for a session
+ * that no longer exists.
+ */
 export declare abstract class SessionIssuer {
     /**
      * With `pending`: a pre-MFA session that yields no principal and expires after authn.session.pendingTtlSeconds (A09).
      * Impersonation start and end each issue a NEW session (start: for the target, with facts.impersonator, stored as its
      * Impersonator; end: for the impersonator) and revoke the old one, so the id rotates and `set` never switches identities.
+     * `client` is who asked for the session: its address and browser are stored with it, for `list`.
      */
-    abstract issue(identity: IdentityRef, facts: AuthnFacts, opts?: {
-        pending?: {
-            steps: readonly string[];
-        };
-    }): Promise<SessionHandle>;
+    abstract issue(identity: IdentityRef, facts: AuthnFacts, opts?: SessionIssueOptions): Promise<SessionHandle>;
     /**
-     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
-     * for an unknown or expired session and for an id that is not a non-empty string.
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Every call answers a new
+     * instance of the class registered as Session; null, never a rejection, for an unknown or expired session and for an id
+     * that is not a non-empty string.
      */
     abstract restore(rawId: string): Promise<Session | null>;
+    /** `restore` for a check that is no user activity: it neither extends the session nor records that it was seen. */
+    abstract peek(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
     abstract rotate(h: SessionHandle): Promise<SessionHandle>;
     /** pending → active, aal2; rotates. Refuses an active session, whose facts only `reissue` changes. */
@@ -1347,20 +1356,15 @@ export declare abstract class SessionIssuer {
      */
     abstract list(subject: IdentityRef, opts?: {
         current?: SessionHandle;
-    }): Promise<readonly {
-        handle: string;
-        createdAt: Date;
-        lastSeenAt: Date;
-        ip?: string;
-        userAgent?: string;
-        current?: boolean;
-    }[]>;
+    }): Promise<readonly ListedSession[]>;
     /** Ends every session issued from `provider` with IdP session id `sid` (AuthnFacts.external); returns the count. */
     abstract revokeByExternal(provider: string, sid: string): Promise<number>;
-    /** Optional; the authn service calls it at boot with its configuration, so an issuer that cannot run on it fails the boot. */
-    checkConfiguration?(booting: {
-        get<T>(path: string | string[]): T;
-    }): Promise<void>;
+    /**
+     * For the deletion of a tenant: ends every session bound to it, also outside the tenant scope of the call, and returns the count.
+     * InvalidArgument for '*' and for an empty value. An issuer that binds no session to a tenant rejects, which stops
+     * the deletion; an answer of 0 says that none is left.
+     */
+    abstract revokeTenant(tenant: string): Promise<number>;
 }
 ```
 

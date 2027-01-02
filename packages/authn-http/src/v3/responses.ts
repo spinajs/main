@@ -1,14 +1,9 @@
-import type { Configuration } from '@spinajs/configuration';
-import '@spinajs/authn-session/register-schema';
 import { BadRequestResponse, HTTP_STATUS_CODE, NO_STORE, Ok, OnError, Unauthorized, documentedAnswer } from '@spinajs/http';
 import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ICookie, IResponseHeader } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import type { SessionHandle } from '@spinajs/authn/contracts';
-import { appEnvOf, clearSessionCookie, sessionCookie } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 
 import { hookRefused } from '../policies/v3/errors.js';
 
@@ -60,19 +55,4 @@ export function authnFailureResponse(retryAfterSeconds?: number, cookies: readon
   const headers: IResponseHeader[] = [NO_STORE];
   if (typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds)) headers.push({ Name: 'Retry-After', Value: String(Math.max(0, Math.ceil(retryAfterSeconds))) });
   return new Unauthorized({ error: { ...AUTHN_FAILURE_BODY.error }, message: AUTHN_FAILURE_BODY.message }, { Headers: headers, Coockies: [...cookies] });
-}
-
-const cookieConfig = (config: Configuration): ISessionCookieConfig => config.get<ISessionCookieConfig>('authn.session.cookie');
-
-/**
- * The session cookie for `handle`, for the `Coockies` response option: signed with http.cookie.secret, a
- * browser-session cookie (N8a-D7), with the flags of the app env, an absent env counting as production (SR-16).
- */
-export function authnSessionCookie(config: Configuration, handle: SessionHandle): ICookie {
-  return sessionCookie(handle.id, cookieConfig(config), undefined, appEnvOf(config)) as ICookie;
-}
-
-/** The expired session cookie that clears it in the browser, for the `Coockies` response option. */
-export function authnClearedSessionCookie(config: Configuration): ICookie {
-  return clearSessionCookie(cookieConfig(config), appEnvOf(config)) as ICookie;
 }

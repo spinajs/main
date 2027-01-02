@@ -3,11 +3,11 @@ import type { Log } from '@spinajs/log';
 import { _is_string, _max_length, _try_check_arg, escapeHtml } from '@spinajs/util';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, AuthnService, Credentials, IdentityLinkStore, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
-import { stampClient } from '@spinajs/authn-http';
 
 import type { OidcAppPath } from './contracts.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
 import type { OidcAccountLinks } from './links.js';
+import type { ICookie } from '@spinajs/http';
 import type { FlowCookie, OidcFlow } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 import type { OidcCallbackQuery, OidcTokenCapture } from './provider.js';
@@ -35,7 +35,7 @@ export interface OidcRequest {
 export interface OidcAnswer {
   readonly status: number;
   readonly location?: string;
-  readonly cookies: readonly FlowCookie[];
+  readonly cookies: readonly (FlowCookie | ICookie)[];
   /** JSON body. */
   readonly body?: unknown;
   /** An HTML page instead (status 200), sent with Cache-Control: no-store. */
@@ -61,7 +61,7 @@ export interface OidcLoginDeps {
   readonly redirects: { readonly success: OidcAppPath; readonly failure: OidcAppPath };
   readonly env: string | undefined;
   /** The session cookie for a handle the service issued (authn-http's cookie rules). */
-  readonly sessionCookie: (handle: SessionHandle) => FlowCookie;
+  readonly sessionCookie: (handle: SessionHandle) => ICookie;
   /** The callback route path of a provider, e.g. '/auth/oidc/corp/callback'. */
   readonly callbackPath: (provider: string) => string;
   readonly log?: Pick<Log, 'warn' | 'error'>;
@@ -145,7 +145,6 @@ export class OidcLogin {
       return this.failure(req);
     }
     await this.keepIdToken(handle, capture);
-    await this.keepClient(handle, req.ctx);
     const returnTo = decodeFlow(flow)?.r ?? this.d.redirects.success;
     return this.moveOn(req, returnTo, [clearFlowCookie(this.d.env), this.d.sessionCookie(handle)]);
   }
@@ -157,15 +156,6 @@ export class OidcLogin {
       await this.d.sessions.set(handle, OIDC_ID_TOKEN_KEY.name, capture.idToken);
     } catch (err) {
       this.d.log?.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the ID token could not be kept in the session: ${errorName}');
-    }
-  }
-
-  /** The login has succeeded either way: without them only the list of sessions shows less. */
-  protected async keepClient(handle: SessionHandle, ctx: AuthnContext): Promise<void> {
-    try {
-      await stampClient(this.d.sessions, handle, ctx);
-    } catch (err) {
-      this.d.log?.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the client address and browser could not be kept in the session: ${errorName}');
     }
   }
 
@@ -200,7 +190,7 @@ export class OidcLogin {
     let next: SessionHandle;
     try {
       const result = await this.d.service.reauthenticateSession(session, credentials, ctx);
-      if (result.status !== 'success') return this.failure(req);
+      if (result.status !== 'success' || !result.session) return this.failure(req);
       next = result.session;
     } catch (err) {
       this.d.log?.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');
@@ -275,7 +265,7 @@ export class OidcLogin {
   }
 
   /** Success: a browser gets the same-site refresh page, any other client a 303. */
-  protected moveOn(req: OidcRequest, target: string, cookies: readonly FlowCookie[]): OidcAnswer {
+  protected moveOn(req: OidcRequest, target: string, cookies: readonly (FlowCookie | ICookie)[]): OidcAnswer {
     return req.navigation ? { status: 200, cookies, html: refreshPage(target) } : { status: 303, location: target, cookies };
   }
 

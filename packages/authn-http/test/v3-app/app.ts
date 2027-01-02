@@ -16,13 +16,12 @@ import { MemoryTarget } from '@spinajs/log';
 import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
 import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import type {} from '@spinajs/authn/hooks';
-import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from '../../src/rate-limit-config.js';
+import { SessionCookies } from '../../src/session-cookie.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { dropOwnCompiledDirs } from '../token-db-common.js';
 
@@ -270,10 +269,7 @@ export async function stopApp(): Promise<void> {
 
 export const config = (): Configuration => DI.get(Configuration)!;
 
-export function cookieName(): string {
-  const c = config();
-  return sessionCookieName(c.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {}, appEnvOf(c));
-}
+export const cookieName = (): string => DI.get(SessionCookies)!.name;
 
 export const logLines = (): string[] => (DI.get(MemoryTarget) as MemoryTarget | undefined)?.getRecords().map((r) => JSON.stringify(r)) ?? [];
 

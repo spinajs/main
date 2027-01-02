@@ -11,8 +11,9 @@ import { uniformFailure } from '../../validation/login.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { freshAuthRefusal, hookRefused, refused, unauthenticated } from '../../policies/v3/errors.js';
-import { authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { freshAuthRefusal, hookRefused, refused } from '../../policies/v3/errors.js';
+import { authnFailureResponse } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
@@ -30,6 +31,9 @@ const invalidRole = invalid('invalid_role', `role must be a non-empty string of 
 // The switch builds the caller's principal, so it needs the factory too.
 @MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
@@ -66,7 +70,7 @@ export class AuthnActiveRoleController extends BaseController {
     const switched = await (await this.RoleSwitch).switchTo(session, body.role, body.password, ctx);
     if (switched.ok) {
       const answer = await this.Answers.answerFor('role-switch', switched.principal, { ActiveRole: body.role });
-      return new Ok(answer, { Coockies: [authnSessionCookie(this._cfg, switched.session)] });
+      return new Ok(answer, { Coockies: [this.Cookies.set(switched.session)] });
     }
     switch (switched.code) {
       case 'action_refused':
@@ -74,8 +78,6 @@ export class AuthnActiveRoleController extends BaseController {
       // Answered, not thrown: outside production the body of a thrown error carries a stack, so it is not the login failure body.
       case 'reauth_failed':
         return authnFailureResponse();
-      case 'session_ended':
-        throw unauthenticated('the session has ended');
       case 'role_not_held':
         throw refused(switched.code, 'the caller does not hold this role');
       case 'impersonating':

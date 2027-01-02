@@ -10,7 +10,6 @@ import { OidcStrategy } from '../../src/strategy.js';
 import { OidcLogin } from '../../src/login.js';
 import type { OidcAnswer } from '../../src/login.js';
 import { encodeFlow } from '../../src/flow/cookie.js';
-import type { FlowCookie } from '../../src/flow/cookie.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
 
@@ -27,7 +26,7 @@ function leafKeys(o: unknown, prefix = ''): string[] {
   return Object.entries(o).flatMap(([k, v]) => leafKeys(v, prefix ? `${prefix}.${k}` : k));
 }
 
-function cookieLine(c: FlowCookie): string {
+function cookieLine(c: OidcAnswer['cookies'][number]): string {
   const o = c.Options as { maxAge?: number; httpOnly?: boolean; secure?: boolean; sameSite?: string; path?: string };
   return [`${c.Name}=${c.Value}`, `Path=${o.path ?? '/'}`, ...(o.maxAge !== undefined ? [`Max-Age=${Math.floor(o.maxAge / 1000)}`] : []), ...(o.httpOnly ? ['HttpOnly'] : []), ...(o.secure ? ['Secure'] : []), ...(o.sameSite ? [`SameSite=${o.sameSite}`] : [])].join('; ');
 }

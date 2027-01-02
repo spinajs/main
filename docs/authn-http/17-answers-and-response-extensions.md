@@ -39,16 +39,21 @@ Every route that authenticates someone answers with the same principal summary, 
 - `retryAfterSeconds` (a finite number) adds `Retry-After`, rounded up, never negative. Pass it only for a throttled login; a re-authentication never sends one.
 - `cookies` are set on the answer, for example a cleared session cookie when a failed login ended the session it replaced.
 
-### Session cookie helpers
+### The session cookie
 
-| Function | Returns |
+Inject `SessionCookies` to write or read the session cookie. `AuthnMiddleware`, the [socket session source](18-socket-sessions.md), the CSRF guard and every authn route use the same service.
+
+| Member | Returns |
 | --- | --- |
-| `authnSessionCookie(config, handle)` | The session cookie for `handle`, for the `Coockies` response option: signed with `http.cookie.secret`, a browser-session cookie with the flags of the app env (an absent env counts as production), named and flagged by `authn.session.cookie`. |
-| `authnClearedSessionCookie(config)` | The expired session cookie that clears it in the browser. |
+| `set(handle)` | The session cookie for `handle`, for the `Coockies` response option: signed with `http.cookie.secret`, a browser-session cookie with the flags of the app env (an absent env counts as production), named and flagged by `authn.session.cookie`. |
+| `clear()` | The expired session cookie that clears it in the browser. |
+| `fromRequest(req)`, `fromHandshake(handshake)` | The session id the cookie names; `null` for no cookie, a bad signature (logged with a hashed value) or an empty id. Both accept the raw and the Express `s:` form; a request needs a cookie parser with the secret for the `s:` form. |
+| `name`, `names` | The name the app uses; the name without and with `__Host-`. |
+| `sameSite` | The `SameSite` a browser gets, `false` for none. |
 
-Both build on `sessionCookie()` and `clearSessionCookie()` of [`@spinajs/authn-session`](../authn-session/README.md).
+The service reads the app env and checks the secret when it is resolved: a missing `http.cookie.secret`, or the public default outside development and test, throws `InvalidOption`, and the public default inside them logs a warning.
 
-`stampClient(sessions, handle, client)` stores the `ip` and `userAgent` of `client` (what `@RequestContext()` or `@ClientContext()` gives) in a new session, pending ones included, so `GET /user/sessions` shows them. The user agent is cut to 512 characters. When the session ended meanwhile, it throws the 401 of an ended session.
+A session, a pending one included, keeps the `ip` and `userAgent` of the context that `AuthnService.authenticate()` got, so `GET /user/sessions` shows them. Pass it the context of `@RequestContext('login')` in a login route of your own.
 
 ## Services and extension points
 
@@ -84,7 +89,7 @@ DI.register(TermsResponseExtension).as(AuthnResponseExtension);
 
 ## Best practices
 
-- Build your own login routes (magic link, SSO) with `authnFailureResponse()`, `authnSessionCookie()` and `authnClearedSessionCookie()`, so clients see one answer format. Call `stampClient()` after the login, so the list of sessions shows where it came from.
+- Build your own login routes (magic link, SSO) with `authnFailureResponse()` and `SessionCookies`, so clients see one answer format. Pass the `ip` and `userAgent` of `@ClientContext()` to `authenticate()`, so the list of sessions shows where the login came from.
 - Never put the session id or handle in an extension's fields.
 
 ## Examples
@@ -93,8 +98,8 @@ DI.register(TermsResponseExtension).as(AuthnResponseExtension);
 
 ```ts sample
 import '@spinajs/authn-http';
-import { RequestContext, authnFailureResponse, authnSessionCookie, stampClient } from '@spinajs/authn-http';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { RequestContext, SessionCookies, authnFailureResponse } from '@spinajs/authn-http';
+import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -125,6 +130,9 @@ export class MagicLinkController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
 
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Post('redeem')
   // A refused body answers like a wrong token.
   @OnError([ValidationFailed, InvalidArgument], () => authnFailureResponse(), { stages: ['arguments'] })
@@ -132,15 +140,12 @@ export class MagicLinkController extends BaseController {
     const authn = await this.Container.resolve(AuthnService);
     const result = await authn.authenticate({ kind: 'external', provider: 'magic-link', payload: { token: body.token } }, ctx);
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
-    const sessions = await this.Container.resolve(SessionIssuer);
     if (result.status === 'mfa_required') {
-      await stampClient(sessions, result.pending, ctx);
-      return new Ok({ MfaRequired: [...result.steps] }, { Coockies: [authnSessionCookie(this._cfg, result.pending)], Headers: [NO_STORE] });
+      return new Ok({ MfaRequired: [...result.steps] }, { Coockies: [this.Cookies.set(result.pending)], Headers: [NO_STORE] });
     }
     if (!result.session) return authnFailureResponse();
-    await stampClient(sessions, result.session, ctx);
     const principal = await authn.principalOf(result);
-    return new Ok({ Identity: { type: principal.type, id: principal.id } }, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+    return new Ok({ Identity: { type: principal.type, id: principal.id } }, { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
   }
 }
 ```

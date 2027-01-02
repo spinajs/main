@@ -6,8 +6,7 @@ import { isMfaFresh } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
 import { _check_arg, _gte, _integer, _is_number, isPlainObject } from '@spinajs/util';
 
-import { clientOf } from '../../v3/client.js';
-import { contextOf } from '../../v3/context.js';
+import { clientOf, contextOf } from '../../v3/client.js';
 import { FreshAuthentication } from '../../v3/fresh-authentication.js';
 import { freshMfaRequired } from './errors.js';
 import { ownSessionOf } from './principal.js';

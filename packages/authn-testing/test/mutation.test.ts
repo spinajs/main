@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityStatus, SessionHandle, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, AuthnFacts, AuthnThrottle, Credentials, IdentityRef, IdentityStatus, SessionHandle, SessionIssueOptions, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
 import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
@@ -167,6 +167,20 @@ class RotateKeepsOld extends MemorySessionIssuer {
   }
 }
 
+/** M07d: issue forgets the client. */
+class ForgetsClient extends MemorySessionIssuer {
+  async issue(identity: IdentityRef, facts: AuthnFacts, opts?: SessionIssueOptions): Promise<SessionHandle> {
+    return super.issue(identity, facts, { pending: opts?.pending });
+  }
+}
+
+/** M08b: a peek is a restore. */
+class PeekExtends extends MemorySessionIssuer {
+  async peek(raw: string) {
+    return this.restore(raw);
+  }
+}
+
 /** M08a: a move saves the new session whether or not the old one still exists. */
 class MovesEndedSession extends MemorySessionIssuer {
   async rotate(h: SessionHandle): Promise<SessionHandle> {
@@ -177,6 +191,15 @@ class MovesEndedSession extends MemorySessionIssuer {
   }
   async elevate(h: SessionHandle): Promise<SessionHandle> {
     return this.rotate(h);
+  }
+}
+
+/** M08c: a call on an ended session answers a plain error. */
+class PlainError extends MemorySessionIssuer {
+  async rotate(h: SessionHandle): Promise<SessionHandle> {
+    return super.rotate(h).catch(() => {
+      throw new Error('unknown session');
+    });
   }
 }
 
@@ -292,6 +315,12 @@ describe('mutation checks (design §10.4)', function () {
       issuer,
       withIssuer((o) => new RotateKeepsOld(o)),
     ));
+  it('M07d issue forgets the client', () =>
+    bites(
+      'A07 the listed session shows the client it was issued to',
+      issuer,
+      withIssuer((o) => new ForgetsClient(o)),
+    ));
   for (const move of ['rotates', 'is elevated']) {
     it(`M08a a session that ${move} outlives revokeAll`, () =>
       bites(
@@ -300,4 +329,16 @@ describe('mutation checks (design §10.4)', function () {
         withIssuer((o) => new MovesEndedSession(o)),
       ));
   }
+  it('M08b a peek extends the session', () =>
+    bites(
+      'A08 a peek reads the session without extending it',
+      issuer,
+      withIssuer((o) => new PeekExtends(o)),
+    ));
+  it('M08c a call on an ended session throws a plain error', () =>
+    bites(
+      'A08 a call on an ended session throws SessionEnded',
+      issuer,
+      withIssuer((o) => new PlainError(o)),
+    ));
 });

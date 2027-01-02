@@ -92,9 +92,8 @@ A role switch narrows a session to one role. `@spinajs/authn-http` stores it und
 | The identity holds the role. `password` is not looked at before this | `role_not_held` |
 | [Fresh authentication](09-fresh-authentication.md#the-password-the-user-sent-confirmsession-password-ctx-maxageseconds), unless the role has `requirePassword: false` | `fresh_mfa_required`, `fresh_auth_required`, `reauth_failed` |
 | No [`authn.role.switch`](14-action-hooks.md) hook refuses | `action_refused`, with the hook's code in `hook`; audited as `role.switch` |
-| The session does not end during the switch | `session_ended` |
 
-An error of a `RoleSource` or a `PrincipalFactory` is thrown, an `InvalidOperation` too.
+When the session ends during the switch, `switchTo` throws `SessionEnded`, which a route answers with 401. An error of a `RoleSource` or a `PrincipalFactory` is thrown too.
 
 ## Configuration
 

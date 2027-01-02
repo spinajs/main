@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { DI } from '@spinajs/di';
+import { DI, Injectable, Singleton } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { TenantContext } from '@spinajs/principal';
 import type { ITenantAsyncStorage, TenantRef, TenantScope } from './contracts.js';
 import { TenantRequired, TenantSwitchDenied } from './errors.js';
 
@@ -77,6 +78,16 @@ export function tenantScope(): TenantScope | undefined {
 export function currentTenant(): TenantRef | undefined {
   const scope = tenantScope();
   return scope?.kind === 'tenant' ? scope.tenant : undefined;
+}
+
+// Here and not in a module of its own, so that no code can enter a scope while this is not registered.
+@Singleton()
+@Injectable(TenantContext)
+export class ScopeTenantContext extends TenantContext {
+  public current(): string | undefined {
+    const scope = tenantScope();
+    return scope?.kind === 'all' ? '*' : scope?.tenant.id;
+  }
 }
 
 export function requireTenant(): TenantRef {

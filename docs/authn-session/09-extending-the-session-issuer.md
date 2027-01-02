@@ -19,13 +19,13 @@ Protected members of `DefaultSessionIssuer`:
 | Member | What it does | Override to |
 | --- | --- | --- |
 | `Store: SessionProvider` | The store, injected from `authn.session` | Read rows directly in your own methods |
-| `Container: IContainer` | The container `resolveSession` builds sessions in | |
+| `Container: IContainer` | The container `restore` builds the `Session` in | |
 | `PendingTtlSeconds: number` | `authn.session.pendingTtlSeconds` | |
-| `refresh(session)` | Records last-seen and calls `Store.touch`, only once last-seen or the expiry moves by `authn.session.touchThresholdSeconds`; runs on every non-peeking `restore` of an active session | Do more when a session is renewed. The call writes the last-seen entry only: store an entry of your own with `Store.touch(session, key)` |
+| `refresh(session)` | Records last-seen and calls `Store.touch`, only once last-seen or the expiry moves by `authn.session.touchThresholdSeconds`; runs on every `restore` of an active session, not on `peek` | Do more when a session is renewed. The call writes the last-seen entry only: store an entry of your own with `Store.touch(session, key)` |
 | `publicData(session)` | The entries `Session.data` gets: all except `authn:` ones, plus the pending steps | Hide or add entries |
-| `factsOf(session, stored)` | Builds `AuthnFacts` from the stored facts, the row's impersonator and the handle | Rarely; its `stored` parameter type is not exported |
-| `need(h)` | Reads the row of a handle or throws `InvalidArgument` / `InvalidOperation` | |
-| `moveTo(session, data, over)` | The re-keying of `rotate` and `elevate` | |
+| `factsOf(session, stored)` | Builds `AuthnFacts` from the stored facts, the row's impersonator and the handle | Rarely; `stored` is what `need(h)` answers, its type is not exported |
+| `need(h)` | Answers `{ session, stored }`, the row of a handle and its stored facts, or throws `InvalidArgument` / `SessionEnded` | |
+| `moveTo(session, data, over)` | The re-keying of `rotate`, `elevate` and `reissue`; `over` may set `State` and `Expiration` | |
 
 ### `DefaultSessionIssuer`: custom implementation
 
@@ -51,7 +51,7 @@ Import the module in the app entry, before the HTTP server starts. `GET /user/se
 
 ## Important behaviour
 
-- **`peek` and `peekingSessions` belong to `DefaultSessionIssuer`.** An issuer that does not extend it ignores `peekingSessions`; socket revalidation then restores its sessions like a request does.
+- **Override `restore` and `peek` together.** `peek` does not call `restore`. Socket revalidation reads the session of an idle client with `peek`, so a check you add to `restore` alone does not run there. `publicData` and `factsOf` run for both.
 - **The contract's guarantees are yours to keep** when you implement `SessionIssuer` from scratch: hashed storage, rotation on privilege change, `revoke` true once, owner-bound `revokeHandle`, pending sessions with no principal. `runSessionIssuerConformance()` of `@spinajs/authn-testing` checks them.
 - **One issuer per container.** The instance a container builds on its first resolve stays in that container's cache and in every object it was injected into; a registration after that has no effect on them. A child container that resolves `SessionIssuer` gets its own instance, with the store and `pendingTtlSeconds` of its own `authn.session`.
 

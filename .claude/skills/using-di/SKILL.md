@@ -26,7 +26,8 @@ For editing `packages/di` itself, read `packages/di/CLAUDE.md` instead.
 | Fakes in a test | `DI.child({ isolateSingletons: true })` | `recipes/07-replace-dependencies-in-tests.md` |
 
 Data of the current tenant comes from the tenant scope of `@spinajs/tenancy` (`docs/tenancy/01-tenant-scope.md`), not from
-a container per tenant.
+a container per tenant. A package that must not depend on tenancy injects the optional `TenantContext` of
+`@spinajs/principal`.
 
 ## Rules
 

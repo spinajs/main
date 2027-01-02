@@ -63,7 +63,7 @@ export default {
 ## How it works
 
 - `DefaultSessionIssuer` injects its store with `@AutoinjectService('authn.session', SessionProvider)`: the registered class whose name is `authn.session.service`, built with the whole `authn.session` object as its options. That is how `authn.session.redis` reaches the Redis store.
-- When `DefaultAuthnService` resolves, it calls the issuer's `checkConfiguration`, which asks the store. `MemorySessionStore` throws `InvalidOption` unless the app env is development or test, or `authn.session.allowMemoryStore` is `true`.
+- `DefaultAuthnService` injects the issuer, so the store is built at boot. `MemorySessionStore` throws `InvalidOption` from its `resolve()` unless the app env is development or test, or `authn.session.allowMemoryStore` is `true`.
 - Every store injects the same [expiration strategy](../03-expiration-strategies.md), so a session times out at the same moment whichever store holds it.
 - The issuer hashes session ids before they reach the store: a store holds `sha256(rawId)`, never a value that works as a cookie.
 

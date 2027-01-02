@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { FakeRoleSource, fakeHash } from '@spinajs/authn-testing';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, refusingHook } from '@spinajs/hooks/testing';
 
-import { RoleSource, AuthnRoleSwitchService, SessionKeys } from '../../src/index.js';
+import { AuthnRoleSwitchService, RoleSource, SessionKeys } from '../../src/index.js';
 import type { AuthnContext, AuthnFacts, IdentityRef, Session, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
@@ -14,6 +14,9 @@ const MINUTE = 60 * 1000;
 const T0 = new Date('2026-10-03T10:00:00Z');
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
 const FACTS: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0 };
+
+// By name: the kit's fakes throw the class of the compiled package, the service under test the one of src.
+const sessionEnded = (err: unknown): boolean => errorClassOf(err) === 'SessionEnded';
 
 describe('AuthnRoleSwitchService', function () {
   this.timeout(30000);
@@ -134,11 +137,11 @@ describe('AuthnRoleSwitchService', function () {
     assert.ok(!JSON.stringify(recorder.calls[1]).includes(r.session.id), 'no hook sees the new session id');
   });
 
-  it('answers session_ended when the session ended meanwhile', async () => {
+  it('throws SessionEnded when the session ended meanwhile', async () => {
     const { p, svc, issue } = await boot();
     const session = await issue();
     await p.sessions.revoke(session.handle);
-    assert.deepStrictEqual(await svc.switchTo(session, 'editor', undefined, ctx()), { ok: false, code: 'session_ended' });
+    await assert.rejects(svc.switchTo(session, 'editor', undefined, ctx()), sessionEnded);
   });
 
   it('rejects with the InvalidOperation of a role source or a principal factory, which says nothing about the session', async () => {

@@ -541,15 +541,17 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(Plaintext))?.ceiling?.roles).to.deep.eq(['viewer']);
     });
 
-    it('PATCH changes the fields the body has and no other; an empty body changes nothing', async () => {
+    it('PATCH changes the fields the body has and no other; an empty body and none change nothing', async () => {
       const u = await user();
       await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const c = await login(u);
       const { Token } = body<{ Token: Entry }>(await create(c, valid({ roles: ['editor'] })));
       expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { name: 'only a name' })).Token).to.deep.eq({ ...Token, Name: 'only a name' });
-      const res = await patch(c, Token.Uuid, {});
-      expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(body<{ Token: Entry }>(res).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+      for (const payload of [undefined, {}]) {
+        const res = await patch(c, Token.Uuid, payload);
+        expect(res.status, JSON.stringify(res.body)).to.eq(200);
+        expect(body<{ Token: Entry }>(res).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+      }
     });
 
     it('PATCH reads an expiresAt with an offset or a fraction as the instant it names', async () => {

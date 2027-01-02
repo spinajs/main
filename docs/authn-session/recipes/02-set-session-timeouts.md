@@ -44,11 +44,10 @@ export default {
 };
 ```
 
-3. Run background checks of a session inside `peekingSessions()`. Every `restore` inside it checks the session without sliding its idle deadline or recording a last-seen time:
+3. Run background checks of a session with `peek()`. It checks the session without sliding its idle deadline or recording a last-seen time:
 
 ```ts sample
 import '@spinajs/authn-session';
-import { peekingSessions } from '@spinajs/authn-session';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 
@@ -58,13 +57,13 @@ import { SessionIssuer } from '@spinajs/authn/contracts';
  */
 export function endStreamWithSession(rawId: string, endStream: () => void): () => void {
   const timer = setInterval(() => {
-    void peekingSessions(async () => {
+    void (async () => {
       const sessions = await DI.resolve(SessionIssuer);
-      if ((await sessions.restore(rawId)) === null) {
+      if ((await sessions.peek(rawId)) === null) {
         clearInterval(timer);
         endStream();
       }
-    });
+    })();
   }, 60_000);
   return () => clearInterval(timer);
 }
@@ -92,7 +91,7 @@ sequenceDiagram
   I-->>M: Session, or null
 ```
 
-See [Expiration strategies](../03-expiration-strategies.md) for every step, and [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) for `peek` and `peekingSessions`.
+See [Expiration strategies](../03-expiration-strategies.md) for every step, and [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) for `peek`.
 
 ## Variations
 
@@ -100,7 +99,6 @@ See [Expiration strategies](../03-expiration-strategies.md) for every step, and 
 - **Shorter timeouts in production only.** Put the expiration block in `config/session.prod.js`; development keeps the defaults. See [Use different values per environment](../../configuration/recipes/02-values-per-environment.md).
 - **A deadline that depends on something else** (closing time, a tenant setting): extend `SessionExpirationProvider`, register it with `@Injectable(SessionExpirationProvider)` and name it in `expiration.service`. The complete example is on [Expiration strategies](../03-expiration-strategies.md#sessionexpirationprovider-custom-implementation).
 - **Exact idle timeouts.** `touchThresholdSeconds: 0` writes on every request, so the stored deadline never trails the last request. It costs one store write per request.
-- **`peek` on the issuer itself.** `DefaultSessionIssuer.peek(rawId)` is `restore` without the refresh, for code that holds the concrete class. `peekingSessions` also covers restores made by code you call, and works through the `SessionIssuer` token.
 
 ## Pitfalls
 
@@ -109,12 +107,12 @@ See [Expiration strategies](../03-expiration-strategies.md) for every step, and 
 - **The idle deadline trails by up to the threshold.** With the default 60 seconds, a sliding session can end up to a minute before `ttl` idle minutes have passed.
 - **Lowering `maxLifetime` ends old sessions.** A session already older than the new cap is deleted at its next request, and its user signs in again.
 - **`maxLifetime` also ends impersonations.** An impersonation ends once the original login is `maxLifetime` old. See [Impersonation and the active role](../../authn/11-impersonation-and-active-role.md).
-- **Polling from the browser counts as activity.** Every HTTP request with the cookie goes through `restore`. `peekingSessions` helps only for checks your server runs itself.
+- **Polling from the browser counts as activity.** Every HTTP request with the cookie goes through `restore`. `peek` helps only for checks your server runs itself.
 
 ## See also
 
 - [Expiration strategies](../03-expiration-strategies.md)
 - [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md)
 - [Session cookie](../07-session-cookie.md): why the cookie has no `Max-Age`
-- [Principal revalidation](../../http-socket/09-revalidation.md): socket sweeps already run inside `peekingSessions`
+- [Principal revalidation](../../http-socket/09-revalidation.md): socket sweeps already use `peek`
 - [Sign a user out on other devices or everywhere](03-sign-out-other-devices-or-everywhere.md)

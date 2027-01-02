@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import '@spinajs/authn-session/register-schema';
 import { Log, Logger } from '@spinajs/log';
 import { CodedHttpException, Forbidden } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
@@ -11,17 +10,14 @@ import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, normalizeHeaders, repeatedHeader, withProblemFields } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { CredentialExtractor, SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
+import { CredentialExtractor, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Principal, Session, SignedRequest } from '@spinajs/authn/contracts';
-import { PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, assertSessionCookieSecret, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import type * as express from 'express';
 
 import { AuthnPrincipalResolver } from '../api.js';
 import { publicOriginOf } from '../extractors/signature.js';
-import { logHash, unsignSessionCookie, warnNoLiveSession } from '../session-cookie.js';
-import { clientOf } from '../v3/client.js';
-import { contextOf } from '../v3/context.js';
+import { SessionCookies } from '../session-cookie.js';
+import { clientOf, contextOf } from '../v3/client.js';
 import '../hooks.js';
 
 const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;
@@ -47,15 +43,8 @@ function signedBytesOf(req: Request): Uint8Array | undefined {
  * refusal answers 403 `{ code }`.
  */
 export class AuthnMiddleware extends ServerMiddleware {
-  // Stays an injected Configuration: appEnvOf reads its Env, where an app that names no environment counts as production; @Config cannot express that.
-  @Autoinject(Configuration)
-  protected Configuration!: Configuration;
-
-  @Config('http.cookie.secret')
-  protected ConfiguredCookieSecret: string;
-
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
@@ -87,26 +76,15 @@ export class AuthnMiddleware extends ServerMiddleware {
   @Autoinject(AuthnPrincipalResolver)
   protected Resolvers!: AuthnPrincipalResolver[];
 
-  protected CookieName!: string;
-  protected CookieSecret!: string;
-
   constructor() {
     super();
     this.Order = 5;
   }
 
   public async resolve(): Promise<void> {
-    const env = appEnvOf(this.Configuration);
-    const secret = this.ConfiguredCookieSecret;
-    assertSessionCookieSecret(secret, env);
-    if (secret === PUBLIC_DEFAULT_COOKIE_SECRET) {
-      this.Log.warn('http.cookie.secret is the public default shipped with @spinajs/http; session cookies can be forged. Set a secret of your own');
-    }
     if (publicOriginOf(this.PublicOrigin) === undefined) {
       this.Log.warn('authn.http.publicOrigin is not set: requests signed with HTTP message signatures get no principal');
     }
-    this.CookieSecret = secret;
-    this.CookieName = sessionCookieName(this.SessionCookie, env);
     this.Extractors = [...this.Extractors].sort(byOrder);
     this.Resolvers = [...this.Resolvers].sort(byOrder);
     await super.resolve();
@@ -150,31 +128,13 @@ export class AuthnMiddleware extends ServerMiddleware {
     }
   }
 
-  /**
-   * The `s:`-signed cookie http `_setCoockies` and express set, which cookie-parser verifies into req.signedCookies
-   * (false for a bad signature). It stays in req.cookies when the parser has no secret, and so does a cookie issued
-   * before the `s:` prefix; both are verified here.
-   */
   protected async restoreSession(req: Request): Promise<Session | null> {
-    const raw: unknown = req.cookies?.[this.CookieName];
-    const signed: unknown = req.signedCookies?.[this.CookieName];
-    let id: string | false | undefined;
-    if (typeof raw === 'string' && raw !== '') id = unsignSessionCookie(raw, this.CookieSecret);
-    else if (typeof signed === 'string' || signed === false) id = signed;
-
-    if (id === false) {
-      this.Log.warn(
-        { cookie: typeof raw === 'string' ? logHash(raw) : undefined, ip: req.storage.ClientIp },
-        'Rejected a session cookie with an invalid signature:${?cookie} cookie ${cookie},${/cookie} ip ${ip}',
-      );
-      return null;
-    }
-    if (!id) return null;
+    const id = this.Cookies.fromRequest(req);
+    if (id === null) return null;
 
     const restored = await this.Sessions.restore(id);
-    if (!restored) warnNoLiveSession(this.Log, id, req.storage.ClientIp);
-    // An issuer outside TypeScript may hand back a plain object; the typed reads need a Session.
-    return restored ? resolveSession(this.Container, restored) : restored;
+    if (!restored) this.Cookies.warnNoLiveSession(id, req.storage.ClientIp);
+    return restored;
   }
 
   /**

@@ -52,7 +52,7 @@ describe('OidcController found by a directory scan in an app where OidcBootstrap
   this.timeout(120000);
 
   it('answers with the authn.oidc schema defaults: an unknown provider gets the login failure answer, not a 500', () => {
-    const r = appProcess({});
+    const r = appProcess({ http: { cookie: { secret: 'late-schema-test-secret' } } });
     expect(r.error, r.message).to.eq(undefined);
     expect(r.status).to.eq(401);
     expect(r.providers).to.eq(0);

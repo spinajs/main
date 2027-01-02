@@ -1,13 +1,10 @@
 import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { NotSupported } from '@spinajs/exceptions';
 import { isNonEmptyString } from '@spinajs/util';
-import { SessionIssuer, resolveSession, sameRef } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import { authnAppEnv } from '@spinajs/authn/env';
-import { isDevOrTestEnv } from '@spinajs/configuration-common';
+import { Session, SessionEnded, SessionIssuer, SessionKeys, sameRef } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionIssueOptions } from '@spinajs/authn/contracts';
 import type { SessionStoragePort } from '../harness/ports.js';
 
 export interface MemorySessionOptions {
@@ -15,8 +12,6 @@ export interface MemorySessionOptions {
   readonly absoluteMinutes?: number;
   readonly pendingTtlSeconds?: number;
   readonly container?: IContainer;
-  /** Behaves as an issuer over MemorySessionStore: the boot refuses it outside development and test unless authn.session.allowMemoryStore is true. */
-  readonly memoryBacked?: boolean;
 }
 
 interface Row {
@@ -41,7 +36,6 @@ export class MemorySessionIssuer extends SessionIssuer {
   private readonly absoluteMs: number;
   private readonly pendingMs: number;
   private readonly container: IContainer;
-  private readonly memoryBacked: boolean;
 
   constructor(opts: MemorySessionOptions = {}) {
     super();
@@ -49,18 +43,9 @@ export class MemorySessionIssuer extends SessionIssuer {
     this.absoluteMs = (opts.absoluteMinutes ?? 480) * 60_000;
     this.pendingMs = (opts.pendingTtlSeconds ?? 300) * 1000;
     this.container = opts.container ?? DI.RootContainer;
-    this.memoryBacked = opts.memoryBacked ?? false;
     this.storage = {
       storedKeys: async () => [...this.rows.keys()],
     };
-  }
-
-  async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
-    if (!this.memoryBacked || booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
-    const env = authnAppEnv(booting);
-    if (!isDevOrTestEnv(env)) {
-      throw new InvalidOption(`MemorySessionStore is refused in env ${JSON.stringify(env ?? 'unset')}: sessions would vanish on restart and not be shared; use @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
-    }
   }
 
   private newId(): string {
@@ -88,8 +73,7 @@ export class MemorySessionIssuer extends SessionIssuer {
   private need(h: SessionHandle): { key: string; row: Row } {
     const found = this.find(h);
     if (!found) {
-      // The issuer contract's error: routes map it to the caller's session having ended.
-      throw new InvalidOperation('unknown or expired session');
+      throw new SessionEnded();
     }
     return found;
   }
@@ -102,15 +86,19 @@ export class MemorySessionIssuer extends SessionIssuer {
     return { id, state: row.state };
   }
 
-  async issue(identity: IdentityRef, facts: AuthnFacts, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> {
+  async issue(identity: IdentityRef, facts: AuthnFacts, opts?: SessionIssueOptions): Promise<SessionHandle> {
     const now = Date.now();
     const pending = opts?.pending !== undefined;
+    const { ip, userAgent } = opts?.client ?? {};
+    const data = new Map<string, unknown>();
+    if (ip) data.set(SessionKeys.Ip.name, ip);
+    if (userAgent) data.set(SessionKeys.UserAgent.name, userAgent);
     return this.place({
       subject: identity,
       impersonator: facts.impersonator,
       state: pending ? 'pending' : 'active',
       facts,
-      data: new Map(),
+      data,
       creation: now,
       lastSeen: now,
       expiresAt: now + (pending ? this.pendingMs : this.idleMs),
@@ -118,6 +106,14 @@ export class MemorySessionIssuer extends SessionIssuer {
   }
 
   async restore(rawId: string): Promise<Session | null> {
+    return this.read(rawId, true);
+  }
+
+  async peek(rawId: string): Promise<Session | null> {
+    return this.read(rawId, false);
+  }
+
+  private read(rawId: string, renew: boolean): Session | null {
     if (!isNonEmptyString(rawId)) {
       return null;
     }
@@ -131,11 +127,11 @@ export class MemorySessionIssuer extends SessionIssuer {
       this.rows.delete(key);
       return null;
     }
-    if (row.state === 'active') {
+    if (renew && row.state === 'active') {
       row.lastSeen = now;
       row.expiresAt = Math.min(now + this.idleMs, row.creation + this.absoluteMs);
     }
-    return resolveSession(this.container, { handle: { id: rawId, state: row.state }, identity: row.subject, facts: row.facts, data: row.data });
+    return this.container.resolve(Session, [{ handle: { id: rawId, state: row.state }, identity: row.subject, facts: row.facts, data: row.data }]);
   }
 
   async rotate(h: SessionHandle): Promise<SessionHandle> {
@@ -227,13 +223,20 @@ export class MemorySessionIssuer extends SessionIssuer {
     return count;
   }
 
-  async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly { handle: string; createdAt: Date; lastSeenAt: Date; ip?: string; userAgent?: string; current?: boolean }[]> {
+  /** `issue` binds no session to a tenant here. */
+  async revokeTenant(): Promise<number> {
+    throw new NotSupported('MemorySessionIssuer binds no session to a tenant');
+  }
+
+  async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly ListedSession[]> {
     const currentKey = opts?.current ? sha256(opts.current.id) : null;
     const now = Date.now();
-    const out: { handle: string; createdAt: Date; lastSeenAt: Date; current?: boolean }[] = [];
+    const out: ListedSession[] = [];
     for (const [key, row] of this.rows) {
       if (row.state === 'active' && sameRef(row.subject, subject) && this.alive(row, now)) {
-        out.push({ handle: handleOf(key), createdAt: new Date(row.creation), lastSeenAt: new Date(row.lastSeen), ...(key === currentKey ? { current: true } : {}) });
+        const ip = SessionKeys.Ip.decode(row.data.get(SessionKeys.Ip.name));
+        const userAgent = SessionKeys.UserAgent.decode(row.data.get(SessionKeys.UserAgent.name));
+        out.push({ handle: handleOf(key), createdAt: new Date(row.creation), lastSeenAt: new Date(row.lastSeen), ...(ip ? { ip } : {}), ...(userAgent ? { userAgent } : {}), ...(key === currentKey ? { current: true } : {}) });
       }
     }
     return out;

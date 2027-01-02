@@ -1,13 +1,15 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- the assertions read untyped JSON answers */
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { randomUUID } from 'node:crypto';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
+import { SessionCookies } from '../../../src/session-cookie.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { DI } from '@spinajs/di';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, logLines, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, logLines, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
 import type { Res } from '../app.js';
 
 interface ProbeAnswer {
@@ -67,6 +69,25 @@ export function loginSuite(): void {
       expect(sessions[0]).to.include({ Ip: p.clientIp, UserAgent: 'v3-app-browser', Current: true });
     });
 
+    it('a session that ends before the login is answered gives 401 without a cookie, no server error', async () => {
+      const u = await seedUser();
+      const issuer = await DI.resolve<SessionIssuer>(SessionIssuer);
+      const authn = await DI.resolve<AuthnService>(AuthnService);
+      const authenticate = authn.authenticate.bind(authn);
+      const ended = sinon.stub(authn, 'authenticate').callsFake(async (...args) => {
+        const result = await authenticate(...args);
+        if (result.status === 'success') await issuer.revoke(result.session!);
+        return result;
+      });
+      try {
+        const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
+        expect([res.status, (res.body as { error?: unknown }).error]).to.deep.eq([401, 'unauthenticated']);
+        expect(sessionSetCookie(res)).to.eq(undefined);
+      } finally {
+        ended.restore();
+      }
+    });
+
     it('passes ctx.ip from ClientIp and purpose login to the authentication', async () => {
       const u = await seedUser();
       const c = await loggedIn(u);
@@ -91,7 +112,10 @@ export function loginSuite(): void {
 
     it('the session cookie under APP_ENV test: ssid without Secure, still HttpOnly and SameSite=Strict', async () => {
       const u = await seedUser();
+      const cookies = DI.get(SessionCookies)!;
       config().set('process.env.APP_ENV', 'test');
+      // the service reads the env at boot
+      cookies.resolve();
       try {
         const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
         expect(res.status).to.eq(200);
@@ -102,6 +126,7 @@ export function loginSuite(): void {
         expect([...ck.attrs.keys()]).to.not.include('secure');
       } finally {
         config().set('process.env.APP_ENV', 'development');
+        cookies.resolve();
       }
     });
 
@@ -306,18 +331,6 @@ export function loginSuite(): void {
       expectA02(res, 'wrong password');
       expect(sessionSetCookie(res)).to.eq(undefined);
       expect((await c.get('/auth')).status).to.eq(200);
-    });
-
-    it('an impersonation answers 403 impersonating and verifies nothing', async () => {
-      await guard.allowAll();
-      const target = await seedUser();
-      const admin = await seedUser();
-      const c = await loggedInAal2(admin);
-      expect((await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password })).status).to.eq(200);
-      resetRecorders();
-      const res = await c.post('/auth/reauth', { password: target.password });
-      expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([403, 'impersonating']);
-      expect(passwordStrategy.verifyCalls).to.have.length(0);
     });
 
     it('a session that ends while the password is checked answers 401 unauthenticated and is not issued again', async () => {

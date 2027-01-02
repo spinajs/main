@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Configuration } from '@spinajs/configuration';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 
 import { readOidcOptions } from './support/oidc-config.js';
 import { FetchOidcHttpClient } from '../src/http/client.js';
@@ -31,16 +31,16 @@ describe('authn-oidc without any app env (SR-16)', () => {
   });
 
   it('SR-16 an env-less deployment accepts only https OIDC endpoints and a Secure __Host- flow cookie', () => {
-    expect(appEnvOf(fellBack)).to.eq(undefined);
-    expect(() => readOidcOptions({ providers: { a: generic } }, appEnvOf(fellBack))).to.throw();
-    const cookie = flowCookie({ v: 1, p: 'a', s: 'x'.repeat(43), t: Math.floor(Date.now() / 1000), r: '/', u: 'https://app.example.test/auth/oidc/a/callback', m: 'login' }, appEnvOf(fellBack));
+    expect(authnAppEnv(fellBack)).to.eq(undefined);
+    expect(() => readOidcOptions({ providers: { a: generic } }, authnAppEnv(fellBack))).to.throw();
+    const cookie = flowCookie({ v: 1, p: 'a', s: 'x'.repeat(43), t: Math.floor(Date.now() / 1000), r: '/', u: 'https://app.example.test/auth/oidc/a/callback', m: 'login' }, authnAppEnv(fellBack));
     expect(cookie.Name).to.eq('__Host-spinajs-oidc');
     expect(cookie.Options).to.deep.include({ secure: true, path: '/' });
   });
 
   it('a named development env still accepts http endpoints', () => {
-    expect(appEnvOf(named('development'))).to.eq('development');
-    expect(readOidcOptions({ providers: { a: generic } }, appEnvOf(named('development'))).providers.get('a')!.issuer).to.eq(generic.issuer);
+    expect(authnAppEnv(named('development'))).to.eq('development');
+    expect(readOidcOptions({ providers: { a: generic } }, authnAppEnv(named('development'))).providers.get('a')!.issuer).to.eq(generic.issuer);
   });
 
   describe('the default http client', () => {

@@ -51,7 +51,7 @@ export class PickingController extends BaseController {
 
 ## How it works
 
-- `set` writes this one entry into the stored row through the store's update-only `touch`, then checks that the row still exists. A session revoked in the meantime stays revoked, and `set` throws `InvalidOperation('Unknown or expired session')`.
+- `set` writes this one entry into the stored row through the store's update-only `touch`, then checks that the row still exists. A session revoked in the meantime stays revoked, and `set` throws `SessionEnded`.
 - The next `restore` builds a `Session` whose `data` holds every entry except the issuer's own `authn:` entries. `AuthnMiddleware` puts it in `req.storage.AuthnSession`, where `@FromSession()` reads it.
 - Persistent stores serialize `Data` with the [session data codec](../06-session-data-codec.md): plain JSON values, `Map`, `Set` and luxon `DateTime` come back as they were written.
 - `rotate`, `elevate` and `reissue` copy the data to the new id, so it survives a role switch and the second factor.
@@ -66,7 +66,7 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
   ```ts sample
   import '@spinajs/authn-session';
   import '@spinajs/authn-http';
-  import { Authenticated, AuthnSession, authnSessionCookie } from '@spinajs/authn-http';
+  import { Authenticated, AuthnSession, SessionCookies } from '@spinajs/authn-http';
   import { SessionIssuer, sessionKey } from '@spinajs/authn/contracts';
   import type { SessionHandle } from '@spinajs/authn/contracts';
   import { Autoinject } from '@spinajs/di';
@@ -80,11 +80,14 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
     @Autoinject(SessionIssuer)
     protected Sessions!: SessionIssuer;
 
+    @Autoinject(SessionCookies)
+    protected Cookies!: SessionCookies;
+
     @Post('open')
     public async openDrawer(@AuthnSession() handle: SessionHandle) {
       const next = await this.Sessions.rotate(handle);
       await this.Sessions.set(next, DrawerOpen.name, true);
-      return new Ok({ drawerOpen: true }, { Coockies: [authnSessionCookie(this._cfg, next)] });
+      return new Ok({ drawerOpen: true }, { Coockies: [this.Cookies.set(next)] });
     }
   }
   ```

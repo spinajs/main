@@ -67,6 +67,9 @@ class ListOnlySessions extends SessionIssuer {
   public restore(): never {
     throw new Error('unused');
   }
+  public peek(): never {
+    throw new Error('unused');
+  }
   public rotate(): never {
     throw new Error('unused');
   }
@@ -89,6 +92,9 @@ class ListOnlySessions extends SessionIssuer {
     throw new Error('unused');
   }
   public revokeByExternal(): never {
+    throw new Error('unused');
+  }
+  public revokeTenant(): never {
     throw new Error('unused');
   }
   public async list(subject: IdentityRef) {

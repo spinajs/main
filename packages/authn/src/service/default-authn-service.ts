@@ -1,7 +1,7 @@
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
 import { Log, Logger, Perf } from '@spinajs/log-common';
-import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
@@ -9,14 +9,14 @@ import { isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
-import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, SessionReauthentication, StrategyOutcome } from '../contracts/credentials.js';
+import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
 import { isRef } from '../support/guards.js';
 import { throttleIp } from '../support/ip-key.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Principal } from '../contracts/principal.js';
 import { AuthnService } from '../contracts/service.js';
-import { SessionIssuer } from '../contracts/session.js';
+import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
@@ -106,7 +106,7 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
  * A throttle class resolves through DI (`MemoryAuthnThrottle` is one root singleton); a throttle registered as a factory
  * is called again for each service that injects it, so the factory must return a shared instance or the counts split.
  *
- * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the throttle and the session issuer.
+ * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the throttle.
  */
 @PerChildInstance()
 @Injectable(AuthnService)
@@ -174,7 +174,6 @@ export class DefaultAuthnService extends AuthnService {
     for (const f of clientAddressFindings(this.Configuration)) this.warnOnce(f.message);
     await checkAuthnSecrets(this.Configuration, () => this.Policy.steps(), (m) => this.warnOnce(m));
     await this.Throttle.checkConfiguration?.(this.Configuration);
-    await this.Sessions.checkConfiguration?.(this.Configuration);
     if (canPeek(this.Throttle)) this.peeker = this.Throttle;
     else if (this.Registry.strategies().some((s) => !s.interactive)) this.warnOnce(NO_PEEK_WARNING);
     await super.resolve();
@@ -301,17 +300,11 @@ export class DefaultAuthnService extends AuthnService {
     });
   }
 
-  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
+  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
     if (!(await this.reauthenticate(session, c, ctx))) return fail('invalid_credentials');
-    let next: SessionHandle;
-    try {
-      next = await this.Sessions.reissue(session, { authenticatedAt: ctx.now });
-    } catch (err) {
-      // Only here the class means an ended session; from a store or the throttle it is a fault.
-      if (err instanceof InvalidOperation) return { status: 'session_ended' };
-      throw err;
-    }
-    return (await this.Start.successOf(next)) ?? { status: 'session_ended' };
+    const done = await this.Start.successOf(await this.Sessions.reissue(session, { authenticatedAt: ctx.now }));
+    if (!done) throw new SessionEnded();
+    return done;
   }
 
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */
@@ -417,11 +410,11 @@ export class DefaultAuthnService extends AuthnService {
     await this.Throttle.succeed(keys, 'login');
     const issued: AuthnFacts = { ...facts, authenticatedAt: ctx.now };
     if (steps.length > 0) {
-      const pending = await sessions.issue(id, issued, { pending: { steps } });
+      const pending = await sessions.issue(id, issued, { pending: { steps }, client: ctx });
       await this.Start.announce(ctx, pending, { type: 'mfa.challenge', outcome: 'success', strategy: s.name, identity: id, session: await this.handleOf(pending) });
       return { status: 'mfa_required', pending, steps };
     }
-    const session = await sessions.issue(id, issued);
+    const session = await sessions.issue(id, issued, { client: ctx });
     const handle = await this.handleOf(session);
     const success: Success = { status: 'success', identity: id, facts: { ...facts, ...(handle !== undefined ? { sessionHandle: handle } : {}) }, session, ...extra };
     const ended = await this.Start.runHooks('login', success, ctx, { identity: id, strategy: s.name, session: handle });

@@ -21,9 +21,6 @@
       "path": "../authn-orm/tsconfig.json"
     },
     {
-      "path": "../authn-session/tsconfig.json"
-    },
-    {
       "path": "../log/tsconfig.json"
     },
     {

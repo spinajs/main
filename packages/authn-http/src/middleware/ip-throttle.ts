@@ -8,8 +8,7 @@ import { canPeek } from '@spinajs/authn';
 import { AuthnThrottle, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
-import { clientOf } from '../v3/client.js';
-import { contextOf } from '../v3/context.js';
+import { clientOf, contextOf } from '../v3/client.js';
 import { INVALID_INPUT } from '../validation/answers.js';
 
 const GATE = Symbol('authnIpGate');
