@@ -39,9 +39,9 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
-      k.clock.tick(29 * MIN);
+      k.clock.advance(29 * MINUTE);
       assert.ok(await h.sessions.peek(h1.id), 'alive after 29 minutes');
-      k.clock.tick(2 * MIN);
+      k.clock.advance(2 * MINUTE);
       assert.strictEqual(await h.sessions.peek(h1.id), null, 'the peek did not slide the idle deadline');
       assert.strictEqual(await h.sessions.restore(h1.id), null);
     },
