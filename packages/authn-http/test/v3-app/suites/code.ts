@@ -1,6 +1,6 @@
 import { expect } from 'chai';
-import { PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, MailRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
+import { EmailCodeService } from '@spinajs/authn/contracts';
+import type { AuthnContext, MailRequestResult } from '@spinajs/authn/contracts';
 
 import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
@@ -11,8 +11,7 @@ export const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login
 
 type Call = { login: string; ctx: AuthnContext };
 
-/** Records the code requests; the password flows are not routes of this suite. */
-class CodingPasswordService extends PasswordService {
+class RecordingEmailCodes extends EmailCodeService {
   public calls: Call[] = [];
   public answer: { request?: () => Promise<MailRequestResult> } = {};
 
@@ -26,48 +25,19 @@ class CodingPasswordService extends PasswordService {
     return this.answer.request ? this.answer.request() : { status: 'accepted' };
   }
 
-  public policy(): PasswordPolicy {
-    return { minLength: 8, maxLength: 128 };
-  }
-
-  public change(): never {
-    throw new Error('not a route');
-  }
-
-  public requestReset(): never {
-    throw new Error('not a route');
-  }
-
-  public redeemReset(): never {
-    throw new Error('not a route');
-  }
-
-  public invite(): never {
-    throw new Error('not a route');
-  }
-
-  public check(): never {
-    throw new Error('not a route');
-  }
-
-  public set(): never {
-    throw new Error('not a route');
-  }
-
-  public expire(): never {
+  public challengeCode(): never {
     throw new Error('not a route');
   }
 }
 
-const fake = new CodingPasswordService();
+const fake = new RecordingEmailCodes();
 
 const ACK = { Ok: true };
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body as { principal: { id: string } };
 
-/** The routes over a recording PasswordService that offers code requests. */
 export function codeRoutesSuite(): void {
   before(async () => {
-    bind(PasswordService, 'V3AppCodingPasswordService', () => fake);
+    bind(EmailCodeService, 'V3AppEmailCodeService', () => fake);
     await rebuildServer();
   });
 

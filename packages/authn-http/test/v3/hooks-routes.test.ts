@@ -448,8 +448,7 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       const ips: unknown[] = [];
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
-      const controller = w.wire(new AuthnCodeLoginController());
-      w.services.set(PasswordService, { requestCode: async (_login: string, c: AuthnContext) => (ips.push(c.ip), { status: 'accepted' }) });
+      const controller = Object.assign(w.wire(new AuthnCodeLoginController()), { Codes: { requestCode: async (_login: string, c: AuthnContext) => (ips.push(c.ip), { status: 'accepted' }) } });
       w.hook.tamper('authn.code.request', (i) => {
         i.ctx.ip = '203.0.113.9';
       });
@@ -462,8 +461,7 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       const requested: string[] = [];
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
-      const controller = w.wire(new AuthnCodeLoginController());
-      w.services.set(PasswordService, { requestCode: async (login: string) => (requested.push(login), { status: 'accepted' }) });
+      const controller = Object.assign(w.wire(new AuthnCodeLoginController()), { Codes: { requestCode: async (login: string) => (requested.push(login), { status: 'accepted' }) } });
       w.hook.refuse('authn.code.request', CODE);
       const a = answerOf(await callRoute(controller, 'request', w.request({ login: 'alice@example.test' }, { session: null, principal: null })));
       expect(a.status).to.equal(202);

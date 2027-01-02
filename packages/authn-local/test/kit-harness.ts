@@ -2,11 +2,12 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { Autoinject } from '@spinajs/di';
-import { AddressVerificationService, AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthenticationStrategy, AuthnEventListener, AuthnThrottle, EmailCodeService, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import {
   EnrolledMfaPolicy,
@@ -30,6 +31,7 @@ import type { ConfigOverrides, Harness, HarnessContext, StrategySubject, Throttl
 import { LocalAddressVerificationService } from '../src/address-verification.js';
 import packageConfig from '../src/config/authn-local.js';
 import { EmailCodes } from '../src/email-code/codes.js';
+import { LocalEmailCodeService } from '../src/email-code/service.js';
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
@@ -307,7 +309,7 @@ const REGISTRATIONS: [Function, Function][] = [
 /** Everything the container may cache for a case: the abstract keys, the fakes and the N3 classes. */
 const CACHED: Function[] = [
   // AuthnAudit holds the listeners it was built with: a cached one would audit to an earlier case's listeners.
-  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AddressVerificationService, LocalAddressVerificationService, AuthenticationStrategy, LocalPasswordStrategy, AuthnMailDelivery, InlineAuthnMailDispatcher, AuthnMailRequests, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
+  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, IdentityStatusCheck, EmailCodeService, LocalEmailCodeService, AddressVerificationService, LocalAddressVerificationService, AuthenticationStrategy, LocalPasswordStrategy, AuthnMailDelivery, InlineAuthnMailDispatcher, AuthnMailRequests, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
 ];
 
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
@@ -373,6 +375,7 @@ export interface LocalParts {
   readonly strategy: LocalPasswordStrategy;
   readonly password: LocalPasswordService;
   readonly addressVerification: AddressVerificationService;
+  readonly emailCodes: EmailCodeService;
   readonly codeStrategy: EmailCodeStrategy;
   readonly codeStep: EmailCodeMfaStep;
   readonly marks: MemoryMfaEnrolmentMarks;
@@ -400,6 +403,7 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
     strategy,
     password,
     addressVerification: await DI.resolve(AddressVerificationService),
+    emailCodes: await DI.resolve(EmailCodeService),
     codeStrategy: await DI.resolve(EmailCodeStrategy),
     codeStep: await DI.resolve(EmailCodeMfaStep),
     marks: DI.resolve(MfaEnrolmentMarks) as MemoryMfaEnrolmentMarks,
@@ -454,6 +458,7 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     throttle: { throttle: p.throttle, params },
     password: p.password,
     addressVerification: p.addressVerification,
+    emailCodes: p.emailCodes,
     passwordStore: p.passwords,
     hasher: {
       hash: (password) => p.hasher.hash(password),

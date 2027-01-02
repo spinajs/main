@@ -271,6 +271,7 @@ describe('PasswordExpirationJob (D16)', function () {
     );
     const service = new RecordingExpiryService(failFor);
     const { app, warnings } = await startLocal({
+      identities: new FakeIdentityStore(),
       passwords,
       ages: source ? ages : null,
       local: { expiration },

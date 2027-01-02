@@ -78,7 +78,7 @@ export async function logIn(login: string, password: string, ip: string): Promis
 }
 ```
 
-Importing `@spinajs/authn-local` registers `LocalPasswordStrategy`, `Argon2PasswordHasher`, `LocalPasswordPolicy`, `LocalPasswordService`, `LocalAddressVerificationService` and `PasswordExpirationJob`. Its config file adds the `authn.local` defaults and the CLI command directory.
+Importing `@spinajs/authn-local` registers `LocalPasswordStrategy`, `Argon2PasswordHasher`, `LocalPasswordPolicy`, `LocalPasswordService`, `LocalAddressVerificationService`, `LocalEmailCodeService` and `PasswordExpirationJob`. Its config file adds the `authn.local` defaults and the CLI command directory. It loads the root entry of [`@spinajs/authn`](../authn/02-contracts-and-packages.md), which registers the default services of that package too.
 
 ## Configuration
 

@@ -101,7 +101,7 @@ export async function confirmEmailCodeEnrolment(user: IdentityRef, code: string)
 sequenceDiagram
   participant B as Browser
   participant H as authn-http
-  participant S as LocalPasswordService
+  participant S as LocalEmailCodeService
   participant K as SecretStore
   participant M as PasswordMailer
   B->>H: POST /auth/code/request

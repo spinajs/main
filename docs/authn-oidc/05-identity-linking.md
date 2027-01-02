@@ -72,7 +72,7 @@ Links live in `authn_identity` from `@spinajs/authn-orm`. The OIDC strategy writ
 | --- | --- | --- | --- | --- |
 | Link store | `IdentityLinkStore` (`@spinajs/authn/contracts`), singleton; required | `DbIdentityLinkStore` (`@spinajs/authn-orm`) | your store | See [Identity links](../authn-orm/03-identity-links.md#services-and-extension-points). |
 | Identity store | `IdentityStore` (`@spinajs/authn/contracts`); optional for `OidcProviders` | `UserIdentityStore` (`@spinajs/users`) | your store | Email matching needs `findByLogin` and `display`; JIT needs `provision`. See [Identity and password stores](../users/07-identity-and-password-stores.md). |
-| Per-provider switches | `OidcStrategy.linkingFor(external)` | the provider's `linking.*` | none | The core reads it through `linkingSwitchesOf()`. Off for another provider's subject. |
+| Per-provider switches | `OidcStrategy.linkingFor(external)` | the provider's `linking.*` | none | The core asks it for an unlinked subject while `authn.linking` has a switch on. Off for another provider's subject. |
 
 ## Important behaviour
 

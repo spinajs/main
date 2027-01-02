@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import type { Credentials, IdentityRef, PasswordService } from '@spinajs/authn/contracts';
+import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import type { Harness } from '../harness/ports.js';
 import { ALICE, BOB, NOBODY, auth, expectFailure, expectMfaRequired, expectSuccess, pw, seedUser } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
-type WithMail = Harness & Required<Pick<Harness, 'password' | 'seed' | 'outbox'>>;
+type WithMail = Harness & Required<Pick<Harness, 'emailCodes' | 'seed' | 'outbox'>>;
 type WithStep = Harness & Required<Pick<Harness, 'mfa' | 'seed'>>;
 
 const SIX_DIGITS = /^\d{6}$/;
@@ -13,11 +13,6 @@ const SHORT_TTL = { authn: { local: { emailCode: { ttlSeconds: 60 } } } };
 
 const emailCode = (login: string, code: string): Credentials => ({ kind: 'email-code', login, code });
 const otherThan = (code: string) => (code === '000000' ? '111111' : '000000');
-
-function coding(p: PasswordService): Required<Pick<PasswordService, 'requestCode'>> {
-  assert.strictEqual(typeof p.requestCode, 'function', 'the PasswordService offers requestCode');
-  return p as Required<PasswordService>;
-}
 
 /** The code in the newest code mail to `a`. */
 async function mailedCode(h: WithMail, a: IdentityRef): Promise<string> {
@@ -28,7 +23,7 @@ async function mailedCode(h: WithMail, a: IdentityRef): Promise<string> {
 
 /** requestCode for `login`, then the code its mail holds. */
 async function requestAndTake(h: WithMail, k: CaseKit, login: string, a: IdentityRef): Promise<string> {
-  assert.deepStrictEqual({ ...(await coding(h.password).requestCode(login, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+  assert.deepStrictEqual({ ...(await h.emailCodes.requestCode(login, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
   return mailedCode(h, a);
 }
 
@@ -168,7 +163,7 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
   defineCase({
     name: 'A36 code login: request, mail, log in once with method email-code at aal1',
     facet: 'A36/local',
-    needs: ['service', 'password', 'seed', 'outbox'],
+    needs: ['service', 'emailCodes', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: true });
       const code = await requestAndTake(h, k, ALICE.login, a);
@@ -183,7 +178,7 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
   defineCase({
     name: 'A36 after a code login the email code step is refused: a step-up needs another factor',
     facet: 'A36/local',
-    needs: ['service', 'password', 'seed', 'mfa', 'outbox'],
+    needs: ['service', 'emailCodes', 'seed', 'mfa', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: true });
       const login = await auth(h, k, emailCode(ALICE.login, await requestAndTake(h, k, ALICE.login, a)));
@@ -199,7 +194,7 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
   defineCase({
     name: 'A36 code login: a wrong code, another login and an unknown login all fail the same way',
     facet: 'A36/local',
-    needs: ['service', 'password', 'seed', 'outbox'],
+    needs: ['service', 'emailCodes', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: true });
       await seedUser(h, BOB, { addressVerified: true });
@@ -212,20 +207,20 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
   defineCase({
     name: 'A36 code request: an unknown login answers accepted and mails nothing',
     facet: 'A36/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['emailCodes', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: true });
-      assert.deepStrictEqual({ ...(await coding(h.password).requestCode(NOBODY, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.emailCodes.requestCode(NOBODY, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
       assert.strictEqual(await h.outbox.secretFor(a, 'code'), null);
     },
   }),
   defineCase({
     name: 'A36 code request: an address the store reports unverified gets no code',
     facet: 'A36/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['emailCodes', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: false });
-      assert.deepStrictEqual({ ...(await coding(h.password).requestCode(ALICE.login, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.emailCodes.requestCode(ALICE.login, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
       assert.strictEqual(await h.outbox.secretFor(a, 'code'), null);
     },
   }),

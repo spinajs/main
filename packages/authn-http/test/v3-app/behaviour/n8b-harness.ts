@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AddressVerificationService, AuthnEventListener, AuthnService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, AuthnService, EmailCodeService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -153,6 +153,8 @@ export const passwordPart: LanePart = {
     const types = [
       AddressVerificationService,
       l.LocalAddressVerificationService,
+      EmailCodeService,
+      l.LocalEmailCodeService,
       PasswordService,
       l.LocalPasswordService,
       l.PasswordHasher,

@@ -266,6 +266,25 @@ export type StrategyOutcome = {
 };
 ```
 
+## src/contracts/email-code.ts
+
+```ts
+import { Service } from "@spinajs/di";
+import type { AuthnContext, IdentityRef } from "./credentials.js";
+import type { MailRequestResult } from "./mail-request.js";
+/** Mails single-use codes, for a login and for the email code step. Implemented by @spinajs/authn-local. */
+export declare abstract class EmailCodeService extends Service {
+    /**
+     * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once
+     * with the same result whether or not the account exists; the code is issued when the mail is sent. An identity that is
+     * not active, or whose address the store reports unverified, gets none.
+     */
+    abstract requestCode(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
+    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
+    abstract challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult>;
+}
+```
+
 ## src/contracts/extractor.ts
 
 ```ts
@@ -472,6 +491,7 @@ export * from "./impersonation.js";
 export * from "./password.js";
 export * from "./mail-request.js";
 export * from "./address-verification.js";
+export * from "./email-code.js";
 export * from "./token.js";
 export * from "./keys.js";
 export * from "./jws.js";
@@ -1071,14 +1091,6 @@ export declare abstract class PasswordService extends Service {
     /** Makes the current password unusable; the rest depends on the cause. */
     abstract expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void>;
     /**
-     * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once
-     * with the same result whether or not the account exists; the code is issued when the mail is sent (SR-09). An identity that is
-     * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
-     */
-    requestCode?(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
-    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
-    challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult>;
-    /**
      * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
      * secret and points at the reset page. Dispatched, not awaited to delivery; the registration route calls it for an address
      * that is taken. Optional: without it that mail is not sent.
@@ -1259,7 +1271,10 @@ export declare abstract class SessionIssuer {
             steps: readonly string[];
         };
     }): Promise<SessionHandle>;
-    /** Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). */
+    /**
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
+     * for an unknown or expired session and for an id that is not a non-empty string.
+     */
     abstract restore(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
     abstract rotate(h: SessionHandle): Promise<SessionHandle>;
@@ -1315,8 +1330,13 @@ export declare abstract class SessionIssuer {
 
 ```ts
 import { AsyncService } from "@spinajs/di";
-import type { AuthnContext, Credentials, StrategyOutcome } from "./credentials.js";
+import type { AuthnContext, Credentials, ExternalSubject, StrategyOutcome } from "./credentials.js";
 import type { ThrottleKey } from "./throttle.js";
+/** One provider's own linking switches: JIT provisioning, and linking an unlinked subject by its verified email. */
+export interface ExternalLinkingSwitches {
+    readonly jit: boolean;
+    readonly byVerifiedEmail: boolean;
+}
 /** A login method. Registered with @Injectable(AuthenticationStrategy); selected by authn.strategies. */
 export declare abstract class AuthenticationStrategy extends AsyncService {
     /** e.g. 'local', 'token', 'jwt', 'keys', 'oidc:google' */
@@ -1336,6 +1356,18 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
     abstract throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[];
     /** Verify only; no session, no MFA, no events: AuthnService does those. Must take the same time for unknown accounts (A02). */
     abstract verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome>;
+    /**
+     * For strategies that share a credential kind, e.g. API tokens and JWTs, both `bearer`: anything but true leaves the
+     * strategy out of the candidates for `c`. Without it the strategy is asked for every credential of its kinds and answers
+     * `unsupported_credentials` to pass it on.
+     */
+    accepts?(c: Credentials): boolean;
+    /**
+     * For strategies that answer external subjects: the switches of the subject's own provider. The service provisions or
+     * links by verified email only when both the global `authn.linking` switch and the one answered here are on, so turning
+     * JIT on for one provider never opens another. Both are off without it, or when it throws.
+     */
+    linkingFor?(external: ExternalSubject): ExternalLinkingSwitches;
 }
 ```
 

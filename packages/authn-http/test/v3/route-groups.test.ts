@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AddressVerificationService, AuthnService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnService, EmailCodeService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { MfaStep } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -70,6 +70,7 @@ describe('which route groups mount', function () {
     [AuthnImpersonationController, [ImpersonationGuard]],
     [AuthnPasswordController, [PasswordService]],
     [AuthnVerificationController, [AddressVerificationService]],
+    [AuthnCodeLoginController, [EmailCodeService]],
     [AuthnRegistrationController, [IdentityRegistrar]],
     [AuthnTokensController, [TokenService]],
     [AuthnTokenRevocationController, [TokenService]],
@@ -86,19 +87,6 @@ describe('which route groups mount', function () {
       expect(await mounts(controller, container)).to.eq(true);
     });
   }
-
-  it('the code routes mount for a PasswordService that sends codes', async () => {
-    const cases: [object | null, boolean][] = [
-      [null, false],
-      [{}, false],
-      [{ requestCode: async () => ({ status: 'accepted' }) }, true],
-    ];
-    for (const [service, code] of cases) {
-      const container = await containerWith();
-      if (service) provide(container, PasswordService, service);
-      expect(await mounts(AuthnCodeLoginController, container), service ? Object.keys(service).join() : 'no PasswordService').to.eq(code);
-    }
-  });
 
   it('the key routes mount with a KeyRegistry and an audience, the challenge audience falling back to the assertion audience as in authn-keys', async () => {
     const mounted = async (keys: Record<string, unknown>, registry = true) => {

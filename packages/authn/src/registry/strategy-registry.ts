@@ -6,8 +6,6 @@ import { _is_array_of, _is_string, _non_empty, _try_check_arg } from '@spinajs/u
 import { AuthenticationStrategy } from '../contracts/strategy.js';
 import type { Credentials } from '../contracts/credentials.js';
 import { kindOf, q } from '../support/format.js';
-import { isCredentialSelector } from './selector.js';
-import type { CredentialSelector } from './selector.js';
 
 export interface StrategyEntry {
   readonly name: string;
@@ -17,7 +15,6 @@ export interface StrategyEntry {
 interface Checked {
   readonly strategy: AuthenticationStrategy;
   readonly kinds: readonly string[];
-  readonly selector: boolean;
 }
 
 // Duck-typed: strategies built against another copy of the contracts (cjs/mjs, the kit) fail instanceof.
@@ -35,7 +32,7 @@ function check(e: StrategyEntry, s: unknown): Checked {
   if (!ok) {
     throw new InvalidOption(`${at}: the strategy must declare at least one credential kind as a non-empty string`);
   }
-  return { strategy, kinds: Object.freeze([...kinds]), selector: isCredentialSelector(strategy) };
+  return { strategy, kinds: Object.freeze([...kinds]) };
 }
 
 // A refused configuration section fails the request (a 500 the HTTP layer logs); read as a decline it would only show
@@ -44,7 +41,7 @@ const isInvalidConfiguration = (e: unknown): boolean => e instanceof InvalidConf
 
 function accepts(s: AuthenticationStrategy, c: Credentials): boolean {
   try {
-    return (s as AuthenticationStrategy & CredentialSelector).accepts(c) === true;
+    return s.accepts === undefined || s.accepts(c) === true;
   } catch (e) {
     if (isInvalidConfiguration(e)) throw e;
     return false;
@@ -93,7 +90,7 @@ export class StrategyRegistry extends AsyncService {
     const listed = this.state();
     const kind = c !== null && typeof c === 'object' ? (c as { kind?: unknown }).kind : undefined;
     if (typeof kind !== 'string') return Object.freeze([]);
-    return Object.freeze(listed.filter((l) => l.kinds.includes(kind) && (!l.selector || accepts(l.strategy, c))).map((l) => l.strategy));
+    return Object.freeze(listed.filter((l) => l.kinds.includes(kind) && accepts(l.strategy, c)).map((l) => l.strategy));
   }
 
   private state(): readonly Checked[] {

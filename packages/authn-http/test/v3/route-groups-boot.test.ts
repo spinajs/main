@@ -89,7 +89,7 @@ const N8B_ROUTES: Record<Group, string[]> = {
 /** The controllers that no service switches. */
 const ALWAYS = ['AuthnLoginController', 'AuthnMfaController', 'AuthnReauthController', 'AuthnSessionsController'];
 const CONTROLLERS_OF: Record<Group, string[]> = {
-  // authn-local's PasswordService also sends codes, and the package verifies addresses too.
+  // authn-local also sends codes and verifies addresses.
   password: ['AuthnPasswordController', 'AuthnCodeLoginController', 'AuthnVerificationController'],
   mfa: ['AuthnMfaEnrolmentController'],
   tokens: ['AuthnTokensController', 'AuthnTokenRevocationController'],
@@ -217,9 +217,9 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
     expect(failure).to.include('NoSuchBlocklist');
   });
 
-  it('the verification routes stay off while LocalAddressVerificationService is unregistered', async () => {
-    const { controllers } = await boot({ packages: ['local'], unregister: ['LocalAddressVerificationService'] });
-    expect([...controllers].sort()).to.deep.eq([...ALWAYS, 'AuthnPasswordController', 'AuthnCodeLoginController'].sort());
+  it('the verification and code routes stay off while the services of authn-local behind them are unregistered', async () => {
+    const { controllers } = await boot({ packages: ['local'], unregister: ['LocalAddressVerificationService', 'LocalEmailCodeService'] });
+    expect([...controllers].sort()).to.deep.eq([...ALWAYS, 'AuthnPasswordController'].sort());
   });
 
   describe('lane route table', () => {
