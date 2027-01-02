@@ -9,14 +9,14 @@ import { Client, isRows, probe, read } from '../app.js';
 import { stoppedClock } from '../clock.js';
 
 import { ROUTES, httpHarness } from './harness.js';
-import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
+import { RELYING_PARTY, passkeyHarness } from './webauthn-harness.js';
 
 const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26', 'A31'] as const;
 
 // A02/local times argon2 against unknown logins; over the kit's fake strategy that measures nothing and can flake.
 const FACETS = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => f !== 'A02/local');
 
-/** Facets with a case whose need this harness lacks. n8b.test.ts claims A09/http, authn-session claims A07/store. */
+/** Facets with a case whose need this harness lacks. packages.test.ts claims A09/http, authn-session claims A07/store. */
 const PARTLY_PENDING: readonly Facet[] = ['A02/external', 'A07/store', 'A09/http'];
 
 type Ceremony<O> = { challengeId: string; options: O };
@@ -25,18 +25,18 @@ const isCreation = (v: unknown): v is SoftCreationOptions => isNonEmptyString(ge
 const isRequest = (v: unknown): v is SoftRequestOptions => isNonEmptyString(getOwnPath(v, 'challenge'));
 const ceremonyOf = <O>(res: HttpResponse, isOptions: (v: unknown) => v is O): Ceremony<O> => ({ challengeId: read(res.body, isNonEmptyString, 'challengeId'), options: read(res.body, isOptions, 'options') });
 
-describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
+describe('behaviour rules over HTTP', function () {
   before(async function () {
     this.timeout(60000);
     // The first boot compiles the scanned controllers under ts-node, which can use up a case's 10 s limit.
     await (await httpHarness({ rule: 'A02', facet: 'A02/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
   });
 
-  runAuthnBehaviour([...RULES], httpHarness, { title: 'authn-http: plan list (N8a task 8)', claim: FACETS.filter((f) => !PARTLY_PENDING.includes(f)), facets: FACETS });
+  runAuthnBehaviour([...RULES], httpHarness, { title: 'authn-http: rules on the kit fakes', claim: FACETS.filter((f) => !PARTLY_PENDING.includes(f)), facets: FACETS });
 
   runAuthnBehaviour(['A33'], passkeyHarness, { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
 
-  describe('passkey routes: input the DTOs refuse (V2)', function () {
+  describe('passkey routes: input the DTOs refuse', function () {
     this.timeout(60000);
     let h: Harness;
     const clock = stoppedClock();
@@ -92,7 +92,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expect((await c.send(ROUTES.login!(login, password))).status).to.eq(200);
       const key = new SoftAuthenticator({ seed: login });
       const { challengeId, options } = ceremonyOf(await c.post('/user/passkeys/options', {}), isCreation);
-      const registered = await c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(options, LANE_RP.origin) } });
+      const registered = await c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(options, RELYING_PARTY.origin) } });
       expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
       return { c, key };
     }
@@ -100,7 +100,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     const challenge = async (c: Client, body?: object) => ceremonyOf(await c.post('/auth/passkeys/challenge', body), isRequest);
     const stepUpChallenge = (c: Client) => challenge(c, { purpose: 'mfa' });
     const authnOf = async (c: Client) => read(await probe(c), isPlainObject, 'principal.authn');
-    const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator, uv = true) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv }) });
+    const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator, uv = true) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, RELYING_PARTY.origin, { uv }) });
     const passkeyLogin = async (c: Client, key: SoftAuthenticator, uv: boolean) => {
       const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key, uv) });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
@@ -128,7 +128,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     });
 
     const options = (c: Client, reauthPassword?: string) => c.post('/user/passkeys/options', reauthPassword ? { reauthPassword } : {});
-    const register = (c: Client, ceremony: Ceremony<SoftCreationOptions>, key: SoftAuthenticator) => c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId: ceremony.challengeId, response: key.create(ceremony.options, LANE_RP.origin) } });
+    const register = (c: Client, ceremony: Ceremony<SoftCreationOptions>, key: SoftAuthenticator) => c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId: ceremony.challengeId, response: key.create(ceremony.options, RELYING_PARTY.origin) } });
     const remove = (c: Client, key: SoftAuthenticator) => c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` });
 
     it('the first passkey needs the login alone; another one, and deleting one, a recent second factor the password does not replace', async () => {

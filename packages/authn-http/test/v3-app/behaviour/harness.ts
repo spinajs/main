@@ -20,7 +20,7 @@ import { appHttp, bind, bootApp, config, startServer, stopApp } from '../app.js'
 import type { AppFakes } from '../app.js';
 
 /**
- * The kit's behaviour rules over the 3.0 http layer (test/v3-app): the real AuthnMiddleware, routes, authn services and
+ * The kit's behaviour rules over the http layer: the real AuthnMiddleware, routes, authn services and
  * authn-session's DefaultSessionIssuer, with kit fakes for the ports other packages own. Each case boots an app of its
  * own, with fresh fakes, its config and an empty database.
  */
@@ -66,7 +66,7 @@ interface CaseFakes extends AppFakes {
   attributedRequest: FakeStrategy;
 }
 
-// The kit's attributed credentials carry the identity to authenticate (AttributedPort), as in N1's core harness.
+// The kit's attributed credentials carry the identity to authenticate (AttributedPort).
 const attributedId = (c: Credentials): IdentityRef | undefined => {
   const id = getOwnPath(c, 'id');
   return isPlainObject(id) && isNonEmptyString(id.type) && isNonEmptyString(id.id) ? { type: id.type, id: id.id } : undefined;
@@ -93,9 +93,9 @@ export interface StrategyEntry {
 }
 
 export const STRATEGIES: readonly StrategyEntry[] = [
-  { name: 'local', service: 'V3AppPasswordStrategy' },
-  { name: 'kit-attributed-login', service: 'V3KitAttributedLogin' },
-  { name: 'kit-attributed-request', service: 'V3KitAttributedRequest' },
+  { name: 'local', service: 'FakePasswordStrategy' },
+  { name: 'kit-attributed-login', service: 'KitAttributedLogin' },
+  { name: 'kit-attributed-request', service: 'KitAttributedRequest' },
   { name: 'token', service: 'TokenStrategy' },
 ];
 
@@ -113,7 +113,7 @@ function checkSupported(config: ConfigOverrides, supported: readonly string[]): 
 
 const ENV_PATH = 'process.env.APP_ENV';
 
-/** The case's keys by dotted path, over the harness strategy list and the design §22.5 session expiry. */
+/** The case's keys by dotted path, over the strategies of the harness. */
 function caseConfig(overrides: ConfigOverrides, leaves: readonly string[], strategies: readonly StrategyEntry[]): Record<string, unknown> {
   return {
     'authn.strategies': strategies,
@@ -197,12 +197,12 @@ const strong = (): string => randomBytes(32).toString('hex');
 
 /**
  * checkConfig: authn's checkAuthnConfig (what authn:check-config prints) over an isolated configuration built from the
- * spec, in a child container. Secrets the spec leaves out are strong; the pepper is off. No app boot: A24 is N1's.
+ * spec, in a child container. Secrets the spec leaves out are strong; the pepper is off. No app boot: authn claims A24.
  */
 function bootPort(): BootPort {
   return {
     async start(): Promise<never> {
-      throw new Error('the N8a http harness boots no app (A24 runs in N1)');
+      throw new Error('the http harness boots no app (A24 runs in authn)');
     },
     async checkConfig(spec: BootSpec) {
       if ((spec.strategies?.length ?? 0) > 0) throw new UnsupportedConfig(['boot.strategies']);
@@ -280,9 +280,9 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       fakes,
       config: { db: DB_CONFIG, ...extension.config, ...caseConfig(ctx.config, leaves, extension.strategies), ...over },
       register(c) {
-        bind(c, AuthenticationStrategy, 'V3KitAttributedLogin', () => fakes.attributedLogin);
-        bind(c, AuthenticationStrategy, 'V3KitAttributedRequest', () => fakes.attributedRequest);
-        bind(c, ActionHook, 'V3KitActionHooks', () => kitHooks);
+        bind(c, AuthenticationStrategy, 'KitAttributedLogin', () => fakes.attributedLogin);
+        bind(c, AuthenticationStrategy, 'KitAttributedRequest', () => fakes.attributedRequest);
+        bind(c, ActionHook, 'KitActionHooks', () => kitHooks);
         c.register(SqliteOrmDriver).as('orm-driver-sqlite');
         added.register(c);
       },
@@ -309,7 +309,7 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
     return {
       service,
       seed: {
-        // C1's users always have an email, and inline re-authentication names the identity by it (fresh-auth.ts).
+        // A user of @spinajs/users always has an email, and inline re-authentication names the identity by it (fresh-auth.ts).
         async user(spec) {
           const ref = await base.user({ ...spec, email: spec.email ?? spec.login });
           await insertUserRow(ref.id);
@@ -331,7 +331,7 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       roles: fakes.roles,
       attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) },
       principals: { calls: () => fakes.principals.calls },
-      // What C1's ban and deactivate must do (N8a-D4): set the flag, then end every session of the identity, its
+      // What the ban and deactivate of @spinajs/users must do: set the flag, then end every session of the identity, its
       // impersonations included. Without the call the next request through SessionPrincipalResolver ends them.
       lifecycle: {
         async ban(id) {

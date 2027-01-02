@@ -38,7 +38,7 @@ function middlewaresOf(controller: ControllerClass, method: string) {
   return descriptor.Routes.get(method)!.Middlewares;
 }
 
-describe('3.0 bot checks (HARD-BOT B2)', function () {
+describe('bot checks over HTTP', function () {
   this.timeout(60000);
   let verifier: RecordingBotVerifier;
 
@@ -74,8 +74,8 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
     beforeEach(() => {
       verifier = new RecordingBotVerifier({ name: 'recaptcha-v3' });
       return startApp({
-        config: { 'http.bot.verifiers': [{ service: 'V3AppBotVerifier', name: 'recaptcha-v3' }], 'http.bot.checks.login.enabled': true, 'http.bot.enabled': true },
-        register: (c) => bind(c, BotVerifier, 'V3AppBotVerifier', () => verifier),
+        config: { 'http.bot.verifiers': [{ service: 'FakeBotVerifier', name: 'recaptcha-v3' }], 'http.bot.checks.login.enabled': true, 'http.bot.enabled': true },
+        register: (c) => bind(c, BotVerifier, 'FakeBotVerifier', () => verifier),
       });
     });
 

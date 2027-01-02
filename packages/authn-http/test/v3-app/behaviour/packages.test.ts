@@ -15,8 +15,8 @@ import { tokenRoutesSuite } from '../suites/tokens.js';
 import { tokenEndToEndSuite } from '../suites/token-e2e.js';
 import { credentialAdminRoutesSuite } from '../suites/credential-admin.js';
 import { ROUTES } from './harness.js';
-import { PASSWORD_ROUTES, n8bHarness } from './n8b-harness.js';
-import type { LaneHarness } from './n8b-harness.js';
+import { PASSWORD_ROUTES, packagesHarness } from './packages-harness.js';
+import type { PackagesHarness } from './packages-harness.js';
 
 const RULES = ['A09', 'A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
 
@@ -32,16 +32,16 @@ const ALICE = { login: 'lane-alice@example.test', password: 'Lane-Alice-Pass-1' 
 
 const everything = (answers: readonly HttpResponse[]): string => [...answers.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines()].join('\n');
 
-describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-app)', function () {
+describe('behaviour rules over HTTP on the real strategy packages', function () {
   before(async function () {
     this.timeout(120000);
     // The first boot loads the strategy packages, which can use up a case's time limit.
-    await (await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
+    await (await packagesHarness({ rule: 'A11', facet: 'A11/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
   });
 
-  runAuthnBehaviour([...RULES], n8bHarness, { title: 'authn-http: N8b plan list and A09', claim: CLAIM, timeoutMs: 60000 });
+  runAuthnBehaviour([...RULES], packagesHarness, { title: 'authn-http: rules on the strategy packages', claim: CLAIM, timeoutMs: 60000 });
 
-  describe('MFA enrolment routes on authn-totp (task 2)', function () {
+  describe('MFA enrolment routes on authn-totp', function () {
     this.timeout(60000);
     mfaEnrolmentRoutesSuite();
   });
@@ -51,33 +51,33 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
     ownFactorSuite();
   });
 
-  describe('token routes on authn-token (task 3)', function () {
+  describe('token routes on authn-token', function () {
     this.timeout(60000);
     tokenRoutesSuite();
   });
 
-  describe('tokens through the whole stack (T3 task 2)', function () {
+  describe('tokens through the whole stack', function () {
     this.timeout(60000);
     tokenEndToEndSuite();
   });
 
-  describe('key routes on authn-keys (task 4)', function () {
+  describe('key routes on authn-keys', function () {
     this.timeout(60000);
     keyRoutesSuite();
   });
 
-  describe('credential admin routes (task 5)', function () {
+  describe('credential admin routes', function () {
     this.timeout(60000);
     credentialAdminRoutesSuite();
   });
 
-  describe('lane cases on authn-local and authn-orm', function () {
+  describe('password routes on authn-local and authn-orm', function () {
     this.timeout(60000);
-    let h: LaneHarness;
+    let h: PackagesHarness;
     const clock = stoppedClock();
 
     beforeEach(async () => {
-      h = await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'lane', clock, config: {} });
+      h = await packagesHarness({ rule: 'A11', facet: 'A11/http', caseName: 'password routes', clock, config: {} });
       clearLog();
     });
 
@@ -92,7 +92,7 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
       expect(res.body).to.include({ minLength: 8, maxLength: 128 });
     });
 
-    it('the reset secret travels in the mail only (SR-09): no answer, header or log line holds it or a password', async () => {
+    it('the reset secret travels in the mail only: no answer, header or log line holds it or a password', async () => {
       const id = await h.seed!.user(ALICE);
       const asked = await new Client().send(PASSWORD_ROUTES.passwordResetRequest!(ALICE.login));
       expect(asked.status).to.eq(200);
@@ -103,7 +103,7 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
       expect(reset.status, JSON.stringify(reset.body)).to.eq(200);
       const login = await new Client().send(ROUTES.login!(ALICE.login, next));
       expect(login.status).to.eq(200);
-      expect(h.recorded.some((e) => e.type === 'password.reset'), 'the lane recorded the password events').to.eq(true);
+      expect(h.recorded.some((e) => e.type === 'password.reset'), 'the password events are recorded').to.eq(true);
       const seen = [everything([asked, reset, login]), JSON.stringify(h.recorded)].join('\n');
       for (const [name, value] of Object.entries({ secret: secret!, old: ALICE.password, next })) expect(seen, name).to.not.include(value);
     });

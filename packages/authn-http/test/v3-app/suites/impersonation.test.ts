@@ -89,7 +89,7 @@ describe('impersonation', function () {
     expect((await c.get('/auth')).status).to.eq(200);
   });
 
-  it('SR-06 a banned impersonator: the next request, a stop included, finds the impersonation ended', async () => {
+  it('a banned impersonator: the next request, a stop included, finds the impersonation ended', async () => {
     const admin = await seedUser();
     const target = await seedUser();
     const c = await loggedInAal2(admin);
@@ -138,7 +138,7 @@ describe('impersonation', function () {
     expectRefused(res, 403, 'impersonation_refused');
   });
 
-  describe('fresh auth (A13, SR-20)', () => {
+  describe('fresh auth', () => {
     const clock = stoppedClock();
 
     it('a stale session without a password is refused 403 fresh_auth_required and verifies nothing', async () => {
@@ -179,7 +179,7 @@ describe('impersonation', function () {
     });
   });
 
-  it('SR-07 pending session cannot impersonate', async () => {
+  it('pending session cannot impersonate', async () => {
     const admin = await seedUser();
     const target = await seedUser();
     const c = await loggedInPending(admin);
@@ -252,7 +252,7 @@ describe('impersonation', function () {
     expect(await probe(c)).to.have.nested.property('principal.id', t1.ref.id);
   });
 
-  describe('D14 an actor narrowed by a role switch', () => {
+  describe('an actor narrowed by a role switch', () => {
     /** An aal2 admin who holds root and switched to editor. */
     async function switchedAdmin(): Promise<{ admin: KitUser; c: Client }> {
       const admin = await seedUser();
@@ -322,7 +322,7 @@ describe('impersonation with authn.impersonation.requirePassword false', functio
     await guard.allowAll();
   });
 
-  it('the route still needs fresh auth (design §22.11: FreshAuth on start); only the service skips its own check', async () => {
+  it('the route still needs fresh auth (FreshAuth on start); only the service skips its own check', async () => {
     const admin = await seedUser();
     const target = await seedUser();
     const c = await loggedInAal2(admin);

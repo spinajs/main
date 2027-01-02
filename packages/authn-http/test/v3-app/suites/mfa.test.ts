@@ -13,7 +13,7 @@ describe('MFA completion of a pending session', function () {
 
   beforeEach(resetRecorders);
 
-  it('release gate (N8a-D8): an MFA-enrolled user never logs in with the password alone', async () => {
+  it('an MFA-enrolled user never logs in with the password alone', async () => {
     const u = await seedUser();
     const c = await loggedInPending(u);
     expect(c.cookie, 'the pending session cookie').to.not.eq(null);
@@ -21,7 +21,7 @@ describe('MFA completion of a pending session', function () {
     expect((await c.get('/user/sessions')).status).to.eq(401);
     const other = await seedUser();
     const imp = await c.post('/auth/impersonate', { target: other.ref.id, password: u.password });
-    expect(imp.status, 'SR-07 pending session cannot impersonate').to.be.oneOf([401, 403]);
+    expect(imp.status, 'pending session cannot impersonate').to.be.oneOf([401, 403]);
     expect((await c.post('/auth/active-role', { role: 'editor' })).status, 'a pending session cannot switch role').to.be.oneOf([401, 403]);
     expect(await probe(c)).to.have.property('principal', null);
   });

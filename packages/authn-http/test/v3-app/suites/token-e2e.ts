@@ -6,8 +6,8 @@ import { sha256 } from '@spinajs/util/crypto';
 import { expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
-import { n8bHarness } from '../behaviour/n8b-harness.js';
-import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { packagesHarness } from '../behaviour/packages-harness.js';
+import type { PackagesHarness } from '../behaviour/packages-harness.js';
 import { newUser, tokenOf } from './users.js';
 
 const MINUTE = 60_000;
@@ -19,11 +19,11 @@ const GATED = '/authn-policy-probe/authenticated';
  * route behind the Authenticated policy. The @Access half is authz-http's.
  */
 export function tokenEndToEndSuite(): void {
-  let h: LaneHarness;
+  let h: PackagesHarness;
   const clock = stoppedClock();
 
   beforeEach(async () => {
-    h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'token-e2e', clock, config: {} });
+    h = await packagesHarness({ rule: 'A14', facet: 'A14/http', caseName: 'token-e2e', clock, config: {} });
     clearLog();
     h.recorded.length = 0;
   });

@@ -106,7 +106,7 @@ describe('active role', function () {
     expect(await probe(c)).to.have.property('principal').that.does.not.have.property('ceiling');
   });
 
-  describe('A26 a requirePassword role needs fresh auth (A13, SR-20)', () => {
+  describe('A26 a requirePassword role needs fresh auth', () => {
     const clock = stoppedClock();
 
     it('a fresh session switches without a password and verifies nothing', async () => {
@@ -175,7 +175,7 @@ describe('active role', function () {
       for (const res of [login, mfa, reauth]) expect(JSON.stringify(res.body)).to.eq(JSON.stringify(AUTHN_FAILURE_BODY));
     });
 
-    it('a RoleSource answer without a boolean requirePassword counts as true (fail safe, N8a-D9)', async () => {
+    it('a RoleSource answer without a boolean requirePassword counts as true (fail safe)', async () => {
       const u = await seedUser();
       await roles.grant(u.ref, [{ role: 'vague' } as { role: string; requirePassword: boolean }]);
       const c = await loggedIn(u);

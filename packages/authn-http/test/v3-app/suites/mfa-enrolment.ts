@@ -12,8 +12,8 @@ import { Client, clearLog, logLines, loggedIn, probe, read, withToken } from '..
 import type { KitUser } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { n8bHarness } from '../behaviour/n8b-harness.js';
-import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { packagesHarness } from '../behaviour/packages-harness.js';
+import type { PackagesHarness } from '../behaviour/packages-harness.js';
 import { impersonating, newUser, tokenOf } from './users.js';
 
 /** One request of each route, with a code where the route takes one. */
@@ -35,14 +35,14 @@ export class MfaClient extends Client {
   public stepUp = (code: unknown, step?: string) => this.post('/auth/mfa/step-up', { ...(step ? { step } : {}), code });
 }
 
-/** The routes over the real TotpService and TotpMfaStep, authn-session and N1 (the behaviour harness's app). */
+/** The routes over the real TotpService and TotpMfaStep, authn-session and authn (the behaviour harness's app). */
 export function mfaEnrolmentRoutesSuite(): void {
-  let h: LaneHarness;
+  let h: PackagesHarness;
   const clock = stoppedClock();
   const enrolmentEvents = () => h.recorded.filter((e) => e.type === 'mfa.enrol' || e.type === 'mfa.disable');
 
   const open = async (config: ConfigOverrides = {}, over: Record<string, unknown> = {}) => {
-    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock, config }, over);
+    h = await packagesHarness({ rule: 'A10', facet: 'A10/http', caseName: 'enrolment routes', clock, config }, over);
     clearLog();
   };
 
@@ -159,7 +159,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(true);
     });
 
-    it('confirm answers ten recovery codes once with no-store; no secret, URI or code reaches another answer, a log line or an audit event (SR-09)', async () => {
+    it('confirm answers ten recovery codes once with no-store; no secret, URI or code reaches another answer, a log line or an audit event', async () => {
       const c = await login(await user());
       const { provisioning, recoveryCodes } = await enrolled(c);
       expect(recoveryCodes).to.have.length(10);
@@ -286,7 +286,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     });
   });
 
-  describe('input the DTOs refuse (V2)', () => {
+  describe('input the DTOs refuse', () => {
     beforeEach(() => open());
 
     it('an unknown field answers 400 invalid_field, a code or reauthPassword that is no string the login failure body, and nothing changes', async () => {
@@ -344,7 +344,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect((await c.stepUp(recoveryCodes[0], 'recovery')).status, 'the old recovery codes still hold').to.eq(200);
     });
 
-    it('SR-20 a throttled re-authentication on an MFA route answers the login failure body without Retry-After, also to the right password', async () => {
+    it('a throttled re-authentication on an MFA route answers the login failure body without Retry-After, also to the right password', async () => {
       const u = await user();
       const c = await login(u);
       const { code, recoveryCodes } = await enrolled(c);
@@ -446,7 +446,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     });
 
     it('a listed step named totp that is not the TotpMfaStep of authn-totp keeps every route answering as no route', async () => {
-      await open({}, { 'authn.mfa.steps': [{ name: 'totp', service: 'V3AppMfaStep' }] });
+      await open({}, { 'authn.mfa.steps': [{ name: 'totp', service: 'FakeMfaStep' }] });
       await expectOff(await login(await user()));
     });
 

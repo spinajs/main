@@ -10,8 +10,8 @@ import { expectFailureBody, expectRefused } from '../answers.js';
 import { loggedIn, read } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { MFA_STEPS, n8bHarness } from '../behaviour/n8b-harness.js';
-import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { MFA_STEPS, packagesHarness } from '../behaviour/packages-harness.js';
+import type { PackagesHarness } from '../behaviour/packages-harness.js';
 import { MfaClient } from './mfa-enrolment.js';
 import { newUser } from './users.js';
 
@@ -21,11 +21,11 @@ const NEXT_REQUEST_MS = 61_000;
 
 /** The mailed code as the login and as the second factor, over the real EmailCodeStrategy, EmailCodeMfaStep and TotpMfaStep. */
 export function ownFactorSuite(): void {
-  let h: LaneHarness;
+  let h: PackagesHarness;
   const clock = stoppedClock();
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock, config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
+    h = await packagesHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock, config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
   };
 
   afterEach(async () => {

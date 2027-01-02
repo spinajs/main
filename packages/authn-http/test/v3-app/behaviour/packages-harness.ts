@@ -16,7 +16,7 @@ import { STRATEGIES, harnessWith, insertUserRow, tokenDb } from './harness.js';
 import type { CaseExtension, StrategyEntry } from './harness.js';
 
 /**
- * The harness of harness.ts with the REAL strategy packages behind the 3.0 routes, on the same sqlite database. Fakes
+ * The harness of harness.ts with the REAL strategy packages behind the routes, on the same sqlite database. Fakes
  * remain only for what users and authz own (IdentityStore, PasswordCredentialStore, PrincipalFactory, the mailer,
  * users' activation of invited identities and its credential admin rule). The route groups with and without each
  * package boot in their own processes (test/v3/route-groups-boot.test.ts).
@@ -56,10 +56,10 @@ export const ADMIN_ROUTES: Partial<HttpRoutes> = {
 export const MFA_STEPS = [{ name: 'totp', service: 'TotpMfaStep' }];
 
 /** The audience clients put in challenge signatures and assertions (authn.keys.assertion.audience). */
-export const KEYS_AUDIENCE = 'https://n8b-lane.example.test';
+export const KEYS_AUDIENCE = 'https://keys.example.test';
 
 /** The authn.strategies of every case: the password strategy of authn-local in place of the fake. */
-export const N8B_STRATEGIES: readonly StrategyEntry[] = [
+export const PACKAGE_STRATEGIES: readonly StrategyEntry[] = [
   { name: 'local', service: 'LocalPasswordStrategy' },
   ...STRATEGIES.filter((s) => s.name !== 'local'),
   { name: 'email-code', service: 'EmailCodeStrategy' },
@@ -68,9 +68,9 @@ export const N8B_STRATEGIES: readonly StrategyEntry[] = [
 ];
 
 /** The authn.mfa.policy.service of a case whose key logins must pass TOTP; no other login asks for a step. */
-export const KEY_LOGIN_MFA_POLICY = 'N8bKeyLoginMfaPolicy';
+export const KEY_LOGIN_MFA_POLICY = 'KeyLoginMfaPolicy';
 
-class N8bKeyLoginMfaPolicy extends ConfiguredMfaPolicy {
+class KeyLoginMfaPolicy extends ConfiguredMfaPolicy {
   public async required(_id: IdentityRef, facts: Pick<AuthnFacts, 'method' | 'strategy'>): Promise<readonly string[]> {
     return facts.method === 'key-challenge' ? ['totp'] : [];
   }
@@ -84,8 +84,8 @@ async function strategyPackages() {
 
 type Packages = Awaited<ReturnType<typeof strategyPackages>>;
 
-/** Records reset and invite mails; the secret lives nowhere else (SR-09). */
-class LaneMailer {
+/** Records reset and invite mails; the secret lives nowhere else. */
+class RecordingMailer {
   public readonly mails: PasswordMail[] = [];
 
   public async send(mail: PasswordMail): Promise<void> {
@@ -109,7 +109,7 @@ async function secretRows({ parseIdentityKey, readInstant }: Packages['orm']) {
 }
 
 /** authn-local on argon2, with authn-orm's DbSecretStore. */
-async function passwordPorts(p: Packages, fakes: AppFakes, mailer: LaneMailer, service: LocalPasswordService): Promise<Partial<Harness>> {
+async function passwordPorts(p: Packages, fakes: AppFakes, mailer: RecordingMailer, service: LocalPasswordService): Promise<Partial<Harness>> {
   const hasher = await DI.resolve(p.local.PasswordHasher);
   return {
     seed: {
@@ -162,7 +162,7 @@ async function mfaPort(p: Packages): Promise<Harness['mfa']> {
 }
 
 /** What the suites read and steer of a case, beside the kit's ports. */
-export interface LaneControls {
+export interface PackagesControls {
   /** The events of the packages that resolve their listeners as classes, which skips the factory behind the events port. */
   readonly recorded: AuthnEvent[];
   /** The calls of the credential admin rule. */
@@ -173,13 +173,13 @@ export interface LaneControls {
   offerTokenProfiles(profiles: readonly string[]): void;
 }
 
-export type LaneHarness = Harness & LaneControls;
+export type PackagesHarness = Harness & PackagesControls;
 
-async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<LaneControls>> {
+async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<PackagesControls>> {
   const p = await strategyPackages();
-  const mailer = new LaneMailer();
+  const mailer = new RecordingMailer();
   const recorded: AuthnEvent[] = [];
-  const adminChecks: LaneControls['adminChecks'] = [];
+  const adminChecks: PackagesControls['adminChecks'] = [];
   const targetGuard = new FakeImpersonationGuard();
   const credentialAdmins = new Set<string>();
   let adminVerdict: { answer: unknown } | undefined;
@@ -187,7 +187,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   let passwordService: LocalPasswordService | undefined;
 
   /** Activates an invited identity as well, as users does. */
-  class LaneEventListener extends AuthnEventListener {
+  class ActivatingEventListener extends AuthnEventListener {
     public async on(e: AuthnEvent): Promise<void> {
       recorded.push(e);
       if (e.type === 'invite.redeem' && e.outcome === 'success' && e.identity) fakes.identities.setStatus(e.identity, { active: true, invitePending: false });
@@ -195,7 +195,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   }
 
   /** Stands in for users' AuthzCredentialAdminRule: `forbidden` while impersonating or without users:credentials, then the targetGuard port decides. */
-  class LaneCredentialAdminRule extends CredentialAdminRule {
+  class StandInCredentialAdminRule extends CredentialAdminRule {
     public async allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict> {
       adminChecks.push({ actor, target, action });
       if (actor.authn?.impersonator !== undefined || !credentialAdmins.has(actor.id)) return { ok: false, code: 'forbidden' };
@@ -205,12 +205,12 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
 
   return {
     register(c) {
-      bind(c, p.local.PasswordMailer, 'N8bPasswordMailer', () => mailer);
-      bind(c, p.token.TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
-      c.register(N8bKeyLoginMfaPolicy).as(MfaPolicy);
+      bind(c, p.local.PasswordMailer, 'RecordingPasswordMailer', () => mailer);
+      bind(c, p.token.TokenProfilePolicy, 'OfferedTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
+      c.register(KeyLoginMfaPolicy).as(MfaPolicy);
       // As classes: authn-local, authn-totp and the admin routes skip factories.
-      c.register(LaneEventListener).as(AuthnEventListener);
-      c.register(LaneCredentialAdminRule).as(ActionHook);
+      c.register(ActivatingEventListener).as(AuthnEventListener);
+      c.register(StandInCredentialAdminRule).as(ActionHook);
     },
 
     async ports() {
@@ -253,8 +253,8 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   };
 }
 
-export const n8bHarness = harnessWith<LaneControls>({
-  strategies: N8B_STRATEGIES,
+export const packagesHarness = harnessWith<PackagesControls>({
+  strategies: PACKAGE_STRATEGIES,
   supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds', 'authn.mfa.totp'],
   routes: { ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES, ...ADMIN_ROUTES },
   config: { 'authn.mfa.steps': MFA_STEPS, 'authn.mfa.encryptionKey': { secret: randomBytes(32).toString('hex') }, 'authn.keys.assertion.audience': KEYS_AUDIENCE },

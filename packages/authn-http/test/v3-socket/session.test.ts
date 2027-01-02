@@ -27,7 +27,7 @@ export class SocketSessionProbe extends BaseSocketController {
 const UNATTENDED_WHO = { type: 'unattended', id: 'unattended', source: null, roles: null };
 
 const REVALIDATE_MS = 200;
-// V3AppConfiguration: SlidingCappedExpiration, ttl 120, maxLifetime 1440 (minutes)
+// AppConfiguration: SlidingCappedExpiration, ttl 120, maxLifetime 1440 (minutes)
 const IDLE_MS = 120 * 60_000;
 const MAX_LIFETIME_MS = 1440 * 60_000;
 
@@ -223,7 +223,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     type WithContext = { context(handshake: ISocketHandshake): AuthnContext };
     const proto = SessionSocketPrincipalSource.prototype as unknown as WithContext;
     const context = proto.context;
-    // V3AppConfiguration: impersonation.maxMinutes 60
+    // AppConfiguration: impersonation.maxMinutes 60
     sinon.stub(proto, 'context').callsFake(function (this: WithContext, handshake: ISocketHandshake) {
       return { ...context.call(this, handshake), now: new Date(Date.now() + 61 * 60_000) };
     });

@@ -8,7 +8,7 @@ const KEY = 'authn.http.rateLimit.mfaVerify';
 const WINDOW = 57;
 
 // The app config raises every session limit; this suite lowers mfaVerify.
-describe('3.0 shipped rate limits of the routes with a session over HTTP (RL-4)', function () {
+describe('shipped rate limits of the routes with a session over HTTP', function () {
   this.timeout(60000);
 
   before(() => startApp({ config: { [KEY]: { limit: 2, windowSeconds: WINDOW } } }));

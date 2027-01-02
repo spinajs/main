@@ -56,7 +56,7 @@ export const dir = (path: string) => resolve(normalize(join(process.cwd(), 'test
 const configFiles = new Map<string, Promise<ConfigLayers>>();
 let schemaValidator: unknown;
 
-class V3AppConfiguration extends FrameworkConfiguration {
+class AppConfiguration extends FrameworkConfiguration {
   protected loadSources(): void {
     super.loadSources();
     for (const source of this.Sources as Partial<LayeredConfigurationSource>[]) {
@@ -95,15 +95,15 @@ class V3AppConfiguration extends FrameworkConfiguration {
         AcceptHeaders: 1,
       },
       authn: {
-        // No authn.session.cookie: the shipped flags apply (SR-16).
+        // No authn.session.cookie: the shipped flags apply.
         session: { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 120, maxLifetime: 1440 }, pendingTtlSeconds: 300 },
         strategies: [
-          { name: 'local', service: 'V3AppPasswordStrategy' },
-          { name: 'token', service: 'V3AppTokenStrategy' },
-          { name: 'email-code', service: 'V3AppCodeStrategy' },
+          { name: 'local', service: 'FakePasswordStrategy' },
+          { name: 'token', service: 'FakeTokenStrategy' },
+          { name: 'email-code', service: 'FakeCodeStrategy' },
         ],
-        throttle: { service: 'V3AppThrottle' },
-        mfa: { steps: [{ name: 'totp', service: 'V3AppMfaStep' }] },
+        throttle: { service: 'FakeThrottle' },
+        mfa: { steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
         freshAuth: { maxAgeSeconds: 300 },
         impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60 },
         // One loopback address and few principals make many calls per suite, far over the shipped limits; auth-rate-limit.test.ts and
@@ -115,7 +115,7 @@ class V3AppConfiguration extends FrameworkConfiguration {
 }
 
 /** Adds `Access` to every answer it is asked to extend. */
-class V3AppResponseExtension extends AuthnResponseExtension {
+class AppResponseExtension extends AuthnResponseExtension {
   public async extend(kind: 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami', principal: Principal, body: Record<string, unknown>): Promise<void> {
     body.Access = { kind, id: principal.id, roles: principal.ceiling?.roles ?? null };
   }
@@ -180,28 +180,28 @@ export function bind(c: IContainer, base: Class<unknown> | (abstract new (...arg
 }
 
 function registerApp(c: IContainer, f: AppFakes, roleRoutes: boolean): void {
-  bind(c, IdentityStore, 'V3AppIdentityStore', () => f.identities);
-  bind(c, PasswordCredentialStore, 'V3AppPasswordStore', () => f.passwords);
-  bind(c, PrincipalFactory, 'V3AppPrincipalFactory', () => f.principals);
-  bind(c, AuthnThrottle, 'V3AppThrottle', () => f.throttle);
-  bind(c, AuthnEventListener, 'V3AppEventSink', () => f.events);
-  bind(c, AuthenticationStrategy, 'V3AppPasswordStrategy', () => f.passwordStrategy);
-  bind(c, AuthenticationStrategy, 'V3AppTokenStrategy', () => f.tokenStrategy);
-  bind(c, AuthenticationStrategy, 'V3AppCodeStrategy', () => codeStrategy);
-  bind(c, MfaStep, 'V3AppMfaStep', () => f.step);
-  c.register(V3AppResponseExtension).as(AuthnResponseExtension);
+  bind(c, IdentityStore, 'FakeIdentityStore', () => f.identities);
+  bind(c, PasswordCredentialStore, 'FakePasswordStore', () => f.passwords);
+  bind(c, PrincipalFactory, 'FakePrincipalFactory', () => f.principals);
+  bind(c, AuthnThrottle, 'FakeThrottle', () => f.throttle);
+  bind(c, AuthnEventListener, 'FakeEventSink', () => f.events);
+  bind(c, AuthenticationStrategy, 'FakePasswordStrategy', () => f.passwordStrategy);
+  bind(c, AuthenticationStrategy, 'FakeTokenStrategy', () => f.tokenStrategy);
+  bind(c, AuthenticationStrategy, 'FakeCodeStrategy', () => codeStrategy);
+  bind(c, MfaStep, 'FakeMfaStep', () => f.step);
+  c.register(AppResponseExtension).as(AuthnResponseExtension);
   // The impersonation start check, as users registers it.
   const startHook = new FakeImpersonationStartHook(() => f.guard);
-  bind(c, ActionHook, 'V3AppImpersonationStartHook', () => startHook);
+  bind(c, ActionHook, 'FakeImpersonationStartHook', () => startHook);
   if (!roleRoutes) return;
-  bind(c, RoleSource, 'V3AppRoleSource', () => f.roles);
-  bind(c, ImpersonationGuard, 'V3AppImpersonationGuard', () => f.guard);
+  bind(c, RoleSource, 'FakeRoleSource', () => f.roles);
+  bind(c, ImpersonationGuard, 'FakeImpersonationGuard', () => f.guard);
 }
 
 /** A new app on the root container, without its http server; stopApp() puts the container back. */
 export async function bootApp({ fakes, config: values = {}, register, roleRoutes = true }: AppOptions = {}): Promise<void> {
   await createTestApp({
-    configuration: class extends V3AppConfiguration {
+    configuration: class extends AppConfiguration {
       public async resolve(): Promise<void> {
         await super.resolve();
         for (const [path, value] of Object.entries(values)) this.set(path, value);
