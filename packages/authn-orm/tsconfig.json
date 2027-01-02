@@ -52,6 +52,9 @@
     },
     {
       "path": "../throttle/tsconfig.json"
+    },
+    {
+      "path": "../testing-orm/tsconfig.json"
     }
   ]
 }

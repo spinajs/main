@@ -12,9 +12,10 @@ From `packages/authn-orm`, one file, one name:
 npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/mfa-store.test.ts --grep "sqlite" --bail
 ```
 
-- Suites run per database through `bootDb(this, kind, …)` (`test/support/db.ts`): SQLite in memory, and a throwaway
-  database on the Postgres at `127.0.0.1:15432` (`ORM_TEST_POSTGRES_PORT`). Without that server the Postgres half is
-  **skipped, not failed**, in CI too. Set `N4_REQUIRE_PG=1` before you say Postgres passes.
+- Suites run per database through `bootDb(this, kind, …)` (`test/support/db.ts`): SQLite in memory, PGlite, and a throwaway
+  database on the Postgres at `127.0.0.1:15432` (`ORM_TEST_POSTGRES_PORT`). Without that server its third is **skipped,
+  not failed**, in CI too. PGlite runs the SQL of Postgres but has one session: a race is proven only on the server. Set
+  `N4_REQUIRE_PG=1` before you say that Postgres passes.
 - MySQL and SQL Server exist only as compiled SQL (`test/support/fake-orm.ts`, the `*-dialects` tests).
 - `throttle-conformance.test.ts` makes 10,000 attempts; leave it out while iterating.
 
