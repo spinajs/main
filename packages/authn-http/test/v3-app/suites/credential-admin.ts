@@ -50,7 +50,7 @@ export function credentialAdminGateSuite(): void {
     for (const c of [anonymous, session]) {
       for (const route of ROUTE_NAMES) {
         const { method, path } = ADMIN_ROUTES[route](target);
-        const res = await c.send(method as 'POST' | 'DELETE', path, {});
+        const res = await c.send(method, path, {});
         expectNoRoute(res);
       }
     }
@@ -62,7 +62,7 @@ export function credentialAdminGateSuite(): void {
     const mark = { attempts: throttle.attempts.length, events: events.all().length };
     for (const route of ROUTE_NAMES) {
       const { method, path } = ADMIN_ROUTES[route](target);
-      expect((await session.send(method as 'POST' | 'DELETE', path, { reauthPassword: u.password })).status).to.eq(404);
+      expect((await session.send(method, path, { reauthPassword: u.password })).status).to.eq(404);
     }
     expect(throttle.attempts.slice(mark.attempts)).to.deep.eq([]);
     expect(events.all().slice(mark.events)).to.deep.eq([]);
