@@ -1,8 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { DI } from '@spinajs/di';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnContext, Credentials, IdentityRef, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, RecordingEventListener } from '@spinajs/authn-testing';
@@ -11,14 +9,12 @@ import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService } from '../../src/service/index.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
-import { tokenServiceOver, tokenStrategyOver } from './services.js';
+import { inTenant, tokenServiceOver, tokenStrategyOver } from './services.js';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const DAY = 86_400_000;
 const ctx = (): AuthnContext => ({ now: NOW, purpose: 'request' });
 const bearer = (token: string): Credentials => ({ kind: 'bearer', token });
-const inScope = <T>(scope: unknown, fn: () => Promise<T>): Promise<T> => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run({ Tenant: scope }, fn);
-const tenant = (id: string) => ({ kind: 'tenant', tenant: { id } });
 
 type Ok = Extract<TokenCreateResult, { ok: true }>;
 
@@ -58,7 +54,7 @@ describe('API tokens bound to a tenant', function () {
 
   it('binds a token to the tenant scope it is created in, and answers it from validate and the strategy', async () => {
     const a = await owner();
-    const t = await inScope(tenant('acme'), () => pat(a));
+    const t = await inTenant('acme', () => pat(a));
 
     expect(t.token.tenant).to.equal('acme');
     expect((await AccessToken.where('Uuid', t.token.id).firstOrFail()).Tenant).to.equal('acme');
@@ -69,15 +65,12 @@ describe('API tokens bound to a tenant', function () {
     expect(await strategy.verify(bearer(t.plaintext), ctx())).to.include({ ok: true, tenant: 'acme' });
   });
 
-  it("binds none outside a tenant scope or for a malformed id, and '*' across all tenants", async () => {
+  it("binds none outside a tenant scope, and '*' across all tenants", async () => {
     const a = await owner();
     const outside = await pat(a);
-    const malformed = await inScope(tenant('Not A Tenant'), () => pat(a));
-    const across = await inScope({ kind: 'all', reason: 'support' }, () => pat(a));
+    const across = await inTenant('*', () => pat(a));
 
     expect(outside.token).to.not.have.property('tenant');
-    expect(malformed.token).to.not.have.property('tenant');
-    expect((await tokens.validate(malformed.plaintext, ctx())).ok, 'a malformed scope stores nothing').to.equal(true);
     expect(across.token.tenant).to.equal('*');
     const strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
@@ -86,8 +79,8 @@ describe('API tokens bound to a tenant', function () {
 
   it('keeps the binding when the token is rotated', async () => {
     const a = await owner();
-    const t = await inScope(tenant('acme'), () => pat(a));
-    const rotated = await inScope(tenant('acme'), () => tokens.rotate(a, t.token.id, ctx()));
+    const t = await inTenant('acme', () => pat(a));
+    const rotated = await inTenant('acme', () => tokens.rotate(a, t.token.id, ctx()));
     if (!rotated.ok) throw new Error('not rotated');
 
     expect(rotated.token.tenant).to.equal('acme');

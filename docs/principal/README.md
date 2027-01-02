@@ -19,6 +19,7 @@ An application that uses `@spinajs/authn` or `@spinajs/authz` has the package al
 | [Keys](#keys-and-comparison) | `principalKey()`, `parsePrincipalKey()`, `sameRef()`, `ceilingHash()` |
 | [Restrictions](#restrictions) | `principalAuthority()`: the parts of a key that hold what limits a principal |
 | [Guards](#guards) | `isPrincipal()` and four more, to check a value that came from outside |
+| [Tenant](#tenant) | `TenantContext`: the tenant the running code is in |
 
 ## Quick start
 
@@ -108,7 +109,26 @@ export function ownerKey(payload: { owner?: unknown }): string | undefined {
 
 `isPrincipal` checks the fields that say who acts and under which limits. It does not check `source`, `attributes` or `identity`. A guard checks the shape only: never treat a principal from outside as signed in because it passes.
 
+## Tenant
+
+`TenantContext` is the only service contract here: `current()` answers the tenant id, `'*'` across all tenants, or `undefined` outside every scope. `@spinajs/tenancy` registers the implementation. A package that stores something per tenant and must not depend on tenancy injects it as an optional service:
+
+```ts sample
+import { Autoinject } from '@spinajs/di';
+import { TenantContext } from '@spinajs/principal';
+
+export class ReportLog {
+  @Autoinject(TenantContext, { optional: true })
+  protected Tenant: TenantContext | undefined;
+
+  public entry(text: string): { text: string; tenant?: string } {
+    return { text, tenant: this.Tenant?.current() };
+  }
+}
+```
+
 ## Related packages
 
+- [`@spinajs/tenancy`](../tenancy/01-tenant-scope.md): enters and leaves the scope of a tenant.
 - [`@spinajs/authn`](../authn/02-contracts-and-packages.md): builds principals from sessions, tokens and passwords.
 - [`@spinajs/authz`](../authz/README.md): decides what a principal may do.

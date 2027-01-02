@@ -36,6 +36,9 @@
       "path": "../log-common/tsconfig.json"
     },
     {
+      "path": "../principal/tsconfig.json"
+    },
+    {
       "path": "../log/tsconfig.json"
     },
     {
