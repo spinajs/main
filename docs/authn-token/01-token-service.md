@@ -185,7 +185,7 @@ authn: {
 | Owner mapping | `TokenOwnerResolver`; `@Autoinject` property `Owners`, checked | `UsersTableTokenOwnerResolver` | none | See [Token owner resolver](08-token-owner-resolver.md). |
 | Profile policy | `TokenProfilePolicy`; `@Autoinject` property `Profiles`, checked; asked by `create` and by `validate` | `NoTokenProfilesPolicy` | none | See [Token profile policy](09-token-profile-policy.md). |
 | Owner status | `IdentityStore` (`@spinajs/authn/contracts`); asked through `IdentityStatusCheck.ownerRefusal` of `@spinajs/authn` (property `Status`) | none in this package | `@spinajs/users`' `UserIdentityStore` | Register one before `TokenService` is resolved; without it resolving `DbTokenService` fails. |
-| Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property `Roles`, set only when one is registered when `DbTokenService` is resolved | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved. |
+| Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property `Roles` of `TokenLimits`, set only when one is registered when `DbTokenService` is resolved | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved. |
 | Token algorithm | `AccessTokenGenerationProvider`, by the class name in `authn.token.generation.service`; `@AutoinjectService` property `Generator` | `SecureRandomTokenProvider` | none | See [Token generation](07-token-generation.md). |
 | Action hooks | `Hooks` (`@spinajs/hooks`); `@Autoinject` property `Hooks` | `DefaultHooks` | none | Register an `ActionHook` for the `authn.token.*` actions; see [Action hooks](10-action-hooks.md). |
 | Audit | `AuthnAudit` (`@spinajs/authn/audit`); `@Autoinject` property `Audit`, delivering to every `AuthnEventListener` | none in this package | `AuthnAuditRecorder` of `@spinajs/audit-authn` | Register a listener with `@Injectable(AuthnEventListener)`. |
@@ -195,7 +195,9 @@ A `TokenService` that does not extend `DbTokenService` implements every method o
 
 ### Token service: custom implementation
 
-Extend `DbTokenService` when you need a side effect around a contract method, such as notifying the owner. Override the method, call `super`, and keep its result. `ownerHolds` and `publish` are protected and can be overridden too.
+Extend `DbTokenService` when you need a side effect around a contract method, such as notifying the owner. Override the method, call `super`, and keep its result. `publish` is protected and can be overridden too.
+
+The rules on name, kind, roles, scope and expiry live in `TokenLimits`, which `DbTokenService` injects (property `Limits`). To change one, extend `TokenLimits`, override the method (`granted`, `changeRefusal` or `ownerHolds`) and register the class with `@Injectable(TokenLimits)`.
 
 ```ts sample
 import { DbTokenService } from '@spinajs/authn-token';

@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { Connection, CreatedAt, DateTime as DT, Hidden, Json, Model, ModelBase, Primary, Set } from '@spinajs/orm';
 import type { IWhereBuilder, QueryScope } from '@spinajs/orm';
-import type { TokenKind, TokenScope } from '@spinajs/authn/contracts';
+import type { IdentityRef, TokenKind, TokenRecord, TokenScope } from '@spinajs/authn/contracts';
+import { UnexpectedServerError } from '@spinajs/exceptions';
+import { isNonEmptyString } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
+import { storedScope } from '../scope.js';
+import { isTokenTenant } from '../service/tenant.js';
+
 export const TOKEN_KINDS: readonly string[] = ['pat', 'service', 'agent'] satisfies readonly TokenKind[];
+
+function toDate(v: unknown): Date | null {
+  const d = DateTime.isDateTime(v) ? v.toJSDate() : v instanceof Date ? v : null;
+  return d !== null && !Number.isNaN(d.getTime()) ? d : null;
+}
 
 /** The conditions of the queries on `rbac_access_tokens`. */
 export class AccessTokenScopes implements QueryScope {
@@ -139,4 +149,49 @@ export class AccessToken extends ModelBase<AccessToken> {
    * A tenant-aware entry point refuses the token inside another tenant.
    */
   public Tenant!: string | null;
+
+  /** The instant the token expires; a row without one is expired, never eternal. */
+  public expiry(): number {
+    return toDate(this.ExpiresAt)?.getTime() ?? Number.NEGATIVE_INFINITY;
+  }
+
+  /**
+   * When the secret with this hash stops counting as one of this token: never for the current one, at PreviousValidUntil
+   * for the previous one. Null when it does not count, also for a stored hash that differs in case or padding (a collation
+   * quirk).
+   */
+  public secretEndsAt(hash: string, now: number): number | null {
+    if (this.Token === hash) {
+      return Number.POSITIVE_INFINITY;
+    }
+    const until = this.PreviousToken === hash ? toDate(this.PreviousValidUntil) : null;
+    return until !== null && until.getTime() > now ? until.getTime() : null;
+  }
+
+  /** What callers see of this row, which belongs to `owner`: no hash, no row id. */
+  public toRecord(owner: IdentityRef): TokenRecord {
+    const roles = (this.Roles ?? []).filter(isNonEmptyString);
+    const createdAt = toDate(this.CreatedAt);
+    if (createdAt === null) {
+      throw new UnexpectedServerError(`Access token ${this.Uuid} has an unreadable CreatedAt`);
+    }
+    const lastUsedAt = toDate(this.LastUsedAt);
+    const scope = storedScope(this.Scope, this.Kind === 'agent');
+
+    return {
+      id: this.Uuid,
+      owner: { type: owner.type, id: owner.id },
+      name: this.Name,
+      kind: this.Kind,
+      ...(roles.length > 0 ? { roles } : {}),
+      ...(this.Profile ? { profile: this.Profile } : {}),
+      ...(scope ? { scope } : {}),
+      createdAt,
+      // A row without expiry reads as expired at its creation.
+      expiresAt: toDate(this.ExpiresAt) ?? createdAt,
+      ...(lastUsedAt !== null ? { lastUsedAt } : {}),
+      ...(this.LastUsedIp ? { lastUsedIp: this.LastUsedIp } : {}),
+      ...(isTokenTenant(this.Tenant) ? { tenant: this.Tenant } : {}),
+    };
+  }
 }

@@ -10,182 +10,48 @@ import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
-import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
-import { ALL_CREDENTIALS_TAG, RoleSource, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
+import { _between, _check_arg, _finite, _gte, _integer, _is_number, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
+import { ALL_CREDENTIALS_TAG, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
-import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, Principal, PrincipalRef, ResourceRef, TokenCreateOptions, TokenCreateResult, TokenKind, TokenRecord, TokenRotateResult, TokenScope, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
 
 import { AccessTokenGenerationProvider } from '../generation.js';
 import '../hooks.js';
 import { MAX_TOKEN_LENGTH } from '../generator.js';
 import { AccessToken, TOKEN_KINDS } from '../models/AccessToken.js';
+import { storedScope } from '../scope.js';
 import { TokenValidationCache } from './cache.js';
 import type { TokenCacheConfig, ValidatedToken } from './cache.js';
+import { INVALID_SCOPE, TokenLimits } from './limits.js';
+import type { AskedChange, AskedToken } from './limits.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
 import { ambientTenant, isTokenTenant } from './tenant.js';
 
-const MAX_NAME_LENGTH = 128;
-/** Width of the comma-joined `Roles` column. */
-const MAX_ROLES_LENGTH = 512;
-const MAX_SCOPE_ENTRIES = 1000;
 /** Width of the `LastUsedIp` column. */
 const MAX_IP_LENGTH = 64;
-const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 /** The longest grace a rotation may leave the old secret: seven days. */
 const MAX_GRACE_SECONDS = 604_800;
 
 type Failure = Extract<TokenValidation, { ok: false }>;
 
-const INVALID_SCOPE = Object.freeze({ ok: false, reason: 'invalid_scope' } as const);
-const INVALID_EXPIRY = Object.freeze({ ok: false, reason: 'invalid_expiry' } as const);
 const NOT_FOUND = Object.freeze({ ok: false, reason: 'not_found' } as const);
 const fail = (reason: AuthnFailure): Failure => ({ ok: false, reason });
-
-/** What a create asked for, parsed before the hooks run: a hook may only narrow it. */
-interface AskedToken {
-  readonly kind: unknown;
-  readonly roles: string[] | undefined | null;
-  readonly scope: TokenScope | undefined | null;
-  /** Allowed by the TokenProfilePolicy. */
-  readonly profile: string | undefined;
-}
-
-const sameResource = (a: ResourceRef, b: ResourceRef): boolean => a.type === b.type && a.id === b.id;
-
-/** True when `got` keeps within `limit`; an undefined limit is none. */
-function within<T>(limit: readonly T[] | undefined, got: readonly T[] | undefined, same: (a: T, b: T) => boolean = Object.is): boolean {
-  return limit === undefined || (got !== undefined && got.every((g) => limit.some((l) => same(l, g))));
-}
-
-/** False when the hooked request asks for more than the caller did: another kind or profile, a role, a permission or a resource it left out. */
-function narrows(asked: AskedToken, kind: unknown, roles: string[] | undefined, scope: TokenScope | undefined, profile: unknown): boolean {
-  if (kind !== asked.kind || profile !== asked.profile || asked.roles === null || asked.scope === null) {
-    return false;
-  }
-  const limits = asked.scope;
-  return within(asked.roles, roles) && (limits === undefined || (within(limits.permissions, scope?.permissions) && within(limits.resources, scope?.resources, sameResource)));
-}
 
 /** NaN for anything but a valid Date. */
 const instant = (v: unknown): number => toEpochMs(v) ?? Number.NaN;
 
-function toDate(v: unknown): Date | null {
-  const d = DateTime.isDateTime(v) ? v.toJSDate() : v instanceof Date ? v : null;
-  return d !== null && !Number.isNaN(d.getTime()) ? d : null;
-}
-
-/** undefined: absent; null: malformed. */
-function parseRoles(roles: unknown): string[] | undefined | null {
-  if (roles === undefined) {
-    return undefined;
-  }
-  // Roles is a comma-joined column: a comma would smuggle in a second role.
-  const [ok, valid] = _try_check_arg(_is_array(), _non_empty(), _is_array_of(_is_string(_non_empty(), _custom((r: string) => !r.includes(',')))))(roles, 'roles');
-  if (!ok) {
-    return null;
-  }
-  const unique = [...new Set(valid as string[])];
-  // Postgres and strict mysql would throw on overflow; non-strict mysql would cut the last role to another name.
-  return unique.join(',').length <= MAX_ROLES_LENGTH ? unique : null;
-}
-
-/** Keeps only the known keys; undefined: no limits; null: malformed. */
-function parseScope(scope: unknown, agent: boolean): TokenScope | undefined | null {
-  if (scope === undefined) {
-    return undefined;
-  }
-  if (!isPlainObject(scope)) {
-    return null;
-  }
-
-  const out: { permissions?: string[]; resources?: ResourceRef[]; agent?: boolean } = {};
-
-  if (scope.permissions !== undefined) {
-    const [ok, permissions] = _try_check_arg(_is_array(), _max_length(MAX_SCOPE_ENTRIES), _is_array_of(_is_string(_non_empty())))(scope.permissions, 'scope.permissions');
-    if (!ok) {
-      return null;
-    }
-    out.permissions = [...(permissions as string[])];
-  }
-
-  if (scope.resources !== undefined) {
-    const [ok, entries] = _try_check_arg(_is_array(), _max_length(MAX_SCOPE_ENTRIES))(scope.resources, 'scope.resources');
-    if (!ok) {
-      return null;
-    }
-    const resources: ResourceRef[] = [];
-    for (const r of entries as unknown[]) {
-      if (!isPlainObject(r) || !isNonEmptyString(r.type) || (r.id !== undefined && typeof r.id !== 'string')) {
-        return null;
-      }
-      resources.push(r.id === undefined ? { type: r.type } : { type: r.type, id: r.id });
-    }
-    out.resources = resources;
-  }
-
-  if (agent) {
-    out.agent = true;
-  }
-
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/** The trimmed name; InvalidArgument for anything but 1 to 128 characters. */
-function checkedName(value: unknown): string {
-  const name = typeof value === 'string' ? value.trim() : '';
-  _check_arg(_between(1, MAX_NAME_LENGTH, new InvalidArgument(`token name must be 1 to ${MAX_NAME_LENGTH} characters`)))(name, 'name');
-  return name;
-}
-
 /** The columns an update writes and the names of the fields it changes. */
-function updateValues(name: string | undefined, roles: string[] | undefined, expiresAt: number | undefined): { values: Partial<AccessToken>; fields: string[] } {
+function updateValues({ name, roles, expiresAt }: AskedChange): { values: Partial<AccessToken>; fields: string[] } {
   const values: Partial<AccessToken> = {
     ...(name !== undefined ? { Name: name } : {}),
-    ...(roles !== undefined ? { Roles: roles } : {}),
+    ...(roles ? { Roles: roles } : {}),
     ...(expiresAt !== undefined ? { ExpiresAt: DateTime.fromMillis(expiresAt) } : {}),
   };
-  const fields = [name !== undefined && 'name', roles !== undefined && 'roles', expiresAt !== undefined && 'expiresAt'].filter((f): f is string => f !== false);
+  const fields = [name !== undefined && 'name', roles && 'roles', expiresAt !== undefined && 'expiresAt'].filter((f): f is string => typeof f === 'string');
   return { values, fields };
-}
-
-/**
- * When the secret with this hash stops counting as one of `token`: never for the current one, at PreviousValidUntil for
- * the previous one. Null when it does not count, also for a stored hash that differs in case or padding (a collation quirk).
- */
-function secretEndsAt(token: AccessToken, hash: string, now: number): number | null {
-  if (token.Token === hash) {
-    return Number.POSITIVE_INFINITY;
-  }
-  const until = token.PreviousToken === hash ? toDate(token.PreviousValidUntil) : null;
-  return until !== null && until.getTime() > now ? until.getTime() : null;
-}
-
-const SCOPE_KEYS: readonly string[] = ['permissions', 'resources', 'agent'];
-const RESOURCE_KEYS: readonly string[] = ['type', 'id'];
-
-const onlyKeys = (v: Record<string, unknown>, allowed: readonly string[]): boolean => Object.keys(v).every((k) => allowed.includes(k));
-
-/**
- * A stored Scope read back: null when it is malformed or its agent flag disagrees with the row's kind. Rows can be
- * edited outside create, and a scope that read as "no limits" would widen the token.
- */
-function storedScope(stored: unknown, agent: boolean): TokenScope | undefined | null {
-  if (stored === null || stored === undefined) {
-    return agent ? null : undefined;
-  }
-  if (!isPlainObject(stored) || (agent ? stored.agent !== true : stored.agent !== undefined && stored.agent !== false)) {
-    return null;
-  }
-  // parseScope drops unknown keys; on the read path an unknown key (a typo, a ceiling field such as roles) must not
-  // turn into "no limits".
-  if (!onlyKeys(stored, SCOPE_KEYS) || (Array.isArray(stored.resources) && !stored.resources.every((r) => isPlainObject(r) && onlyKeys(r, RESOURCE_KEYS)))) {
-    return null;
-  }
-  return parseScope(stored, agent);
 }
 
 /**
@@ -198,12 +64,6 @@ export class DbTokenService extends TokenService {
   /** Never read: injecting it resolves the Orm, which binds `AccessToken`, before the first query. */
   @Autoinject(Orm)
   protected Orm: Orm;
-
-  @Config('authn.token.maxTtlDays')
-  protected MaxTtlDays: number;
-
-  @Config('authn.token.agentMaxTtlMinutes')
-  protected AgentMaxTtlMinutes: number;
 
   @Config('authn.token.prefix')
   protected Prefix: string;
@@ -229,8 +89,8 @@ export class DbTokenService extends TokenService {
   @Autoinject(IdentityStatusCheck)
   protected Status: IdentityStatusCheck;
 
-  @Autoinject(RoleSource, { optional: true })
-  protected Roles: RoleSource | undefined;
+  @Autoinject(TokenLimits)
+  protected Limits: TokenLimits;
 
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
@@ -249,15 +109,13 @@ export class DbTokenService extends TokenService {
   }
 
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
-    const raw: Record<string, unknown> = isPlainObject(opts) ? opts : {};
-    const agent = raw.kind === 'agent';
     const now = this.nowOf(ctx);
-    const { profile } = raw;
+    const profile: unknown = isPlainObject(opts) ? opts.profile : undefined;
     if (profile !== undefined && !(isNonEmptyString(profile) && (await this.profileAllowed(owner, profile)))) {
       return INVALID_SCOPE;
     }
     // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
-    const asked: AskedToken = { kind: raw.kind, roles: parseRoles(raw.roles), scope: parseScope(raw.scope, agent), profile };
+    const asked = this.Limits.asked(opts, profile);
     try {
       return await this.Hooks.run('authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
         mutable: ['opts'],
@@ -271,50 +129,17 @@ export class DbTokenService extends TokenService {
 
   /** Every check of create on `opts`, which hooks may have changed, then the insert. */
   protected async createChecked(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext, now: number, asked: AskedToken): Promise<TokenCreateResult> {
-
-    // Callers can bypass the types, so every field is checked as unknown.
-    const raw: Record<string, unknown> = isPlainObject(opts) ? opts : {};
-    const [knownKind, kind] = _try_check_arg(_is_string(_contains(TOKEN_KINDS)))(raw.kind, 'kind');
-    if (!knownKind) {
-      return INVALID_SCOPE;
+    const granted = this.Limits.granted(opts, asked, now);
+    if (!granted.ok) {
+      return granted;
     }
-
-    const agent = kind === 'agent';
-    if (agent) {
-      if (!isPlainObject(raw.scope) || raw.scope.agent !== true || raw.roles !== undefined || raw.profile !== undefined) {
-        return INVALID_SCOPE;
-      }
-    } else if (isPlainObject(raw.scope) && raw.scope.agent === true) {
-      return INVALID_SCOPE;
-    }
-
-    const roles = parseRoles(raw.roles);
-    const scope = parseScope(raw.scope, agent);
-    if (roles === null || scope === null) {
-      return INVALID_SCOPE;
-    }
-
-    const expiresAt = instant(raw.expiresAt);
-    if (!Number.isFinite(expiresAt)) {
-      return INVALID_EXPIRY;
-    }
-    const ttl = this.MaxTtlDays * DAY_MS;
-    const cap = now + (agent ? Math.min(ttl, this.AgentMaxTtlMinutes * MINUTE_MS) : ttl);
-    if (!(expiresAt > now && expiresAt <= cap)) {
-      return INVALID_EXPIRY;
-    }
-
-    if (!narrows(asked, kind, roles, scope, raw.profile)) {
-      return INVALID_SCOPE;
-    }
-
-    const name = checkedName(raw.name);
+    const { name, kind, roles, scope, expiresAt } = granted;
     const rowId = await this.Owners.rowIdOf(owner);
     if (rowId === null) {
       throw new InvalidOperation(`Token owner ${String(owner?.type)}:${String(owner?.id)} is unknown to ${this.Owners.constructor.name}`);
     }
 
-    if (roles !== undefined && !(await this.ownerHolds(owner, roles))) {
+    if (roles !== undefined && !(await this.Limits.ownerHolds(owner, roles))) {
       return INVALID_SCOPE;
     }
 
@@ -326,7 +151,7 @@ export class DbTokenService extends TokenService {
       Name: name,
       Token: generated.Hash,
       Roles: roles ?? [],
-      Kind: kind as TokenKind,
+      Kind: kind,
       ExpiresAt: DateTime.fromMillis(expiresAt),
       CreatedAt: DateTime.fromMillis(now),
       user_id: rowId,
@@ -336,7 +161,7 @@ export class DbTokenService extends TokenService {
     });
     await token.insert();
 
-    const record = this.recordOf(token, owner);
+    const record = token.toRecord(owner);
     await this.announceCreated(ctx, now, owner, record);
 
     return { ok: true, plaintext: generated.Plaintext, token: record };
@@ -368,7 +193,7 @@ export class DbTokenService extends TokenService {
     }
 
     const rows = await AccessToken.query().live().ofOwner(rowId).inTenant(ambientTenant());
-    return rows.map((t) => this.recordOf(t, owner));
+    return rows.map((t) => t.toRecord(owner));
   }
 
   public async revoke(owner: IdentityRef, id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
@@ -413,8 +238,7 @@ export class DbTokenService extends TokenService {
 
   protected async rotateNow(owner: IdentityRef, id: string, ctx: AuthnContext, now: number, graceSeconds: number): Promise<TokenRotateResult> {
     const token = await this.liveToken(owner, id);
-    const expiresAt = token ? toDate(token.ExpiresAt) : null;
-    if (!token || expiresAt === null || expiresAt.getTime() <= now) {
+    if (!token || token.expiry() <= now) {
       return NOT_FOUND;
     }
 
@@ -437,7 +261,7 @@ export class DbTokenService extends TokenService {
     }
 
     await this.tokenChanged(ctx, now, 'token.rotate', owner, token, { data: { graceSeconds } });
-    return { ok: true, plaintext: generated.Plaintext, token: this.recordOf(token, owner) };
+    return { ok: true, plaintext: generated.Plaintext, token: token.toRecord(owner) };
   }
 
   public async update(owner: IdentityRef, id: string, change: TokenUpdate, ctx: AuthnContext): Promise<TokenUpdateResult> {
@@ -452,24 +276,20 @@ export class DbTokenService extends TokenService {
 
   protected async updateNow(owner: IdentityRef, id: string, change: TokenUpdate, ctx: AuthnContext): Promise<TokenUpdateResult> {
     const now = this.nowOf(ctx);
-    // Callers can bypass the types, and only these three keys are read.
-    const raw: Record<string, unknown> = isPlainObject(change) ? change : {};
-    const name = raw.name === undefined ? undefined : checkedName(raw.name);
-    const roles = parseRoles(raw.roles);
-    const expiresAt = raw.expiresAt === undefined ? undefined : instant(raw.expiresAt);
+    const asked = this.Limits.askedChange(change);
 
     const token = await this.liveToken(owner, id);
     if (!token) {
       return NOT_FOUND;
     }
-    const refusal = await this.narrowingRefusal(owner, token, roles, expiresAt, now);
+    const refusal = await this.Limits.changeRefusal(owner, token, asked, now);
     if (refusal) {
       return refusal;
     }
 
-    const { values, fields } = updateValues(name, roles ?? undefined, expiresAt);
+    const { values, fields } = updateValues(asked);
     if (fields.length === 0) {
-      return { ok: true, token: this.recordOf(token, owner) };
+      return { ok: true, token: token.toRecord(owner) };
     }
     const result = await AccessToken.update(values).live().where('Id', token.Id);
     if (this.affected(result) === 0) {
@@ -478,7 +298,7 @@ export class DbTokenService extends TokenService {
     Object.assign(token, values);
 
     await this.tokenChanged(ctx, now, 'token.update', owner, token, { data: { fields } });
-    return { ok: true, token: this.recordOf(token, owner) };
+    return { ok: true, token: token.toRecord(owner) };
   }
 
   public async revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
@@ -564,7 +384,7 @@ export class DbTokenService extends TokenService {
       return false;
     }
     const { token, owner } = found;
-    if (secretEndsAt(token, hash, now) === null || !(await this.revokeRow(token.Uuid, now))) {
+    if (token.secretEndsAt(hash, now) === null || !(await this.revokeRow(token.Uuid, now))) {
       return false;
     }
     await this.tokenChanged(ctx, now, 'token.revoke', owner, token, { reason: 'self' });
@@ -590,7 +410,7 @@ export class DbTokenService extends TokenService {
       return fail('invalid_credentials');
     }
     const { token, owner } = found;
-    const secretEnd = secretEndsAt(token, hash, now);
+    const secretEnd = token.secretEndsAt(hash, now);
     if (secretEnd === null) {
       return fail('invalid_credentials');
     }
@@ -598,9 +418,8 @@ export class DbTokenService extends TokenService {
       return fail('revoked');
     }
 
-    // A null expiry is expired, never eternal (SR-08).
-    const expiresAt = toDate(token.ExpiresAt);
-    if (expiresAt === null || expiresAt.getTime() <= now) {
+    const expiresAt = token.expiry();
+    if (expiresAt <= now) {
       return fail('expired');
     }
     if (!TOKEN_KINDS.includes(token.Kind)) {
@@ -625,14 +444,14 @@ export class DbTokenService extends TokenService {
       return fail('invalid_credentials');
     }
 
-    const record = this.recordOf(token, owner);
+    const record = token.toRecord(owner);
     const limits: Pick<Ceiling, 'permissions' | 'resources'> = {
       ...(scope?.permissions !== undefined ? { permissions: scope.permissions } : {}),
       ...(scope?.resources !== undefined ? { resources: scope.resources } : {}),
     };
 
     const validation = agent ? this.agentValidation(record, owner, limits) : this.ownerValidation(record, owner, limits);
-    this.cache.set(hash, validation, Math.min(expiresAt.getTime(), secretEnd), since);
+    this.cache.set(hash, validation, Math.min(expiresAt, secretEnd), since);
     return validation;
   }
 
@@ -684,46 +503,6 @@ export class DbTokenService extends TokenService {
     // Also when another request wrote first: the stored stamp is then younger than the interval either way.
     this.cache.stamp(id, new Date(now), ip);
     return wrote;
-  }
-
-  protected recordOf(t: AccessToken, owner: IdentityRef): TokenRecord {
-    const roles = (t.Roles ?? []).filter(isNonEmptyString);
-    const createdAt = toDate(t.CreatedAt);
-    if (createdAt === null) {
-      throw new UnexpectedServerError(`Access token ${t.Uuid} has an unreadable CreatedAt`);
-    }
-    const lastUsedAt = toDate(t.LastUsedAt);
-    const scope = storedScope(t.Scope, t.Kind === 'agent');
-
-    return {
-      id: t.Uuid,
-      owner: { type: owner.type, id: owner.id },
-      name: t.Name,
-      kind: t.Kind,
-      ...(roles.length > 0 ? { roles } : {}),
-      ...(t.Profile ? { profile: t.Profile } : {}),
-      ...(scope ? { scope } : {}),
-      createdAt,
-      // A row without expiry reads as expired at its creation.
-      expiresAt: toDate(t.ExpiresAt) ?? createdAt,
-      ...(lastUsedAt !== null ? { lastUsedAt } : {}),
-      ...(t.LastUsedIp ? { lastUsedIp: t.LastUsedIp } : {}),
-      ...(isTokenTenant(t.Tenant) ? { tenant: t.Tenant } : {}),
-    };
-  }
-
-  /**
-   * Defence in depth for B24/B07 (a token never above its owner); authz-rbac's ceiling stays authoritative at
-   * check time. Without a registered RoleSource the roles are stored as given.
-   */
-  protected async ownerHolds(owner: IdentityRef, roles: readonly string[]): Promise<boolean> {
-    if (this.Roles === undefined) {
-      return true;
-    }
-
-    const principal: Principal = { type: owner.type, id: owner.id, authenticated: true, source: 'token', attributes: {} };
-    const held = new Set((await this.Roles.rolesOf(principal)).map((r) => r.role));
-    return roles.every((r) => held.has(r));
   }
 
   private async profileAllowed(owner: IdentityRef, profile: string): Promise<boolean> {
@@ -779,25 +558,6 @@ export class DbTokenService extends TokenService {
       ...(actor ? { actor } : {}),
       data,
     });
-  }
-
-  /** Why `update` cannot make these changes to `token`, or null; a change may only narrow it. */
-  private async narrowingRefusal(owner: IdentityRef, token: AccessToken, roles: string[] | undefined | null, expiresAt: number | undefined, now: number): Promise<Extract<TokenUpdateResult, { ok: false }> | null> {
-    if (roles === null) {
-      return INVALID_SCOPE;
-    }
-    if (roles !== undefined) {
-      const current = (token.Roles ?? []).filter(isNonEmptyString);
-      // A token without roles holds all its owner's; pinning it to some narrows it, but only to roles the owner has.
-      const allowed = token.Kind === 'agent' ? false : current.length > 0 ? roles.every((r) => current.includes(r)) : await this.ownerHolds(owner, roles);
-      if (!allowed) {
-        return INVALID_SCOPE;
-      }
-    }
-    if (expiresAt !== undefined && !(expiresAt > now && expiresAt <= (toDate(token.ExpiresAt)?.getTime() ?? 0))) {
-      return INVALID_EXPIRY;
-    }
-    return null;
   }
 
   /** The unrevoked token `id` of `owner`, or null; an expired one is returned too. */
