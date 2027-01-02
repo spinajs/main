@@ -38,7 +38,7 @@ describe('MFA completion of a pending session', function () {
     expect(c.cookie).to.not.eq(before);
     expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
     expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal2' });
-    expect(res.body).to.have.property('Access').that.includes({ kind: 'mfa' });
+    expect(res.body).to.have.deep.property('Access', { kind: 'mfa', id: u.ref.id, roles: null });
 
     const p = await probe(c);
     expect(p).to.have.nested.property('principal.id', u.ref.id);

@@ -37,7 +37,7 @@ describe('impersonation', function () {
     expect(c.cookie).to.not.eq(before);
     expect(res.body).to.have.deep.property('Identity', { type: 'user', id: target.ref.id });
     expect(res.body).to.have.deep.nested.property('Authn.impersonator', { type: 'user', id: admin.ref.id });
-    expect(res.body).to.have.property('Access').that.includes({ kind: 'impersonation', id: target.ref.id });
+    expect(res.body).to.have.deep.property('Access', { kind: 'impersonation', id: target.ref.id, roles: null });
     expect((await new Client(before).get('/auth')).status, 'the admin session ended').to.eq(401);
 
     const p = await probe(c);
