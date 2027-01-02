@@ -1,13 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { PasswordService } from '@spinajs/authn/contracts';
 import { jobOptions } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '../../src/queue/index.js';
-import type { LocalPasswordService } from '../../src/service.js';
+import { AuthnMailDelivery } from '../../src/mail/delivery.js';
 import { LOGIN, PendingAddress, RESET_URL, ctx, setup } from './support.js';
 
 const NEW = 'New-Password-2';
@@ -43,21 +42,21 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
-  let registered: (() => LocalPasswordService) | undefined;
-  /** AuthnMailJob resolves the PasswordService of the container it runs in. */
-  const runWith = (service: LocalPasswordService) => {
-    registered = () => service;
-    DI.register(registered).as(PasswordService);
-    DI.uncache(PasswordService);
+  let registered: (() => AuthnMailDelivery) | undefined;
+  /** The queue runs a job outside any container, so AuthnMailJob resolves its delivery from root. */
+  const runWith = (delivery: AuthnMailDelivery) => {
+    registered = () => delivery;
+    DI.register(registered).as(AuthnMailDelivery);
+    DI.uncache(AuthnMailDelivery);
   };
 
   afterEach(() => {
     if (registered) {
       // By identity: unregister(factory) alone drops a factory under every other token too.
-      DI.unregister(PasswordService, registered);
+      DI.unregister(AuthnMailDelivery, registered);
       registered = undefined;
     }
-    DI.uncache(PasswordService);
+    DI.uncache(AuthnMailDelivery);
   });
 
   it('dispatch emits one AuthnMailJob whose payload holds exactly the D13 fields and no secret, link or address', async () => {
@@ -74,7 +73,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
     expect(x.secrets.rows(), 'no secret exists while the job waits').to.have.length(0);
     expect(x.mailer.mails).to.have.length(0);
 
-    runWith(x.service);
+    runWith(x.delivery);
     expect(await consumed(payload).execute()).to.deep.equal({ result: true });
     const [mail] = x.mailer.mails;
     const text = JSON.stringify(payload);
@@ -92,7 +91,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
   it('AuthnMailJob.execute issues the secret and sends at once, queueing nothing', async () => {
     const x = await queued();
     const job = AuthnMailJob.of({ identity: x.alice, purpose: 'reset', ttlSeconds: 3600, requestedAt: new Date() });
-    runWith(x.service);
+    runWith(x.delivery);
 
     expect(await job.execute()).to.deep.equal({ result: true });
     // Sent inside execute: a deferred send would leave the mail out here and put a payload on the queue.
@@ -107,7 +106,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
     const x = await setup({ addressChange: change }, () => new QueueAuthnMailDispatcher(new CapturingQueue()));
     const payload = serialized(AuthnMailJob.of({ identity: x.alice, purpose: 'email-change', ttlSeconds: 3600, requestedAt: new Date() }));
     change.address = 'second@example.com';
-    runWith(x.service);
+    runWith(x.delivery);
 
     expect(JSON.stringify(payload)).to.not.contain('@example.com');
     expect(await consumed(payload).execute()).to.deep.equal({ result: true });
@@ -117,7 +116,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
   it('a retry issues a fresh secret: only the secret of the second run redeems', async () => {
     const x = await queued();
     const payload = serialized(AuthnMailJob.of({ identity: x.alice, purpose: 'reset', ttlSeconds: 3600, requestedAt: new Date() }));
-    runWith(x.service);
+    runWith(x.delivery);
 
     await consumed(payload).execute();
     await consumed(payload).execute();
@@ -130,7 +129,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
   it('a job past requestedAt + ttlSeconds drops itself with result false and issues nothing', async () => {
     const x = await queued();
     const job = AuthnMailJob.of({ identity: x.alice, purpose: 'reset', ttlSeconds: 60, requestedAt: new Date(Date.now() - 61_000) });
-    runWith(x.service);
+    runWith(x.delivery);
 
     expect(await job.execute()).to.deep.equal({ result: false });
     expect(x.mailer.mails).to.have.length(0);

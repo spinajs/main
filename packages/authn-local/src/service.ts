@@ -1,5 +1,4 @@
 import { settleWithin, TaskTracker } from '@spinajs/util';
-import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -33,21 +32,15 @@ import type {
 } from '@spinajs/authn/contracts';
 
 import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
-import { EMAIL_CODE_PURPOSE, EmailCodes } from './email-code/codes.js';
 import { throwaway } from './throwaway.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
-import { PasswordMailer } from './mailer.js';
-import type { PasswordMail } from './mailer.js';
-import { AuthnMailDispatcher } from './mail/contracts.js';
-import type { AuthnMailPurpose, AuthnMailRequest } from './mail/contracts.js';
-import { InlineAuthnMailDispatcher } from './mail/inline.js';
+import { AuthnMailDelivery } from './mail/delivery.js';
+import { AuthnMailRequests, DISPOSE_TIMEOUT_MS } from './mail/requests.js';
+import { emailChangePurpose, parseVerifySecret } from './mail/verify-secret.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 import { normalizeLogin } from './strategy.js';
 
 const INVALID = { status: 'invalid' } as const;
-
-/** How long a shutdown waits for the mails on their way. */
-const DISPOSE_TIMEOUT_MS = 10_000;
 
 /** D11, D12: exists, not deleted, not banned, and active or invite-pending. */
 const eligible = (s: IdentityStatus) => s.exists && !s.deleted && !s.banned && (s.active || s.invitePending === true);
@@ -58,53 +51,8 @@ const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `
 /** Its own account key: an email change request must not use up the reset or verify request of the same account. */
 const emailChangeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `email-change:${id.type}:${id.id}` });
 
-/** Bound to the address, so a link mailed for one pending address never confirms a later one. Fits DbSecretStore's 32 characters. */
-const emailChangePurpose = (address: string): string => `email-change:${sha256(address).slice(0, 16)}`;
-
-/** The SecretStore purpose of the secret a mail of `purpose` to `address` holds. */
-const secretPurpose = (purpose: AuthnMailPurpose, address: string): string => (purpose === 'code' ? EMAIL_CODE_PURPOSE : purpose === 'email-change' ? emailChangePurpose(address) : purpose);
-
-/** POST /auth/verify redeems both, so both carry their identity (`verifySecretOf`). */
-const redeemedByVerify = (purpose: AuthnMailPurpose): boolean => purpose === 'verify' || purpose === 'email-change';
-
 /** A code goes to an active identity whose address the store does not report unverified: whoever owns the mailbox can use it. */
 const codeRefusal = (s: IdentityStatus): string | null => (!s.exists || s.deleted || s.banned || !s.active ? 'status' : s.addressVerified === false ? 'unverified_address' : null);
-
-/**
- * POST /auth/verify takes the secret alone, and a SecretStore redeems per identity, so the mailed secret carries its
- * identity: `base64url(JSON [type, id]).raw`. The identity part is no secret; the raw part is.
- */
-function verifySecretOf(id: IdentityRef, raw: string): string {
-  return `${Buffer.from(JSON.stringify([id.type, id.id]), 'utf8').toString('base64url')}.${raw}`;
-}
-
-function parseVerifySecret(secret: string): { id: IdentityRef; raw: string } | null {
-  const parts = typeof secret === 'string' ? secret.split('.') : [];
-  if (parts.length !== 2 || parts[0] === '' || parts[1] === '') {
-    return null;
-  }
-  try {
-    const ref: unknown = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
-    if (Array.isArray(ref) && ref.length === 2 && ref.every((v) => typeof v === 'string' && v !== '')) {
-      return { id: { type: ref[0] as string, id: ref[1] as string }, raw: parts[1] };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** `base` with the `token` and `email` query parameters the redemption page reads; '' when `base` is no absolute URL. */
-function linkOf(base: string, secret: string, email: string): string {
-  if (!URL.canParse(base)) return '';
-  const url = new URL(base);
-  url.searchParams.set('token', secret);
-  url.searchParams.set('email', email);
-  return url.toString();
-}
-
-/** What a mail carries: the secret, the page that redeems it and the link made of both. */
-type IssuedSecret = Pick<PasswordMail, 'secret' | 'url' | 'link' | 'code'>;
 
 @Injectable(PasswordService)
 export class LocalPasswordService extends PasswordService {
@@ -132,9 +80,6 @@ export class LocalPasswordService extends PasswordService {
 
   @Config('authn.local.verify.ttlSeconds')
   protected VerifyTtlSeconds: number;
-
-  @Config('authn.local.verify.url')
-  protected VerifyUrl: string;
 
   @Config('authn.local.emailCode.ttlSeconds')
   protected EmailCodeTtlSeconds: number;
@@ -166,12 +111,6 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(SecretStore, { optional: true })
   protected Secrets: SecretStore | undefined;
 
-  @Autoinject(EmailCodes)
-  protected Codes: EmailCodes;
-
-  @Autoinject(PasswordMailer, { optional: true })
-  protected Mailer: PasswordMailer | undefined;
-
   @Autoinject(TokenService, { optional: true })
   protected Tokens: TokenService | undefined;
 
@@ -184,24 +123,24 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
-  /** `@spinajs/users` registers one per `authn.local.mail.delivery`; none: inline. */
-  @Autoinject(AuthnMailDispatcher, { optional: true })
-  protected Dispatcher: AuthnMailDispatcher | undefined;
+  @Autoinject(AuthnMailDelivery)
+  protected Delivery: AuthnMailDelivery;
+
+  @Autoinject(AuthnMailRequests)
+  protected Mails: AuthnMailRequests;
 
   protected readonly Work = new TaskTracker((err) => this.Log.warn({ errorName: errorClassOf(err) }, 'Deferred authn-local work failed: ${errorName}'));
 
-  private _dispatcher?: AuthnMailDispatcher;
-
-  /** Resolves once the deferred reset lookups and every mail dispatched so far are done (tests, shutdown). */
+  /** Resolves once the deferred lookups and every mail requested so far are done. */
   public async drain(): Promise<void> {
     await this.Work.drain();
-    await this.dispatcher().drain();
+    await this.Mails.drain();
   }
 
   public async dispose(): Promise<void> {
-    const { status } = await settleWithin(this.drain(), DISPOSE_TIMEOUT_MS);
+    const { status } = await settleWithin(this.Work.drain(), DISPOSE_TIMEOUT_MS);
     if (status !== 'fulfilled') {
-      this.Log.warn({ status }, 'The password service stopped before its mails were sent (${status}); some may be lost');
+      this.Log.warn({ status }, 'The password service stopped before its deferred lookups were done (${status}); some mails may be lost');
     }
     await super.dispose();
   }
@@ -435,7 +374,7 @@ export class LocalPasswordService extends PasswordService {
   }
 
   protected async inviteNow(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
-    const sent = await this.dispatchMail(id, 'invite', this.InviteTtlSeconds);
+    const sent = await this.Mails.request(id, 'invite', this.InviteTtlSeconds);
     // No event type exists for issuing an invite; it is recorded as a request of purpose invite.
     await this.audit(ctx, {
       type: 'password.reset.request',
@@ -480,33 +419,18 @@ export class LocalPasswordService extends PasswordService {
 
   protected async inviteLinkNow(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
     const ttlSeconds = this.InviteTtlSeconds;
-    const to = await this.recipient(id, 'invite');
+    const to = await this.Delivery.recipient(id, 'invite');
     if (!to.email) {
       throw new InvalidArgument('The account has no email address, which an invitation link names', 'id');
     }
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-    const issued = await this.issueTo(id, 'invite', ttlSeconds, to.email);
+    const issued = await this.Delivery.issueTo(id, 'invite', ttlSeconds, to.email);
     if (!issued) {
       throw new InvalidOperation('The address of the account changed while its invitation link was made; ask for the link again');
     }
-    const mailed = opts?.mail === true && (await this.mailInviteLink({ identity: id, purpose: 'invite', to, ...issued, ttlSeconds }));
+    const mailed = opts?.mail === true && (await this.Delivery.sendIssued({ identity: id, purpose: 'invite', to, ...issued, ttlSeconds }));
     await this.audit(ctx, { type: 'password.reset.request', outcome: 'success', identity: id, ...(opts?.actor ? { actor: opts.actor } : {}), data: { purpose: 'invite', via: 'link', mailed } });
     return { url: issued.link, expiresAt, mailed };
-  }
-
-  /** The caller holds the link already, so a mail failure is logged and not thrown. */
-  protected async mailInviteLink(mail: PasswordMail): Promise<boolean> {
-    if (!this.Mailer) {
-      this.warnNoMailer(mail.identity, mail.purpose);
-      return false;
-    }
-    try {
-      await this.Mailer.send(mail);
-      return true;
-    } catch (err) {
-      this.Log.warn({ identityType: mail.identity.type, identityId: mail.identity.id, errorName: errorClassOf(err) }, 'The invite mail for ${identityType} ${identityId} was not sent: ${errorName}');
-      return false;
-    }
   }
 
   /** Counts first; an identity that cannot verify or is verified already gets no mail and the same answer. */
@@ -534,7 +458,7 @@ export class LocalPasswordService extends PasswordService {
       await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused });
       return { status: 'accepted' };
     }
-    const sent = await this.dispatchMail(id, 'verify', this.VerifyTtlSeconds);
+    const sent = await this.Mails.request(id, 'verify', this.VerifyTtlSeconds);
     await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
     return { status: 'accepted' };
   }
@@ -557,7 +481,7 @@ export class LocalPasswordService extends PasswordService {
       await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused, data });
       return { status: 'accepted' };
     }
-    const sent = await this.dispatchMail(id, 'email-change', this.VerifyTtlSeconds);
+    const sent = await this.Mails.request(id, 'email-change', this.VerifyTtlSeconds);
     await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data });
     return { status: 'accepted' };
   }
@@ -667,7 +591,7 @@ export class LocalPasswordService extends PasswordService {
   /** Dispatched without a secret: the mail points at the reset page. An identity that cannot sign in gets none. */
   public async notifyAccountExists(id: IdentityRef, _ctx: AuthnContext): Promise<void> {
     if (eligible(await this.Identities.status(id))) {
-      await this.dispatchMail(id, 'account-exists', this.ResetTtlSeconds);
+      await this.Mails.request(id, 'account-exists', this.ResetTtlSeconds);
     }
   }
 
@@ -715,7 +639,7 @@ export class LocalPasswordService extends PasswordService {
   protected async mailResetAfterExpiry(id: IdentityRef): Promise<void> {
     try {
       if (eligible(await this.Identities.status(id))) {
-        await this.dispatchMail(id, 'reset', this.ResetTtlSeconds);
+        await this.Mails.request(id, 'reset', this.ResetTtlSeconds);
       }
     } catch (err) {
       this.Log.warn({ identityType: id.type, identityId: id.id, errorName: errorClassOf(err) }, 'The reset mail after the password expiry of ${identityType} ${identityId} failed: ${errorName}');
@@ -732,7 +656,7 @@ export class LocalPasswordService extends PasswordService {
       await this.audit(ctx, { type: 'password.reset.request', outcome: 'failure', identity: id, reason: 'status' });
       return;
     }
-    const sent = await this.dispatchMail(id, 'reset', this.ResetTtlSeconds);
+    const sent = await this.Mails.request(id, 'reset', this.ResetTtlSeconds);
     await this.audit(ctx, { type: 'password.reset.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
   }
 
@@ -751,90 +675,8 @@ export class LocalPasswordService extends PasswordService {
       await this.audit(ctx, { type: 'code.request', outcome: 'failure', identity: id, reason: refused, data: { via } });
       return;
     }
-    const sent = await this.dispatchMail(id, 'code', this.EmailCodeTtlSeconds);
+    const sent = await this.Mails.request(id, 'code', this.EmailCodeTtlSeconds);
     await this.audit(ctx, { type: 'code.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data: { via } });
-  }
-
-  /** Hands the request on without a secret (SR-09): `deliver` issues it. Without a mailer nothing is dispatched. */
-  protected async dispatchMail(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number): Promise<boolean> {
-    if (!this.Mailer) {
-      this.warnNoMailer(id, purpose);
-      return false;
-    }
-    // The real clock, not ctx.now: deliver() measures the age of the request against it.
-    await this.dispatcher().dispatch({ identity: id, purpose, ttlSeconds, requestedAt: new Date() });
-    return true;
-  }
-
-  protected warnNoMailer(id: IdentityRef, purpose: AuthnMailPurpose): void {
-    this.Log.warn({ purpose, identityType: id.type, identityId: id.id }, 'No PasswordMailer is registered: the ${purpose} mail for ${identityType} ${identityId} was not sent');
-  }
-
-  /**
-   * Issues the secret, resolves the address and sends through the PasswordMailer at once. False when there is no mailer, no
-   * address, the address changed meanwhile, or the request is older than its ttl.
-   */
-  public async deliver(request: AuthnMailRequest): Promise<boolean> {
-    const { identity: id, purpose, ttlSeconds } = request;
-    const log = { purpose, identityType: id.type, identityId: id.id };
-    const requestedAt = request.requestedAt.getTime();
-    // A link issued now would already be past the lifetime the request asked for.
-    if (!Number.isFinite(requestedAt) || Date.now() > requestedAt + ttlSeconds * 1000) {
-      this.Log.warn(log, 'The ${purpose} mail for ${identityType} ${identityId} was requested longer ago than its lifetime and is dropped');
-      return false;
-    }
-    if (!this.Mailer) {
-      this.warnNoMailer(id, purpose);
-      return false;
-    }
-    const to = await this.recipient(id, purpose);
-    if (!to.email) {
-      this.Log.warn(log, 'The ${purpose} mail for ${identityType} ${identityId} was not sent: the identity has no email address');
-      return false;
-    }
-    const issued = await this.issueTo(id, purpose, ttlSeconds, to.email);
-    if (!issued) {
-      this.Log.warn(log, 'The ${purpose} mail for ${identityType} ${identityId} is dropped: the address changed while it was prepared');
-      return false;
-    }
-    await this.Mailer.send({ identity: id, purpose, to, ...issued, ttlSeconds, ...(request.lang ? { lang: request.lang } : {}) });
-    return true;
-  }
-
-  /** `issueFor`, or null when the address changed meanwhile: that voids only the secrets issued before the change, and this one may be later. */
-  protected async issueTo(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<IssuedSecret | null> {
-    const issued = await this.issueFor(id, purpose, ttlSeconds, address);
-    if (issued.secret && (await this.recipient(id, purpose)).email !== address) {
-      await this.spend(id, purpose, issued.secret, address);
-      return null;
-    }
-    return issued;
-  }
-
-  /** Redeems a secret nobody was mailed. Issuing another would void it too, but also a newer one, mailed to the new address. */
-  protected async spend(id: IdentityRef, purpose: AuthnMailPurpose, secret: string, address: string): Promise<void> {
-    const raw = redeemedByVerify(purpose) ? (parseVerifySecret(secret)?.raw ?? '') : secret;
-    await this.secrets().redeem(id, secretPurpose(purpose, address), raw);
-  }
-
-  /** What the store shows for `id`; an email-change mail goes to the pending address, or nowhere when nothing is pending any more. */
-  protected async recipient(id: IdentityRef, purpose: AuthnMailPurpose): Promise<{ email?: string; name?: string }> {
-    const shown = await this.Identities.display(id);
-    if (purpose !== 'email-change') return shown;
-    const email = await this.pendingAddress(id);
-    return { ...(email ? { email } : {}), ...(shown.name ? { name: shown.name } : {}) };
-  }
-
-  /** The secret to mail for `purpose` with the page that redeems it; a code has no page, an account-exists mail no secret. */
-  protected async issueFor(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<IssuedSecret> {
-    if (purpose === 'code') {
-      const code = await this.Codes.issue(id, ttlSeconds);
-      return { secret: code, code, url: '', link: '' };
-    }
-    if (purpose === 'account-exists') return { secret: '', url: this.ResetUrl, link: this.ResetUrl };
-    const raw = await this.secrets().issue(id, secretPurpose(purpose, address), ttlSeconds);
-    const { secret, url } = redeemedByVerify(purpose) ? { secret: verifySecretOf(id, raw), url: this.VerifyUrl } : { secret: raw, url: this.ResetUrl };
-    return { secret, url, link: linkOf(url, secret, address) };
   }
 
   /**
@@ -875,10 +717,6 @@ export class LocalPasswordService extends PasswordService {
 
   protected async audit(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
     await this.Audit.publishIn(ctx, e);
-  }
-
-  protected dispatcher(): AuthnMailDispatcher {
-    return (this._dispatcher ??= this.Dispatcher ?? new InlineAuthnMailDispatcher((r) => this.deliver(r), this.Log));
   }
 
   protected addressChange(): IdentityAddressChange {

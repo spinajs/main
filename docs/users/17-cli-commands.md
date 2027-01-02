@@ -44,7 +44,7 @@ import { Argument, Command } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { LocalPasswordService } from '@spinajs/authn-local';
+import { AuthnMailRequests } from '@spinajs/authn-local';
 import { AuthzService, SYSTEM } from '@spinajs/authz';
 import { RbacCliCommand, getUser } from '@spinajs/users';
 
@@ -62,7 +62,7 @@ export class ReinviteUser extends RbacCliCommand {
       const passwords = (await DI.resolve(PasswordService)) as PasswordService;
       await passwords.invite({ type: 'user', id: user.Uuid }, { now: new Date(), purpose: 'request' }, { actor: { type: SYSTEM.type, id: SYSTEM.id } });
       // With inline delivery the mail would be lost when the command ends first.
-      if (passwords instanceof LocalPasswordService) await passwords.drain();
+      await DI.get(AuthnMailRequests)?.drain();
     });
 
     this.Log.success({ user: idOrUuid }, 'Invite for ${user} sent');

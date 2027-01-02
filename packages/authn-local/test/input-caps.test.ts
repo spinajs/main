@@ -5,8 +5,6 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
-import type { AuthnMailDelivery } from '../src/mail/contracts.js';
-import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
 import { RecordingDispatcher, ctx, setup } from './mail/support.js';
 
@@ -20,7 +18,6 @@ class NoopVerifier extends IdentityAddressVerifier {
   }
 }
 
-const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined }));
 
 describe('authn-local input caps (VAL V9)', function () {
   this.timeout(60_000);
@@ -32,7 +29,7 @@ describe('authn-local input caps (VAL V9)', function () {
 
   describe('LocalPasswordService', () => {
     async function withLongLogin() {
-      const x = await setup({}, recording);
+      const x = await setup({}, RecordingDispatcher);
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
       x.identities.setStatus(long, { addressVerified: true });
       return { ...x, long };
@@ -53,7 +50,7 @@ describe('authn-local input caps (VAL V9)', function () {
     });
 
     it('redeemVerification answers invalid for a well-formed secret longer than the cap, audited as malformed', async () => {
-      const x = await setup({ verifier: new NoopVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, recording);
+      const x = await setup({ verifier: new NoopVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, RecordingDispatcher);
       const idPart = Buffer.from(JSON.stringify([x.alice.type, x.alice.id])).toString('base64url');
       const secret = `${idPart}.${'s'.repeat(PASSWORD_HARD_CAP)}`;
 
@@ -76,7 +73,7 @@ describe('authn-local input caps (VAL V9)', function () {
 
   describe('EmailCodeStrategy', () => {
     it('refuses a login longer than the cap even with its code', async () => {
-      const x = await setup({}, recording);
+      const x = await setup({}, RecordingDispatcher);
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
       x.identities.setStatus(long, { addressVerified: true });
       const code = await (await x.app.resolve(EmailCodes)).issue(long, 600);

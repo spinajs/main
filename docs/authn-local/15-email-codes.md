@@ -7,7 +7,7 @@ Both use the same pieces as reset and invite: a `SecretStore` for the code, the 
 ## How a code lives
 
 1. Asking for a code dispatches an `AuthnMailRequest` of purpose `code`. Like every authn mail the request holds no secret, so the queue never carries a code.
-2. When the mail is delivered, `PasswordService.deliver()` issues the code: 6 random digits, stored as a `SecretStore` secret of purpose `email-code` with a lifetime of `authn.local.emailCode.ttlSeconds`. A new code replaces the older one of the identity.
+2. When the mail is delivered, `AuthnMailDelivery.deliver()` issues the code: 6 random digits, stored as a `SecretStore` secret of purpose `email-code` with a lifetime of `authn.local.emailCode.ttlSeconds`. A new code replaces the older one of the identity.
 3. A code is single use. Each code also has five attempts: five single-use tickets of purpose `email-code-try-<n>` are issued with it, and every verify spends one before it looks at the code. After five verifies, right or wrong, the code is void until a new one is issued. The tickets live in the `SecretStore`, so the limit holds across processes.
 4. Every verify, for a known or an unknown identity, spends the same six `SecretStore` redeems, so its time tells nothing about the account.
 

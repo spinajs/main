@@ -1,11 +1,11 @@
 # Password mailer
 
-`PasswordMailer` sends the reset and invite messages that carry a single-use secret. `LocalPasswordService.deliver()` calls it right after it issues the secret, when a dispatched mail request is delivered ([Mail delivery](13-mail-delivery.md)). `inviteLink()` with `mail: true` calls it directly. The package ships only the abstract class; `@spinajs/users` registers `EmailPasswordMailer` from `@spinajs/email` unless the app registered its own.
+`PasswordMailer` sends the reset and invite messages that carry a single-use secret. `AuthnMailDelivery.deliver()` calls it right after it issues the secret, when a dispatched mail request is delivered ([Mail delivery](13-mail-delivery.md)). `inviteLink()` with `mail: true` sends its link through the same class, in the call. The package ships only the abstract class; `@spinajs/users` registers `EmailPasswordMailer` from `@spinajs/email` unless the app registered its own.
 
 ## How it works
 
 1. A flow needs a mail: `requestReset()` (deferred), `invite()`, or `expire()` with `cause: 'aged'` or `sendReset: true`.
-2. `LocalPasswordService.mailer()` answers the optional `@Autoinject(PasswordMailer)` property, set when a mailer was registered when the service was built. None: a warning is logged, **nothing is dispatched and no secret is issued**, and the event records the failure reason `no_mailer`.
+2. `AuthnMailDelivery` takes the mailer that is registered when it is built. None: a warning is logged, **nothing is dispatched and no secret is issued**, and the event records the failure reason `no_mailer`.
 3. The flow dispatches an `AuthnMailRequest`, which holds no secret. When it is delivered, `deliver()` drops a request older than its lifetime.
 4. `IdentityStore.display(id)` gives the recipient's `email` and `name`. No `email`: nothing is issued or sent.
 5. `SecretStore.issue(id, purpose, ttlSeconds)` returns the raw secret. Without a `SecretStore` this step throws `InvalidOperation`.
@@ -44,7 +44,7 @@ The default mailer's own keys (`email.password.*`) are on [Password mails](../em
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Mailer | `PasswordMailer`, optional `@Autoinject` of `LocalPasswordService`, set when the service is built | `EmailPasswordMailer`, registered by `@spinajs/users`' `RbacBootstrapper` only when none is registered | your `PasswordMailer` | `DI.register(MyMailer).as(PasswordMailer)`. Registered before the users bootstrapper, it is kept; after, the last registration wins. Without `@spinajs/users`, register one yourself. |
+| Mailer | `PasswordMailer`, optional `@Autoinject` of `AuthnMailDelivery`, set when that is built | `EmailPasswordMailer`, registered by `@spinajs/users`' `RbacBootstrapper` only when none is registered | your `PasswordMailer` | `DI.register(MyMailer).as(PasswordMailer)`. Registered before the users bootstrapper, it is kept; after, the last registration wins. Without `@spinajs/users`, register one yourself. |
 
 The contract for every implementation (SR-09):
 
