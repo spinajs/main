@@ -102,7 +102,7 @@ function badgeSubject(): StrategySubject {
 runStrategyConformance(badgeSubject, { title: 'BadgeStrategy conformance' });
 ```
 
-The run prints nine cases titled `conformance: <case>`. One of them, the account and account-ip key check, applies to per-request strategies only: for this interactive one it shows as pending in its title and in the summary after the suite, never as a silent pass.
+The run prints nine cases titled `conformance: <case>`. One of them, the account key check, applies to per-request strategies only: for this interactive one it shows as pending in its title and in the summary after the suite, never as a silent pass.
 
 ## How it works
 
@@ -122,7 +122,7 @@ See [Conformance suites](../03-conformance-suites.md#strategy-conformance) for t
 
 ## Variations
 
-- **A per-request strategy** (a token, a signed header). Add `sameId()`: other credentials with the same stable id as `valid()`. The key case then checks that both give the same `account` and `account-ip` keys.
+- **A per-request strategy** (a token, a signed header). Add `sameId()`: other credentials with the same stable id as `valid()`. The key case then checks that both give the same `account` key.
 - **No account lookup** (OIDC, JWT). Leave `unknown()` out; the timing case shows as pending.
 - **A slow hash.** The timing case makes 220 calls per side per attempt, with two retries by default (four under CI). Raise its timeout with `timeoutMs: timingTimeoutMs(timingDefaults(), perCallMs)`, or tune `timing: { runs, warmup, tolerance, noiseFloorMs, retries }`.
 - **Your own identity store.** `runIdentityStoreConformance` checks lookup by login and email, the status flags, password reads and the compare-and-set of `PasswordCredentialStore`, and that `provision` exists exactly when `jit` is set. The factory returns the store, the password store, a `SeedPort` that writes into them, and `jit`:

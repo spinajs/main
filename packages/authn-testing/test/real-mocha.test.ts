@@ -23,6 +23,6 @@ describe('real mocha', function () {
     assert.match(out, /A07 a second login gets a new session id \[pending: missing http, http\.routes\.login, http\.routes\.whoami\]/, out);
     assert.match(out, /authn-testing pending: A07 a second login gets a new session id → http, http\.routes\.login, http\.routes\.whoami/, out);
     assert.match(out, /authn-testing pending: A07 the session cookie flags under production → config:env/, out);
-    assert.match(out, /authn-testing pending: conformance: a non-interactive strategy returns account and account-ip keys from a stable id → n\/a for interactive strategies/, out);
+    assert.match(out, /authn-testing pending: conformance: a non-interactive strategy returns an account key from a stable id → n\/a for interactive strategies/, out);
   });
 });

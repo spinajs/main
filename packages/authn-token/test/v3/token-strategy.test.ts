@@ -221,7 +221,7 @@ describe('TokenStrategy', function () {
       it(`${label}: not accepted, no keys, unsupported_credentials, no lookup`, async () => {
         const creds = c as Credentials;
         expect(strategy.accepts(creds)).to.equal(false);
-        expect(strategy.throttleKeys(creds, ctx(NOW, { ip: '192.0.2.1' }))).to.deep.equal([]);
+        expect(strategy.throttleKeys(creds)).to.deep.equal([]);
         expect(await strategy.verify(creds, ctx())).to.deep.equal({ ok: false, reason: 'unsupported_credentials' });
         expect(tokens.validated).to.deep.equal([]);
       });
@@ -260,14 +260,14 @@ describe('TokenStrategy', function () {
         const c = bearer(`spt_${'a'.repeat(43)}`);
 
         expect(() => s.accepts(c)).to.throw(InvalidConfiguration);
-        expect(() => s.throttleKeys(c, ctx())).to.throw(InvalidConfiguration);
+        expect(() => s.throttleKeys(c)).to.throw(InvalidConfiguration);
         expect(await s.verify(c, ctx()).catch((e: unknown) => e)).to.equal(refused);
 
         // Credentials of another kind never read authn.token, so a password login is not affected.
         for (const other of [{ kind: 'password', login: 'spt_login', password: 'spt_password' }, null, { kind: 'bearer' }] as unknown as Credentials[]) {
           const label = JSON.stringify(other);
           expect(s.accepts(other), label).to.equal(false);
-          expect(s.throttleKeys(other, ctx()), label).to.deep.equal([]);
+          expect(s.throttleKeys(other), label).to.deep.equal([]);
           expect(await s.verify(other, ctx()), label).to.deep.equal({ ok: false, reason: 'unsupported_credentials' });
         }
         expect(tokens.validated).to.deep.equal([]);
@@ -278,30 +278,22 @@ describe('TokenStrategy', function () {
   });
 
   describe('throttle keys', () => {
-    it('answers account and account-ip keys from a domain-separated hash of the token', () => {
+    it('answers an account key from a domain-separated hash of the token', () => {
       const token = `spt_${'k'.repeat(43)}`;
       const id = throttleId(token);
       expect(id).to.match(/^token:[0-9a-f]{32}$/);
 
-      expect(strategy.throttleKeys(bearer(token), ctx(NOW, { ip: '192.0.2.1' }))).to.deep.equal([
-        { kind: 'account', value: id },
-        { kind: 'account-ip', value: `${id}|192.0.2.1` },
-      ]);
-      expect(strategy.throttleKeys(bearer(token), ctx())).to.deep.equal([
-        { kind: 'account', value: id },
-        { kind: 'account-ip', value: `${id}|` },
-      ]);
+      expect(strategy.throttleKeys(bearer(token))).to.deep.equal([{ kind: 'account', value: id }]);
     });
 
     it('is stable across calls, differs per token and carries neither the plaintext nor its SHA-256', async () => {
       const a = await owner();
       const t = await mint(a);
       const other = await mint(a);
-      const c = ctx(NOW, { ip: '192.0.2.1' });
 
-      const keys = strategy.throttleKeys(bearer(t.plaintext), c);
-      expect(strategy.throttleKeys(bearer(t.plaintext), c)).to.deep.equal(keys);
-      expect(strategy.throttleKeys(bearer(other.plaintext), c)).to.not.deep.equal(keys);
+      const keys = strategy.throttleKeys(bearer(t.plaintext));
+      expect(strategy.throttleKeys(bearer(t.plaintext))).to.deep.equal(keys);
+      expect(strategy.throttleKeys(bearer(other.plaintext))).to.not.deep.equal(keys);
 
       for (const key of keys) {
         expect(key.value).to.not.contain(t.plaintext);
