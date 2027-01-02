@@ -1,4 +1,4 @@
-import { BaseController, BasePath, Get, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Ok, Policy, Post, SseResponse } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { Autoinject } from '@spinajs/di';
 import { AuthzDomains } from '@spinajs/authz';
@@ -38,7 +38,7 @@ export class AccessController extends BaseController {
   @Policy(HasPrincipal)
   public async checks(@Body({ required: true }) body: AccessChecksDto, @CurrentPrincipal() principal: Principal, @AccessDomain() domain: string) {
     const authz = await this.Domains.service(domain);
-    return new Ok(await answerClientChecks(authz, principal, checks, { domains: this.Domains, log: this.Log }));
+    return new Ok(await answerClientChecks(authz, principal, body.checks, { domains: this.Domains, log: this.Log }));
   }
 
   /** `authz.changed` server-sent events for the caller (design §10.4); authenticated only, as the socket transport. */

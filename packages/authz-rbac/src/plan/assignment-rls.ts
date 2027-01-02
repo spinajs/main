@@ -9,6 +9,32 @@ import { live } from './live.js';
 
 type Where = IWhereBuilder<unknown>;
 
+/** The ancestor links of the resource `type:id`, read `levels` sub-queries below the row. */
+function links(row: RlsRow, type: string, id: Wrap, levels: number): ISelectQueryBuilder<unknown> {
+  return row.from(row.ancestorTable, 'authz_a').where('resource_type', type).whereColumn('resource_id', '=', outer(id, levels));
+}
+
+/** The links of `type:id` that lead to the scope of the assignment around them. */
+function above(row: RlsRow, type: string, id: Wrap, levels: number): ISelectQueryBuilder<unknown> {
+  return links(row, type, id, levels).whereColumn('ancestor_type', '=', outer('scope_type')).whereColumn('ancestor_id', '=', outer('scope_id'));
+}
+
+/** The links of a row are written after its insert; INSERT ... RETURNING reads the row before that, by its parent columns. */
+function unlinked(q: Where, row: RlsRow, levels: number): void {
+  q.whereNotExists(links(row, row.type, row.id, levels + 1)).where(function () {
+    for (const parent of row.parents) {
+      const id = Wrapper.Text(parent.column);
+      this.orWhere(function () {
+        // '' is the scope_id of a type-only scope.
+        this.where('scope_type', parent.type).where('scope_id', '!=', '').whereColumn('scope_id', '=', outer(id, levels));
+      });
+      this.orWhere(function () {
+        this.whereExist(above(row, parent.type, id, levels + 1));
+      });
+    }
+  });
+}
+
 /**
  * Where the assignment of `q` counts for the row, `levels` sub-queries below it: at the row or its bare type, at an
  * ancestor, at $global. A type-only scope of an ancestor's type reaches no row, as scopeMatcher reads it.
@@ -25,6 +51,11 @@ function scope(q: Where, row: RlsRow, levels: number, descendantsOnly: boolean, 
     this.orWhere(function () {
       this.whereExist(above(row, row.type, row.id, levels + 1));
     });
+    if (row.parents.length > 0) {
+      this.orWhere(function () {
+        unlinked(this, row, levels);
+      });
+    }
     if (global) this.orWhere('scope_type', GLOBAL.type);
   });
 }

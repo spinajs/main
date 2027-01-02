@@ -1,5 +1,5 @@
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
-import { AuthzConfigError, AuthzDomains, DefaultAuthzDomains, authzStorage, compileFieldGlobs, filterObject, redact, subtractFieldGlobs } from '@spinajs/authz';
+import { AuthzConfigError, AuthzDomains, DefaultAuthzDomains, authzStorage, compileFieldGlobs, filterObject, redact, rowFieldsOf, subtractFieldGlobs } from '@spinajs/authz';
 import type { Decision } from '@spinajs/authz';
 import { BadRequest } from '@spinajs/exceptions';
 import { asPlainObject, isObjectLike, isPlainObject } from '@spinajs/util';
@@ -90,11 +90,13 @@ export class AuthzInputFieldFilter extends ArgInputFilter {
   }
 }
 
-function readable(domains: AuthzDomains, data: unknown, decision: Decision | undefined, domain: string | undefined): unknown {
-  if ((!decision && domain === undefined) || !isObjectLike(data)) return data;
-  // read is already without neverRead; a row's own set is not, so redact() subtracts it once more.
+/** Limits a record, or each record of a list, to what the decision lets the caller read. */
+function readable(domains: AuthzDomains, decision: Decision | undefined, domain: string | undefined): (data: unknown) => unknown {
+  if (!decision && domain === undefined) return (data) => data;
   const { read, neverRead } = decisionFields(domains, decision, decision?.domain ?? domain);
-  return redact(data, { read, neverRead });
+  // read is already without neverRead; a row's own set is not. Subtracting costs more than the filter, so a single row
+  // without a set of its own, as an export has thousands of, skips it.
+  return (data) => (isObjectLike(data) ? redact(data, { read, neverRead: Array.isArray(data) || rowFieldsOf(data) ? neverRead : [] }) : data);
 }
 
 /** `x-data-transform: authz-fields`: the response data limited to what the route's decision lets the caller read. */
@@ -112,7 +114,7 @@ export class AuthzFieldTransformer extends DataTransformer {
 
   public transform(data: unknown, request: express.Request): unknown {
     const storage = (request as Request).storage;
-    return readable(this.Domains, data, storage?.AuthzDecision, (storage?.AuthzHttpRoute as AuthzHttpRouteMark | undefined)?.domain);
+    return readable(this.Domains, storage?.AuthzDecision, (storage?.AuthzHttpRoute as AuthzHttpRouteMark | undefined)?.domain)(data);
   }
 }
 
@@ -143,8 +145,12 @@ export class AuthzFieldsMiddleware extends RouteMiddleware {
     if (error !== undefined) return;
     const decision = authzStorage().getStore()?.AuthzDecision;
     const domain = (authzStorage().getStore()?.AuthzHttpRoute as AuthzHttpRouteMark | undefined)?.domain ?? routeDomain(routeAccess(controller!, route!.Method));
-    const domains = this.Domains;
+    const limit = readable(this.Domains, decision, domain);
+    if (response instanceof ExportResponse) {
+      response.mapRows((row) => asPlainObject(limit(row)) ?? {});
+      return;
+    }
     const data = response.data;
-    response.data = Promise.all(Array.isArray(data) ? data : [data]).then((resolved) => readable(domains, Array.isArray(data) ? resolved : resolved[0], decision, domain));
+    response.data = Promise.all(Array.isArray(data) ? data : [data]).then((resolved) => limit(Array.isArray(data) ? resolved : resolved[0]));
   }
 }

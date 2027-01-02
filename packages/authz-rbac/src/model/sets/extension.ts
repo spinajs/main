@@ -5,6 +5,8 @@ import { isThenable } from '@spinajs/util';
 import { subjectKey } from '../assignments.js';
 import { withinCeiling } from '../ceiling.js';
 import type { LiveAssignment, RbacExtension, RbacInput, RbacSources, RbacState, RbacStep } from '../evaluate.js';
+import { assignmentProblem } from '../roles.js';
+import type { RoleGraph } from '../roles.js';
 import { memberKeysOf, parseSetKey } from './keys.js';
 import { isSetResolver } from './resolver.js';
 import type { SetSubject } from './resolver.js';
@@ -54,6 +56,13 @@ export class SetsExtension implements RbacExtension {
     return sources.setsOf(memberKeysOf(base), ctx).then(finish);
   }
 }
+
+/**
+ * A stored closure outlives the roles it was built from. As for direct rows (RbacSubjectResolver.memberships), the
+ * set role must still be one, and a role that holds it, the set role itself or one above it, assignable at the scope.
+ */
+const joinable = (roles: RoleGraph, { role, scope }: SetSubject['set']): boolean =>
+  roles.get(role)?.def.subjectSet === true && (!assignmentProblem(roles, role, scope) || roles.names.some((name) => roles.get(name)!.closure.includes(role) && !assignmentProblem(roles, name, scope)));
 
 /**
  * Step 1, right after collect: an assignment made to a set the principal joined through its own rows holds
