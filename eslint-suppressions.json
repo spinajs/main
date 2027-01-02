@@ -7346,11 +7346,6 @@
       "count": 3
     }
   },
-  "packages/users-http/src/services/credential-admin.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/users-http/src/services/metadata-scope.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

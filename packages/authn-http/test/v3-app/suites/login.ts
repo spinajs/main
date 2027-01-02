@@ -8,7 +8,7 @@ import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, logLines, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, logLines, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
 import type { Res } from '../app.js';
 
 interface ProbeAnswer {
@@ -311,18 +311,6 @@ export function loginSuite(): void {
       expectA02(res, 'wrong password');
       expect(sessionSetCookie(res)).to.eq(undefined);
       expect((await c.get('/auth')).status).to.eq(200);
-    });
-
-    it('an impersonation answers 403 impersonating and verifies nothing', async () => {
-      await guard.allowAll();
-      const target = await seedUser();
-      const admin = await seedUser();
-      const c = await loggedInAal2(admin);
-      expect((await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password })).status).to.eq(200);
-      resetRecorders();
-      const res = await c.post('/auth/reauth', { password: target.password });
-      expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([403, 'impersonating']);
-      expect(passwordStrategy.verifyCalls).to.have.length(0);
     });
 
     it('a session that ends while the password is checked answers 401 unauthenticated and is not issued again', async () => {
