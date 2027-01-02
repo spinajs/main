@@ -246,7 +246,7 @@ describe('MFA completion of a pending session', function () {
       const res = await c.post('/auth/mfa/step-up', { step: 'totp', code: step.nextCode(u.ref) });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      expect((res.body as { Authn?: unknown }).Authn).to.include({ assurance: 'aal2' });
+      expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal2' });
       expect(c.cookie).to.not.eq(before);
       expect((await new Client(before).get('/auth')).status, 'the old id is dead').to.eq(401);
       expect(throttle.attempts.filter((a) => a.flow === 'mfa')).to.have.length(1);

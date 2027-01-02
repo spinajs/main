@@ -136,9 +136,8 @@ describe('email code routes over a recording PasswordService', function () {
       const c = new Client();
       const res = await c.post('/auth/code/login', { login: u.login, code: KIT_CODE });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const body = res.body as { Identity: unknown; Authn: Record<string, unknown> };
-      expect(body.Identity).to.deep.eq({ type: 'user', id: u.ref.id });
-      expect(body.Authn).to.include({ method: 'email-code', strategy: 'email-code', assurance: 'aal1' });
+      expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
+      expect(res.body).to.have.property('Authn').that.includes({ method: 'email-code', strategy: 'email-code', assurance: 'aal1' });
       expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['login']);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);

@@ -2,11 +2,12 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 import { expiryOf } from '../../../src/token/fields.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
-import { Client, clearLog, logLines, loggedIn, probe, withToken } from '../app.js';
+import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
@@ -27,9 +28,16 @@ const isoIn = (ms: number): string => new Date(Date.now() + ms).toISOString();
 /** Tomorrow's date at 24:00, which V8's Date.parse reads as the start of the day after. */
 export const endOfTomorrow = (): string => `${isoIn(DAY).slice(0, 10)}T24:00:00Z`;
 
-const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
+type Entry = Record<string, unknown> & { Uuid: string };
 
-type Entry = Record<string, unknown> & { Uuid: string; Expired: boolean };
+const isEntry = (v: unknown): v is Entry => isPlainObject(v) && isNonEmptyString(v.Uuid);
+const isEntries = (v: unknown): v is Entry[] => Array.isArray(v) && v.every(isEntry);
+
+/** The entry in an answer that holds one. */
+const entryOf = (res: HttpResponse) => read(res.body, isEntry, 'Token');
+
+/** What a create or a rotation answers. */
+const issued = (res: HttpResponse) => ({ Token: entryOf(res), Plaintext: read(res.body, isNonEmptyString, 'Plaintext') });
 
 /** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and N1 (the behaviour harness's app). */
 export function tokenRoutesSuite(): void {
@@ -57,12 +65,12 @@ export function tokenRoutesSuite(): void {
   const tokenEvents = (type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => (await h.tokens!.list(owner)).length;
 
-  function expectEntry(entry: unknown): asserts entry is Entry {
-    expect(Object.keys(entry as object).sort()).to.deep.eq(ENTRY_KEYS);
-    const e = entry as Entry;
+  function expectEntry(entry: unknown): void {
+    expect(entry).to.have.all.keys(ENTRY_KEYS);
     for (const key of ['CreatedAt', 'ExpiresAt']) {
-      expect(e[key], key).to.be.a('string').and.to.contain('T');
-      expect(Number.isNaN(Date.parse(e[key] as string)), key).to.eq(false);
+      const at = read(entry, isNonEmptyString, key);
+      expect(at, key).to.contain('T');
+      expect(Date.parse(at), key).to.not.be.NaN;
     }
   }
 
@@ -75,8 +83,8 @@ export function tokenRoutesSuite(): void {
       const res = await create(c, valid());
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const { Token, Plaintext } = body<{ Token: unknown; Plaintext: string }>(res);
-      expect(Object.keys(body(res)).sort()).to.deep.eq(['Plaintext', 'Token']);
+      const { Token, Plaintext } = issued(res);
+      expect(res.body).to.have.all.keys('Plaintext', 'Token');
       expect(Plaintext).to.match(/^spt_[A-Za-z0-9_-]{43,}$/);
       expectEntry(Token);
       expect(Token).to.deep.include({ Name: 'lane token', Kind: 'pat', Roles: [], Profile: null, Scope: null, LastUsedAt: null, LastUsedIp: null, Expired: false });
@@ -88,7 +96,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       const created = await create(c, valid());
-      const { Plaintext, Token } = body<{ Plaintext: string; Token: Entry }>(created);
+      const { Plaintext, Token } = issued(created);
       await list(c);
       await create(c, valid({ name: '' }));
       await revoke(c, randomUUID());
@@ -118,7 +126,7 @@ export function tokenRoutesSuite(): void {
       const bob = await user();
       const c = await loggedIn(u);
       const soon = await tokenOf(h, u.ref, { expiresAt: new Date(Date.now() + 10 * MINUTE) });
-      const viaRoute = body<{ Token: Entry }>(await create(c, valid({ name: 'via route' }))).Token;
+      const viaRoute = entryOf(await create(c, valid({ name: 'via route' })));
       const revoked = await tokenOf(h, u.ref);
       await h.tokens!.revoke(u.ref, revoked.record.id, { now: new Date(), purpose: 'request' });
       const foreign = await tokenOf(h, bob.ref);
@@ -126,12 +134,12 @@ export function tokenRoutesSuite(): void {
       const res = await list(c);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const entries = body<unknown[]>(res);
-      expect(entries, 'a bare array').to.be.an('array').with.length(2);
+      const entries = read(res.body, isEntries);
+      expect(entries).to.have.length(2);
       for (const e of entries) expectEntry(e);
-      const byId = new Map((entries as Entry[]).map((e) => [e.Uuid, e]));
+      const byId = new Map(entries.map((e) => [e.Uuid, e]));
       expect([...byId.keys()]).to.have.members([soon.record.id, viaRoute.Uuid]);
-      expect(byId.get(soon.record.id)!.Expired).to.eq(true);
+      expect(byId.get(soon.record.id)).to.have.property('Expired', true);
       expect(byId.get(viaRoute.Uuid)).to.deep.eq({ ...viaRoute, Expired: false });
       expect(JSON.stringify(entries)).to.not.include(foreign.record.id).and.to.not.include(revoked.record.id);
     });
@@ -204,7 +212,7 @@ export function tokenRoutesSuite(): void {
       await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const res = await create(c, valid({ roles: ['editor'] }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(res);
+      const { Token, Plaintext } = issued(res);
       expect(Token.Roles).to.deep.eq(['editor']);
       expect(await probe(withToken(Plaintext))).to.have.deep.nested.property('principal.ceiling.roles', ['editor']);
     });
@@ -216,8 +224,8 @@ export function tokenRoutesSuite(): void {
       h.offerTokenProfiles(['editor']);
       const res = await create(c, valid({ profile: 'editor' }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(body<{ Token: Entry }>(res).Token.Profile).to.eq('editor');
-      expect(body<Entry[]>(await list(c)).map((e) => e.Profile)).to.deep.eq(['editor']);
+      expect(entryOf(res).Profile).to.eq('editor');
+      expect(rowsOf(await list(c)).map((e) => e.Profile)).to.deep.eq(['editor']);
     });
 
     it('an agent token takes a scope and no roles, and expires within authn.token.agentMaxTtlMinutes', async () => {
@@ -230,20 +238,20 @@ export function tokenRoutesSuite(): void {
       expectBadRequest(await create(c, valid({ kind: 'pat', scope })), 'invalid_scope');
       const res = await create(c, valid({ kind: 'agent', scope, expiresAt: isoIn(60 * MINUTE) }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(body<{ Token: Entry }>(res).Token).to.deep.include({ Kind: 'agent', Roles: [], Scope: scope });
+      expect(entryOf(res)).to.deep.include({ Kind: 'agent', Roles: [], Scope: scope });
     });
 
     it('DELETE /user/tokens/:uuid revokes the own token: its next request gets no principal and it leaves the list (A14)', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
+      const { Token, Plaintext } = issued(await create(c, valid()));
       expect(await probe(withToken(Plaintext))).to.have.nested.property('principal.id', u.ref.id);
       const res = await revoke(c, Token.Uuid);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body ?? null).to.eq(null);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(await probe(withToken(Plaintext))).to.have.property('principal', null);
-      expect(body<Entry[]>(await list(c))).to.deep.eq([]);
+      expect((await list(c)).body).to.deep.eq([]);
       expectRefused(await revoke(c, Token.Uuid), 404, 'token_not_found');
       expect(tokenEvents('token.revoke').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
     });
@@ -280,12 +288,12 @@ export function tokenRoutesSuite(): void {
       const c = await loggedIn(u);
       expectBadRequest(await create(c, valid({ expiresAt: isoIn(7 * DAY + MINUTE) })), 'invalid_expiry');
       expect(await stored(u.ref)).to.eq(0);
-      const asked = isoIn(7 * DAY - MINUTE);
+      // The database keeps whole seconds.
+      const asked = new Date(new Date(Date.now() + 7 * DAY - MINUTE).setMilliseconds(0)).toISOString();
       const res = await create(c, valid({ expiresAt: asked }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const seconds = (iso: unknown) => Math.floor(Date.parse(iso as string) / 1000);
-      expect(seconds(body<{ Token: Entry }>(res).Token.ExpiresAt)).to.eq(seconds(asked));
-      expect(body<Entry[]>(await list(c)).map((e) => seconds(e.ExpiresAt))).to.deep.eq([seconds(asked)]);
+      expect(entryOf(res).ExpiresAt).to.eq(asked);
+      expect(rowsOf(await list(c)).map((e) => e.ExpiresAt)).to.deep.eq([asked]);
     });
   });
 
@@ -298,7 +306,7 @@ export function tokenRoutesSuite(): void {
       clock.tick(301_000);
       expectRefused(await create(c, valid()), 403, 'fresh_auth_required');
       expectFailureBody(await create(c, valid({ reauthPassword: 'Not-The-Pass-1' })));
-      expect(body<unknown[]>(await list(c))).to.deep.eq([]);
+      expect((await list(c)).body).to.deep.eq([]);
       expect(await stored(u.ref)).to.eq(0);
       expect(tokenEvents('token.create')).to.deep.eq([]);
       expect(
@@ -369,20 +377,20 @@ export function tokenRoutesSuite(): void {
     it('POST /user/tokens/:uuid/rotate answers the entry and a new plaintext once; the old plaintext stops at once', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
+      const { Token, Plaintext } = issued(await create(c, valid()));
       expect(await probe(withToken(Plaintext))).to.have.nested.property('principal.id', u.ref.id);
 
       const res = await rotate(c, Token.Uuid);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const rotated = body<{ Token: Entry; Plaintext: string }>(res);
-      expect(Object.keys(rotated).sort()).to.deep.eq(['Plaintext', 'Token']);
+      const rotated = issued(res);
+      expect(res.body).to.have.all.keys('Plaintext', 'Token');
       expect(rotated.Plaintext).to.match(/^spt_[A-Za-z0-9_-]{43,}$/).and.not.eq(Plaintext);
       expect(rotated.Token).to.deep.include({ Uuid: Token.Uuid, Name: Token.Name, Kind: Token.Kind, Roles: Token.Roles, CreatedAt: Token.CreatedAt, ExpiresAt: Token.ExpiresAt });
 
       expect(await probe(withToken(Plaintext))).to.have.property('principal', null);
       expect(await probe(withToken(rotated.Plaintext))).to.have.nested.property('principal.id', u.ref.id);
-      expect(body<Entry[]>(await list(c)).map((e) => e.Uuid)).to.deep.eq([Token.Uuid]);
+      expect(rowsOf(await list(c)).map((e) => e.Uuid)).to.deep.eq([Token.Uuid]);
       expect(tokenEvents('token.rotate').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
       expect(JSON.stringify(c.answers.filter((a) => a !== res).map((a) => a.body))).to.not.include(rotated.Plaintext);
     });
@@ -394,7 +402,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = new Client(null, { 'x-forwarded-for': '203.0.113.7' });
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
-      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const Token = entryOf(await create(c, valid()));
       expect((await rotate(c, Token.Uuid)).status).to.eq(200);
       expect(tokenEvents('token.rotate').map((e) => e.ip)).to.deep.eq(['203.0.113.7']);
     });
@@ -403,7 +411,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       for (const payload of [undefined, { graceSeconds: 0 }]) {
-        const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
+        const { Token, Plaintext } = issued(await create(c, valid()));
         const res = await c.send({ method: 'POST', path: `/user/tokens/${Token.Uuid}/rotate`, body: payload });
         expect(res.status, JSON.stringify(res.body)).to.eq(200);
         expect(await probe(withToken(Plaintext)), JSON.stringify(payload)).to.have.property('principal', null);
@@ -413,7 +421,7 @@ export function tokenRoutesSuite(): void {
     it('graceSeconds keeps the old plaintext working for that long; a malformed one answers 400 invalid_grace', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
+      const { Token, Plaintext } = issued(await create(c, valid()));
 
       for (const graceSeconds of [-1, 1.5, '60', null, true, [], {}, 604_801]) expectBadRequest(await rotate(c, Token.Uuid, { graceSeconds }), 'invalid_grace');
       expect(await probe(withToken(Plaintext)), 'refused rotations changed nothing').to.have.nested.property('principal.id', u.ref.id);
@@ -421,13 +429,13 @@ export function tokenRoutesSuite(): void {
       const res = await rotate(c, Token.Uuid, { graceSeconds: 604_800 });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(await probe(withToken(Plaintext)), 'in grace').to.have.nested.property('principal.id', u.ref.id);
-      expect(await probe(withToken(body<{ Plaintext: string }>(res).Plaintext))).to.have.nested.property('principal.id', u.ref.id);
+      expect(await probe(withToken(issued(res).Plaintext))).to.have.nested.property('principal.id', u.ref.id);
     });
 
     it('rotating needs fresh auth, with reauthPassword for that request only; updating and listing do not', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const Token = entryOf(await create(c, valid()));
       clock.tick(301_000);
       expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
       expectFailureBody(await rotate(c, Token.Uuid, { reauthPassword: 'Not-The-Pass-1' }));
@@ -467,18 +475,18 @@ export function tokenRoutesSuite(): void {
         { role: 'viewer', requirePassword: false },
       ]);
       const c = await loggedIn(u);
-      const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid({ roles: ['editor', 'viewer'] })));
+      const { Token, Plaintext } = issued(await create(c, valid({ roles: ['editor', 'viewer'] })));
       expect(await probe(withToken(Plaintext))).to.have.nested.property('principal.ceiling.roles').that.has.members(['editor', 'viewer']);
 
       const shorter = isoIn(10 * MINUTE);
       const res = await patch(c, Token.Uuid, { name: 'renamed', roles: ['viewer'], expiresAt: shorter });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const updated = body<{ Token: Entry }>(res).Token;
+      const updated = entryOf(res);
       expectEntry(updated);
       expect(updated).to.deep.include({ Uuid: Token.Uuid, Name: 'renamed', Roles: ['viewer'] });
       expect(await probe(withToken(Plaintext)), 'a cached validation sees it').to.have.deep.nested.property('principal.ceiling.roles', ['viewer']);
-      expect(body<Entry[]>(await list(c)).map((e) => [e.Uuid, e.Name, e.Roles])).to.deep.eq([[Token.Uuid, 'renamed', ['viewer']]]);
+      expect(rowsOf(await list(c)).map((e) => [e.Uuid, e.Name, e.Roles])).to.deep.eq([[Token.Uuid, 'renamed', ['viewer']]]);
       expect(tokenEvents('token.update').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
 
       expectBadRequest(await patch(c, Token.Uuid, { roles: ['viewer', 'editor'] }), 'invalid_scope');
@@ -491,17 +499,17 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const c = await loggedIn(u);
-      const { Token } = body<{ Token: Entry }>(await create(c, valid({ roles: ['editor'] })));
-      expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { name: 'only a name' })).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+      const Token = entryOf(await create(c, valid({ roles: ['editor'] })));
+      expect(entryOf(await patch(c, Token.Uuid, { name: 'only a name' }))).to.deep.eq({ ...Token, Name: 'only a name' });
       const res = await patch(c, Token.Uuid, {});
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(body<{ Token: Entry }>(res).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+      expect(entryOf(res)).to.deep.eq({ ...Token, Name: 'only a name' });
     });
 
     it('PATCH answers 400 with a stable code for a malformed field and for a key that could widen or retarget a token, and changes nothing', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const Token = entryOf(await create(c, valid()));
       const rows: [string, Record<string, unknown>][] = [
         ['invalid_name', { name: '' }],
         ['invalid_name', { name: '   ' }],
@@ -524,7 +532,7 @@ export function tokenRoutesSuite(): void {
         ['invalid_field', { reauthPassword: 'x' }],
       ];
       for (const [error, payload] of rows) expectBadRequest(await patch(c, Token.Uuid, payload), error);
-      expect(body<Entry[]>(await list(c))).to.deep.eq([Token]);
+      expect((await list(c)).body).to.deep.eq([Token]);
       expect(tokenEvents('token.update')).to.deep.eq([]);
     });
   });

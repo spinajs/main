@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { IdentityStore, MfaEnrolmentService } from '@spinajs/authn/contracts';
 import { parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
-import { isNonEmptyString, isStringArray } from '@spinajs/util';
+import { getOwnPath, isNonEmptyString, isStringArray } from '@spinajs/util';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
@@ -37,8 +37,6 @@ export class MfaClient extends Client {
   public recoveryCodes = (body: Record<string, unknown> = {}) => this.post('/user/mfa/recovery-codes', body);
   public stepUp = (code: unknown, step?: string) => this.post('/auth/mfa/step-up', { ...(step ? { step } : {}), code });
 }
-
-const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
 /** The routes over the real TotpService and TotpMfaStep, authn-session and N1 (the behaviour harness's app). */
 export function mfaEnrolmentRoutesSuite(): void {
@@ -154,9 +152,9 @@ export function mfaEnrolmentRoutesSuite(): void {
       const first = await c.begin();
       expect(first.status).to.eq(200);
       expect(first.headers['cache-control']).to.eq('no-store');
-      const p1 = body<{ provisioning: string }>(first).provisioning;
+      const p1 = read(first.body, isNonEmptyString, 'provisioning');
       expect(p1).to.match(/^otpauth:\/\/totp\//);
-      const p2 = body<{ provisioning: string }>(await c.begin()).provisioning;
+      const p2 = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       expect(parseOtpauth(p2).secret).to.not.eq(parseOtpauth(p1).secret);
       expectFailureBody(await c.confirm(totpFromProvisioning(p1, new Date())));
       const done = await c.confirm(totpFromProvisioning(p2, new Date()));
@@ -168,12 +166,12 @@ export function mfaEnrolmentRoutesSuite(): void {
       const c = await login(await user());
       const { provisioning, recoveryCodes } = await enrolled(c);
       expect(recoveryCodes).to.have.length(10);
-      const confirmAnswer = c.answers.find((r) => Array.isArray(body<{ recoveryCodes?: unknown }>(r).recoveryCodes))!;
+      const confirmAnswer = c.answers.find((r) => getOwnPath(r.body, 'recoveryCodes') !== undefined)!;
       expect(confirmAnswer.headers['cache-control']).to.eq('no-store');
       await c.status();
       await c.confirm('000000');
       await c.begin();
-      const carriers = c.answers.filter((r) => r === confirmAnswer || typeof body<{ provisioning?: unknown }>(r).provisioning === 'string');
+      const carriers = c.answers.filter((r) => r === confirmAnswer || getOwnPath(r.body, 'provisioning') !== undefined);
       expect(carriers, 'the URI in the begin answer, the codes in the confirm answer').to.have.length(2);
       const others = c.answers.filter((r) => !carriers.includes(r));
       const seen = [...others.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines(), JSON.stringify(h.recorded), JSON.stringify(h.events!.all())].join('\n');
@@ -229,7 +227,7 @@ export function mfaEnrolmentRoutesSuite(): void {
 
     it('a store failure is a 500, not a wrong code', async () => {
       const c = await login(await user());
-      const begun = body<{ provisioning: string }>(await c.begin()).provisioning;
+      const begun = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       h.failMfaStore();
       const res = await c.confirm(totpFromProvisioning(begun, new Date()));
       expect(res.status).to.eq(500);
@@ -277,7 +275,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       const res = await c.recoveryCodes();
       expect(res.status).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const fresh = body<{ recoveryCodes: string[] }>(res).recoveryCodes;
+      const fresh = read(res.body, isStringArray, 'recoveryCodes');
       expect(fresh).to.have.length(10);
       expect(fresh.some((code) => old.includes(code))).to.eq(false);
       expectFailureBody(await c.disable(old[0]));
@@ -313,7 +311,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('a stale session is refused 403 fresh_auth_required on begin, disable and recovery-codes; confirm needs none', async () => {
       const u = await user();
       const c = await login(u);
-      const begun = body<{ provisioning: string }>(await c.begin()).provisioning;
+      const begun = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       clock.tick(301_000);
       expectRefused(await c.begin(), 403, 'fresh_auth_required');
       expectRefused(await c.recoveryCodes(), 403, 'fresh_auth_required');

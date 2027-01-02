@@ -2,11 +2,12 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { ConfigOverrides, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpRequest } from '@spinajs/authn-testing';
+import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
-import { Client, clearLog, config, events, logLines, loggedIn, probe, seedUser, throttle, withToken } from '../app.js';
+import { Client, clearLog, config, events, logLines, loggedIn, probe, read, seedUser, throttle, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
@@ -24,8 +25,6 @@ const ACTION: Record<AdminRoute, string> = { adminPasswordReset: 'password-reset
 
 /** Events that only an effect of an admin route publishes. */
 const EFFECTS = ['password.change', 'password.reset.request', 'mfa.disable', 'session.revoke', 'token.revoke'];
-
-const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
 const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): HttpRequest => ({ ...ADMIN_ROUTES[route]!(target), ...(payload !== undefined ? { body: payload } : {}) });
 
@@ -188,9 +187,9 @@ export function credentialAdminRoutesSuite(): void {
       const bob = await user();
       const own = await loggedIn(bob);
       const begun = await own.send(MFA_ROUTES.mfaEnrol!());
-      const provisioning = body<{ provisioning: string }>(begun).provisioning;
+      const provisioning = read(begun.body, isNonEmptyString, 'provisioning');
       const confirmed = await own.send(MFA_ROUTES.mfaConfirm!(totpFromProvisioning(provisioning, new Date())));
-      const recoveryCodes = body<{ recoveryCodes: string[] }>(confirmed).recoveryCodes;
+      const recoveryCodes = read(confirmed.body, isStringArray, 'recoveryCodes');
       expect(recoveryCodes).to.have.length(10);
       clearLog();
       const a = await admin();
@@ -209,8 +208,8 @@ export function credentialAdminRoutesSuite(): void {
       for (const value of [provisioning, parseOtpauth(provisioning).secret, ...recoveryCodes]) expect(seen).to.not.include(value);
       // The owner enrols again; a second reset finds nothing to reset.
       expect((await own.send(MFA_ROUTES.mfaEnrol!())).status).to.eq(200);
-      expect(body(await a.c.send(request('adminMfaReset', bob.ref)))).to.deep.eq({ reset: true });
-      expect(body(await a.c.send(request('adminMfaReset', bob.ref)))).to.deep.eq({ reset: false });
+      expect((await a.c.send(request('adminMfaReset', bob.ref))).body).to.deep.eq({ reset: true });
+      expect((await a.c.send(request('adminMfaReset', bob.ref))).body).to.deep.eq({ reset: false });
     });
 
     it("a sessions revoke ends the target's sessions only, counts them and audits the admin as actor", async () => {
@@ -227,7 +226,7 @@ export function credentialAdminRoutesSuite(): void {
       expect(await tokenOk(token), 'tokens stay').to.eq(true);
       const revoked = h.recorded.filter((e) => e.type === 'session.revoke');
       expect(revoked.map((e) => ({ outcome: e.outcome, identity: e.identity, actor: e.actor, reason: e.reason, data: e.data }))).to.deep.eq([{ outcome: 'success', identity: bob.ref, actor: { type: 'user', id: a.ref.id }, reason: 'admin', data: { count: 2 } }]);
-      expect(body(await a.c.send(request('adminSessionsRevoke', bob.ref)))).to.deep.eq({ revoked: 0 });
+      expect((await a.c.send(request('adminSessionsRevoke', bob.ref))).body).to.deep.eq({ revoked: 0 });
     });
 
     it("a tokens revoke ends every token of the target and no other's, and keeps its sessions", async () => {
