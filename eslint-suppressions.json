@@ -505,7 +505,7 @@
   },
   "packages/authn-session/test/contracts.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authn-session/test/issuer-hardening.test.ts": {
@@ -516,11 +516,6 @@
   "packages/authn-session/test/session-cookie.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
-    }
-  },
-  "packages/authn-session/test/support.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authn-testing/src/behaviour/A07-session-ids.spec.ts": {

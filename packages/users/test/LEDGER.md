@@ -678,9 +678,9 @@ users copies and these test files). Where each N2 row landed, all under
 | session-codec.test.ts (1–8) | `session-codec.test.ts`, same titles |
 | session-cookie.test.ts (1–11) | `session-cookie.test.ts`, same titles; rows 4, 6, 8, 9, 11 adapted for `'auto'` (task 5) |
 | session-cookie.test.ts (12–13) | `session-cookie.test.ts` › shipped session cookie configuration, per app env |
-| session-cookie.test.ts (14–15) | `issuer.test.ts` › "the session handle is neither the id nor the storage key …" |
+| session-cookie.test.ts (14–15) | `kit-conformance.test.ts` › A07 "the listed handle equals facts.sessionHandle …" |
 | session-expiration.test.ts (1–7) | `session-expiration.test.ts`, same titles |
-| session-regenerate.test.ts (1, 4) | `issuer.test.ts` › "SR-session fixation: rotate gives a new id …" |
+| session-regenerate.test.ts (1, 4) | `kit-conformance.test.ts` › A07 "rotate gives a new id, keeps the data and kills the old id" |
 | session-regenerate.test.ts (2) | `issuer.test.ts` › "keeps Creation and Expiration …", "keeps the impersonator and the facts" |
 | session-regenerate.test.ts (3) | moot: rotate deletes the old row and copies Data into a new Map |
 | session.test.ts (1–2) | `session.test.ts`, same titles |
