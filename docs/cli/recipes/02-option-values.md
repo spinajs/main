@@ -21,6 +21,7 @@ Give a command option a value that comes from the command line when given, from 
 3. Use `conflicts`, `implies` and `preset` for the relations between flags. They take the camel-cased option names.
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { Argument, CliCommand, Command, InvalidArgumentError, Option } from '@spinajs/cli';
 
 interface ArchiveOptions {
@@ -65,16 +66,22 @@ function isoDate(value: string): Date {
 @Option('-v, --verbose', false, 'print every order id')
 @Option('-q, --quiet', false, 'print nothing')
 export class ArchiveOrdersCommand extends CliCommand {
+  @Logger('orders')
+  protected Log: Log;
+
   public async execute(before: Date, options: ArchiveOptions): Promise<void> {
     if (!options.out) {
-      console.log('Set orders.archiveDir in the configuration or pass --out.');
+      this.Log.error('Set orders.archiveDir in the configuration or pass --out.');
       process.exitCode = 1;
       return;
     }
 
     // the '1' default is not parsed, a given --level is
     const level = typeof options.level === 'string' ? parseInt(options.level, 10) : options.level;
-    console.log(`${options.dryRun ? '[dry run] ' : ''}archiving orders before ${before.toISOString()} to ${options.out}, level ${level}, batch ${options.batch}`);
+    this.Log.info(
+      { before: before.toISOString(), out: options.out, archiveLevel: level, batch: options.batch, dryRun: options.dryRun === true },
+      'archiving orders before ${before} to ${out}, level ${archiveLevel}, batch ${batch}, dry run: ${dryRun}',
+    );
   }
 }
 ```

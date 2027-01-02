@@ -71,11 +71,11 @@ export class InviteUsersCommand extends CliCommand {
 
     for (const email of emails) {
       if (options.dryRun) {
-        console.log(`would invite ${email} as ${options.role} from ${sender}`);
+        this.Log.info({ email, role: options.role, sender }, 'would invite ${email} as ${role} from ${sender}');
         continue;
       }
       if (!(await this.Invitations.send(email, options.role))) {
-        console.log(`FAILED ${email}`);
+        this.Log.error({ email }, 'FAILED ${email}');
         failed++;
       }
     }

@@ -86,6 +86,7 @@ Arguments and options have no DI services. Two hooks extend them beyond the deco
 ### Parser: validate and convert a value
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { Argument, CliCommand, Command, InvalidArgumentError, Option } from '@spinajs/cli';
 
 function positiveInt(value: string): number {
@@ -110,8 +111,11 @@ function isoDate(value: string): Date {
 @Argument('since', true, 'first issue date', undefined, isoDate)
 @Option('-b, --batch <size>', false, 'invoices per batch', 50, positiveInt)
 export class ResendInvoicesCommand extends CliCommand {
+  @Logger('invoices')
+  protected Log: Log;
+
   public async execute(since: Date, options: { batch: number }): Promise<void> {
-    console.log(`Resending invoices since ${since.toISOString()} in batches of ${options.batch}`);
+    this.Log.info({ since: since.toISOString(), batch: options.batch }, 'Resending invoices since ${since} in batches of ${batch}');
   }
 }
 ```
@@ -127,7 +131,7 @@ export class ResendInvoicesCommand extends CliCommand {
 - `conflicts` and `implies` take those camel-case keys: `conflicts: 'dryRun'`.
 - Do not name an option after one of the program: `--version`, or an option a [`CliCommandHook`](04-lifecycle-hooks.md#clicommandhook-wrap-the-action-of-every-command) adds, such as `--tenant` of `@spinajs/tenancy`. The program takes it before the command sees it.
 - The object form types `defaultValue` as `string | boolean | string[]`; for another type use the positional form.
-- The object form types `parser` as `(value: string, previous: any) => unknown`, so any converter such as `(v) => parseInt(v, 10)` fits.
+- The object form types `parser` as `(value: string, previous: any) => unknown`, so any converter fits the type. Let it throw `InvalidArgumentError` for a bad value: `parseInt('2h', 10)` is 2, and the command would run with it.
 
 ## Best practices
 
@@ -149,10 +153,10 @@ const level = Number(options.level);
 
 ```ts
 // Don't: a string default is never parsed, so `retries` is '3' when the flag is omitted and 3 when it is given
-@Option('-r, --retries <n>', false, 'retries', '3', (v) => parseInt(v, 10))
+@Option('-r, --retries <n>', false, 'retries', '3', positiveInt)
 
 // Do
-@Option('-r, --retries <n>', false, 'retries', 3, (v) => parseInt(v, 10))
+@Option('-r, --retries <n>', false, 'retries', 3, positiveInt)
 ```
 
 ## Examples
@@ -160,6 +164,7 @@ const level = Number(options.level);
 ### Export orders with a closed set of formats and an env-backed token
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 
 interface ExportOptions {
@@ -180,9 +185,12 @@ interface ExportOptions {
 @Option({ flags: '--dry-run', description: 'only list what would be exported', implies: { verbose: true } })
 @Option({ flags: '-v, --verbose', description: 'print every order id' })
 export class ExportOrdersCommand extends CliCommand {
+  @Logger('orders')
+  protected Log: Log;
+
   public async execute(months: string[], options: ExportOptions): Promise<void> {
     for (const month of months) {
-      console.log(`${options.dryRun ? '[dry run] ' : ''}orders ${month} -> ${options.out}/${month}.${options.format}`);
+      this.Log.info({ month, file: `${options.out}/${month}.${options.format}`, dryRun: options.dryRun === true }, 'orders ${month} to ${file}, dry run: ${dryRun}');
     }
   }
 }
@@ -191,6 +199,7 @@ export class ExportOrdersCommand extends CliCommand {
 ### Serve on a port from configuration
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { CliCommand, Command, Option } from '@spinajs/cli';
 
 const toPort = (v: string) => parseInt(v, 10);
@@ -201,8 +210,11 @@ const toPort = (v: string) => parseInt(v, 10);
 @Option({ flags: '-p, --port <port>', description: 'port', configKey: 'http.port', parser: toPort })
 @Option({ flags: '-H, --host <host>', description: 'interface to bind', env: 'PREVIEW_HOST', defaultValue: '127.0.0.1' })
 export class PreviewCommand extends CliCommand {
+  @Logger('preview')
+  protected Log: Log;
+
   public async execute(options: { port?: number; host: string }): Promise<void> {
-    console.log(`Preview on http://${options.host}:${options.port ?? 8080}`);
+    this.Log.info({ url: `http://${options.host}:${options.port ?? 8080}` }, 'Preview on ${url}');
   }
 }
 ```
@@ -210,6 +222,7 @@ export class PreviewCommand extends CliCommand {
 ### Optional-value, negatable and conflicting flags
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { CliCommand, Command, Option } from '@spinajs/cli';
 
 interface TailOptions {
@@ -229,8 +242,11 @@ interface TailOptions {
 @Option('--no-color', false, 'disable colors')
 @Option({ flags: '--level [level]', description: 'minimum level', preset: 'warn', choices: ['debug', 'info', 'warn', 'error'] })
 export class TailLogsCommand extends CliCommand {
+  @Logger('logs')
+  protected Log: Log;
+
   public async execute(options: TailOptions): Promise<void> {
-    console.log(options);
+    this.Log.info({ options }, 'Options: ${options}');
   }
 }
 ```

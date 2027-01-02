@@ -1,19 +1,23 @@
 # CLI command
 
-A maintenance command of your app with an argument and a flag, run through the `spinajs` bin. Packages: `@spinajs/cli`.
+A maintenance command of your app with an argument and a flag, run through the `spinajs` bin. Packages: `@spinajs/cli`, `@spinajs/log`.
 
 ## The code
 
 ```ts sample title="src/cli/purge-sessions.ts"
+import { Log, Logger } from '@spinajs/log';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 
 @Command('sessions:purge', 'Purge old sessions')
 @Argument('days', true, 'age in days')
 @Option('-d, --dry-run', false, 'only count them')
 export class PurgeSessions extends CliCommand {
+  @Logger('sessions')
+  protected Log: Log;
+
   public async execute(days: string, options: { dryRun?: boolean }): Promise<void> {
     const cutoff = new Date(Date.now() - Number(days) * 24 * 3600 * 1000);
-    console.log(`${options.dryRun ? 'Would purge' : 'Purging'} sessions older than ${cutoff.toISOString()}`);
+    this.Log.info({ cutoff: cutoff.toISOString() }, options.dryRun ? 'Would purge sessions older than ${cutoff}' : 'Purging sessions older than ${cutoff}');
   }
 }
 ```

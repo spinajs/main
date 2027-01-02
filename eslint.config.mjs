@@ -1,6 +1,6 @@
 // Existing violations live in eslint-suppressions.json, so only new errors fail `npm run lint`.
 // After fixing old ones run `npm run lint:prune`; never regenerate the file to hide new ones.
-import { globSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { defineConfig } from 'eslint/config';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
@@ -9,31 +9,50 @@ import security from 'eslint-plugin-security';
 import tsdoc from 'eslint-plugin-tsdoc';
 import authz from '@spinajs/eslint-plugin-authz';
 import orm from '@spinajs/eslint-plugin-orm';
-import { noHelperCopies } from './scripts/no-helper-copies.mjs';
 
-// Files that had a copy before the rule existed: a warning there, an error everywhere else. Take files out, never add one.
-const OLD_HELPER_COPIES = [
-  'packages/audit-http/src/capture.ts',
-  'packages/audit-orm/src/{retention.ts,seal/seal.ts,ship/backlog.ts,table-reader.ts}',
-  'packages/authn-oidc/src/token/logout-token.ts',
-  'packages/authz/src/{admin/forget.ts,admin/list-guard.ts,cli/base.ts,conditions/parse.ts}',
-  'packages/authz-orm/src/cli/commands/compile.ts',
-  'packages/authz-rbac/src/admin/rules.ts',
-  'packages/authz-rebac/src/model/caveats.ts',
-  'packages/configuration/src/util.ts',
-  'packages/di/src/describe.ts',
-  'packages/email/src/events/EmailSendFailed.ts',
-  'packages/email-verification/src/verifiers/dns.ts',
-  'packages/http-socket/src/registry.ts',
-  'packages/orm/src/{migrator.ts,schema-diff/render-sql.ts}',
-  'packages/orm-history/src/coverage.ts',
-  'packages/privacy/src/{cli/output.ts,erase.ts,per-tenant.ts,retention.ts}',
-  'packages/reflection/src/index.ts',
-  'packages/scheduler/src/{cli-support/SchedulerCommand.ts,cli-support/follow.ts}',
-  'packages/tenancy-orm/src/{lifecycle/announce.ts,lifecycle/known-bridges.ts}',
-  'packages/testing-orm/src/tenancy/run.ts',
-  'packages/util/src/{args.ts,json.ts,string.ts}',
+// Files that printed with `console` before the rule existed: a warning there, an error everywhere else. Take files out, never add one.
+const OLD_CONSOLE = [
+  'packages/authn-http/src/{cli/AuthnCheckConfig.ts,v3/register.ts}',
+  'packages/authn-totp/src/cli/Generate2FaQrCode.ts',
+  'packages/authz/src/cli/base.ts',
+  'packages/authz-convert/src/cli.ts',
+  'packages/cli/src/cliLog.ts',
+  'packages/cli/src/cli/{AuthzExport,AuthzImport,DumpConfig,GenerateAsyncApi,GenerateClient,GenerateConfigTypes,GenerateOpenApi,Upgrade}.ts',
+  'packages/electron/src/electronRendererLogger.ts',
+  'packages/email-verification/src/cli/{AllowDomains,BlockDomains,CheckEmail,ListDomains,SyncLists,UnlistDomains}.ts',
+  'packages/manifest/src/runtime.ts',
+  'packages/orm-cli/src/cli/{MigrateCreate,MigrateStatus,MigrateUp}.ts',
+  'packages/scheduler/src/cli-support/SchedulerCommand.ts',
+  'packages/templates/src/cli/render.ts',
+  'packages/tenancy-orm/src/cli/commands/{tenant-create,tenant-delete,tenant-export,tenant-list,tenant-migrate-resolve,tenant-migrate,tenant-resume,tenant-rls,tenant-suspend}.ts',
+  'packages/upload/src/cli/UploadSweep.ts',
 ];
+
+// Files that read `process.env` before the rule existed. The same here: take files out, never add one.
+const OLD_PROCESS_ENV = [
+  'packages/authn/src/service/boot/env.ts',
+  'packages/authn-local/src/defaults.ts',
+  'packages/authz/src/host/env.ts',
+  'packages/authz-convert/src/load.ts',
+  'packages/authz-http/src/access/slot-policy.ts',
+  'packages/authz-orm/src/guard/env.ts',
+  'packages/email/src/index.ts',
+  'packages/http/src/cache.ts',
+  'packages/log/src/bootstrap.ts',
+  'packages/orm-conformance/src/targets.ts',
+  'packages/orm-postgres/src/index.ts',
+  'packages/telemetry-otel/src/export-endpoint.ts',
+];
+
+// Test support and the example app: they ship in `src/` but are no part of an application.
+const TEST_KITS = ['packages/{authn-testing,authz-testing,http-socket-example,simulation,testing,testing-orm}/src/**', 'packages/*/src/testing/**'];
+
+// Each file of scripts/lint-rules exports a `rule` and how often a file broke it before it existed (`oldBreaks`): lint-rules.test.mjs holds the numbers.
+const LINT_RULES = await Promise.all(
+  readdirSync(new URL('./scripts/lint-rules/', import.meta.url)).map(async (file) => ({ name: file.replace('.mjs', ''), ...(await import(`./scripts/lint-rules/${file}`)) })),
+);
+
+const repo = { rules: Object.fromEntries(LINT_RULES.map(({ name, rule }) => [name, rule])) };
 
 export default defineConfig(
   {
@@ -114,14 +133,26 @@ export default defineConfig(
     },
   },
   {
-    files: dependentsOfExceptions(),
-    plugins: { repo: { rules: { 'no-helper-copies': noHelperCopies } } },
-    rules: { 'repo/no-helper-copies': 'error' },
+    files: ['packages/*/src/**/*.ts'],
+    // What writes the log, and the packages below it, have no logger to use.
+    ignores: [...TEST_KITS, 'packages/{di,exceptions,internal-logger,log,log-common,util}/src/**'],
+    rules: { 'no-console': 'error' },
   },
   {
-    files: OLD_HELPER_COPIES,
-    rules: { 'repo/no-helper-copies': 'warn' },
+    files: OLD_CONSOLE,
+    rules: { 'no-console': 'warn' },
   },
+  {
+    files: ['packages/*/src/**/*.ts'],
+    // Config files turn variables into settings; the packages are the configuration itself, what it is built on, and the app generator.
+    ignores: [...TEST_KITS, 'packages/*/src/config/**', 'packages/{configuration,configuration-common,create-spinajs,manifest,util}/src/**'],
+    rules: { 'no-restricted-properties': ['error', { object: 'process', property: 'env', message: "Read it with @Config('process.env.NAME')." }] },
+  },
+  {
+    files: OLD_PROCESS_ENV,
+    rules: { 'no-restricted-properties': ['warn', { object: 'process', property: 'env' }] },
+  },
+  ...LINT_RULES.flatMap(lintRuleConfig),
   {
     // One TypeScript per compile: the engine and every compiler plugin take `ts` from @spinajs/compiler-api.
     files: ['packages/compiler/src/**/*.ts', 'packages/*/src/compiler/**/*.ts'],
@@ -165,9 +196,11 @@ function ormTestingBan(...extra) {
   };
 }
 
-/** The other packages cannot import errorMessage() without a new dependency, and browser code must not have one. */
-function dependentsOfExceptions() {
-  return globSync('packages/*/package.json', { cwd: import.meta.dirname })
-    .filter((file) => '@spinajs/exceptions' in (JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8')).dependencies ?? {}))
-    .map((file) => file.replaceAll('\\', '/').replace('package.json', 'src/**/*.ts'));
+/** An error in package source and a warning in the files of `oldBreaks`; `ignores` names packages the rule cannot hold for. */
+function lintRuleConfig({ name, ignores = [], oldBreaks = {} }) {
+  const oldFiles = Object.keys(oldBreaks);
+  return [
+    { files: ['packages/*/src/**/*.ts'], ignores: [...TEST_KITS, ...ignores], plugins: { repo }, rules: { [`repo/${name}`]: 'error' } },
+    ...(oldFiles.length > 0 ? [{ files: oldFiles, rules: { [`repo/${name}`]: 'warn' } }] : []),
+  ];
 }

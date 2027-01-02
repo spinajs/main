@@ -13,7 +13,7 @@ Row-mode tenants need none of this: their tables are shared, and `npx spinajs mi
 
 ## What you need
 
-- Packages: `@spinajs/tenancy-orm`, `@spinajs/orm`, `@spinajs/orm-postgres`, `@spinajs/cli`
+- Packages: `@spinajs/tenancy-orm`, `@spinajs/orm`, `@spinajs/orm-postgres`, `@spinajs/cli`, `@spinajs/log`
 - Migrations marked `@Migration('default', { PerPlacement: true })`
 - Tenants with a `placement` in the tenant registry
 - A command folder listed in `system.dirs.cli`: see [Write your first command](../../cli/recipes/01-first-command.md)
@@ -25,6 +25,7 @@ Row-mode tenants need none of this: their tables are shared, and `npx spinajs mi
 ```ts sample
 import '@spinajs/orm-postgres';
 import { CliCommand, Command } from '@spinajs/cli';
+import { Log, Logger } from '@spinajs/log';
 import { executeSql, resolveMigrationTool, sql } from '@spinajs/orm';
 import type { OrmDriver, OrmMigrator } from '@spinajs/orm';
 import { tenantRegistry } from '@spinajs/tenancy';
@@ -56,6 +57,9 @@ async function migrateTenant(migrator: OrmMigrator, base: OrmDriver, tenant: Ten
 
 @Command('tenant-schemas:migrate', 'Applies the PerPlacement migrations in the schema of every tenant')
 export class MigrateTenantSchemas extends CliCommand {
+  @Logger('tenancy')
+  protected Log: Log;
+
   public async execute(): Promise<void> {
     const migrator = await resolveMigrationTool();
     const base = migrator.Orm.Connections.get('default');
@@ -70,10 +74,10 @@ export class MigrateTenantSchemas extends CliCommand {
       try {
         await ensureSchema(base, schema);
         const executed = await migrateTenant(migrator, base, tenant, schema);
-        console.log(`${tenant.id} (${schema}): ${executed.length === 0 ? 'current' : executed.join(', ')}`);
+        this.Log.info({ tenant: tenant.id, schema, executed }, 'tenant ${tenant} (${schema}) is current, applied now: ${executed}');
       } catch (err) {
         failed.push(tenant.id);
-        console.error(`${tenant.id} (${schema}) failed`, err);
+        this.Log.error({ error: err, tenant: tenant.id, schema }, 'tenant ${tenant} (${schema}) failed');
       }
     }
 
