@@ -14,7 +14,7 @@ import { scopeFromColumns, scopeToColumns, subjectToColumns } from './columns.js
 import type { ScopeRefColumns } from './columns.js';
 import { requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive } from './queries.js';
+import { readList, requireScopeNode, whereLive } from './queries.js';
 import { RuleRecord, RuleSubjectRecord, VersionRecord, expiryOf, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { RuleFields, RuleSubjectFields } from './records.js';
 import { toRuleRows } from './rule-rows.js';
@@ -163,30 +163,16 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
    * The rules of the scope, or of every scope, expired ones included, oldest first. Without a page, every
    * match in one rule query. With one, at most {@link RULE_LIST_MAX_LIMIT} rows and the `total` of the
    * unpaged result; a negative or fractional `limit` or `offset` is `invalid_page`.
-   * `page.after` (the `next` of an earlier page) continues behind that row instead of skipping `offset`
-   * rows; a cursor this list did not issue, or one with an `offset`, is `invalid_page`. `next` is set
-   * when more rows follow and the page has no `offset`.
    */
   async find(q: { readonly scope?: ResourceRef }, page?: Page): Promise<ListResult<RuleDef>> {
-    const window = page ? pageWindow(page, this.maxListLimit, `${this.name}.find`) : undefined;
-
     const filtered = () => {
       const query = RuleRecord.query();
       if (q.scope) query.where(scopeToColumns(q.scope));
       return query;
     };
 
-    if (!window) {
-      const items = await this.rulesOf(await withExpirySet(filtered()).orderBy('created_at').orderBy('id'));
-      return { items, total: items.length };
-    }
-
-    const total = await filtered().selectCount();
-    if (window.limit === 0) return { items: [], total };
-
-    const { rows, next } = trimWindow(await applyWindow(withExpirySet(filtered()).orderBy('created_at').orderBy('id'), window), window);
-
-    return { items: await this.rulesOf(rows), total, ...(next === undefined ? {} : { next }) };
+    const { rows, ...rest } = await readList(filtered, [['created_at', 'asc'], ['id', 'asc']], page, this.maxListLimit, `${this.name}.find`);
+    return { items: await this.rulesOf(rows), ...rest };
   }
 
   protected existingRule(id: string): Promise<RuleRecord | undefined> {

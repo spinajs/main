@@ -16,7 +16,7 @@ import { scopeFromColumns, scopeToColumns } from './columns.js';
 import { requireTransaction } from './context.js';
 import { DbAssignmentStore } from './db-assignment-store.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow } from './queries.js';
+import { readList, requireScopeNode } from './queries.js';
 import { LinkRecord, VersionRecord, expiryOf, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { LinkFields } from './records.js';
 import { LINK_SECRET_MIN_LENGTH } from './schema.js';
@@ -192,30 +192,16 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
    * first; `total` counts the unpaged result. Without a page, every match in one query; with one, at
    * most {@link LINK_LIST_MAX_LIMIT} rows. A negative or fractional `limit` or `offset` is
    * `invalid_page`.
-   * `page.after` (the `next` of an earlier page) continues behind that row instead of skipping `offset`
-   * rows; a cursor this list did not issue, or one with an `offset`, is `invalid_page`. `next` is set
-   * when more rows follow and the page has no `offset`.
    */
   async find(q: LinkQuery, page?: Page): Promise<ListResult<LinkDef>> {
-    const window = page ? pageWindow(page, this.maxListLimit, `${this.name}.find`) : undefined;
-
     const filtered = () => {
       const query = LinkRecord.query().whereNull('revoked_at');
       if (q.scope) query.where(scopeToColumns(q.scope));
       return query;
     };
 
-    if (!window) {
-      const items = (await withExpirySet(filtered()).orderBy('created_at').orderBy('id')).map(rowToLink);
-      return { items, total: items.length };
-    }
-
-    const total = await filtered().selectCount();
-    if (window.limit === 0) return { items: [], total };
-
-    const { rows, next } = trimWindow(await applyWindow(withExpirySet(filtered()).orderBy('created_at').orderBy('id'), window), window);
-
-    return { items: rows.map(rowToLink), total, ...(next === undefined ? {} : { next }) };
+    const { rows, ...rest } = await readList(filtered, [['created_at', 'asc'], ['id', 'asc']], page, this.maxListLimit, `${this.name}.find`);
+    return { items: rows.map(rowToLink), ...rest };
   }
 
   protected assignments(): DbAssignmentStore {
