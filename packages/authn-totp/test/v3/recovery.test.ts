@@ -4,13 +4,12 @@ import { createHash } from 'node:crypto';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import type { MfaRecord } from '../../src/store/index.js';
-import { TotpMfaStep } from '../../src/step/index.js';
-import { totpOpts } from './support/totp-defaults.js';
+import type { TotpMfaStep } from '../../src/step/index.js';
+import { totpStep } from './support/totp-app.js';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const SECOND = 1000;
 const SHOWN = /^[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$/;
@@ -33,7 +32,7 @@ describe('v3 step: recovery codes', () => {
   let clock: FakeClock;
   let store: CountingStore;
 
-  const make = (recoveryCodes?: number) => new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(recoveryCodes === undefined ? {} : { recoveryCodes }), identities: null });
+  const make = (recoveryCodes?: number) => totpStep({ store, totp: recoveryCodes === undefined ? {} : { recoveryCodes } });
 
   async function enrol(step: TotpMfaStep): Promise<{ provisioning: string; codes: readonly string[] }> {
     const { provisioning } = await step.beginEnrolment(ALICE);
@@ -47,18 +46,19 @@ describe('v3 step: recovery codes', () => {
     store = new CountingStore();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
-  it('declares verifyRecovery and regenerateRecoveryCodes', () => {
-    const step = make();
+  it('declares verifyRecovery and regenerateRecoveryCodes', async () => {
+    const step = await make();
     assert.strictEqual(typeof step.verifyRecovery, 'function');
     assert.strictEqual(typeof step.regenerateRecoveryCodes, 'function');
   });
 
   it('confirmation returns 10 codes of 80 bits shown as XXXX-XXXX-XXXX-XXXX, no repeats', async () => {
-    const { codes } = await enrol(make());
+    const { codes } = await enrol(await make());
     assert.strictEqual(codes.length, 10);
     for (const code of codes) {
       assert.match(code, SHOWN);
@@ -69,12 +69,12 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('issues the configured number of codes', async () => {
-    const { codes } = await enrol(make(3));
+    const { codes } = await enrol(await make(3));
     assert.strictEqual(codes.length, 3);
   });
 
   it('SR-09 recovery codes are stored as SHA-256 only', async () => {
-    const { codes } = await enrol(make());
+    const { codes } = await enrol(await make());
     const stored = store.recoveryCodeHashes(ALICE);
     assert.strictEqual(stored.length, codes.length);
     for (const s of stored) {
@@ -89,7 +89,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('a code is single use', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     assert.strictEqual(await step.verifyRecovery(ALICE, codes[0]), true);
     assert.strictEqual(await step.verifyRecovery(ALICE, codes[0]), false);
@@ -98,14 +98,14 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('20 parallel uses of one code give one success', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     const results = await Promise.all(Array.from({ length: 20 }, () => step.verifyRecovery(ALICE, codes[0])));
     assert.strictEqual(results.filter(Boolean).length, 1);
   });
 
   it('regeneration voids the old set and the new codes work', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     const fresh = await step.regenerateRecoveryCodes(ALICE);
     assert.strictEqual(fresh.length, 10);
@@ -119,7 +119,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('verify refuses a recovery code and does not use it up', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     for (const form of [codes[0], plain(codes[0])]) {
       assert.strictEqual(await step.verify(ALICE, form), false);
@@ -128,7 +128,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('verifyRecovery refuses a TOTP code without touching the store', async () => {
-    const step = make();
+    const step = await make();
     const { provisioning } = await enrol(step);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
@@ -139,7 +139,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('accepts lower case, spaces and missing dashes', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     assert.strictEqual(await step.verifyRecovery(ALICE, codes[0].toLowerCase()), true);
     assert.strictEqual(await step.verifyRecovery(ALICE, plain(codes[1])), true);
@@ -148,7 +148,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('refuses malformed input without touching the store', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     const p = plain(codes[0]);
     store.calls = 0;
@@ -160,7 +160,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('refuses non-ASCII spellings that upper-case to a code', async () => {
-    const step = make();
+    const step = await make();
     await enrol(step);
     await store.replaceRecoveryCodes(ALICE, ['SSAABBBBCCCCDDDD', 'IAAABBBBCCCCDDDD']);
     store.calls = 0;
@@ -172,7 +172,7 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('an unconfirmed enrolment has no recovery', async () => {
-    const step = make();
+    const step = await make();
     await step.beginEnrolment(ALICE);
     await store.replaceRecoveryCodes(ALICE, ['AAAABBBBCCCCDDDD']);
     assert.strictEqual(await step.verifyRecovery(ALICE, 'AAAA-BBBB-CCCC-DDDD'), false);
@@ -181,13 +181,13 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('without an enrolment verifyRecovery is false and regeneration throws', async () => {
-    const step = make();
+    const step = await make();
     assert.strictEqual(await step.verifyRecovery(ALICE, 'AAAA-BBBB-CCCC-DDDD'), false);
     await assert.rejects(step.regenerateRecoveryCodes(ALICE), InvalidOperation);
   });
 
   it('disable removes the codes', async () => {
-    const step = make();
+    const step = await make();
     const { codes } = await enrol(step);
     await step.disable(ALICE);
     assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);
@@ -197,14 +197,14 @@ describe('v3 step: recovery codes', () => {
   });
 
   it('confirmation voids codes left from an earlier enrolment', async () => {
-    const step = make();
+    const step = await make();
     await store.replaceRecoveryCodes(ALICE, ['AAAABBBBCCCCDDDD']);
     await enrol(step);
     assert.strictEqual(await step.verifyRecovery(ALICE, 'AAAA-BBBB-CCCC-DDDD'), false);
   });
 
   it('recoveryCodes 0: none at confirmation or regeneration', async () => {
-    const step = make(0);
+    const step = await make(0);
     const { provisioning } = await step.beginEnrolment(ALICE);
     assert.deepStrictEqual(await step.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now())), {});
     assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);

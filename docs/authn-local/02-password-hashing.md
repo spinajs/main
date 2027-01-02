@@ -7,7 +7,7 @@
 **Hash** (`hash(password)`):
 
 1. With a current pepper, the argon2 input is `HMAC-SHA256(pepper.secret, password)`, the raw 32 bytes (`pepperInput()`). Without one, it is the password.
-2. `argon2.hash()` runs through the hasher's `ConcurrencyLimiter` with no options, so the cost is the library default.
+2. `argon2.hash()` runs through the hasher's limiter (`concurrencyLimiterStrategy` of `@spinajs/util`) with no options, so the cost is the library default.
 3. `formatStored()` prefixes the pepper version: `$sp<version>$` followed by the argon2 PHC string. Without a pepper the PHC string is stored as is.
 
 **Verify** (`verify(stored, password)`):
@@ -34,7 +34,7 @@ $sp2$$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.local.hasher.maxConcurrent` | `integer` | `max(1, UV_THREADPOOL_SIZE - 1)`: 3 with the Node.js pool of 4 | `>= 1` | Argon2 operations at once (hash, verify and dummy verify); the rest wait in FIFO order. Each takes 64 MiB. |
-| `authn.local.hasher.maxQueue` | `integer` | `64` | `>= 0` | Operations that may wait for a free slot. Beyond it, `hash()` and `verify()` reject with `HasherBusy` at once. |
+| `authn.local.hasher.maxQueue` | `integer` | `64` | `>= 0` | Operations that may wait for a free slot. Beyond it, `hash()` and `verify()` reject with `RateLimiterRejectedException` of `@spinajs/util` at once. |
 | `authn.local.hasher.service` | `string` | not set | | Accepted by the schema; no code reads it. The hasher is chosen by DI registration. |
 | `authn.local.pepper.secret` | `string \| null` | `null` | a non-empty secret reference, or `null` | The current pepper. `null`: no pepper. An empty string is refused. |
 | `authn.local.pepper.version` | `integer` | `1` | `1` to `999999999` | Written into every new hash as `$sp<version>$`. |
@@ -92,8 +92,8 @@ Setting `pepper.secret` to `null` stops peppering new hashes. Keep the old peppe
 `Argon2PasswordHasher` adds:
 
 - `hashWith(password, { argon2?, pepper? })`: a hash in the stored format under explicit argon2 cost or another pepper (`null`: none). For tests and data migrations; production code calls `hash()`.
-- `limiter`: the `ConcurrencyLimiter`, with `active`, `queued`, `peak` and `runs` counters.
-- A constructor seam: `new Argon2PasswordHasher({ maxConcurrent?, maxQueue?, pepper?, legacyHashes? })` reads no configuration. `maxConcurrent` defaults to `defaultMaxConcurrent()` there, and `maxQueue` to `AUTHN_LOCAL_DEFAULTS.hasher.maxQueue` (64).
+- `stats`: the live counters of its limiter, `active`, `queued`, `peak` and `runs` (`ConcurrencyLimiterStats` of `@spinajs/util`).
+- A constructor seam: `new Argon2PasswordHasher({ maxConcurrent?, maxQueue?, pepper?, legacyHashes? })` reads no configuration. `maxConcurrent` defaults to `defaultMaxConcurrent()` there, and `maxQueue` to `AUTHN_LOCAL_DEFAULTS.hasher.maxQueue` (64). The values are not checked there: with a `maxConcurrent` of 0 or `NaN` no operation ever starts. The configuration is checked by the schema.
 
 The stored-format helpers are exported: `pepperInput()`, `formatStored()`, `parseStored()`, and `EXPIRED_PASSWORD_MARKER` (`'!expired'`).
 
@@ -134,10 +134,11 @@ DI.register(LegacyImportHasher).as(PasswordHasher);
 
 - **The cost is fixed.** argon2id at the argon2 library defaults: 64 MiB, `t=3`, `p=4`. A test pins the stored prefix `$argon2id$v=19$m=65536,t=3,p=4$`, so a library upgrade that changes the defaults fails CI.
 - **Peak memory is `maxConcurrent` × 64 MiB.** With the default 3, that is 192 MiB of argon2 work at once.
-- **Every operation shares one cap.** Hashes, verifies and dummy verifies all queue in the same `ConcurrencyLimiter`. Under load, logins wait their turn instead of running out of memory.
+- **Every operation shares one cap.** Hashes, verifies and dummy verifies all queue in the same limiter. Under load, logins wait their turn instead of running out of memory.
 - **The queue is FIFO and fair.** A finishing task hands its slot to the oldest waiter, never to a newcomer.
-- **The queue is bounded.** When `maxConcurrent` operations run and `maxQueue` wait, the next `hash()` or `verify()` rejects with `HasherBusy` without starting any work. A flood of logins can no longer pile up unbounded argon2 jobs and their memory.
-- **A busy hasher is a `throttled` login.** `LocalPasswordStrategy` turns `HasherBusy` into `{ ok: false, reason: 'throttled', retryAfterSeconds: 1 }`; the core answers a `throttled` failure with `Retry-After: 1`. No other code sees the error. A rehash that finds the hasher busy is skipped and logged; the login still succeeds.
+- **The queue is bounded.** When `maxConcurrent` operations run and `maxQueue` wait, the next `hash()` or `verify()` rejects with `RateLimiterRejectedException` without starting any work. A flood of logins can no longer pile up unbounded argon2 jobs and their memory.
+- **A busy hasher is a `throttled` login.** `LocalPasswordStrategy` turns `RateLimiterRejectedException` into `{ ok: false, reason: 'throttled', retryAfterSeconds: 1 }`; the core answers a `throttled` failure with `Retry-After: 1`. No other code sees the error. A rehash that finds the hasher busy is skipped and logged; the login still succeeds.
+- **A store behind the same kind of limiter looks like a busy hasher.** When an identity or password store of your application refuses work with `RateLimiterRejectedException`, the login also answers `throttled`, and the audit does not show that the store failed. Throw an error of your own from the store to keep the two apart.
 - **Failed checks cost the same as real ones (A02).** An unparseable value, an expired password and an unknown pepper version run a dummy verify.
 - **`verify()` never throws on a bad stored value.** It answers `false`.
 - **The pepper changes the argon2 input.** A hash under one pepper does not verify under another with the same version.
@@ -148,8 +149,8 @@ DI.register(LegacyImportHasher).as(PasswordHasher);
 
 - Size `maxConcurrent` to the memory you can give argon2 and to `UV_THREADPOOL_SIZE`: a 1 GiB container with other work may need a value below the default.
 - Keep `maxQueue` small enough that a queued login still finishes before the client gives up: at about 50 ms per verify, 64 waiters on 3 slots is about a second.
-- Code that calls the hasher itself (a custom strategy, a migration script) must handle `HasherBusy`, or catch it and retry after a short wait.
-- Watch `limiter.queued` and `limiter.peak` under load: a long queue means logins are waiting for argon2, not the database.
+- Code that calls the hasher itself (a custom strategy, a migration script) must handle `RateLimiterRejectedException`, or catch it and retry after a short wait.
+- Watch `stats.queued` and `stats.peak` under load: a long queue means logins are waiting for argon2, not the database.
 - Rotate the pepper by adding a version, never by changing the secret of an existing version.
 
 ## Patterns and antipatterns
@@ -177,8 +178,8 @@ export async function argon2Pressure(): Promise<Record<string, number>> {
     return {};
   }
 
-  const { max, active, queued, peak, runs } = hasher.limiter;
-  return { max, active, queued, peak, runs };
+  const { active, queued, peak, runs } = hasher.stats;
+  return { active, queued, peak, runs };
 }
 ```
 

@@ -90,7 +90,7 @@ export async function retireLegacyHashes(imported: readonly IdentityRef[], admin
 
 ## How it works
 
-`Argon2PasswordHasher.verify()` recognises a legacy value by its shape. When its format is listed, the check runs in the hasher's `ConcurrencyLimiter`; otherwise the hasher spends a dummy argon2 verify and answers `false`. `needsRehash()` is `true` for every value that is not argon2id, so the login strategy rewrites it after a correct password. A reset, change or expiry that stored something newer in the meantime wins the compare-and-set.
+`Argon2PasswordHasher.verify()` recognises a legacy value by its shape. When its format is listed, the check runs in the hasher's limiter; otherwise the hasher spends a dummy argon2 verify and answers `false`. `needsRehash()` is `true` for every value that is not argon2id, so the login strategy rewrites it after a correct password. A reset, change or expiry that stored something newer in the meantime wins the compare-and-set.
 
 See [Migrating password hashes](../15-migrating-password-hashes.md) and [Password login](../01-password-login.md).
 

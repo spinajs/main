@@ -1,3 +1,6 @@
+import '@spinajs/authn/register-schema';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+
 /** The authn.webauthn fragment of the authn configuration. */
 export const AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/authn-webauthn.configuration.schema.json',
@@ -24,3 +27,6 @@ export const AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA = {
     },
   },
 };
+
+// Every module of this package that reads authn.webauthn imports this one: it can load without the package's index.
+registerConfigurationSchemaAtImport(AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA);

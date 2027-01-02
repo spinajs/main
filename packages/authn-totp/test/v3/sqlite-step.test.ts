@@ -4,14 +4,14 @@ import { createHash } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import { DbMfaStore } from '@spinajs/authn-orm';
+import { disposeTestApps } from '@spinajs/testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
-import { TotpMfaStep } from '../../src/step/index.js';
-import { totpOpts } from './support/totp-defaults.js';
+import type { TotpMfaStep } from '../../src/step/index.js';
+import { KEY, totpStep } from './support/totp-app.js';
 import { bootSqlite, clearMfaTables, rawQuery } from './support/sqlite.js';
 import type { SqliteDb } from './support/sqlite.js';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const START = new Date('2026-10-04T10:00:00Z');
 const SECOND = 1000;
@@ -34,11 +34,12 @@ describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
     await clearMfaTables(db.driver);
     clock = new FakeClock(START);
     clock.install();
-    step = new TotpMfaStep({ store: new DbMfaSecretStore(new DbMfaStore()), keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+    step = await totpStep({ store: new DbMfaSecretStore(new DbMfaStore()) });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   it('SR-09 TOTP secret encrypted at rest', async () => {

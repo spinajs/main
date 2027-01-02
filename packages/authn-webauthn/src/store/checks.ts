@@ -36,7 +36,7 @@ export function checkedCredential(c: WebAuthnCredential): WebAuthnCredential {
   return c;
 }
 
-/** Longer ids than `newChallenge` draws are never looked up. */
+/** Longer ids than `WebAuthnCeremonyService` draws are never looked up. */
 export const CHALLENGE_ID_MAX = 64;
 
 const PURPOSES: ReadonlySet<string> = new Set<WebAuthnCeremony>(['register', 'login', 'mfa']);

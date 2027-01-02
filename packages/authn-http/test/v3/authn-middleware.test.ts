@@ -251,17 +251,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     DI.uncache(OrmMigrationGuard);
   });
 
-  describe('exports and registration', () => {
-    it('the barrel exports the lane middleware and resolvers', () => {
-      expect(barrel.AuthnMiddleware).to.eq(AuthnMiddleware);
-      expect(barrel.KeyPrincipalResolver).to.eq(KeyPrincipalResolver);
-      expect(barrel.TokenPrincipalResolver).to.eq(TokenPrincipalResolver);
-      expect(barrel.SessionPrincipalResolver).to.eq(SessionPrincipalResolver);
-      expect(barrel.AuthorizationBearerExtractor).to.eq(AuthorizationBearerExtractor);
-      expect(barrel.ApiKeyHeaderExtractor).to.eq(ApiKeyHeaderExtractor);
-      expect(barrel.HttpSignatureExtractor).to.eq(HttpSignatureExtractor);
-    });
-
+  describe('registration', () => {
     it('orders: middleware 5, resolvers 45/50/100, extractors signature < Authorization < api key', () => {
       expect(new AuthnMiddleware().Order).to.eq(5);
       expect([new KeyPrincipalResolver().order, new TokenPrincipalResolver().order, new SessionPrincipalResolver().order]).to.deep.eq([45, 50, 100]);

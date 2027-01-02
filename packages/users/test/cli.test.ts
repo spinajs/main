@@ -11,7 +11,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { DefaultQueueService } from '@spinajs/queue';
 import { join, normalize, resolve } from 'path';
 
-import { User, USER_COMMON_METADATA, UserIdentityStore, UserPasswordStore, getUser } from '../src/index.js';
+import { User, USER_COMMON_METADATA, getUser } from '../src/index.js';
 import { ActivateUser } from '../src/cli/ActivateUser.js';
 import { DeleteUser } from '../src/cli/DeleteUser.js';
 import { FindUser } from '../src/cli/FindUser.js';
@@ -19,9 +19,8 @@ import { BanUser } from '../src/cli/BanUser.js';
 import { CreateUser } from '../src/cli/CreateUser.js';
 import { SYSTEM } from '@spinajs/authz';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
-import type { PasswordMail } from '@spinajs/authn-local';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
+import { startAuthnLocal } from './support/authn-local.js';
 import { globalRolesOf, registerAuthzHost, rootAuthz } from './support/authz-host.js';
 import { TestConfiguration } from './common.test.js';
 import { migrateUpFirst, removeDatabaseFiles, useDatabaseFiles } from './support/users-db.js';
@@ -32,13 +31,6 @@ const expect = chai.expect;
 
 function dir(path: string) {
   return resolve(normalize(join(process.cwd(), 'test', path)));
-}
-
-class RecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
 }
 
 /**
@@ -67,6 +59,7 @@ describe('rbac cli commands', function () {
   });
 
   afterEach(async () => {
+    await disposeTestApps();
     sinon.restore();
     await DI.get(Orm)?.dispose();
     DI.clearCache();
@@ -117,19 +110,7 @@ describe('rbac cli commands', function () {
     });
 
     it('rbac:user-create ends after an inline invite is sent, because the bin exits next', async () => {
-      const mailer = new RecordingMailer();
-      const service = new LocalPasswordService({
-        identities: new UserIdentityStore(),
-        passwords: new UserPasswordStore(),
-        sessions: new MemorySessionIssuer(),
-        throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-        tokens: null,
-        secrets: new MemorySecretStore(),
-        mailer,
-        listeners: [],
-        hasher: new Argon2PasswordHasher({}),
-        policy: new LocalPasswordPolicy({}),
-      });
+      const { mailer, service } = await startAuthnLocal();
       const passwords = () => service;
       DI.register(passwords).as(PasswordService);
       DI.uncache(PasswordService);

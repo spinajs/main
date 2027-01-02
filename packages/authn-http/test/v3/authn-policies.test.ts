@@ -31,7 +31,7 @@ import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
 import { COOKIE_SECRET, TestConfiguration, appOrigin, req as http, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 
-const { Authenticated, FreshAuth, FreshMfa, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
+const { Authenticated, FreshAuth, FreshMfa, MfaSatisfied, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
 
 const ALICE_PASSWORD = 'Alice-Pass-1234';
 const BOB_PASSWORD = 'Bob-Pass-2345x';
@@ -244,18 +244,6 @@ describe('3.0 authn policies and route args', function () {
     DI.uncache(OrmMigrationGuard);
   });
 
-  describe('exports', () => {
-    it('the barrel exports the 3.0 class under every design name (N8c)', () => {
-      for (const n of ['Authenticated', 'FreshAuth', 'MfaSatisfied', 'NoSession', 'Identity', 'AuthnSession', 'NotLoggedPolicy', 'NoTokenAuthPolicy', 'NoImpersonationPolicy', 'FromSession', 'SessionId'] as const) {
-        expect(barrel[n], n).to.be.a('function').and.eq(v3[n]);
-      }
-    });
-
-    it('every policy extends BasePolicy', () => {
-      for (const P of [Authenticated, FreshAuth, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy]) expect(Object.getPrototypeOf(P), P.name).to.eq(BasePolicy);
-    });
-  });
-
   describe('policies over each principal kind', () => {
     const MATRIX: Record<string, Record<Kind, string>> = {
       Authenticated: { none: '401 unauthenticated', pending: '401 unauthenticated', session: 'pass', impersonation: 'pass', token: 'pass', agent: 'pass', key: 'pass' },
@@ -268,7 +256,7 @@ describe('3.0 authn policies and route args', function () {
       // alice is enrolled in totp and every session kind is aal1; EnrolledMfaPolicy requires steps for password logins only.
       MfaSatisfied: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 mfa_required', impersonation: '403 mfa_required', token: 'pass', agent: 'pass', key: 'pass' },
     };
-    const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, MfaSatisfied };
+    const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession: barrel.NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, MfaSatisfied };
 
     for (const [name, row] of Object.entries(MATRIX)) {
       it(`${name}: ${KINDS.map((k) => `${k} ${row[k]}`).join(', ')}`, async () => {
@@ -456,6 +444,11 @@ describe('3.0 authn policies and route args', function () {
     it('a session within authn.freshAuth.maxAgeSeconds passes without re-authentication', async () => {
       expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(290) } }))).to.eq('pass');
       expect(reauthAttempts()).to.have.length(0);
+    });
+
+    it('assertFreshAuth, which a handler calls itself, answers null for a fresh session and 401 without a principal', async () => {
+      expect(await barrel.assertFreshAuth(s.child, await requestOf('session'))).to.eq(null);
+      expect(await outcome(barrel.assertFreshAuth(s.child, await requestOf('none')).then(() => undefined))).to.eq('401 unauthenticated');
     });
 
     it('a stale session without a password is refused 403 fresh_auth_required', async () => {
@@ -709,13 +702,6 @@ describe('3.0 authn policies and route args', function () {
       expect(() => v3.FromSession('')).to.throw(/key/);
       expect(() => v3.FromSession(42 as unknown as string)).to.throw(/key/);
     });
-
-    it('registerAuthnHttpV3 registers the route args in the root container, where @spinajs/http resolves them by name', () => {
-      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg]) {
-        expect(DI.RootContainer.hasRegistered(c.name), c.name).to.eq(true);
-        expect(s.child.hasRegistered(c.name, false), c.name).to.eq(false);
-      }
-    });
   });
 
   describe('over HTTP (AuthnMiddleware, real cookies)', () => {
@@ -737,6 +723,15 @@ describe('3.0 authn policies and route args', function () {
       expect(none.status).to.eq(401);
       expect(none.body.error).to.eq('unauthenticated');
       expect((await get('authenticated', { Cookie: cookieOf((await session({}, true)).id) })).status).to.eq(401);
+    });
+
+    it('an application route sets the session cookie with authnSessionCookie and clears it with authnClearedSessionCookie', async () => {
+      const config = await DI.resolve(Configuration);
+      const h = await session();
+      const set = barrel.authnSessionCookie(config, h);
+      expect([set.Name, set.Value, set.Options?.maxAge]).to.deep.eq([cookieName, h.id, undefined]);
+      const cleared = barrel.authnClearedSessionCookie(config);
+      expect([cleared.Name, cleared.Value, cleared.Options?.maxAge]).to.deep.eq([cookieName, '', 0]);
     });
 
     it('FreshAuth: a stale session with the right reauthPassword passes; a wrong or throttled one is 401 A02 with no Retry-After', async () => {

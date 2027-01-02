@@ -6,7 +6,7 @@ import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { _check_arg, _is_string, chunk } from '@spinajs/util';
+import { chunk } from '@spinajs/util';
 import { Logger, Log } from '@spinajs/log';
 import { RedisSessionConnection } from './connection.js';
 
@@ -194,8 +194,7 @@ export class RedisSessionStore extends SessionProvider {
   }
 
   /** As deleteBySubject, over the tenant set. */
-  public override async deleteByTenant(tenant: string): Promise<number> {
-    _check_arg(_is_string())(tenant, 'tenant');
+  public deleteByTenant(tenant: string): Promise<number> {
     return this.run(() => this.revoke([{ key: this.tenantIndexKey(tenant), role: 'tenant' }]));
   }
 

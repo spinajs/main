@@ -1,4 +1,4 @@
-import { settleWithin } from '@spinajs/util';
+import { settleWithin, TaskTracker } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
@@ -7,7 +7,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { isValidField, loginField, secretField } from '@spinajs/authn/schemas';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
@@ -37,7 +37,6 @@ import type {
 import type { AuditLog } from './audit.js';
 import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
 import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
-import { DeferredWork } from './deferred.js';
 import { EMAIL_CODE_PURPOSE, EmailCodes } from './email-code/codes.js';
 import { throwaway } from './throwaway.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
@@ -233,7 +232,7 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(AuthnMailDispatcher, { optional: true })
   protected Dispatcher: AuthnMailDispatcher | undefined;
 
-  private _work?: DeferredWork;
+  private _work?: TaskTracker;
   private _dispatcher?: AuthnMailDispatcher;
   private _auditor?: AuthnAuditor;
 
@@ -945,8 +944,8 @@ export class LocalPasswordService extends PasswordService {
     await this.auditor().publishIn(ctx, e);
   }
 
-  protected work(): DeferredWork {
-    return (this._work ??= new DeferredWork(this.log()));
+  protected work(): TaskTracker {
+    return (this._work ??= new TaskTracker((err) => this.log().warn({ errorName: errorClassOf(err) }, 'Deferred authn-local work failed: ${errorName}')));
   }
 
   protected dispatcher(): AuthnMailDispatcher {

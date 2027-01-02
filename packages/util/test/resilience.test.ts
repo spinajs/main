@@ -576,6 +576,37 @@ describe('resilience - edge cases', () => {
       expect(limiter.stats.peak).to.eq(1);
     });
 
+    it('hands a released permit to the waiter, not to a newcomer of the same microtask turn', async () => {
+      const limiter = concurrencyLimiterStrategy<void>({ PermitLimit: 1, QueueLimit: 2 });
+      const pipeline = new ResiliencePipelineBuilder<void>().addStrategy(limiter).build();
+      const started: string[] = [];
+      let release!: () => void;
+      const run = (name: string, wait?: Promise<void>) =>
+        pipeline.execute(async () => {
+          started.push(name);
+          await wait;
+        });
+
+      const first = [run('a', new Promise<void>((r) => (release = r))), run('b')];
+      release();
+      const newcomer = new Promise<void>((resolve, reject) => queueMicrotask(() => run('c').then(resolve, reject)));
+      await Promise.all([...first, newcomer]);
+
+      expect(started).to.deep.eq(['a', 'b', 'c']);
+      expect(limiter.stats.peak).to.eq(1);
+    });
+
+    it('frees the permit of a failed execution', async () => {
+      const limiter = concurrencyLimiterStrategy<string>({ PermitLimit: 1, QueueLimit: 1 });
+      const pipeline = new ResiliencePipelineBuilder<string>().addStrategy(limiter).build();
+      const failed = pipeline.execute(() => Promise.reject(new Error('boom')));
+      const next = pipeline.execute(() => Promise.resolve('ok'));
+
+      await expect(failed).to.be.rejectedWith('boom');
+      expect(await next).to.eq('ok');
+      expect(limiter.stats.active).to.eq(0);
+    });
+
     it('drops only the aborted execution from the queue', async () => {
       const limiter = concurrencyLimiterStrategy<string>({ PermitLimit: 1, QueueLimit: 3 });
       const pipeline = new ResiliencePipelineBuilder<string>().addStrategy(limiter).build();

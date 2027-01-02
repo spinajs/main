@@ -22,17 +22,18 @@ const APP_PROCESS = `
   DI.register(AppConfiguration).as(Configuration);
   await DI.resolve(Configuration);
   const { OidcController } = await import('./lib/controllers/OidcController.js');
+  const { AccountLinkService } = await import('@spinajs/authn');
   const { AuthnService, SessionIssuer } = await import('@spinajs/authn/contracts');
+  DI.register(() => ({})).as(AccountLinkService);
   DI.register(() => ({})).as(AuthnService);
   DI.register(() => ({})).as(SessionIssuer);
-  const { OidcBeginQuery } = await import('./lib/dto.js');
-  const connection = { encrypted: false, peer: '127.0.0.1', clientIp: undefined, proxyTrust: { hops: 0 } };
+  const request = { origin: 'http://127.0.0.1', cookies: {}, navigation: false, ctx: { now: new Date(), purpose: 'login' }, session: null };
   try {
     const controller = await DI.resolve(OidcController);
-    const response = await controller.begin('corp', new OidcBeginQuery({}), null, connection);
+    const response = await controller.begin('corp', {}, request);
     const { OidcProviders } = await import('./lib/providers.js');
     const providers = await DI.resolve(OidcProviders);
-    console.log(JSON.stringify({ status: response.answer.status, providers: providers.options.providers.size, redirects: providers.options.redirects }));
+    console.log(JSON.stringify({ status: response.statusCode, providers: providers.options.providers.size, redirects: providers.options.redirects }));
   } catch (e) {
     console.log(JSON.stringify({ error: e.constructor.name, message: e.message, paths: (e.violations ?? []).map((v) => v.path) }));
   }

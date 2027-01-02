@@ -1,12 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { pbkdf2Sync } from 'node:crypto';
+import { RateLimiterRejectedException } from '@spinajs/util';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, Argon2PasswordHasherOptions } from '../src/hasher.js';
-import { HasherBusy } from '../src/limiter.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -33,9 +33,9 @@ async function hasher(options: Argon2PasswordHasherOptions = {}) {
 }
 
 async function runs(h: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
-  const before = h.limiter.runs;
+  const before = h.stats.runs;
   await f();
-  return h.limiter.runs - before;
+  return h.stats.runs - before;
 }
 
 describe('legacy password hashes', function () {
@@ -181,27 +181,25 @@ describe('legacy password hashes', function () {
 
     it('never more than maxConcurrent legacy verifies run at once', async () => {
       const h = await hasher({ legacyHashes: ['bcrypt', 'pbkdf2'], maxConcurrent: 2, maxQueue: 16 });
-      const before = h.limiter.runs;
+      const before = h.stats.runs;
       const results = await Promise.all(Array.from({ length: 8 }, (_, i) => h.verify(i % 2 ? BCRYPT : PBKDF2, PASSWORD)));
       expect(results.every(Boolean)).to.equal(true);
-      expect(h.limiter.runs - before).to.equal(8);
-      expect(h.limiter.peak).to.be.at.most(2);
+      expect(h.stats.runs - before).to.equal(8);
+      expect(h.stats.peak).to.be.at.most(2);
     });
 
-    it('a full limiter refuses a legacy verify with HasherBusy', async () => {
+    it('a full limiter refuses a legacy verify with RateLimiterRejectedException', async () => {
       const h = await hasher({ legacyHashes: ['bcrypt', 'pbkdf2'], maxConcurrent: 1, maxQueue: 0 });
-      let release!: () => void;
-      const held = h.limiter.run(() => new Promise<void>((resolve) => (release = resolve)));
+      const held = h.hash(PASSWORD);
       try {
         for (const stored of [BCRYPT, PBKDF2]) {
           let thrown: unknown;
           await h.verify(stored, PASSWORD).catch((e: unknown) => {
             thrown = e;
           });
-          expect(thrown, stored).to.be.instanceOf(HasherBusy);
+          expect(thrown, stored).to.be.instanceOf(RateLimiterRejectedException);
         }
       } finally {
-        release();
         await held;
       }
     });
@@ -293,14 +291,12 @@ describe('legacy password hashes', function () {
 
     it('a full limiter answers the busy outcome and keeps the legacy hash', async () => {
       const { strategy, passwords, hasher: h, alice } = await setup({ legacyHashes: ['bcrypt'], maxConcurrent: 1, maxQueue: 0 }, BCRYPT);
-      let release!: () => void;
-      const held = h.limiter.run(() => new Promise<void>((resolve) => (release = resolve)));
+      const held = h.hash(PASSWORD);
       try {
         const outcome = await strategy.verify(pw(LOGIN, PASSWORD), CTX);
         expect(outcome.ok).to.equal(false);
         expect((outcome as { reason: string }).reason).to.equal('throttled');
       } finally {
-        release();
         await held;
       }
       expect(await passwords.get(alice)).to.equal(BCRYPT);

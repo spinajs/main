@@ -6,9 +6,9 @@ import { Configuration } from '@spinajs/configuration';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict } from '../src/index.js';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA, AbsoluteExpiration, DefaultSessionIssuer, MemorySessionStore, SessionProvider, SessionWriteConflict } from '../src/index.js';
 import type { ISession } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
+import { RacedStore, uncacheOwned, withSessionConfig } from './support.js';
 
 const SECOND = 1000;
 const MIN = 60 * SECOND;
@@ -17,8 +17,8 @@ const alice: IdentityRef = { type: 'user', id: 'alice' };
 const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 const keyOf = (h: SessionHandle) => createHash('sha256').update(h.id).digest('hex');
 
-const configFor = (expiration: string) => ({
-  authn: { session: { service: 'MemorySessionStore', expiration: { service: expiration, ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300, touchThresholdSeconds: 60 } },
+const configFor = (expiration: string, store = 'MemorySessionStore') => ({
+  authn: { session: { service: store, expiration: { service: expiration, ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300, touchThresholdSeconds: 60 } },
 });
 
 async function setup(expiration: string) {
@@ -29,42 +29,26 @@ async function setup(expiration: string) {
   return { issuer, store, rows: (store as unknown as { Sessions: Map<string, ISession> }).Sessions };
 }
 
-/** The rows of the memory store, with a read and a write that are two steps, as in the persistent stores. */
-class TwoStepStore extends MemorySessionStore {
-  public writes = 0;
-  /** What other requests do between the read and the write of the next rounds of touch. */
-  public readonly beforeWrite: (() => Promise<unknown>)[] = [];
-
-  public override touch(session: ISession, only?: string): Promise<boolean> {
-    return this.renewStored(
-      session,
-      only,
-      () => {
-        const row = this.Sessions.get(session.SessionId);
-        return Promise.resolve(row ? { row, session: row } : null);
-      },
-      async (stored, next) => {
-        await this.beforeWrite.shift()?.();
-        const unchanged = this.Sessions.get(session.SessionId) === stored.row;
-        if (unchanged) {
-          this.writes++;
-          this.Sessions.set(session.SessionId, next);
-        }
-        return unchanged;
-      },
-    );
-  }
-}
-
-/** An issuer over a store that is not selected by configuration. */
-class IssuerOver extends DefaultSessionIssuer {
-  public useStore(store: MemorySessionStore): void {
-    this.Store = store;
+/** A store that renews with its own strategy, not with the configured one. */
+class AbsoluteStore extends MemorySessionStore {
+  public override async resolve(): Promise<void> {
+    await super.resolve();
+    this.Expiration = await DI.resolve(AbsoluteExpiration);
   }
 }
 
 describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry moves (PERF-1)', () => {
   let clock: FakeClock;
+
+  before(() => {
+    DI.register(RacedStore).as(SessionProvider);
+    DI.register(AbsoluteStore).as(SessionProvider);
+  });
+
+  after(() => {
+    DI.unregister(RacedStore);
+    DI.unregister(AbsoluteStore);
+  });
 
   beforeEach(() => {
     clock = new FakeClock();
@@ -74,7 +58,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
   afterEach(() => {
     clock.uninstall();
     sinon.restore();
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer, IssuerOver, TwoStepStore]);
+    uncacheOwned([DefaultSessionIssuer, SessionIssuer, AbsoluteStore]);
   });
 
   /** Restores `h` at each offset from `t0`, in order. */
@@ -127,16 +111,27 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
     expect((await issuer.list(alice))[0].lastSeenAt.getTime()).to.equal(t0 + 121 * SECOND);
   });
 
-  async function twoStep() {
-    await withSessionConfig(configFor('SlidingCappedExpiration'), [IssuerOver, TwoStepStore]);
-    const issuer = await DI.resolve(IssuerOver);
-    const store = await DI.resolve(TwoStepStore);
-    issuer.useStore(store);
-    return { issuer, store, h: await issuer.issue(alice, facts()) };
+  async function issuedOver(type: typeof MemorySessionStore) {
+    await withSessionConfig(configFor('SlidingCappedExpiration', type.name), [DefaultSessionIssuer, SessionIssuer, type]);
+    const issuer = await DI.resolve(DefaultSessionIssuer);
+    return { issuer, h: await issuer.issue(alice, facts()) };
   }
 
+  const raced = async () => ({ ...(await issuedOver(RacedStore)), store: await DI.resolve(RacedStore) });
+
+  it('a store with its own strategy decides whether the expiry moves', async () => {
+    const t0 = clock.now().getTime();
+    const { issuer, h } = await issuedOver(AbsoluteStore);
+    const touch = sinon.spy(await DI.resolve(AbsoluteStore), 'touch');
+
+    // From 61 s on the configured strategy would move the expiry by more than the threshold on every restore.
+    await restoreAt(issuer, h, t0, [61 * SECOND, 62 * SECOND, 100 * SECOND, 120 * SECOND]);
+
+    expect(touch.callCount, 'only lastSeenAt moved').to.equal(1);
+  });
+
   it('a restore that loses to a parallel one in the last moment of the session leaves the user signed in', async () => {
-    const { issuer, store, h } = await twoStep();
+    const { issuer, store, h } = await raced();
     clock.tick(30 * MIN - 1);
     const renewed = clock.now().getTime() + 30 * MIN;
     store.beforeWrite.push(async () => {
@@ -149,7 +144,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
   });
 
   it('parallel restores after the threshold write once, and none of them fails', async () => {
-    const { issuer, store, h } = await twoStep();
+    const { issuer, store, h } = await raced();
     clock.tick(61 * SECOND);
 
     const restored = await Promise.all(Array.from({ length: 30 }, () => issuer.restore(h.id)));
@@ -160,7 +155,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
   });
 
   it('after ten lost writes a restore still answers the session, and a set throws', async () => {
-    const { issuer, store, h } = await twoStep();
+    const { issuer, store, h } = await raced();
     clock.tick(61 * SECOND);
     const row = (await store.restore(keyOf(h)))!;
     const loseTenTimes = () => store.beforeWrite.push(...Array.from({ length: 10 }, () => () => store.save(row)));

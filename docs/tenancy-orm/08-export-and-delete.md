@@ -182,8 +182,7 @@ write nothing into an export.
   deleting a tenant ends every session bound to it. The next request of one is refused on every process, an open
   socket of one closes at its next revalidation (`http.socket.auth.revalidateMs`; never when it is `0`). A socket
   opened without a session, a session issued outside any tenant and one issued across all tenants are not ended by
-  this part. A session store of another package that cannot delete by tenant stops the deletion at this part
-  (`NotSupported`) until the store implements `deleteByTenant`.
+  this part. When the session store fails, the deletion stops at this part.
 - `@spinajs/tenancy/tokens` (part `tokens`, order 15; `@spinajs/authn` and a token service such as
   `@spinajs/authn-token` installed): with it imported, deleting a tenant revokes every live API token bound to it
   through `revokeTenant` of the registered `TokenService` (`DbTokenService` has it). The rows stay, revoked; the next

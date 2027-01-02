@@ -1240,6 +1240,16 @@ export interface SessionFactsChange {
     /** Only after a step was verified. */
     readonly mfaAt?: Date;
 }
+/** A row of `SessionIssuer.list`. */
+export interface ListedSession {
+    handle: string;
+    createdAt: Date;
+    lastSeenAt: Date;
+    ip?: string;
+    userAgent?: string;
+    /** Set on the row of the handle `list` was asked with. */
+    current?: boolean;
+}
 /** Implemented by @spinajs/authn-session. */
 export declare abstract class SessionIssuer {
     /**
@@ -1290,14 +1300,7 @@ export declare abstract class SessionIssuer {
      */
     abstract list(subject: IdentityRef, opts?: {
         current?: SessionHandle;
-    }): Promise<readonly {
-        handle: string;
-        createdAt: Date;
-        lastSeenAt: Date;
-        ip?: string;
-        userAgent?: string;
-        current?: boolean;
-    }[]>;
+    }): Promise<readonly ListedSession[]>;
     /** Ends every session issued from `provider` with IdP session id `sid` (AuthnFacts.external); returns the count. */
     abstract revokeByExternal(provider: string, sid: string): Promise<number>;
     /** Optional; the authn service calls it at boot with its configuration, so an issuer that cannot run on it fails the boot. */

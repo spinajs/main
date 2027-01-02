@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 import { MemorySessionIssuer, RecordingEventListener, UnsupportedConfig, runAuthnBehaviour, runStrategyConformance } from '@spinajs/authn-testing';
 import type { HarnessContext, StrategySubject } from '@spinajs/authn-testing';
 import type { Credentials } from '@spinajs/authn/contracts';
@@ -10,9 +11,15 @@ import { ORIGIN, world } from './support/world.js';
 
 const FACETS = ['A02/external', 'A19/oidc', 'A27/oidc'] as const;
 
-runAuthnBehaviour(['A02', 'A19', 'A27'], oidcHarness, { title: 'authn-oidc: A02, A19, A27', claim: [...FACETS], facets: [...FACETS] });
+describe('authn-oidc under the kit', () => {
+  after(disposeTestApps);
 
-runAuthnBehaviour(['A13'], oidcHarness, { title: 'authn-oidc: A13 re-authentication', claim: ['A13/oidc'], facets: ['A13/oidc'] });
+  runAuthnBehaviour(['A02', 'A19', 'A27'], oidcHarness, { title: 'authn-oidc: A02, A19, A27', claim: [...FACETS], facets: [...FACETS] });
+
+  runAuthnBehaviour(['A13'], oidcHarness, { title: 'authn-oidc: A13 re-authentication', claim: ['A13/oidc'], facets: ['A13/oidc'] });
+
+  runStrategyConformance(oidcSubject, { title: 'OidcStrategy conformance' });
+});
 
 async function oidcSubject(): Promise<StrategySubject> {
   const w = await world();
@@ -35,8 +42,6 @@ async function oidcSubject(): Promise<StrategySubject> {
     events: new RecordingEventListener(),
   };
 }
-
-runStrategyConformance(oidcSubject, { title: 'OidcStrategy conformance' });
 
 describe('authn-oidc behaviour harness', () => {
   it('refuses config it cannot apply', async () => {

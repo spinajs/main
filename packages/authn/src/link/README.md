@@ -87,8 +87,7 @@ async function linkProvider(links: AccountLinkService, session: SessionHandle, e
 ## HTTP
 
 `@spinajs/authn-http` has no link routes. `@spinajs/authn-oidc` serves them
-through `OidcController`, and delegates to this service through
-`OidcAccountLinks` (default `CoreOidcAccountLinks`):
+through `OidcController`, and calls this service:
 
 - `POST auth/oidc/:provider/link` starts a link flow bound to the current
   session; the provider's callback finishes it with `link(...)`.
@@ -96,7 +95,7 @@ through `OidcController`, and delegates to this service through
   one when there are several): 204, 401 without a session, 404 when nothing is
   linked, 409 when several match, 403 when the service refuses.
 
-Without an `OidcAccountLinks` registration these routes answer 404. See
+Without an `IdentityStore` these routes answer 404. See
 [oidc.md](../../../../docs/authn-oidc/README.md).
 
 ## Configuration

@@ -3,6 +3,7 @@ import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { asString, isDefined } from '@spinajs/util';
 import type { ISession } from './contracts.js';
+import { PASSED, isReadable } from './instant.js';
 import { refFromKey } from './match.js';
 import { decodeSessionData } from './session-codec.js';
 import { UserSession } from './session.js';
@@ -37,12 +38,10 @@ export interface StoredSession {
   Tenant?: unknown;
 }
 
-const PASSED = DateTime.fromMillis(0, { zone: 'utc' });
-
 /** A number is no instant: luxon reads 2099 as a year. */
 function instantOf(value: unknown): DateTime | undefined {
   const at = typeof value === 'string' ? DateTime.fromISO(value) : value;
-  return DateTime.isDateTime(at) && at.isValid ? at : undefined;
+  return isReadable(at) ? at : undefined;
 }
 
 function dataOf(value: unknown): Map<string, unknown> | undefined {

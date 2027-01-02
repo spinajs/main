@@ -13,8 +13,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - `test/v3-app/*.test.ts` start one app and run the files of `suites/` in order: the groups-off cases come first, since
   a service once registered stays. Pick a suite with `--grep` on its `*.test.ts`; `suites/*.ts` run nothing alone.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
-- `switched-on`, `route-groups-boot`, `check-config-cli`, `fresh-auth-export`, `di-name-clash`, `authn-api-contract` and
-  `openapi` read the built `lib/`: build first.
+- `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and `openapi` read the
+  built `lib/`: build first.
 
 ## Invariants
 
@@ -48,9 +48,9 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 
 ## Where a change reaches further
 
-- **A route**: `OPERATIONS` and `BODIES` in `openapi.test.ts`, the snapshot (`UPDATE_SNAPSHOTS=1`), `src/v3/schemas.ts`,
-  docs `07-route-groups`; its limit in `rate-limit-config.ts` and docs `25-rate-limits` or
-  `26-session-route-rate-limits`. **A hook action**: docs `23-action-hooks`.
+- **A route**: the snapshot of `openapi.test.ts` (rewrite it with `UPDATE_SNAPSHOTS=1`, read the diff), `src/v3/schemas.ts`,
+  docs `07-route-groups`; its limit in `rate-limit-config.ts`, the table of `rate-limit-routes.test.ts` and docs
+  `25-rate-limits` or `26-session-route-rate-limits`. **A hook action**: docs `23-action-hooks`.
 - **Session cookie rules**: `restoreSession` (http) and `SessionSocketPrincipalSource.sessionId` (sockets) must agree.
 - **Policies exported by `./socket`** must not read `AuthnSession`: a socket call has none.
 - **`AuthnSession`, `publicOriginOf`, `stampClient`, `AuthnLogoutExtension`**: authn-oidc.

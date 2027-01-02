@@ -130,7 +130,7 @@ export function tokenRoutesSuite(): void {
   describe('on a fresh session', () => {
     beforeEach(() => open());
 
-    it('POST /user/tokens answers the plaintext once with no-store, and the token authenticates its owner (LEDGER AccessTokenController 2)', async () => {
+    it('POST /user/tokens answers the plaintext once with no-store, and the token authenticates its owner', async () => {
       const u = await user();
       const c = await login(u);
       const res = await create(c, valid());
@@ -256,7 +256,7 @@ export function tokenRoutesSuite(): void {
       expect(await stored(u.ref)).to.eq(0);
     });
 
-    it('a role the owner does not hold answers 400 invalid_scope; a held one becomes the ceiling (LEDGER AccessTokenController 4)', async () => {
+    it('a role the owner does not hold answers 400 invalid_scope; a held one becomes the ceiling', async () => {
       const u = await user();
       const c = await login(u);
       expectBadRequest(await create(c, valid({ roles: ['editor'] })), 'invalid_scope');
@@ -269,7 +269,7 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(Plaintext))?.ceiling?.roles).to.deep.eq(['editor']);
     });
 
-    it('a profile must be one the profile policy offers (LEDGER AccessTokenController roles 12, 13, 16)', async () => {
+    it('a profile must be one the profile policy offers', async () => {
       const u = await user();
       const c = await login(u);
       expectBadRequest(await create(c, valid({ profile: 'editor' })), 'invalid_scope');
@@ -308,7 +308,7 @@ export function tokenRoutesSuite(): void {
       expect(tokenEvents('token.revoke').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
     });
 
-    it('a foreign, an unknown and a malformed uuid answer one 404 and revoke nothing (LEDGER AccessTokenController 5)', async () => {
+    it('a foreign, an unknown and a malformed uuid answer one 404 and revoke nothing', async () => {
       const alice = await user();
       const bob = await user();
       const c = await login(alice);
@@ -335,7 +335,7 @@ export function tokenRoutesSuite(): void {
   describe('under authn.token.maxTtlDays 7', () => {
     beforeEach(() => open({ authn: { token: { maxTtlDays: 7 } } }));
 
-    it('ExpiresAt is the ISO instant asked for, within maxTtlDays; beyond it 400 invalid_expiry (LEDGER AccessTokenController 3)', async () => {
+    it('ExpiresAt is the ISO instant asked for, within maxTtlDays; beyond it 400 invalid_expiry', async () => {
       const u = await user();
       const c = await login(u);
       expectBadRequest(await create(c, valid({ expiresAt: isoIn(7 * DAY + MINUTE) })), 'invalid_expiry');
@@ -450,15 +450,38 @@ export function tokenRoutesSuite(): void {
       expect(JSON.stringify(c.answers.filter((a) => a !== res).map((a) => a.body))).to.not.include(rotated.Plaintext);
     });
 
+    // http.trustProxy stays off, so req.ip is the address of the proxy here.
+    it('behind a proxy only authn trusts, a rotation is audited with the address of the client', async () => {
+      await h.dispose!();
+      await open({ authn: { http: { trustProxy: 1 } } });
+      const u = await user();
+      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      expect((await rotate(c, Token.Uuid)).status).to.eq(200);
+      expect(tokenEvents('token.rotate').map((e) => e.ip)).to.deep.eq(['203.0.113.7']);
+    });
+
+    it('a rotation without a body and one with graceSeconds 0 give no grace', async () => {
+      const u = await user();
+      const c = await login(u);
+      for (const payload of [undefined, { graceSeconds: 0 }]) {
+        const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
+        const res = await c.send({ method: 'POST', path: `/user/tokens/${Token.Uuid}/rotate`, body: payload });
+        expect(res.status, JSON.stringify(res.body)).to.eq(200);
+        expect(await principalOf(Plaintext), JSON.stringify(payload)).to.eq(null);
+      }
+    });
+
     it('graceSeconds keeps the old plaintext working for that long; a malformed one answers 400 invalid_grace', async () => {
       const u = await user();
       const c = await login(u);
       const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
 
-      for (const graceSeconds of [-1, 1.5, '60', 604_801]) expectBadRequest(await rotate(c, Token.Uuid, { graceSeconds }), 'invalid_grace');
+      for (const graceSeconds of [-1, 1.5, '60', null, true, [], {}, 604_801]) expectBadRequest(await rotate(c, Token.Uuid, { graceSeconds }), 'invalid_grace');
       expect((await principalOf(Plaintext))?.id, 'refused rotations changed nothing').to.eq(u.ref.id);
 
-      const res = await rotate(c, Token.Uuid, { graceSeconds: 60 });
+      const res = await rotate(c, Token.Uuid, { graceSeconds: 604_800 });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect((await principalOf(Plaintext))?.id, 'in grace').to.eq(u.ref.id);
       expect((await principalOf(body<{ Plaintext: string }>(res).Plaintext))?.id).to.eq(u.ref.id);
@@ -472,7 +495,7 @@ export function tokenRoutesSuite(): void {
         expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
         expectFailureBody(await rotate(c, Token.Uuid, { reauthPassword: 'Not-The-Pass-1' }));
         expect((await patch(c, Token.Uuid, { name: 'renamed' })).status).to.eq(200);
-        expect((await rotate(c, Token.Uuid, { reauthPassword: u.password })).status).to.eq(200);
+        expect((await rotate(c, Token.Uuid, { graceSeconds: 5, reauthPassword: u.password })).status).to.eq(200);
         expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
       });
       expect(tokenEvents('token.rotate')).to.have.length(1);
@@ -525,10 +548,48 @@ export function tokenRoutesSuite(): void {
       expectBadRequest(await patch(c, Token.Uuid, { roles: ['viewer', 'editor'] }), 'invalid_scope');
       expectBadRequest(await patch(c, Token.Uuid, { expiresAt: isoIn(2 * DAY) }), 'invalid_expiry');
       expectBadRequest(await patch(c, Token.Uuid, { expiresAt: isoIn(-MINUTE) }), 'invalid_expiry');
-      expectBadRequest(await patch(c, Token.Uuid, { name: '' }), 'invalid_name');
-      expectBadRequest(await patch(c, Token.Uuid, { roles: [] }), 'invalid_roles');
-      expectBadRequest(await patch(c, Token.Uuid, { kind: 'agent' }), 'invalid_field');
       expect((await principalOf(Plaintext))?.ceiling?.roles).to.deep.eq(['viewer']);
+    });
+
+    it('PATCH changes the fields the body has and no other; an empty body changes nothing', async () => {
+      const u = await user();
+      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      const c = await login(u);
+      const { Token } = body<{ Token: Entry }>(await create(c, valid({ roles: ['editor'] })));
+      expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { name: 'only a name' })).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+      const res = await patch(c, Token.Uuid, {});
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expect(body<{ Token: Entry }>(res).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+    });
+
+    it('PATCH answers 400 with a stable code for a malformed field and for a key that could widen or retarget a token, and changes nothing', async () => {
+      const u = await user();
+      const c = await login(u);
+      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const rows: [string, Record<string, unknown>][] = [
+        ['invalid_name', { name: '' }],
+        ['invalid_name', { name: '   ' }],
+        ['invalid_name', { name: 42 }],
+        ['invalid_name', { name: 'n'.repeat(129) }],
+        ['invalid_roles', { roles: 'viewer' }],
+        ['invalid_roles', { roles: [] }],
+        ['invalid_roles', { roles: [42] }],
+        ['invalid_roles', { roles: ['r'.repeat(129)] }],
+        ['invalid_roles', { roles: Array.from({ length: 65 }, (_, i) => `role${i}`) }],
+        ['invalid_expiry', { expiresAt: null }],
+        ['invalid_expiry', { expiresAt: 'next week' }],
+        ['invalid_expiry', { expiresAt: Date.now() }],
+        ['invalid_expiry', { expiresAt: '2026-02-30T00:00:00Z' }],
+        ['invalid_field', { kind: 'agent' }],
+        ['invalid_field', { profile: 'admin' }],
+        ['invalid_field', { scope: { agent: true } }],
+        ['invalid_field', { Token: 'x' }],
+        ['invalid_field', { name: 'ok', user_id: 9 }],
+        ['invalid_field', { reauthPassword: 'x' }],
+      ];
+      for (const [error, payload] of rows) expectBadRequest(await patch(c, Token.Uuid, payload), error);
+      expect(body<Entry[]>(await list(c))).to.deep.eq([Token]);
+      expect(tokenEvents('token.update')).to.deep.eq([]);
     });
   });
 
@@ -548,7 +609,7 @@ export function tokenRoutesSuite(): void {
       expect(tokenEvents('token.revoke')).to.deep.eq([]);
     });
 
-    it('a token principal is refused 403 session_required on every route and changes nothing (LEDGER AccessTokenController 8, 11)', async () => {
+    it('a token principal is refused 403 session_required on every route and changes nothing', async () => {
       const u = await user();
       const t = await mint(u.ref);
       const before = tokenEvents('token.create').length;
@@ -559,7 +620,7 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(t.plaintext))?.id).to.eq(u.ref.id);
     });
 
-    it('an impersonated session is refused 403 impersonating on every route: a token minted there would outlive the impersonation (LEDGER AccessTokenController 9)', async () => {
+    it('an impersonated session is refused 403 impersonating on every route: a token minted there would outlive the impersonation', async () => {
       await h.guard!.allowAll();
       const admin = await user();
       const target = await user();

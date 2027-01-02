@@ -1,6 +1,6 @@
 # Test TOTP codes, clock drift and replay with a fixed clock
 
-TOTP codes change every 30 seconds, so a test that reads `Date.now()` passes or fails by luck. Build `TotpMfaStep` over an in-memory store, freeze `Date` with `FakeClock`, and compute the codes yourself with the `totp()` helper: then you can assert exactly which codes pass, including drift inside `window` and a replayed code.
+TOTP codes change every 30 seconds, so a test that reads `Date.now()` passes or fails by luck. Run `TotpMfaStep` over an in-memory store, freeze `Date` with `FakeClock`, and compute the codes yourself with the `totp()` helper: then you can assert exactly which codes pass, including drift inside `window` and a replayed code.
 
 ## When to use
 
@@ -10,20 +10,20 @@ TOTP codes change every 30 seconds, so a test that reads `Date.now()` passes or 
 
 ## What you need
 
-- Packages: `@spinajs/authn-totp`, and `@spinajs/authn-testing` as a dev dependency (`FakeClock`, `totp`, `parseOtpauth`).
-- No config and no DI: the step takes its store, key ring and options from its constructor; see [Wiring and testing](../09-wiring-and-testing.md).
+- Packages: `@spinajs/authn-totp`, and as dev dependencies `@spinajs/authn-testing` (`FakeClock`, `totp`, `parseOtpauth`) and `@spinajs/testing` (`createTestApp`).
+- A test key in `authn.mfa.encryptionKey.secret` and a `MemoryMfaSecretStore`, both given to the test app; see [Wiring and testing](../09-wiring-and-testing.md).
 
 ## Steps
 
-1. Install a `FakeClock` on `Date` and build the step with a `MemoryMfaSecretStore`, a test key and explicit options. `identities: null` keeps the step from resolving an `IdentityStore` from DI.
+1. Install a `FakeClock` on `Date` and boot a test app with a `MemoryMfaSecretStore`, a test key and explicit options. Resolve the step from it.
 2. Enrol: `beginEnrolment` returns the `otpauth://` URI, `parseOtpauth` reads the secret back from it, and a code of the current time step confirms the enrolment.
 3. Move the clock and check codes of chosen time steps with `totp(secret, at, options)`.
 
 ```ts sample
-import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
+import { MemoryMfaSecretStore, MfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import type { TotpOptions } from '@spinajs/authn-totp';
 import { FakeClock, parseOtpauth, totp } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { createTestApp } from '@spinajs/testing';
 import assert from 'node:assert/strict';
 
 const OPTIONS: TotpOptions = { issuer: 'Acme Test', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 };
@@ -32,8 +32,12 @@ const TEST_KEY = '0123456789abcdef'.repeat(4);
 export async function totpAcceptsDriftAndRefusesReplay(): Promise<void> {
   const clock = new FakeClock(new Date('2026-03-02T09:00:00Z'));
   clock.install();
+  const app = await createTestApp({
+    config: { authn: { mfa: { encryptionKey: { secret: TEST_KEY }, totp: OPTIONS } } },
+    register: (container) => container.register(MemoryMfaSecretStore).as(MfaSecretStore),
+  });
   try {
-    const step = new TotpMfaStep({ store: new MemoryMfaSecretStore(), keys: cipherKeyRingFrom({ secret: TEST_KEY }, 'authn.mfa.encryptionKey'), options: OPTIONS, identities: null });
+    const step = await app.resolve(TotpMfaStep);
     const jane = { type: 'user', id: '3b1f2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' };
 
     const { secret } = parseOtpauth((await step.beginEnrolment(jane)).provisioning);
@@ -52,6 +56,7 @@ export async function totpAcceptsDriftAndRefusesReplay(): Promise<void> {
     assert.equal(await step.verifyRecovery(jane, first), false, 'a recovery code works once');
   } finally {
     clock.uninstall();
+    await app.dispose();
   }
 }
 ```
@@ -85,7 +90,7 @@ export async function seedKnownTotp(store: MfaSecretStore, keys: CipherKeyRing, 
 }
 ```
 
-- **Other settings.** Pass the options your app uses: with `period: 60` and `window: 0`, only the code of the current minute passes. Keep them within the schema ranges (`digits` 6 to 10, `period` 1 to 300, `window` 0 to 10, `recoveryCodes` 0 to 100): constructor options are not checked.
+- **Other settings.** Pass the options your app uses: with `period: 60` and `window: 0`, only the code of the current minute passes. Keep them within the schema ranges (`digits` 6 to 10, `period` 1 to 300, `window` 0 to 10, `recoveryCodes` 0 to 100): the test app refuses other values, as your app does.
 - **Your own secret store.** Run `runMfaStoreConformance` of `@spinajs/authn-testing` against it. It checks the atomic `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` that replay protection and single-use codes rely on; see [Conformance suites](../../authn-testing/03-conformance-suites.md#direct-store-and-service-runners).
 
 ```ts
@@ -95,13 +100,13 @@ runMfaStoreConformance('RedisMfaSecretStore conformance', async () => {
 });
 ```
 
-- **The owner service.** `new TotpService({ step, sessions, authn, throttle, listeners, maxAgeSeconds })` runs `begin`, `confirm` and `disable` without DI; pass every dependency the calls under test need. See [Wiring and testing](../09-wiring-and-testing.md#totpservicedeps-totpservicedeps).
+- **The owner service.** `app.resolve(TotpService)` gives `begin`, `confirm` and `disable`; register the `SessionIssuer`, `AuthnService` and `AuthnThrottle` they use in `register`. See [Wiring and testing](../09-wiring-and-testing.md#totpservice).
 
 ## Pitfalls
 
 - **Forgetting `uninstall()`.** A faked `Date` leaks into the next test. Uninstall in `finally`, or in `afterEach`.
 - **A code computed before `install()`.** It uses the real time, which is another time step than the one the step checks against.
-- **Reusing one step across tests.** The step keeps the store and key ring it resolved first. Build a new step, or a new store, per test.
+- **Reusing one app across tests.** The step keeps its store and key ring, so an enrolment of one test reaches the next. Boot a new app per test.
 - **Expecting the confirmation code to sign in.** Its time step is spent. Sign in with a code of a later step, as a forced first login must.
 - **A real key in test code.** Use an obvious test value or `randomBytes(32).toString('hex')`, never the production `authn.mfa.encryptionKey`.
 

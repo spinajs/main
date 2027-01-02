@@ -15,7 +15,7 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 - `NonceStore` and `IdentityLinkStore`, contracts of `@spinajs/authn`. The package does not depend on `@spinajs/authn-orm`: import it in the app, and it registers `DbNonceStore` and `DbIdentityLinkStore` (tables `authn_nonce`, `authn_identity`).
 - `AuthnService` (`@spinajs/authn`) and `SessionIssuer` (`@spinajs/authn-session`).
 - `@spinajs/authn-http`, which restores the session, writes `ClientIp` for the throttle and guards the link routes against CSRF.
-- An `IdentityStore`, usually from `@spinajs/users`, for email matching and the core's status checks.
+- An `IdentityStore`, usually from `@spinajs/users`, for email matching and the core's status checks. Without one `AuthnService` cannot be built, and an app that loads the OIDC routes does not start.
 
 ## Features
 
@@ -26,7 +26,7 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 | [Presets](03-presets.md) | `google`, `entra`, `keycloak`, `auth0`, `okta`, `github`: issuer or endpoints, scopes, mapping, client auth |
 | [Claims mapping](04-claims-mapping.md) | Claim paths to subject, email, verified flag, name and groups; `requiredClaims` |
 | [Identity linking](05-identity-linking.md) | Map a `(provider, subject)` to a local identity: stored link, verified email, JIT, both switches |
-| [Account linking](06-account-linking.md) | `POST` and `DELETE /auth/oidc/:provider/link` for a signed-in user; the `OidcAccountLinks` extension point |
+| [Account linking](06-account-linking.md) | `POST` and `DELETE /auth/oidc/:provider/link` for a signed-in user; a hook with a rule of your own |
 | [Rate limits of the link and reauth routes](14-session-route-rate-limits.md) | The shipped `@RateLimit` of the link and reauth routes and their `authn.oidc.rateLimit.*` keys; back-channel logout is never limited |
 | [Login hooks](07-login-hooks.md) | `ActionHook` on `authn.login.identified`: run code with the mapped claims on every OIDC login, or refuse it; `authn.logout.backchannel` |
 | [Provider HTTP client, discovery and keys](08-http-client.md) | `OidcHttpClient` extension point; discovery and JWKS caching and validation |

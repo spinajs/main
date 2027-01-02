@@ -14,8 +14,8 @@ No live service is needed.
 - In a file on `test/support.ts`, boot with `withSessionConfig(config, [DefaultSessionIssuer, SessionIssuer])` and end
   with `uncacheOwned([DefaultSessionIssuer, SessionIssuer])`: without the list a cached issuer keeps the last store.
 - Move time with `FakeClock` of `@spinajs/authn-testing`; to land a write between a read and a write, copy
-  `beforeNextWrite` from `issuer-hardening.test.ts`. For a write inside `touch`, use `TwoStepStore` of
-  `touch-gating.test.ts`.
+  `beforeNextWrite` from `issuer-hardening.test.ts`. For a write inside `touch`, use `RacedStore` of
+  `test/support.ts`.
 - `contracts.test.ts` loads the compiled `lib/` in its DI case, as the store packages do: rebuild first.
 
 ## Invariants
@@ -23,7 +23,7 @@ No live service is needed.
 - **A raw id never reaches a store or a log.** `storageKeyOf` hashes it before every store call; log
   `facts.sessionHandle`. Pinned in `issuer.test.ts`: "stores only sha256(id)", "SR-18 a stored hash".
 - **`storageKeyOf`, `sessionHandleOf` and `externalKeyOf` are stored or shown formats.** A changed one signs everybody
-  out or breaks back-channel logout. `storage-key-vectors.test.ts` pins the first two only.
+  out or breaks back-channel logout. `storage-key-vectors.test.ts` pins them.
 - **The order in `moveTo` is the revocation guarantee**: save the copy, check it for expiry, read the old row, delete
   it, and keep the copy only when this call's delete answered `true`. `issuer-hardening.test.ts` pins it.
 - **An existing row is written only with `touch`, never with `save`**, which re-creates a row that a logout deleted.
@@ -37,9 +37,10 @@ No live service is needed.
   no error, which fails every request, and never `null`, which a revocation cannot find.
 - **A pending session is never extended, and no write activates it** (SR-07): only `elevate` does, under a new id.
 - **Only an absent `Expiration` of an active session means "never".** Anything unreadable, `Creation` included, has
-  passed. Hand a store the epoch, not an invalid `DateTime`, which it may write as "none". Judge with `isExpired()`.
+  passed. `applyInitialExpiration()` and `applyRenewedExpiration()` hand a store the epoch for it, never an invalid
+  `DateTime`, which the store may write as "none". Judge with `isExpired()`.
 - **`SlidingCappedExpiration.initial()` is capped as `renew()` is**, because `elevate` keeps the old `Creation`.
-  `renew()` has no side effects: the issuer calls it only to see whether the expiry would move.
+  `renew()` has no side effects: `renewalMoves()` calls it only to see whether the expiry would move.
 - **Data keys under `authn:` belong to the issuer.** `set` refuses them, and `Subject`, `State`, `Impersonator` too.
 - **`'*'` never goes into `ISession.Tenant`**, and there is no dependency on `@spinajs/tenancy`: the scope is read by
   name from the shared store. Pinned by `tenant-binding.test.ts` and `revoke-tenant.test.ts`.
@@ -50,7 +51,7 @@ No live service is needed.
 ## Where a change reaches further
 
 - **`SessionProvider`, `ISession` or an export**: the db, redis and dynamodb stores, `etc/authn-session.api.md`, the
-  lists in `contracts.test.ts`, docs pages 04 and 05. A new member is optional or concrete, as `deleteByTenant` is.
+  lists in `contracts.test.ts`, docs pages 04 and 05.
 - **A rule for stores** needs a case in `src/testing/session-provider-conformance.ts`, which all stores run and which is
   public as `@spinajs/authn-session/testing`: import no test library but mocha and chai there. A case with a write
   between read and write uses its option `interleave`.

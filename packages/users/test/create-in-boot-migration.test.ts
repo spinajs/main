@@ -4,32 +4,14 @@ import * as sinon from 'sinon';
 import { Migration, Orm, OrmMigration, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { DefaultQueueService } from '@spinajs/queue';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
-import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService } from '@spinajs/authn-local';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { NO_PASSWORD, User, UserIdentityStore, UserPasswordStore } from '../src/index.js';
+import { NO_PASSWORD, User } from '../src/index.js';
 import { create } from '../src/actions.js';
+import { startAuthnLocal } from './support/authn-local.js';
 import { bootUsersDb, registerUsersTestHost, removeDatabaseFiles, useDatabaseFiles } from './support/users-db.js';
 
 const SEED_TIMEOUT_MS = 10_000;
-
-/** The real password flow over the users stores, so the seed writes through UserPasswordStore as an app's does. */
-async function localPasswords(): Promise<LocalPasswordService> {
-  const hasher = new Argon2PasswordHasher({});
-  await hasher.resolve();
-  return new LocalPasswordService({
-    identities: new UserIdentityStore(),
-    passwords: new UserPasswordStore(),
-    sessions: new MemorySessionIssuer(),
-    throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-    tokens: null,
-    secrets: new MemorySecretStore(),
-    mailer: null,
-    listeners: [],
-    hasher,
-    policy: new LocalPasswordPolicy({}),
-  });
-}
 
 function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,7 +25,8 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 describe('create() from a migration seed', function () {
   this.timeout(60000);
 
-  const passwords = () => localPasswords();
+  // The real password flow, so the seed writes through UserPasswordStore as an app's does.
+  const passwords = async () => (await startAuthnLocal()).service;
   let seed: typeof OrmMigration;
   let seeds = 0;
 
@@ -67,6 +50,7 @@ describe('create() from a migration seed', function () {
   after(async () => {
     DI.unregister(seed);
     DI.unregister(PasswordService, passwords);
+    await disposeTestApps();
     sinon.restore();
     await DI.get(Orm)?.dispose();
     // Drops a resolve left pending by a deadlocked seed too, which uncaching would keep.

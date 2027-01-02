@@ -57,7 +57,7 @@ Keycloak calls it "Backchannel logout URL" (keep "Backchannel logout session req
 
 | Class or function | Role |
 | --- | --- |
-| `OidcBackchannelLogout` (internal, `src/token/logout-token.ts`) | Validates, claims the `jti` and revokes; `OidcController` builds it with the providers, the `SessionIssuer`, the `IdentityLinkStore` and the `NonceStore` |
+| `OidcBackchannelLogout` (internal, `src/backchannel-logout.ts`) | The service behind the route: validates, claims the `jti` and revokes |
 | `validateLogoutToken(token, jwks, rules)` (internal) | The checks above; throws `AuthenticationFailed` naming the check |
 | `SessionIssuer.revokeByExternal(provider, sid)` | Ends the sessions of one IdP session; answers the count |
 | `SessionProvider.deleteByExternalKey(externalKey)` | The store side. A custom store must implement it (breaking change for third-party stores) |

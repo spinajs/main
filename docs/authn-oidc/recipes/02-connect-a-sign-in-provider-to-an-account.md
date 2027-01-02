@@ -73,7 +73,7 @@ export async function disconnect(provider: string, subject: string): Promise<boo
 - `POST /auth/oidc/google/link` needs the active session that `authn-http` restored. It builds a flow in `link` mode that carries a hash of the session id, and redirects to the provider.
 - The callback arrives cross-site, so the `SameSite=Strict` session cookie is missing. The route answers one same-site page that reloads the callback with `bounce=1`; the second request carries the cookie.
 - `OidcStrategy.verifyLink()` checks that the flow belongs to this session and runs every check of a login (state, code exchange, ID token, mapping). No linking switch applies: the user proved control of both accounts.
-- `CoreOidcAccountLinks` hands the subject to `AccountLinkService.link()`, which refuses a stale session, an impersonation, and a subject already linked to another identity. A refusal is the usual failure answer, with the reason in the audit only.
+- `AccountLinkService.link()` refuses a stale session, an impersonation, and a subject already linked to another identity. A refusal is the usual failure answer, with the reason in the audit only.
 - `DELETE` goes through `AccountLinkService.unlink()`, which never removes the last usable credential: a user without a password, a key or another link keeps their only provider.
 
 The routes and every status code are on [Account linking](../06-account-linking.md); the core's rules are on [`@spinajs/authn` account linking](../../authn/10-account-linking.md).
@@ -81,7 +81,7 @@ The routes and every status code are on [Account linking](../06-account-linking.
 ## Variations
 
 - **A rule on every link.** A `before` hook on the `authn.link` action runs after the session and freshness checks with `session`, `external` and `ctx`; `ctx.refuse(code)` refuses the link without touching the store. See [The authn actions](../../authn/14-action-hooks.md#the-authn-actions).
-- **One account per provider.** Register your own `OidcAccountLinks` subclass that checks the existing links and then delegates to `AccountLinkService`. The [custom implementation](../06-account-linking.md#link-adapter-custom-implementation) is a complete example.
+- **One account per provider.** A hook on `authn.link` checks the existing links and refuses a second one. [A rule of your own](../06-account-linking.md#a-rule-of-your-own) is the complete example.
 - **Show when each provider was last used.** `DbIdentityLinkStore` leaves `last_used_at` empty unless your code calls its `touch()`. [Identity links](../../authn-orm/03-identity-links.md) has a store subclass that stamps it on every sign-in, so the list can show `lastUsedAt`.
 - **Tune the rate limits** of the link and reauth routes with `authn.oidc.rateLimit.*`. See [Rate limits of the link and reauth routes](../14-session-route-rate-limits.md).
 

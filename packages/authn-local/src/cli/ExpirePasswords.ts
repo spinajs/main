@@ -1,6 +1,6 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { CliCommand, Command } from '@spinajs/cli';
 import { PasswordService } from '@spinajs/authn/contracts';
 

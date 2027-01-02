@@ -1,5 +1,7 @@
+import { errorClassOf } from '@spinajs/exceptions';
+import { TaskTracker } from '@spinajs/util';
+
 import type { AuditLog } from '../audit.js';
-import { DeferredWork } from '../deferred.js';
 import { AuthnMailDispatcher } from './contracts.js';
 import type { AuthnMailDelivery, AuthnMailRequest } from './contracts.js';
 
@@ -8,14 +10,14 @@ import type { AuthnMailDelivery, AuthnMailRequest } from './contracts.js';
  * logged by its error name and never reaches the caller; nothing retries it.
  */
 export class InlineAuthnMailDispatcher extends AuthnMailDispatcher {
-  private readonly work: DeferredWork;
+  private readonly work: TaskTracker;
 
   constructor(
     protected readonly Delivery: AuthnMailDelivery,
     log: AuditLog,
   ) {
     super();
-    this.work = new DeferredWork(log);
+    this.work = new TaskTracker((err) => log.warn({ errorName: errorClassOf(err) }, 'Deferred authn-local work failed: ${errorName}'));
   }
 
   public async dispatch(request: AuthnMailRequest): Promise<void> {

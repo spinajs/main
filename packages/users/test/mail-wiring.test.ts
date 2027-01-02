@@ -3,16 +3,18 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { IdentityStore, PasswordCredentialStore, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
-import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, Argon2PasswordHasher, AuthnMailDispatcher, InlineAuthnMailDispatcher, LocalPasswordPolicy, LocalPasswordService } from '@spinajs/authn-local';
+import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
+import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, AuthnMailDispatcher, InlineAuthnMailDispatcher, PasswordMailer } from '@spinajs/authn-local';
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '@spinajs/authn-local/queue';
 import { EmailPasswordMailer, EmailSend, EmailService } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
 import type { IQueueMessage } from '@spinajs/queue';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { RbacBootstrapper, checkAuthnMailRouting } from '../src/index.js';
+import { startAuthnLocal } from './support/authn-local.js';
 
 const ROUTE = 'queue.routing.AuthnMailJob';
 
@@ -88,6 +90,7 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
   });
 
   afterEach(async () => {
+    await disposeTestApps();
     for (const c of children.splice(0).reverse()) await c.dispose();
   });
 
@@ -140,23 +143,16 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
     const email = new RecordingEmailService();
     const emitted: IQueueMessage[] = [];
     const identities = new FakeIdentityStore();
-    const hasher = new Argon2PasswordHasher({});
-    await hasher.resolve();
-    const service = new LocalPasswordService({
-      identities,
-      passwords: new MemoryPasswordCredentialStore(),
-      sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-      tokens: null,
-      secrets: new MemorySecretStore(),
-      mailer: new EmailPasswordMailer({ email, options: { connection: 'test' } }),
-      listeners: [],
-      hasher,
-      policy: new LocalPasswordPolicy({}),
-      resetUrl: 'https://app.test/password-reset',
-      dispatcher: new QueueAuthnMailDispatcher({ emit: async (m: IQueueMessage) => (emitted.push(m), undefined) }),
+    const { service } = await startAuthnLocal({
+      register: (c) => {
+        c.register(() => identities).as(IdentityStore);
+        c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
+        c.register(() => new EmailPasswordMailer({ email, options: { connection: 'test' } })).as(PasswordMailer);
+        c.register(() => new QueueAuthnMailDispatcher({ emit: async (m: IQueueMessage) => (emitted.push(m), undefined) })).as(AuthnMailDispatcher);
+      },
     });
-    identities.add({ login: 'queued@spinajs.pl', email: 'queued@spinajs.pl' });
+    // No 'user' ref, so users' event listener looks it up in no database.
+    identities.add({ type: 'account', login: 'queued@spinajs.pl', email: 'queued@spinajs.pl' });
     const ctx: AuthnContext = { now: new Date(), purpose: 'request', ip: '198.51.100.4' };
 
     await service.requestReset('queued@spinajs.pl', ctx);

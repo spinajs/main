@@ -34,7 +34,7 @@ npm install @spinajs/authn-totp @spinajs/authn @spinajs/authn-orm
 | [Secret store](06-secret-store.md) | The `MfaSecretStore` extension point: `DbMfaSecretStore`, `MemoryMfaSecretStore` and custom stores |
 | [Encryption keys](07-encryption-keys.md) | `authn.mfa.encryptionKey`: AES-256-GCM secrets, key ids, key rotation |
 | [CLI and QR codes](08-cli-and-qr.md) | `authn:mfa-reset`, `authn:mfa-qr` and `buildOtpAuthUrl` |
-| [Wiring and testing](09-wiring-and-testing.md) | How `TotpMfaStep` and `TotpService` find their dependencies, and how to pass them yourself |
+| [Wiring and testing](09-wiring-and-testing.md) | How `TotpMfaStep` and `TotpService` find their dependencies, and how a test replaces them |
 | [Action hooks](10-action-hooks.md) | The `authn.mfa.enrol.*`, `authn.mfa.disable`, `authn.mfa.recovery.regenerate` and `authn.mfa.adminReset` actions: refuse or observe an enrolment change or an admin reset with an `ActionHook` |
 
 ## Recipes

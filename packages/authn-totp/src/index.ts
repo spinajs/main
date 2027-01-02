@@ -4,6 +4,6 @@ export * from './service/index.js';
 
 export * from './cli/index.js';
 export * from './cli/Generate2FaQrCode.js';
-export * from './2fa/otpUrl.js';
+export { buildOtpAuthUrl } from './step/otpauth.js';
 export * from './schema.js';
 export * from './hooks.js';

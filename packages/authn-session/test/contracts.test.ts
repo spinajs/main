@@ -15,7 +15,7 @@ import { SessionExpirationProvider, SessionProvider } from '../src/contracts.js'
 import type { ISession } from '../src/contracts.js';
 import * as contracts from '../src/contracts.js';
 import * as index from '../src/index.js';
-import { UNREADABLE_INSTANTS } from './support.js';
+import { RacedStore, UNREADABLE_INSTANTS } from './support.js';
 
 const expect = chai.expect;
 
@@ -28,7 +28,6 @@ const SRC_FILE = join(PKG_ROOT, 'src', 'contracts.ts');
 const KEY = 'authn.session.expiration';
 
 const alice: IdentityRef = { type: 'user', id: 'alice' };
-const bob: IdentityRef = { type: 'user', id: 'bob' };
 
 class FixedExpiration extends SessionExpirationProvider {
   initial(s: ISession): DateTime | undefined {
@@ -51,70 +50,11 @@ class ConstantExpiration extends SessionExpirationProvider {
   }
 }
 
-const sameSubject = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
-
-// Enough of a store to show the 3.0 members can be implemented as documented.
-class MemoryStore extends SessionProvider {
-  private rows = new Map<string, ISession>();
+/** A store outside DI, whose protected helpers a test can call. */
+class MemoryStore extends RacedStore {
   constructor(expiration: SessionExpirationProvider = new FixedExpiration()) {
     super();
     this.Expiration = expiration;
-  }
-  async restore(sessionId: string): Promise<ISession | null> {
-    const s = this.rows.get(sessionId);
-    return s && !this.isExpired(s) ? s : null;
-  }
-  async save(session: ISession): Promise<void> {
-    this.applyInitialExpiration(session);
-    this.rows.set(session.SessionId, session);
-  }
-  /** Runs after each read, so a test can write between the read and the write of touch. */
-  between: (round: number) => void = () => undefined;
-  rounds = 0;
-  touch(session: ISession, only?: string): Promise<boolean> {
-    this.rounds = 0;
-    return this.renewStored(
-      session,
-      only,
-      async () => {
-        const row = this.rows.get(session.SessionId);
-        this.rounds++;
-        this.between(this.rounds);
-        return row ? { row, session: row } : null;
-      },
-      async (stored, next) => {
-        if (this.rows.get(session.SessionId) !== stored.row) return false;
-        this.rows.set(session.SessionId, next);
-        return true;
-      },
-    );
-  }
-  async delete(sessionId: string): Promise<boolean> {
-    return this.rows.delete(sessionId);
-  }
-  async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    let n = 0;
-    for (const s of [...this.rows.values()]) {
-      if (s.SessionId === opts?.except) continue;
-      if (sameSubject(s.Subject, subject) || (opts?.includeImpersonations && sameSubject(s.Impersonator, subject))) {
-        this.rows.delete(s.SessionId);
-        n++;
-      }
-    }
-    return n;
-  }
-  async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
-    return [...this.rows.values()].filter((s) => !this.isExpired(s) && (sameSubject(s.Subject, subject) || (!!opts?.includeImpersonations && sameSubject(s.Impersonator, subject))));
-  }
-  async deleteByExternalKey(externalKey: string): Promise<number> {
-    let n = 0;
-    for (const s of [...this.rows.values()]) {
-      if (s.ExternalKey === externalKey && this.rows.delete(s.SessionId)) n++;
-    }
-    return n;
-  }
-  async truncate(): Promise<void> {
-    this.rows.clear();
   }
   initial(s: ISession): void {
     this.applyInitialExpiration(s);
@@ -307,24 +247,6 @@ describe('@spinajs/authn-session contracts', function () {
       expect(Object.getPrototypeOf(SessionProvider)).to.eq(AsyncService);
       expect(Object.getPrototypeOf(SessionExpirationProvider)).to.eq(Function.prototype);
     });
-
-    it('a store can implement the 3.0 members', async () => {
-      const store = new MemoryStore();
-      await store.save(session('h1'));
-      await store.save(session('h2'));
-      await store.save(session('h3', { Subject: bob, Impersonator: alice }));
-      await store.save(session('h4', { Subject: bob }));
-      expect((await store.listBySubject(alice)).map((s) => s.SessionId)).to.deep.eq(['h1', 'h2']);
-      expect((await store.listBySubject(alice, { includeImpersonations: true })).map((s) => s.SessionId)).to.deep.eq(['h1', 'h2', 'h3']);
-      expect(await store.deleteBySubject(alice, { except: 'h1' })).to.eq(1);
-      expect(await store.restore('h3')).to.not.eq(null);
-      expect(await store.deleteBySubject(alice, { except: 'h1', includeImpersonations: true })).to.eq(1);
-      expect(await store.restore('h3')).to.eq(null);
-      expect(await store.restore('h1')).to.not.eq(null);
-      expect(await store.restore('h4')).to.not.eq(null);
-      await store.truncate();
-      expect(await store.restore('h1')).to.eq(null);
-    });
   });
 
   describe('renewStored', () => {
@@ -337,9 +259,10 @@ describe('@spinajs/authn-session contracts', function () {
     it('a lost write reads again and keeps the entries stored meanwhile', async () => {
       const store = new MemoryStore();
       await put(store, { Data: data({ cart: 1 }) });
-      store.between = (round) => void (round < 3 && put(store, { Data: data({ cart: 2, n: round }) }));
+      store.beforeWrite = [1, 2].map((n) => () => put(store, { Data: data({ cart: 2, n }) }));
       expect(await store.touch(view({ cart: 1, theme: 'dark' }), 'theme')).to.eq(true);
-      expect(store.rounds).to.eq(3);
+      expect(store.beforeWrite, 'both writes came first').to.have.length(0);
+      expect(store.writes).to.eq(1);
       expect(await entries(store)).to.deep.eq({ cart: 2, n: 2, theme: 'dark' });
     });
 
@@ -350,21 +273,23 @@ describe('@spinajs/authn-session contracts', function () {
       const caller = view({ seen: 'mine' });
       // The same instant as another object is no change; another value is one.
       const renewed = LATER.plus({ minutes: 1 });
-      store.between = (round) => void put(store, { Expiration: renewed, Data: data({ seen: round === 1 ? DateTime.fromMillis(at.toMillis(), { zone: at.zone }) : 'theirs' }) });
+      store.beforeWrite = [DateTime.fromMillis(at.toMillis(), { zone: at.zone }), 'theirs'].map((seen) => () => put(store, { Expiration: renewed, Data: data({ seen }) }));
       expect(await store.touch(caller, 'seen')).to.eq(false);
-      expect(store.rounds).to.eq(3);
+      expect(store.beforeWrite, 'the same instant did not end it').to.have.length(0);
+      expect(store.writes).to.eq(0);
       expect(await entries(store)).to.deep.eq({ seen: 'theirs' });
       expect(caller.Expiration, 'the view takes the end the other write stored').to.eq(renewed);
     });
 
     it('writes nothing when the row is deleted, ends or changes its State between two rounds', async () => {
-      const changes: ((store: MemoryStore) => unknown)[] = [(s) => s.delete('h1'), (s) => put(s, { State: 'pending' }), (s) => put(s, { Expiration: DateTime.fromMillis(1) })];
+      const changes: ((store: MemoryStore) => Promise<unknown>)[] = [(s) => s.delete('h1'), (s) => put(s, { State: 'pending' }), (s) => put(s, { Expiration: DateTime.fromMillis(1) })];
       for (const change of changes) {
         const store = new MemoryStore();
         await put(store, {});
-        store.between = (round) => void (round === 1 ? put(store, { Data: data({ n: 1 }) }) : round === 2 && change(store));
+        store.beforeWrite = [() => put(store, { Data: data({ n: 1 }) }), () => change(store)];
         expect(await store.touch(view({ theme: 'dark' }), 'theme')).to.eq(false);
-        expect(store.rounds).to.eq(3);
+        expect(store.beforeWrite).to.have.length(0);
+        expect(store.writes).to.eq(0);
         expect(await entries(store)).to.not.have.property('theme');
       }
     });
@@ -512,7 +437,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'deleteBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'listBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'deleteByExternalKey', modifiers: ['public', 'abstract'], params: ['externalKey'], decorators: [] },
-        { name: 'deleteByTenant', modifiers: ['public'], params: ['_tenant'], decorators: [] },
+        { name: 'deleteByTenant', modifiers: ['public', 'abstract'], params: ['tenant'], decorators: [] },
         { name: 'truncate', modifiers: ['public', 'abstract'], params: [], decorators: [] },
         { name: 'checkConfiguration', modifiers: ['public'], params: ['booting'], decorators: [] },
         { name: 'applyInitialExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
@@ -520,6 +445,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'renewalOf', modifiers: ['protected'], params: ['stored', 'view', 'only'], decorators: [] },
         { name: 'renewStored', modifiers: ['protected', 'async'], params: ['view', 'only', 'read', 'write'], decorators: [] },
         { name: 'isExpired', modifiers: ['public'], params: ['s'], decorators: [] },
+        { name: 'renewalMoves', modifiers: ['public'], params: ['s', 'thresholdMs'], decorators: [] },
       ]);
     });
 
@@ -531,7 +457,7 @@ describe('@spinajs/authn-session contracts', function () {
 
     it('imports only what the package may depend on', () => {
       const specs = ts.preProcessFile(readFileSync(SRC_FILE, 'utf8'), true, true).importedFiles.map((f) => f.fileName);
-      expect([...specs].sort()).to.deep.eq(['./register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', '@spinajs/util', 'luxon']);
+      expect([...specs].sort()).to.deep.eq(['./instant.js', './register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', '@spinajs/util', 'luxon']);
     });
 
     it('docs carry the rules a reader needs', () => {
@@ -608,6 +534,9 @@ describe('@spinajs/authn-session contracts', function () {
           return [];
         }
         async deleteByExternalKey(): Promise<number> {
+          return 0;
+        }
+        async deleteByTenant(): Promise<number> {
           return 0;
         }
         async truncate(): Promise<void> {}

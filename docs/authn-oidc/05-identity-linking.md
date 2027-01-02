@@ -78,7 +78,7 @@ Links live in `authn_identity` from `@spinajs/authn-orm`. The OIDC strategy writ
 
 - **Two switches, by design.** Adding a provider never opens sign-up or email matching by accident. A JWT issuer of `@spinajs/authn-token` has its own `linking.jit`, so JIT on one OIDC provider opens nothing else.
 - **`UserIdentityStore` has no `provision()`.** With `@spinajs/users`, JIT does not create accounts: the login ends in `not_linked`. Add `provision()` in your own identity store for JIT.
-- **No `IdentityStore` registered**: email matching in the strategy finds nothing, so only stored links (and JIT, when both switches are on) pass.
+- **No `IdentityStore` registered**: `AuthnService` cannot be built, and an app that loads the OIDC routes does not start.
 - **Only the identity's own stored email decides.** `findByLogin()` also matches login names; the strategy and the core compare the found identity's stored email with the verified email.
 - **A provisioned identity stays.** It is linked before the status check and the hooks. A hook that fails the login does not remove it.
 - **Presets that never verify email.** `entra` and `github` map no `emailVerified`, so email matching never links their users.

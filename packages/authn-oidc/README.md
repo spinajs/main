@@ -35,7 +35,7 @@ export default {
   which the provider refuses; a warning says so.
 - Needs `NonceStore` and `IdentityLinkStore` (contracts of `@spinajs/authn`;
   the app imports `@spinajs/authn-orm` for the tables `authn_nonce`, `authn_identity`), `AuthnService`, `SessionIssuer`, and for
-  linking an `OidcAccountLinks` registration (see below).
+  linking an `IdentityStore`.
 
 ## Behaviour
 
@@ -76,8 +76,7 @@ export default {
 
 ## Not in this package
 
-- `OidcAccountLinks` defaults to `CoreOidcAccountLinks`, which delegates to
-  the core's `AccountLinkService` (fresh session, subject not linked
-  elsewhere, never the last credential).
+- The rules of linking: the core's `AccountLinkService` has them (fresh
+  session, subject not linked elsewhere, never the last credential).
 - The link routes read the restored session from
   `req.storage.AuthnSession`, which authn-http's middleware writes.

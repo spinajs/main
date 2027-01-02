@@ -287,9 +287,9 @@ describe('LocalPasswordService', function () {
         if (stored !== null) {
           await passwords.set(alice, stored);
         }
-        const before = hasher.limiter.runs;
+        const before = hasher.stats.runs;
         expect(await service.change(alice, old, NEW, session, ctx({ now: new Date(NOW.getTime() + ++minute * 3_600_000) })), label).to.deep.equal({ status: 'invalid' });
-        expect(hasher.limiter.runs - before, label).to.equal(1);
+        expect(hasher.stats.runs - before, label).to.equal(1);
       }
     });
 

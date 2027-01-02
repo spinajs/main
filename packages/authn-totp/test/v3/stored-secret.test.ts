@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totp } from '@spinajs/authn-testing';
 import { UnexpectedServerError } from '@spinajs/exceptions';
+import { disposeTestApps } from '@spinajs/testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import { TotpMfaStep } from '../../src/step/index.js';
+import type { TotpMfaStep } from '../../src/step/index.js';
+import { KEY, totpStep } from './support/totp-app.js';
 import { totpOpts } from './support/totp-defaults.js';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const OLD_KEY = '+/v7+/v/+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/4=';
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const BOB: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000002' };
@@ -31,15 +32,16 @@ describe('v3 step: stored TOTP secrets', () => {
   let store: MemoryMfaSecretStore;
   let step: TotpMfaStep;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clock = new FakeClock(new Date('2026-10-04T10:00:00Z'));
     clock.install();
     store = new MemoryMfaSecretStore();
-    step = new TotpMfaStep({ store, keys, options, identities: null });
+    step = await totpStep({ store, encryptionKey: { secret: KEY, previous: [OLD_KEY] } });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   for (const { name, id, keyId, secret, enc } of ROWS) {

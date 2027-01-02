@@ -5,7 +5,7 @@ Write a `SessionProvider` when sessions must live in a backend the shipped store
 ## How it works
 
 1. Subclass `SessionProvider` and decorate the class with `@Injectable(SessionProvider)`.
-2. Implement the eight abstract methods. Call the helpers of the base: the protected `applyInitialExpiration()` in `save` and `renewStored()` in `touch`, the public `isExpired()` on every read.
+2. Implement the nine abstract methods. Call the helpers of the base: the protected `applyInitialExpiration()` in `save` and `renewStored()` in `touch`, the public `isExpired()` on every read.
 3. Write `Data` with [`encodeSessionData`](06-session-data-codec.md), so `Map`, `Set` and luxon `DateTime` values survive, and the owners with `principalKey()`. Read a stored row with the injected `StoredSessionReader`, see [Damaged rows](#damaged-rows).
 4. Import the module in the app entry and set `authn.session.service` to the class name.
 5. `DefaultSessionIssuer` resolves the store when it is first built and calls it from then on.
@@ -15,13 +15,13 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | Method | Rule |
 | --- | --- |
 | `restore(sessionId)` | Missing or expired: `null`. Also `null` for a row that cannot be read, never an error: it would fail every request that sends the session. `StoredSessionReader` does this |
-| `save(session)` | Upsert. Call `applyInitialExpiration()`, which sets `Expiration` only when it is `undefined`, and persist `Expiration` verbatim |
+| `save(session)` | Upsert. Call `applyInitialExpiration()`, which sets `Expiration` when it is `undefined` and replaces one that is not a valid instant with the epoch, and persist `Expiration` verbatim |
 | `touch(session, only?)` | Update-only: when the stored row is gone, expired or in another `State` than `session`, write nothing and answer `false`. Otherwise renew the stored row: take only `Data` from `session`, call `applyRenewedExpiration()` on the stored row, write its `Expiration` and `Data`, and answer whether the expiration changed. A pending row keeps its `Expiration`. With `only`, take that one entry of `Data` and keep the stored value of every other one. Write only when the row still is what you read; `renewStored()` of the base does the rest, see [below](#important-behaviour) |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
 | `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted. End also a session that gets a new id during the call: a store that reads page by page or key by key repeats until two passes in a row find nothing |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
 | `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
-| `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it, in the same way, and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
+| `deleteByTenant(tenant)` | Delete every row whose `Tenant` equals it, in the same way; answer the number of live rows deleted. `DefaultSessionIssuer.revokeTenant` calls it, and only with a valid tenant id. Persist `Tenant` in `save` and give it back in `restore` |
 | `truncate()` | Delete every row |
 | `checkConfiguration(booting)` | Optional. Throw to fail the boot when the store cannot run in this deployment; `DefaultSessionIssuer` forwards its own `checkConfiguration` here, and `DefaultAuthnService` calls it when it resolves |
 
@@ -45,7 +45,7 @@ authn: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider`, singleton, selected by `authn.session.service` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` | `@Injectable(SessionProvider)` on your class, imported before the issuer is first resolved; name it in config |
-| Row class | `UserSession`, `@NewInstance()` | `UserSession` | any object of the `ISession` shape | Build the rows `restore` returns with `new UserSession(partial)` |
+| Row class | `UserSession`, built with `new` | `UserSession` | any object of the `ISession` shape | Build the rows `restore` returns with `new UserSession(partial)` |
 | Reader of stored rows | `StoredSessionReader`, `@Injectable()`, singleton | itself | | Inject it with `@Autoinject()`; see [Damaged rows](#damaged-rows) |
 | Data codec | functions `encodeSessionData`, `decodeSessionData` | | | Use them as they are; see [Session data codec](06-session-data-codec.md) |
 | Owner matching | functions `belongsTo`, `refMatches`, `refFromKey` | | | Use them as they are, so every store revokes the same sessions. `belongsTo(session, subject, includeImpersonations?)` is the rule of `deleteBySubject` and `listBySubject`; `refMatches(a, b)` compares one ref and is `false` for a missing one; `refFromKey(key)` reads a ref stored as `principalKey` text and gives `undefined` for anything else |
@@ -56,7 +56,7 @@ A store over a key-value service. `KvClient` stands for your platform's client; 
 
 ```ts sample title="src/session/kv-session-store.ts"
 import { Autoinject, Injectable } from '@spinajs/di';
-import { _check_arg, _is_string, safeParse } from '@spinajs/util';
+import { safeParse } from '@spinajs/util';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { SessionProvider, StoredSessionReader, belongsTo, encodeSessionData } from '@spinajs/authn-session';
@@ -136,8 +136,7 @@ export class KvSessionStore extends SessionProvider {
     return this.endAll((s) => s.ExternalKey === externalKey);
   }
 
-  public override async deleteByTenant(tenant: string): Promise<number> {
-    _check_arg(_is_string())(tenant, 'tenant');
+  public async deleteByTenant(tenant: string): Promise<number> {
     return this.endAll((s) => s.Tenant === tenant);
   }
 

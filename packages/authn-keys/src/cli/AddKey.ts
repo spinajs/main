@@ -1,6 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { CLI_ACTOR, KeyRegistry, cliContext } from '@spinajs/authn/contracts';
 import type { KeyRegistration } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';

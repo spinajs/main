@@ -93,7 +93,7 @@ The decision is drawn step by step on [Identity linking](../05-identity-linking.
 - **Trusting `email_verified` from a provider that lets users set it.** Email matching hands the account to whoever controls the address at the provider. Turn it on only for providers you administer or that verify addresses themselves.
 - **Expecting a match for Entra or GitHub users.** Their presets never mark the email verified, by design (nOAuth). Link them explicitly instead.
 - **Mapping `subject` to the email.** The boot refuses `claims.subject` ending in `email`, `upn`, `preferred_username`, `login` or `name`: those change or get reassigned, the `sub` does not.
-- **No `IdentityStore` registered.** Email matching then finds nothing and only stored links pass.
+- **No `IdentityStore` registered.** `AuthnService` cannot be built, and an app that loads the OIDC routes does not start.
 
 ## See also
 

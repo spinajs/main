@@ -1,6 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { KeyRegistry } from '@spinajs/authn/contracts';
 import type { KeyRecord } from '@spinajs/authn/contracts';
 import { OWNER_TYPES, ownerArg } from './common.js';

@@ -6,15 +6,15 @@ import { DI } from '@spinajs/di';
 import { ActionRefused } from '@spinajs/hooks';
 import { Log, MemoryTarget } from '@spinajs/log';
 import { DefaultQueueService } from '@spinajs/queue';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
-import { LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
+import { LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
-import { USER_COMMON_METADATA, User, UserIdentityStore, UserPasswordStore } from '@spinajs/users';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { USER_COMMON_METADATA, User, UserAddressChange, UserAddressVerifier, UserIdentityStore, UserPasswordStore } from '@spinajs/users';
 
 import { Users } from '../../src/admin/controllers/Users/Users.js';
-import { testHasher } from '../support/hasher.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { Res, RoleDefs, UsersHttpApp } from '../support/http-app.js';
 import { ACCOUNT_PASSWORD, REAUTH_STRATEGIES } from '../support/reauth-strategy.js';
@@ -63,7 +63,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
       config: { 'authn.strategies': [...REAUTH_STRATEGIES, TOKEN_STRATEGY] },
     });
 
-    service = serviceOf('https://app.test/set-password');
+    service = await serviceOf('https://app.test/set-password');
     passwords = await DI.resolve<PasswordService>(PasswordService);
 
     inviter = await app.seedUser({ login: 'inviter', roles: ['inviter'] });
@@ -86,23 +86,31 @@ describe('users-http v3: the invitation link of an account that waits for it', f
     delete passwords.inviteLink;
     for (const logger of Log.Loggers.values()) await logger.removeTarget(MEMORY);
     await stopUsersHttpApp();
+    await disposeTestApps();
     sinon.restore();
   });
 
-  const serviceOf = (resetUrl: string) =>
-    new LocalPasswordService({
-      identities: new UserIdentityStore(),
-      passwords: new UserPasswordStore(),
-      sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-      tokens: null,
-      secrets: new MemorySecretStore(),
-      mailer,
-      listeners: [events],
-      hasher: testHasher,
-      policy: new LocalPasswordPolicy({}),
-      resetUrl,
+  async function serviceOf(resetUrl: string): Promise<LocalPasswordService> {
+    const local = await createTestApp({
+      scope: 'child',
+      bootstrap: false,
+      config: { authn: { local: { reset: { url: resetUrl, revokeTokens: false }, mail: { delivery: 'inline' } } } },
+      register: (c) => {
+        // Built here, so they use the Orm of the http app.
+        c.register(() => new UserIdentityStore()).as(IdentityStore);
+        c.register(() => new UserPasswordStore()).as(PasswordCredentialStore);
+        c.register(() => new UserAddressVerifier()).as(IdentityAddressVerifier);
+        c.register(() => new UserAddressChange()).as(IdentityAddressChange);
+        c.register(MemorySessionIssuer).as(SessionIssuer);
+        c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+        c.register(MemorySecretStore).as(SecretStore);
+        c.register(() => mailer).as(PasswordMailer);
+        c.register(() => events).as(AuthnEventListener);
+        c.register(LocalPasswordService).as(PasswordService);
+      },
     });
+    return (await local.resolve<PasswordService>(PasswordService)) as LocalPasswordService;
+  }
   const logLines = () => ((DI.get(MemoryTarget) as MemoryTarget | undefined)?.getRecords() ?? []).map((r) => JSON.stringify(r));
   const invited = (roles = ['member']) => app.seedUser({ login: `invited-${++seq}`, active: false, roles, metadata: { [USER_COMMON_METADATA.USER_INVITE_PENDING]: true } });
   const invite = async (by: User, uuid: string, body?: object): Promise<Res> => (await app.signIn(by.Uuid)).post(`/users/${uuid}/invite`, body);
@@ -217,7 +225,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
 
   it('answers 500 and logs the config key when authn.local.reset.url is missing', async () => {
     const t = await invited();
-    const unset = serviceOf('');
+    const unset = await serviceOf('');
     passwords.inviteLink = unset.inviteLink.bind(unset);
 
     const res = await invite(inviter, t.Uuid);

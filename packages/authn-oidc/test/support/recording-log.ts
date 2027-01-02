@@ -14,8 +14,13 @@ export function logLine(...args: unknown[]): string {
   return args.map(String).join(' ');
 }
 
-/** A `warn`/`error` log double that records into `lines`. */
-export function recordingLog(lines: string[]): { warn: (...args: unknown[]) => void; error: (...args: unknown[]) => void } {
+/** A log double that records its warnings and errors into `lines`; `warnOnce` keeps its keys per double. */
+export function recordingLog(lines: string[]): { warn: (...args: unknown[]) => void; error: (...args: unknown[]) => void; warnOnce: (key: string, ...args: unknown[]) => void } {
   const record = (...args: unknown[]) => void lines.push(logLine(...args));
-  return { warn: record, error: record };
+  const seen = new Set<string>();
+  const warnOnce = (key: string, ...args: unknown[]) => {
+    if (!seen.has(key)) record(...args);
+    seen.add(key);
+  };
+  return { warn: record, error: record, warnOnce };
 }

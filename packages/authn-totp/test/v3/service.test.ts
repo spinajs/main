@@ -1,15 +1,15 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { AuthnEventListener } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnService, AuthnThrottle, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import type { IContainer } from '@spinajs/di';
+import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
-import { totpOpts } from './support/totp-defaults.js';
+import { totpApp } from './support/totp-app.js';
 import { TotpService } from '../../src/service/index.js';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const SECOND = 1000;
 const PASSWORD = 'correct horse battery staple';
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
@@ -55,6 +55,7 @@ class CountingThrottle extends FakeBackoffThrottle {
 describe('v3 service: TotpService', () => {
   let clock: FakeClock;
   let identities: FakeIdentityStore;
+  let passwords: MemoryPasswordCredentialStore;
   let sessions: MemorySessionIssuer;
   let throttle: CountingThrottle;
   let events: RecordingEventListener;
@@ -85,17 +86,21 @@ describe('v3 service: TotpService', () => {
   const codeAt = (provisioning: string, offsetMs = 0) => totpFromProvisioning(provisioning, new Date(clock.now().getTime() + offsetMs));
   const wrong = (right: string) => (right === '000000' ? '111111' : '000000');
 
-  beforeEach(async () => {
-    clock = new FakeClock(new Date('2026-10-04T10:00:00Z'));
-    clock.install();
-    identities = new FakeIdentityStore();
-    const passwords = new MemoryPasswordCredentialStore();
-    alice = await fakeSeedPort(identities, passwords).user({ login: 'alice', email: 'alice@example.com', password: PASSWORD });
-    sessions = new MemorySessionIssuer({ pendingTtlSeconds: 900 });
-    throttle = new CountingThrottle(throttleParams());
-    events = new RecordingEventListener();
-    store = new HookStore();
-    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+  /** `step` and `service` of an app over the fakes of this case; `register` adds to it. */
+  async function serviceWith(register?: (container: IContainer) => void, settings?: Record<string, unknown>): Promise<IContainer> {
+    await disposeTestApps();
+    const app = await totpApp({
+      store,
+      authn: settings,
+      register: (c) => {
+        c.register(() => sessions).as(SessionIssuer);
+        c.register(() => authn).as(AuthnService);
+        c.register(() => throttle).as(AuthnThrottle);
+        c.register(() => events).as(AuthnEventListener);
+        register?.(c);
+      },
+    });
+    step = await app.resolve(TotpMfaStep);
     authn = new CountingAuthn({
       strategies: [FakeStrategy.password({ identities, passwords })],
       throttle,
@@ -108,11 +113,26 @@ describe('v3 service: TotpService', () => {
       listeners: [events],
       principals: new RecordingPrincipalFactory(),
     });
-    service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64 });
+    service = await app.resolve(TotpService);
+    return app.container;
+  }
+
+  beforeEach(async () => {
+    clock = new FakeClock(new Date('2026-10-04T10:00:00Z'));
+    clock.install();
+    identities = new FakeIdentityStore();
+    passwords = new MemoryPasswordCredentialStore();
+    alice = await fakeSeedPort(identities, passwords).user({ login: 'alice', email: 'alice@example.com', password: PASSWORD });
+    sessions = new MemorySessionIssuer({ pendingTtlSeconds: 900 });
+    throttle = new CountingThrottle(throttleParams());
+    events = new RecordingEventListener();
+    store = new HookStore();
+    await serviceWith();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   describe('begin', () => {
@@ -127,6 +147,13 @@ describe('v3 service: TotpService', () => {
       const h = await session();
       clock.tick(300 * SECOND);
       assert.ok((await service.begin(h, ctx())).ok);
+    });
+
+    it('takes the lifetime of a login from authn.freshAuth.maxAgeSeconds', async () => {
+      await serviceWith(undefined, { freshAuth: { maxAgeSeconds: 120 } });
+      const h = await session();
+      clock.tick(121 * SECOND);
+      assert.deepStrictEqual(await service.begin(h, ctx()), { ok: false, code: 'not_fresh' });
     });
 
     it('a stale session without reauth is not fresh and writes no secret', async () => {
@@ -169,16 +196,20 @@ describe('v3 service: TotpService', () => {
     });
 
     it('a pending session may not begin or confirm while the identity is enrolled in another step', async () => {
-      const other = new FakeMfaStep({ name: 'email' });
-      other.enrol(alice);
-      const strict = new TotpService({ step, steps: [other, step], sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64 });
+      class EmailStep extends FakeMfaStep {
+        constructor() {
+          super({ name: 'email' });
+          this.enrol(alice);
+        }
+      }
+      await serviceWith((c) => c.register(EmailStep).as(MfaStep));
       const pending = await session({ pending: true });
-      assert.deepStrictEqual(await strict.begin(pending, ctx()), { ok: false, code: 'no_session' });
+      assert.deepStrictEqual(await service.begin(pending, ctx()), { ok: false, code: 'no_session' });
       assert.strictEqual(await store.get(alice, 'totp'), null, 'no secret written');
 
-      const begun = await strict.begin(await session(), ctx());
+      const begun = await service.begin(await session(), ctx());
       assert.ok(begun.ok);
-      assert.deepStrictEqual(await strict.confirm(pending, codeAt(begun.provisioning), ctx()), { ok: false, code: 'no_session' });
+      assert.deepStrictEqual(await service.confirm(pending, codeAt(begun.provisioning), ctx()), { ok: false, code: 'no_session' });
       assert.strictEqual(await step.enrolled(alice), false);
     });
 
@@ -459,7 +490,7 @@ describe('v3 service: TotpService', () => {
     }
 
     it('fails neither a confirm, a disable nor an admin reset that already changed the enrolment', async () => {
-      service = new TotpService({ step, sessions, authn, throttle, listeners: [new FailingSink(), events], maxAgeSeconds: 300, ipv6Prefix: 64 });
+      await serviceWith((c) => c.register(FailingSink).as(AuthnEventListener));
       const { provisioning, recoveryCodes } = await enrol();
       assert.strictEqual(recoveryCodes.length, 10);
       clock.tick(30 * SECOND);
@@ -586,5 +617,15 @@ describe('v3 service: TotpService', () => {
     assert.deepStrictEqual(await service.regenerateRecoveryCodes(imp, ctx()), { ok: false, code: 'no_session' });
     assert.strictEqual(await step.enrolled(alice), true);
     assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), 0);
+  });
+
+  it('a child container gets a service of its own over the services of that container', async () => {
+    const child = (await serviceWith()).child();
+    const own = new MemorySessionIssuer();
+    child.register(() => own).as(SessionIssuer);
+    const ofChild = await child.resolve(TotpService);
+    const h = await own.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: clock.now() });
+    assert.ok((await ofChild.begin(h, ctx())).ok);
+    assert.deepStrictEqual(await service.begin(h, ctx()), { ok: false, code: 'no_session' });
   });
 });

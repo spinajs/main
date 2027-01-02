@@ -30,8 +30,7 @@ From `packages/authn-oidc`, one file or one test:
   carry the `SameSite=Strict` session cookie. For the same reason the flow cookie stays `Lax`.
 - **A failed sign-in, link or re-authentication answers through `failure()`, refused route input included.** A second
   shape tells an attacker which check failed. Test: "fails alike for an unknown provider". Two answers differ: 400
-  `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider or when no link
-  service is registered.
+  `E_OIDC_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
 - **`gate()` repeats the linking decision of the core on purpose**: the core applies the global switches, `gate()` adds
   the provider's own. Test: "per-provider linking switches against the core (D5)".
@@ -43,10 +42,13 @@ From `packages/authn-oidc`, one file or one test:
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
   the logout extension and the strategies are not registered. Test: `test/controller-scan-hooks.test.ts`.
-- **`AuthnService` is resolved on the first request, not injected**: an app may lack its stores.
+- **An app whose `AuthnService` cannot be built does not start**: no sign-in works without it. Test: "the
+  controller does not boot where the AuthnService cannot be built".
 
 ## Where a change reaches further
 
+- A request header a flow reads goes into `FLOW_HEADERS` of `src/args.ts` with its length limit: `@FlowRequest()` builds
+  the whole `OidcRequest`, an action reads nothing of the request itself.
 - `oidc:<name>` and the mapped subject are stored in `authn_identity`: another form signs nobody in until the links are
   migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
@@ -57,7 +59,6 @@ From `packages/authn-oidc`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-log`, `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them:
-objects that wrap `this.Log`, classes that take a deps object or a log (`OidcLogin`, `OidcBackchannelLogout`,
-`OidcRpLogout`), functions that take `http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has
-`RefreshingCache`), `DI.get` in `rate-limits.ts`, `OidcAnswer`, `OidcResponse`, the re-exports in `support.ts`.
+They break the rules of `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them: functions that take
+`http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in
+`rate-limits.ts`, the re-exports in `support.ts`.

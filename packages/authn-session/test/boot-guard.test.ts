@@ -41,6 +41,10 @@ class SharedTestStore extends SessionProvider {
     return 0;
   }
 
+  public async deleteByTenant(): Promise<number> {
+    return 0;
+  }
+
   public async truncate(): Promise<void> {}
 }
 

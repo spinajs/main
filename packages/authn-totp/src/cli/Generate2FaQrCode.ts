@@ -1,10 +1,10 @@
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { Config } from '@spinajs/configuration';
-import '../register-schema.js';
+import '../schema.js';
 import QRCode from 'qrcode';
 
-import { buildOtpAuthUrl } from '../2fa/otpUrl.js';
+import { buildOtpAuthUrl } from '../step/otpauth.js';
 import type { TotpOptions } from '../step/options.js';
 
 interface IGenerate2FaQrOptions {
@@ -30,13 +30,7 @@ export class Generate2FaQrCode extends CliCommand {
   protected OtpConfig: TotpOptions;
 
   public async execute(secretOrUrl: string, options: IGenerate2FaQrOptions): Promise<void> {
-    const url = buildOtpAuthUrl(secretOrUrl, {
-      issuer: options.issuer ?? this.OtpConfig.issuer,
-      label: options.label,
-      algorithm: this.OtpConfig.algorithm,
-      digits: this.OtpConfig.digits,
-      period: this.OtpConfig.period,
-    });
+    const url = buildOtpAuthUrl(secretOrUrl, { ...this.OtpConfig, issuer: options.issuer ?? this.OtpConfig.issuer, label: options.label });
 
     const qr = await QRCode.toString(url, { type: 'terminal', small: true });
 

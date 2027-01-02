@@ -1,12 +1,12 @@
 import { DateTime } from 'luxon';
-import { Injectable, NewInstance } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv } from '@spinajs/authn/env';
+import type { AuthnConfigSource } from '@spinajs/authn/env';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
-import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
 import { belongsTo } from './match.js';
 
 /**
@@ -14,7 +14,6 @@ import { belongsTo } from './match.js';
  * (sha256 of the raw id); it has no default, so a raw-looking id can never
  * reach a store by accident.
  */
-@NewInstance()
 export class UserSession implements ISession {
   public SessionId!: string;
 
@@ -96,23 +95,23 @@ export class MemorySessionStore extends SessionProvider<ISession> {
    * still exists, is live and is stored in the caller's State (SR-07), never re-creates a deleted one; the row
    * keeps its own identity fields.
    */
-  public async touch(session: ISession, only?: string): Promise<boolean> {
-    const stored = this.Sessions.get(session.SessionId);
-    const next = this.renewalOf(stored ?? null, session, only);
-    if (!stored || !next) {
-      return false;
-    }
-
-    stored.Data = next.Data;
-    // A pending row keeps the expiration the issuer gave it (A09), whatever the view carries.
-    if (stored.State === 'pending') {
-      return false;
-    }
-
-    const changed = !sameInstant(stored.Expiration, next.Expiration);
-    stored.Expiration = next.Expiration;
-    session.Expiration = next.Expiration;
-    return changed;
+  public touch(session: ISession, only?: string): Promise<boolean> {
+    const key = session.SessionId;
+    return this.renewStored(
+      session,
+      only,
+      () => {
+        const row = this.Sessions.get(key);
+        return Promise.resolve(row ? { session: row } : null);
+      },
+      (stored, next) => {
+        const unchanged = this.Sessions.get(key) === stored.session;
+        if (unchanged) {
+          this.Sessions.set(key, Object.assign(copyOf(stored.session), next));
+        }
+        return Promise.resolve(unchanged);
+      },
+    );
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -131,8 +130,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
     return this.end((s) => s.ExternalKey === externalKey);
   }
 
-  public override async deleteByTenant(tenant: string): Promise<number> {
-    _check_arg(_is_string())(tenant, 'tenant');
+  public async deleteByTenant(tenant: string): Promise<number> {
     return this.end((s) => s.Tenant === tenant);
   }
 
@@ -147,7 +145,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
     this.Sessions = new Map<string, ISession>();
   }
 
-  public async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
+  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
     if (booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
     const env = authnAppEnv(booting);
     if (!isDevOrTestEnv(env)) {

@@ -8,10 +8,10 @@ The package config adds its compiled `cli` folder to `system.dirs.cli`, so the C
 
 ### `authn:mfa-reset <login>`
 
-1. `MfaReset` injects `IdentityStore` and `TotpService`. A DB-backed `IdentityStore` or `MfaStore` injects the `Orm`, which boots the ORM; the boot fails until [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) has applied the migrations. `IdentityStore` is injected with `{ check: true }`: without a registered one the command cannot be resolved.
+1. `MfaReset` injects `IdentityStore` and the registered `MfaEnrolmentService`, `TotpService` unless the app registers its own. A DB-backed `IdentityStore` or `MfaStore` injects the `Orm`, which boots the ORM; the boot fails until [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) has applied the migrations. `IdentityStore` is injected with `{ check: true }`: without a registered one the command cannot be resolved.
 2. `IdentityStore.findByLogin(login)` finds the account by login or email. An unknown login throws `InvalidArgument` `no account with login <login>` and changes nothing.
-3. `TotpService.adminReset(CLI_ACTOR, identity, cliContext())` removes the enrolment and the recovery codes. `CLI_ACTOR` (`{ type: 'system', id: 'cli' }`) and `cliContext()` (purpose `'request'`, `userAgent` `spinajs-cli`) come from `@spinajs/authn/contracts`. See [Disable and admin reset](05-disable-and-reset.md).
-4. It logs `MFA reset for <login>` or `No MFA enrolment for <login>` on the `authn-totp` logger. It prints no secret.
+3. `MfaEnrolmentService.adminReset(CLI_ACTOR, identity, cliContext())` removes the enrolment and the recovery codes. `CLI_ACTOR` (`{ type: 'system', id: 'cli' }`) and `cliContext()` (purpose `'request'`, `userAgent` `spinajs-cli`) come from `@spinajs/authn/contracts`. See [Disable and admin reset](05-disable-and-reset.md).
+4. It logs `MFA reset for <login>` or `No MFA enrolment for <login>` on the `authn-totp` logger, so import `@spinajs/log` in a config module to see the line. It prints no secret.
 
 ```sh
 npx spinajs authn:mfa-reset jane.doe@acme.example
@@ -40,7 +40,7 @@ npx spinajs authn:mfa-qr "JBSW Y3DP EHPK 3PXP" --label jane.doe@acme.example --o
 
 1. Trims the input. An empty value throws `InvalidArgument`.
 2. A value that starts with `otpauth://` (any case) is returned unchanged.
-3. Otherwise it removes whitespace, upper-cases the secret and returns an `otpauth://totp/...` URI built by `otpauth` from `IOtpUrlOptions`: `issuer`, `label`, `algorithm`, `digits`, `period`. An invalid base32 secret throws.
+3. Otherwise it removes whitespace, upper-cases the secret and returns an `otpauth://totp/...` URI built by `otpauth` from the options `issuer`, `label`, `algorithm`, `digits` and `period`. An invalid base32 secret throws.
 
 ## Configuration
 
@@ -50,14 +50,14 @@ npx spinajs authn:mfa-qr "JBSW Y3DP EHPK 3PXP" --label jane.doe@acme.example --o
 | `authn.mfa.totp.algorithm` | `string` | `'SHA1'` | `'SHA1'`, `'SHA256'`, `'SHA512'` | Algorithm written into the URI. |
 | `authn.mfa.totp.digits` | `number` | `6` | 6 to 10 | Digits written into the URI. |
 | `authn.mfa.totp.period` | `number` | `30` | 1 to 300 | Period written into the URI. |
-| `system.dirs.cli` | `string[]` | adds `node_modules/@spinajs/authn-totp/lib/cli` under `WORKSPACE_ROOT_PATH`, else under the working directory | | Where the CLI loads commands from. Set by the package config. |
+| `system.dirs.cli` | `string[]` | adds `node_modules/@spinajs/authn-totp/lib/cli` under `WORKSPACE_ROOT_PATH`, else under the working directory, and under its parent folder | | Where the CLI loads commands from. Set by the package config. |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Account lookup | `IdentityStore` of `@spinajs/authn` | the registered store (`@spinajs/users`) | | Register another `IdentityStore`. |
-| Reset | `TotpService`, singleton (registered as `MfaEnrolmentService`) | `TotpService` | | `adminReset` uses only `TotpMfaStep` and `AuthnAudit`. |
+| Reset | `MfaEnrolmentService`, per child container | `TotpService` | | Register another `MfaEnrolmentService`: the command and the admin route use the same one. `TotpService.adminReset` uses only `TotpMfaStep` and `AuthnAudit`. |
 
 ## Important behaviour
 

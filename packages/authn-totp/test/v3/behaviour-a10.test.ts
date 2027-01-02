@@ -2,6 +2,7 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { FakeClock, runAuthnBehaviour, UnsupportedConfig } from '@spinajs/authn-testing';
 import type { ConfigOverrides } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { disposeTotpHarnessDb, totpHarness } from './harness.js';
 
 // A10/http belongs to N8b (the routes) and is not registered here.
@@ -18,6 +19,8 @@ for (const kind of ['memory', 'sqlite'] as const) {
 }
 
 describe('v3 totpHarness config', () => {
+  afterEach(disposeTestApps);
+
   const build = (config: unknown) => totpHarness({ rule: 'A10', facet: 'A10/step', caseName: 'config', clock: new FakeClock(), config: config as ConfigOverrides });
 
   it('applies authn.mfa.totp options and authn.throttle', async () => {
@@ -37,5 +40,6 @@ describe('v3 totpHarness config', () => {
 });
 
 after(async () => {
+  await disposeTestApps();
   await disposeTotpHarnessDb();
 });

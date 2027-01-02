@@ -110,12 +110,12 @@ All keys: [Turning TOTP on](01-setup.md#configuration).
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Owner service | `MfaEnrolmentService` (`@spinajs/authn/contracts`), singleton | `TotpService` | none shipped | Construct it with `TotpServiceDeps` for tests; see [Wiring and testing](09-wiring-and-testing.md). |
-| Session lookup | `SessionIssuer`, from `@spinajs/authn-session` | `DefaultSessionIssuer` | | Optional `@Autoinject`; `deps.sessions` overrides it. |
-| Re-authentication | `AuthnService` of `@spinajs/authn` | `DefaultAuthnService` | | Optional `@Autoinject`, used only for a stale active session with `reauth`; `deps.authn` overrides it. |
-| Throttle | `AuthnThrottle` of `@spinajs/authn` | the registered throttle | `DbAuthnThrottle` | Optional `@Autoinject`; `deps.throttle` overrides it. |
-| Audit | `AuthnAudit` of `@spinajs/authn/audit`, over every registered `AuthnEventListener` | `AuthnAudit` | | `deps.listeners` replaces it with `AuthnAudit.over(listeners)`. |
-| Action hooks | `Hooks` of `@spinajs/hooks` | `DefaultHooks` | | `@Autoinject`; `deps.hooks` overrides it. Register an `ActionHook`; see [Action hooks](10-action-hooks.md). |
+| Owner service | `MfaEnrolmentService` (`@spinajs/authn/contracts`), per child container | `TotpService` | none shipped | Register the services it injects; see [Wiring and testing](09-wiring-and-testing.md). |
+| Session lookup | `SessionIssuer`, from `@spinajs/authn-session` | `DefaultSessionIssuer` | | Optional `@Autoinject`. |
+| Re-authentication | `AuthnService` of `@spinajs/authn` | `DefaultAuthnService` | | Optional `@Autoinject`, used only for a stale active session with `reauth`. |
+| Throttle | `AuthnThrottle` of `@spinajs/authn` | the registered throttle | `DbAuthnThrottle` | Optional `@Autoinject`. |
+| Audit | `AuthnAudit` of `@spinajs/authn/audit`, over every registered `AuthnEventListener` | `AuthnAudit` | | Register another `AuthnEventListener`. |
+| Action hooks | `Hooks` of `@spinajs/hooks` | `DefaultHooks` | | Register an `ActionHook`; see [Action hooks](10-action-hooks.md). |
 
 ## Important behaviour
 

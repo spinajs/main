@@ -51,7 +51,7 @@ authn: {
 | `ExternalKey` | `string`, optional | sha256 hex of the provider and the session id (`sid`) of an external login. Stores index it, so a back-channel logout (`deleteByExternalKey`) finds the session |
 | `Tenant` | `string`, optional | The tenant id the session is bound to, never `*`. Stores index it, so the revocation of a tenant (`deleteByTenant`) finds the session |
 
-`UserSession` is the class the issuer builds rows with. `new UserSession(partial)` assigns the given fields over the defaults: `State: 'active'`, `Creation: DateTime.now()`, `Expiration: undefined`, an empty `Data`. `SessionId` has no default. It is `@NewInstance()`.
+`UserSession` is the class the issuer builds rows with. `new UserSession(partial)` assigns the given fields over the defaults: `State: 'active'`, `Creation: DateTime.now()`, `Expiration: undefined`, an empty `Data`. `SessionId` has no default.
 
 ## Services and extension points
 
@@ -61,7 +61,7 @@ authn: {
 | Reader of stored rows | `StoredSessionReader`, singleton | itself | | A persistent store injects it to turn a stored row into a session: [Damaged rows](05-writing-a-session-store.md#damaged-rows) |
 | Expiration strategy | `SessionExpirationProvider`, injected into each store | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | [Expiration strategies](03-expiration-strategies.md) |
 
-The methods of `SessionProvider` and the rules each one keeps are in one table: [Writing a session store](05-writing-a-session-store.md#how-it-works). The base class also has one public method that no store writes itself, `isExpired(session)`, so `DefaultSessionIssuer` judges a row the way its store does. The method answers `true` when:
+The methods of `SessionProvider` and the rules each one keeps are in one table: [Writing a session store](05-writing-a-session-store.md#how-it-works). The base class also has two public methods that no store writes itself, so `DefaultSessionIssuer` judges a row the way its store does, also when the store brings its own expiration strategy. `renewalMoves(session, thresholdMs)` says whether a `touch` would move the expiry by that much or more, or back at all. `isExpired(session)` answers `true` when:
 
 - `Creation` is not a valid instant;
 - `Expiration` is set and is at or before now, or is not a valid instant (an invalid luxon `DateTime`);
@@ -74,6 +74,7 @@ Protected helpers for stores: `applyInitialExpiration(s)`, `applyRenewedExpirati
 - Keeps `ISession` objects in a `Map` keyed by `SessionId`. It stores a copy of the session `save` is given and of the `Data` map `touch` is given, and `restore` and `listBySubject` answer copies, so a change to a session you hold reaches the row only through `save` or `touch`. A copy keeps the session's class and fields; its `Data` is a new `Map` (the tenant binding under `authn:tenant` included) whose values are not copied: nothing is serialized, so `Data` values keep their identity.
 - `restore` deletes an expired row when it meets it, then answers `null`.
 - `touch` answers `false` and writes nothing when the stored row is in another `State` than the session it is given, so a `touch` never activates a pending session (SR-07). Otherwise it writes only that session's `Data` (or the one entry `only` names), and for an active row the `Expiration` the strategy renews from the stored row (copied onto the session it was given after every active write; a refused touch and a pending row leave that session as it came in), onto the stored row: `Subject`, `Impersonator`, `State`, `Creation` and `ExternalKey` stay as stored, as in the db, Redis and DynamoDB stores. A pending row keeps the expiration the issuer gave it whatever the session carries (none, a later, an earlier or an invalid one), and `touch` answers `false` for it; end a pending login early with `SessionIssuer.revoke`.
+- Parallel `touch` calls of one session follow `renewStored()`, as in the persistent stores: of parallel writes of one entry one stays, and a call that loses to other writes ten times in a row throws `SessionWriteConflict`. The stored value of the entry that `only` names is compared as JSON, so a value that `JSON.stringify` refuses (a `BigInt`, a circular object) makes the next `set` of that key throw.
 - Every 256th `save` also drops every expired row, so abandoned sessions that are never restored again do not pile up.
 - `deleteBySubject` and `listBySubject` scan every row.
 - It is per process: two app instances do not see each other's sessions, and a restart logs everyone out.
@@ -84,7 +85,7 @@ Protected helpers for stores: `applyInitialExpiration(s)`, `applyRenewedExpirati
 - **The store never sees raw ids.** Use only the `SessionId` you get; never hash it again, never look up anything by a cookie value.
 - **Expired means absent.** Every read answers `null` for an expired row, whether or not the store has swept it yet.
 - **`touch` never resurrects.** A row deleted by a logout or ban between the issuer's read and its write stays deleted. This is what makes revocation win over a concurrent request.
-- **`save` is an upsert** and stores `Expiration` verbatim, so a rotation copies the deadline instead of resetting it.
+- **`save` is an upsert** and stores a valid `Expiration` verbatim, so a rotation copies the deadline instead of resetting it.
 - **One strategy for all.** `Expiration` is injected in the `SessionProvider` base, so every store applies the same timeouts.
 
 ## Best practices

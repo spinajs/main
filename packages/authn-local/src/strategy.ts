@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
+import { RateLimiterRejectedException } from '@spinajs/util';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { PasswordHasher } from './hasher.js';
-import { HasherBusy } from './limiter.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
@@ -99,7 +99,7 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
     try {
       return await this.check(c, ctx);
     } catch (err) {
-      if (err instanceof HasherBusy) {
+      if (err instanceof RateLimiterRejectedException) {
         return BUSY;
       }
       throw err;

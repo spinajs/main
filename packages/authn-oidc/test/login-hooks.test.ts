@@ -8,6 +8,7 @@ import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { ACTIVE_ROLE_KEY, AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import type { AuthnLoginIdentifiedInput, IdentityRef, SessionHandle } from '@spinajs/authn';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
@@ -20,15 +21,15 @@ import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { BackchannelForm } from '../src/dto.js';
 import { OidcLogin } from '../src/login.js';
-import type { OidcAnswer } from '../src/login.js';
 import { BACKCHANNEL_LOGOUT_EVENT } from '../src/token/logout-token.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { locationOf } from './support/responses.js';
+import type { Response } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
-const FORM = 'application/x-www-form-urlencoded';
 
 function configurationOf(values: Record<string, unknown>): Class<Configuration> {
   const json = JSON.stringify(values);
@@ -98,7 +99,7 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
   const sessions = new MemorySessionIssuer();
   const step = new FakeMfaStep();
   const child = DI.RootContainer.child();
-  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
+  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
   child.register(
     configurationOf({
       authn: {
@@ -145,8 +146,7 @@ async function logoutToken(idp: FakeIdp, claims: Record<string, unknown>): Promi
   return idp.sign(idp.keys[0], JSON.stringify(body), { typ: 'logout+jwt' });
 }
 
-const IDP_PEER = { encrypted: true, peer: '198.51.100.7', clientIp: '198.51.100.7', proxyTrust: { hops: 0 } };
-const answerOf = (r: unknown): OidcAnswer => (r as { answer: OidcAnswer }).answer;
+const IDP = { ip: '198.51.100.7' };
 
 describe('authn-oidc action hooks', function () {
   this.timeout(30000);
@@ -175,40 +175,22 @@ describe('authn-oidc action hooks', function () {
     const w = await open((sessions) => [(sync = new GroupSync(sessions))]);
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
-    const providers = await w.child.resolve(OidcProviders);
-    const login = new OidcLogin({
-      strategies: providers.strategies(),
-      service: w.service,
-      sessions: w.sessions,
-      redirects: { success: '/', failure: '/' },
-      env: 'test',
-      sessionCookie: (h) => ({ Name: 'ssid', Value: h.id, Options: {} }),
-      callbackPath: (p) => `/auth/oidc/${p}/callback`,
-    });
+    const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
-    const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
-    const done = await login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
-    expect(done.status).to.eq(303);
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
+    const query = w.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
+    const done = await login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
+    expect(done.statusCode).to.eq(303);
     expect(sync.seen).to.deep.eq([{ identity: alice, provider: STRATEGY, groups: ['eng', 'ops'], sessions: 0 }]);
   });
 
   /** An OIDC login of `sub` through OidcLogin.callback, as the callback route runs it. */
-  async function callback(w: World, sub: string): Promise<OidcAnswer> {
-    const providers = await w.child.resolve(OidcProviders);
-    const login = new OidcLogin({
-      strategies: providers.strategies(),
-      service: w.service,
-      sessions: w.sessions,
-      redirects: { success: '/ok', failure: '/failed' },
-      env: 'test',
-      sessionCookie: (h) => ({ Name: 'ssid', Value: h.id, Options: {} }),
-      callbackPath: (p) => `/auth/oidc/${p}/callback`,
-    });
+  async function callback(w: World, sub: string): Promise<Response> {
+    const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
-    const query = w.idp.authorize(begun.location!, { claims: { sub } });
-    return login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
+    const query = w.idp.authorize(locationOf(begun)!, { claims: { sub } });
+    return login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
   }
 
   it('the OIDC callback runs authn.session.start: the ceiling a hook sets is the session ActiveRole', async () => {
@@ -217,7 +199,7 @@ describe('authn-oidc action hooks', function () {
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
     const done = await callback(w, 'kc-1');
-    expect(done.status).to.eq(303);
+    expect(done.statusCode).to.eq(303);
     const cookie = done.cookies.find((c) => c.Name === 'ssid');
     expect(cookie, 'the session cookie').to.not.eq(undefined);
     expect((await w.sessions.restore(cookie!.Value))?.data.get(ACTIVE_ROLE_KEY)).to.eq('viewer');
@@ -232,7 +214,7 @@ describe('authn-oidc action hooks', function () {
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
     const done = await callback(w, 'kc-1');
-    expect(done.status).to.eq(401);
+    expect(done.statusCode).to.eq(401);
     expect(done.cookies.some((c) => c.Name === 'ssid')).to.eq(false);
     expect(await w.sessions.list(alice)).to.deep.eq([]);
   });
@@ -258,8 +240,8 @@ describe('authn-oidc action hooks', function () {
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-alice' });
     const a1 = await w.login('kc-alice', 'idp-1');
     const a2 = await w.login('kc-alice', 'idp-2');
-    const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
-    expect(answerOf(res).status).to.eq(200);
+    const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
+    expect(res.statusCode).to.eq(200);
     expect(await w.sessions.restore(a1.id), 'the sid is logged out').to.eq(null);
     expect(await w.sessions.restore(a2.id), 'another sid stays').to.not.eq(null);
     expect(hooksLog.some((l) => l.includes('authn.logout.backchannel') && l.includes('ActionRefused')), hooksLog.join('\n')).to.eq(true);
@@ -277,8 +259,8 @@ describe('authn-oidc action hooks', function () {
     const a1 = await w.login('kc-alice', 'idp-1');
     const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
     try {
-      const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
-      expect(answerOf(res).status).to.eq(200);
+      const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
+      expect(res.statusCode).to.eq(200);
       expect(await w.sessions.restore(a1.id)).to.eq(null);
       expect(createContext.callCount).to.eq(0);
     } finally {
