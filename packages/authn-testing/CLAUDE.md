@@ -15,8 +15,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 
 ## Invariants
 
-- **Every new case gets a mutant.** `bites(title, good, mutant)` in `mutation.test.ts` proves that the case passes on
-  the reference and fails on one named bug. A case that no mutant fails proves nothing.
+- **Every new case gets a mutant.** `bites(title, good, mutant)` proves that the case passes on the good harness and
+  fails on one named bug. A case that no mutant fails proves nothing.
 - **A case lists every port and route it uses in `needs`.** A missing need shows as pending, or as a clear failure when
   the facet is claimed; an unlisted one ends in a `TypeError` in someone else's package. No test here finds that:
   `pending-smoke.test.ts` checks only that the listed needs are printed.

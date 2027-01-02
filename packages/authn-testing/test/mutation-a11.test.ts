@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import 'mocha';
-import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
-import type { HarnessContext, HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
+import { bites, planCases, settleCase } from '../src/behaviour/index.js';
+import type { HarnessContext, HarnessFactory } from '../src/behaviour/index.js';
 import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, fakeSeedPort } from '../src/fakes/index.js';
 import type { SecretRow } from '../src/fakes/index.js';
 import type { Harness } from '../src/harness/index.js';
@@ -13,13 +13,6 @@ const secretStoreHarness = (_ctx: HarnessContext, make: () => MemorySecretStore 
 };
 
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-
-const byName = (name: string): PlannedCase => {
-  const hits = planCases(['A11']).filter((p) => p.kase.name === name);
-  assert.strictEqual(hits.length, 1, `exactly one case named ${name}`);
-  assert.ok(AUTHN_RULES.get('A11')!.cases.includes(hits[0].kase));
-  return hits[0];
-};
 
 type Id = { type: string; id: string };
 
@@ -51,7 +44,9 @@ class FlawedSecretStore extends MemorySecretStore {
       const kept = this.stored.filter((r) => !(r.identity.type === identity.type && r.identity.id === identity.id && r.purpose === purpose));
       this.stored.splice(0, this.stored.length, ...kept);
     }
-    if (this.flaws.uniqueHash && this.stored.some((r) => r.raw === raw)) throw new Error('the hash is not unique');
+    if (this.flaws.uniqueHash) {
+      this.stored.splice(0, this.stored.length, ...this.stored.filter((r) => r.raw !== raw));
+    }
     this.stored.push({ identity, purpose, raw, hash: this.flaws.storesRaw ? raw : sha256hex(raw), createdAt: new Date(now), expiresAt: new Date(now + ttlSeconds * 1000), usedAt: null });
     return raw;
   }
@@ -77,15 +72,6 @@ const flawed =
   (ctx) =>
     secretStoreHarness(ctx, () => new FlawedSecretStore(flaws));
 
-/** The case passes on the good store and fails on the mutant. */
-async function bites(name: string, mutant: HarnessFactory): Promise<void> {
-  const p = byName(name);
-  const g = await settleCase(p, good);
-  assert.strictEqual(g.status, 'passed', `${name} on MemorySecretStore: ${String(g.error)}`);
-  const m = await settleCase(p, mutant);
-  assert.strictEqual(m.status, 'failed', `${name} on the mutant`);
-}
-
 describe('mutation checks A11 (design §10.4)', function () {
   this.timeout(60_000);
 
@@ -96,10 +82,10 @@ describe('mutation checks A11 (design §10.4)', function () {
     }
   });
 
-  it('M11a older secrets stay live', () => bites('A11 only the latest secret per purpose is live', flawed({ keepsOlder: true })));
-  it('M11b no single use', () => bites('A11 a secret redeems once', flawed({ reusable: true })));
-  it('M11c purpose ignored', () => bites('A11 a secret is bound to its purpose', flawed({ ignoresPurpose: true })));
-  it('M11d expiry ignored', () => bites('A11 a secret expires', flawed({ ignoresExpiry: true })));
-  it('M11e raw secret stored', () => bites('A11 only the SHA-256 of a secret is stored', flawed({ storesRaw: true })));
-  it('M11f one value for all identities and purposes', () => bites('A11 one chosen value is live for several identities and purposes at once', flawed({ uniqueHash: true })));
+  it('M11a older secrets stay live', () => bites('A11 only the latest secret per purpose is live', good, flawed({ keepsOlder: true })));
+  it('M11b no single use', () => bites('A11 a secret redeems once', good, flawed({ reusable: true })));
+  it('M11c purpose ignored', () => bites('A11 a secret is bound to its purpose', good, flawed({ ignoresPurpose: true })));
+  it('M11d expiry ignored', () => bites('A11 a secret expires', good, flawed({ ignoresExpiry: true })));
+  it('M11e raw secret stored', () => bites('A11 only the SHA-256 of a secret is stored', good, flawed({ storesRaw: true })));
+  it('M11f one value for all identities and purposes', () => bites('A11 one chosen value is live for several identities and purposes at once', good, flawed({ uniqueHash: true })));
 });

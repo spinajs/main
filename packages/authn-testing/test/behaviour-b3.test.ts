@@ -1,7 +1,6 @@
-import assert from 'node:assert/strict';
 import 'mocha';
-import { AUTHN_RULES, planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
-import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
+import { bites, runAuthnBehaviour } from '../src/behaviour/index.js';
+import type { HarnessFactory } from '../src/behaviour/index.js';
 import { generateKeyPair } from '../src/helpers/index.js';
 import { encodeB64url } from '@spinajs/util/crypto';
 import { ReferenceJwsSigner, ReferenceJwsVerifier } from './reference/jws-verifier.js';
@@ -70,29 +69,17 @@ const factory =
   (verifier: ReferenceJwsVerifier): HarnessFactory =>
   () => ({ jws: { verifier, signer: new ReferenceJwsSigner([generateKeyPair('EdDSA')]) } });
 
-const byName = (name: string): PlannedCase => {
-  const hits = planCases(['A17']).filter((p) => p.kase.name === name);
-  assert.strictEqual(hits.length, 1, `exactly one case named ${name}`);
-  assert.ok(AUTHN_RULES.get('A17')!.cases.includes(hits[0].kase));
-  return hits[0];
-};
-
-async function bites(name: string, mutant: ReferenceJwsVerifier): Promise<void> {
-  const p = byName(name);
-  const good = await settleCase(p, factory(new ReferenceJwsVerifier()));
-  assert.strictEqual(good.status, 'passed', `${name} on the reference: ${String(good.error)}`);
-  assert.strictEqual((await settleCase(p, factory(mutant))).status, 'failed', `${name} on the mutant`);
-}
+const good = factory(new ReferenceJwsVerifier());
 
 describe('mutation checks A17/jws', function () {
   this.timeout(60_000);
 
   it('lenient base64 decoding fails the strict decoding rows', async () => {
-    await bites('A17 JwsVerifier reports malformed: bad base64url', new LenientBase64());
-    await bites('A17 JwsVerifier reports malformed: trailing =', new LenientBase64());
+    await bites('A17 JwsVerifier reports malformed: bad base64url', good, factory(new LenientBase64()));
+    await bites('A17 JwsVerifier reports malformed: trailing =', good, factory(new LenientBase64()));
   });
-  it('accepting DER signatures fails the DER row', () => bites('A17 JwsVerifier reports malformed: ES256 DER signature', new AcceptsDer()));
-  it('issuer before claims fails its order row', () => bites('A17 JwsVerifier reports invalid_claims: lifetime over max beats wrong issuer', new IssuerBeforeClaims()));
-  it('audience before issuer fails its order row', () => bites('A17 JwsVerifier reports wrong_issuer: wrong issuer beats wrong audience', new AudienceBeforeIssuer()));
-  it('expiry before audience fails its order row', () => bites('A17 JwsVerifier reports wrong_audience: wrong audience beats expired', new ExpiryBeforeAudience()));
+  it('accepting DER signatures fails the DER row', () => bites('A17 JwsVerifier reports malformed: ES256 DER signature', good, factory(new AcceptsDer())));
+  it('issuer before claims fails its order row', () => bites('A17 JwsVerifier reports invalid_claims: lifetime over max beats wrong issuer', good, factory(new IssuerBeforeClaims())));
+  it('audience before issuer fails its order row', () => bites('A17 JwsVerifier reports wrong_issuer: wrong issuer beats wrong audience', good, factory(new AudienceBeforeIssuer())));
+  it('expiry before audience fails its order row', () => bites('A17 JwsVerifier reports wrong_audience: wrong audience beats expired', good, factory(new ExpiryBeforeAudience())));
 });

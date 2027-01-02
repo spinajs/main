@@ -170,6 +170,7 @@ Pool idle timers that read `Date.now()` stop aging while the clock is frozen. `S
 | Harness | none; your `HarnessFactory` | none | the fakes, your real services | Return the ports you implement |
 | Rule registry | `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`) | the rules of `RULE_IDS` | none | Read-only; `runAuthnBehaviour` and `planCases` run only these rules |
 | Single case run | `executeCase`, `settleCase` | none | none | Run one `PlannedCase` inside your own `it` or outside mocha |
+| Mutation check | `bites` | none | none | Prove that a case fails on a broken copy of your class |
 
 ### Build the service port from the fakes
 
@@ -244,12 +245,14 @@ Cases needing ports it lacks (`attributed`, `http`, `external`) or config it doe
 
 ### Run one case yourself
 
-`planCases(ids, options)` returns the `PlannedCase` list `runAuthnBehaviour` would register. `settleCase(planned, factory, options)` runs one outside mocha and resolves `{ status: 'passed' | 'pending' | 'failed', title, error? }`. Use it to prove a rule catches a bug: the case passes on your implementation and fails on a deliberately broken copy.
+`planCases(ids, options)` returns the `PlannedCase` list `runAuthnBehaviour` would register. `settleCase(planned, factory, options)` runs one outside mocha and resolves `{ status: 'passed' | 'pending' | 'failed', title, error? }`.
+
+### Prove that a case catches a bug
+
+`bites(name, good, mutant)` runs the case with the title `name` twice: it must pass on the harness factory `good` and fail on an assertion with `mutant`, a harness over a deliberately broken copy of your class.
 
 ```ts
-const [planned] = planCases(['A05']).filter((p) => p.kase.name === 'A05 a throttled login verifies nothing');
-assert.equal((await settleCase(planned, harness)).status, 'passed');
-assert.equal((await settleCase(planned, brokenHarness)).status, 'failed');
+it('a service that verifies before it counts fails the burst case', () => bites('A05 a parallel burst of logins verifies only free attempts', harness, brokenHarness));
 ```
 
 ## Important behaviour
