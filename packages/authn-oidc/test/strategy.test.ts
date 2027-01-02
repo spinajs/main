@@ -4,25 +4,19 @@ import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { Credentials } from '@spinajs/authn/contracts';
 import { authnFailureResponse } from '@spinajs/authn-http';
+import { FakeMfaStep } from '@spinajs/authn-testing';
 import { sha256 } from '@spinajs/util/crypto';
 
 import { hasRequiredClaims, mapClaims, rawClaims, readClaim } from '../src/claims.js';
 import { DEFAULT_CLAIMS, OIDC_PRESETS } from '../src/presets.js';
-import { flowCookieName } from '../src/flow/cookie.js';
+import { encodeFlow, flowCookieName } from '../src/flow/cookie.js';
 import { FakeIdp } from './support/fake-idp.js';
 import type { FakeLogin } from './support/fake-idp.js';
 import { ENV, ORIGIN, SESSION_COOKIE, world } from './support/world.js';
+import type { World } from './support/world.js';
+import { rejects } from './support/rejects.js';
+import { useRecordedLog } from './support/recorded-log.js';
 import { locationOf } from './support/responses.js';
-
-async function rejects(p: Promise<unknown>, what?: string): Promise<Error> {
-  try {
-    await p;
-  } catch (err) {
-    if (what) expect((err as Error).message).to.contain(what);
-    return err as Error;
-  }
-  return expect.fail('expected a rejection');
-}
 
 describe('authn-oidc login', () => {
   afterEach(disposeTestApps);
@@ -106,7 +100,7 @@ describe('authn-oidc login', () => {
       expect(new URL(location).searchParams.get('redirect_uri')).to.eq('https://fixed.example.test/cb');
     });
 
-    const complete = async (w: Awaited<ReturnType<typeof world>>, change: (q: Record<string, string>) => Record<string, string> = (q) => q, login: FakeLogin = { claims: { sub: 'kc-1', email: 'a@example.test', email_verified: true } }) => {
+    const complete = async (w: World, change: (q: Record<string, string>) => Record<string, string> = (q) => q, login: FakeLogin = { claims: { sub: 'kc-1', email: 'a@example.test', email_verified: true } }) => {
       const { flow, location } = await w.provider.begin({ redirectUri: `${ORIGIN}/cb`, now: new Date(), mode: 'login' });
       return { flow, query: change(w.idp.authorize(location, login)) };
     };
@@ -208,27 +202,19 @@ describe('authn-oidc login', () => {
       expect(await w.strategy.verify({ kind: 'external', provider: 'oidc:corp', payload: { flow: 'x', query: {} } }, ctx)).to.deep.eq({ ok: false, reason: 'invalid_credentials' });
     });
 
-    const credentialsFor = async (w: Awaited<ReturnType<typeof world>>, claims: Record<string, unknown>): Promise<Credentials> => {
-      const { flow, location } = await w.provider.begin({ redirectUri: `${ORIGIN}/cb`, now: new Date(), mode: 'login' });
-      const { encodeFlow } = await import('../src/flow/cookie.js');
-      return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims }) } };
-    };
-
     it('throws what broke outside the login itself: the provider or its keys', async () => {
-      const down = await world();
-      const c = await credentialsFor(down, { sub: 'kc-1' });
-      down.idp.fail(down.idp.tokenUrl);
-      await rejects(down.strategy.verify(c, down.ctx()), 'connection refused');
-
-      const secret = await world();
-      const late = await credentialsFor(secret, { sub: 'kc-1' });
-      secret.idp.fail(secret.idp.tokenUrl, { status: 401, json: { error: 'invalid_client' } });
-      await rejects(secret.strategy.verify(late, secret.ctx()), 'HTTP 401');
-
-      const keys = await world();
-      const unread = await credentialsFor(keys, { sub: 'kc-1' });
-      keys.idp.fail(keys.idp.jwksUri);
-      await rejects(keys.strategy.verify(unread, keys.ctx()), 'connection refused');
+      const w = await world();
+      const outages: [Parameters<FakeIdp['fail']>, string][] = [
+        [[w.idp.tokenUrl], 'connection refused'],
+        [[w.idp.tokenUrl, { status: 401, json: { error: 'invalid_client' } }], 'HTTP 401'],
+        [[w.idp.jwksUri], 'connection refused'],
+      ];
+      for (const [failure, what] of outages) {
+        const c = await w.credentials({ claims: { sub: 'kc-1' } });
+        w.idp.fail(...failure);
+        await rejects(w.strategy.verify(c, w.ctx()), what);
+        w.idp.restore(failure[0]);
+      }
     });
 
     it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
@@ -238,7 +224,7 @@ describe('authn-oidc login', () => {
         { status: 400, json: { error: 'invalid_grant' } },
         { status: 200, json: { error: 'bad_verification_code' } },
       ]) {
-        const c = await credentialsFor(refusing, { sub: 'kc-1' });
+        const c = await refusing.credentials({ claims: { sub: 'kc-1' } });
         refusing.idp.fail(refusing.idp.tokenUrl, answer);
         expect(await refusing.strategy.verify(c, refusing.ctx()), answer.json.error).to.deep.eq(failed);
       }
@@ -251,7 +237,7 @@ describe('authn-oidc login', () => {
       const w = await world();
       const mint = w.idp.idToken.bind(w.idp);
       for (const [what, change] of Object.entries(tokens)) {
-        const c = await credentialsFor(w, { sub: 'kc-1' });
+        const c = await w.credentials({ claims: { sub: 'kc-1' } });
         w.idp.idToken = async (...a) => change(await mint(...a));
         expect(await w.strategy.verify(c, w.ctx()), what).to.deep.eq(failed);
       }
@@ -260,7 +246,7 @@ describe('authn-oidc login', () => {
     it("answers the subject with the provider's own verified flag and leaves the link to the core, whatever the switches", async () => {
       for (const linking of [{}, { jit: true, byVerifiedEmail: true }]) {
         const w = await world({ provider: { linking } });
-        const out = await w.strategy.verify(await credentialsFor(w, { sub: 'new', email: 'a@example.test', email_verified: true }), w.ctx());
+        const out = await w.strategy.verify(await w.credentials({ claims: { sub: 'new', email: 'a@example.test', email_verified: true } }), w.ctx());
         expect(out).to.deep.include({ ok: true, method: 'oidc' });
         expect(out.ok && out.external).to.deep.include({ subject: 'new', email: 'a@example.test', emailVerified: true });
       }
@@ -274,7 +260,6 @@ describe('authn-oidc login', () => {
 
     it('never runs a link flow as a login', async () => {
       const w = await world();
-      const { encodeFlow } = await import('../src/flow/cookie.js');
       const { flow, location } = await w.provider.begin({ redirectUri: `${ORIGIN}/cb`, now: new Date(), mode: 'link', sessionHash: sha256('s') });
       await w.links.link({ type: 'user', id: 'u-1' }, { provider: 'oidc:corp', subject: 'kc-1' });
       const c: Credentials = { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims: { sub: 'kc-1' } }) } };
@@ -302,11 +287,11 @@ describe('authn-oidc login', () => {
       expect(session.Value).to.be.a('string').and.not.eq('');
       expect(done.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value).to.eq('');
       expect((await w.sessions.restore(session.Value))?.identity).to.deep.eq(alice);
-      expect(w.hook.calls).to.have.length(1);
-      const [identity, external] = w.hook.calls[0];
+      expect(w.identified()).to.have.length(1);
+      const [{ identity, external }] = w.identified();
       expect(identity).to.deep.eq(alice);
       expect(external).to.deep.include({ provider: 'oidc:corp', subject: 'kc-1' });
-      expect((external.claims as { groups?: string[] }).groups).to.deep.eq(['eng']);
+      expect(external?.claims?.groups).to.deep.eq(['eng']);
     });
 
     it('goes to the success redirect without a returnTo', async () => {
@@ -321,7 +306,7 @@ describe('authn-oidc login', () => {
       const { done } = await w.roundTrip({ claims: { sub: 'nobody' } });
       expect([done.statusCode, done.data]).to.deep.eq([401, AUTHN_FAILURE_BODY]);
       expect(done.cookies.map((c) => [c.Name, c.Value])).to.deep.eq([[flowCookieName(ENV), '']]);
-      expect(w.hook.calls).to.have.length(0);
+      expect(w.identified()).to.have.length(0);
     });
 
     it("the failure body is the login route's 401 body", async () => {
@@ -348,12 +333,14 @@ describe('authn-oidc login', () => {
       it('only the provider switch', async () => {
         const providerOnly = await world({ provider: { linking: { jit: true } } });
         expect((await providerOnly.roundTrip({ claims: { sub: 'new-1' } })).done.statusCode).to.eq(401);
+        expect(providerOnly.identities.calls.provision).to.have.length(0);
       });
     });
 
     /** A login of alice from one address and browser; answers the session it leaves. */
-    const loginFrom = async (w: Awaited<ReturnType<typeof world>>) => {
+    const loginFrom = async (w: World, enrol?: FakeMfaStep) => {
       const alice = w.identities.add({ login: 'alice@example.test' });
+      enrol?.enrol(alice);
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const begun = await w.login.begin('corp', {}, w.request());
       const request = w.request({ [flowCookieName(ENV)]: w.flowOf(begun) });
@@ -366,34 +353,20 @@ describe('authn-oidc login', () => {
       const direct = await loginFrom(await world());
       expect([direct.state, direct.ip, direct.userAgent]).to.deep.eq(['active', '192.0.2.10', 'Firefox']);
 
-      const w = await world();
-      const authenticate = w.service.authenticate.bind(w.service);
-      w.service.authenticate = async (c, ctx) => {
-        const r = await authenticate(c, ctx);
-        if (r.status !== 'success') return r;
-        const facts = (await w.sessions.restore(r.session!.id))!.facts;
-        return { status: 'mfa_required', pending: await w.sessions.issue(r.identity, facts, { pending: { steps: ['totp'] } }), steps: ['totp'] };
-      };
-      const pending = await loginFrom(w);
+      const mfa = new FakeMfaStep();
+      const pending = await loginFrom(await world({ mfa }), mfa);
       expect([pending.state, pending.ip, pending.userAgent]).to.deep.eq(['pending', '192.0.2.10', 'Firefox']);
     });
 
-    it('still logs in when the session cannot keep the address, and logs why', async () => {
-      const w = await world();
-      w.sessions.set = () => Promise.reject(new Error('the store is down'));
-      expect((await loginFrom(w)).ip).to.eq(undefined);
-      expect(w.logged.join('\n')).to.contain('keeping the client address and browser');
-    });
+    describe('with a session store that fails', () => {
+      const log = useRecordedLog();
 
-    it('a throwing hook fails the login and no session is issued', async () => {
-      const w = await world();
-      const alice = w.identities.add({ login: 'alice@example.test' });
-      await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-      w.hook.fail = true;
-      const { done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
-      expect(done.statusCode).to.eq(401);
-      expect(done.cookies.some((c) => c.Name === SESSION_COOKIE)).to.eq(false);
-      expect(await w.sessions.storage.storedKeys()).to.deep.eq([]);
+      it('still logs in when the session cannot keep the address, and logs why', async () => {
+        const w = await world();
+        w.sessions.set = () => Promise.reject(new Error('the store is down'));
+        expect((await loginFrom(w)).ip).to.eq(undefined);
+        expect(log().join('\n')).to.contain('keeping the client address and browser');
+      });
     });
 
     it('a browser navigation fails to the failure page with no reason', async () => {

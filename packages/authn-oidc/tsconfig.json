@@ -51,7 +51,22 @@
       "path": "../hooks/tsconfig.json"
     },
     {
+      "path": "../util/tsconfig.json"
+    },
+    {
       "path": "../validation/tsconfig.json"
+    },
+    {
+      "path": "../fs/tsconfig.json"
+    },
+    {
+      "path": "../orm/tsconfig.json"
+    },
+    {
+      "path": "../orm-postgres/tsconfig.json"
+    },
+    {
+      "path": "../orm-sqlite/tsconfig.json"
     },
     {
       "path": "../testing/tsconfig.json"
