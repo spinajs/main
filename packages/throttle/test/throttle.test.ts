@@ -42,18 +42,18 @@ const keys = (account: string, ip: string): ThrottleKey[] => [
   { kind: 'account-ip', value: `${ip}/${account}` },
 ];
 
-function make(flows: Record<string, ThrottleFlowRules> = { login: LOGIN, reset: RESET }, keyId?: (flow: string, key: ThrottleKey) => string) {
+function make(flows: Record<string, ThrottleFlowRules> = { login: LOGIN, reset: RESET }) {
   const store = new RecordingStore();
-  return { store, throttle: new Throttle({ flows, store, keyId }) };
+  return { store, throttle: new Throttle({ flows, store }) };
 }
 
 describe('Throttle', () => {
   describe('attempt', () => {
 
-    it('lets the gate win when an id is both gating and counted', async () => {
-      const { store, throttle } = make(undefined, (_flow, key) => key.value);
-      await throttle.attempt([{ kind: 'account-ip', value: 'same' }, { kind: 'account', value: 'same' }, { kind: 'account-ip', value: 'other' }], 'login', 0);
-      expect(store.calls).to.deep.equal([{ op: 'attempt', flow: 'login', gates: [{ id: 'same', backoff: ACCOUNT }], counted: ['other'], nowMs: 0 }]);
+    it('lets the gate win when a kind is both gating and counted', async () => {
+      const { store, throttle } = make({ login: { gates: { account: ACCOUNT }, counted: ['account', 'ip'] } });
+      await throttle.attempt([{ kind: 'account', value: 'a' }, { kind: 'ip', value: 'b' }], 'login', 0);
+      expect(store.calls).to.deep.equal([{ op: 'attempt', flow: 'login', gates: [{ id: 'login|account|a', backoff: ACCOUNT }], counted: ['login|ip|b'], nowMs: 0 }]);
     });
   });
 
@@ -137,7 +137,7 @@ describe('Throttle', () => {
         return out;
       };
       expect(await messages()).to.deep.equal(['Throttle: unknown flow "signup"', 'Throttle: the value of a "ip" key must be a string', 'Throttle: nowMs must be a finite number', 'Throttle: flow "f" lowers "b", which it does not gate']);
-      expect(await messages('DbAuthnThrottle')).to.deep.equal(['DbAuthnThrottle: unknown flow "signup"', 'DbAuthnThrottle: the value of a "ip" key must be a string', 'DbAuthnThrottle: nowMs must be a finite number', 'DbAuthnThrottle: flow "f" lowers "b", which it does not gate']);
+      expect(await messages('AuthnThrottle')).to.deep.equal(['AuthnThrottle: unknown flow "signup"', 'AuthnThrottle: the value of a "ip" key must be a string', 'AuthnThrottle: nowMs must be a finite number', 'AuthnThrottle: flow "f" lowers "b", which it does not gate']);
     });
   });
 });

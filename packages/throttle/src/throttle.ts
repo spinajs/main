@@ -28,13 +28,9 @@ export interface ThrottleOptions {
   readonly flows: Readonly<Record<string, ThrottleFlowRules>>;
   /** Growing waits only, so a store without windows will do. */
   readonly store: Pick<ThrottleStore, 'attempt' | 'peek' | 'succeed'>;
-  /** Default `${flow}|${kind}|${value}`. */
-  readonly keyId?: (flow: string, key: ThrottleKey) => string;
   /** Prefixes its error messages. Default `Throttle`. */
   readonly name?: string;
 }
-
-const defaultKeyId = (flow: string, key: ThrottleKey): string => `${flow}|${key.kind}|${key.value}`;
 
 /**
  * Per-key backoff over pluggable storage: the flow rules turn keys into gates and counted ids, the `ThrottleStore`
@@ -46,7 +42,6 @@ const defaultKeyId = (flow: string, key: ThrottleKey): string => `${flow}|${key.
 export class Throttle {
   private readonly flows: Readonly<Record<string, ThrottleFlowRules>>;
   private readonly store: ThrottleOptions['store'];
-  private readonly keyId: (flow: string, key: ThrottleKey) => string;
   private readonly name: string;
 
   constructor(options: ThrottleOptions) {
@@ -60,7 +55,6 @@ export class Throttle {
     }
     this.flows = flows;
     this.store = options.store;
-    this.keyId = options.keyId ?? defaultKeyId;
   }
 
   /** Refuses with the longest running delay among the gating keys; otherwise counts the gating and counted keys. */
@@ -119,6 +113,6 @@ export class Throttle {
 
   private id(flow: string, key: ThrottleKey): string {
     if (typeof key.value !== 'string') throw new InvalidArgument(`${this.name}: the value of a ${JSON.stringify(String(key.kind))} key must be a string`);
-    return this.keyId(flow, key);
+    return `${flow}|${key.kind}|${key.value}`;
   }
 }

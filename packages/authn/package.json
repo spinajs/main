@@ -32,10 +32,6 @@
       "types": "./lib/flow/mfa-enrolments.d.ts",
       "import": "./lib/flow/mfa-enrolments.js"
     },
-    "./store-throttle": {
-      "types": "./lib/throttle/store-throttle.d.ts",
-      "import": "./lib/throttle/store-throttle.js"
-    },
     "./nonces": {
       "types": "./lib/nonces/index.d.ts",
       "import": "./lib/nonces/index.js"
@@ -72,9 +68,6 @@
       ],
       "mfa-enrolments": [
         "lib/flow/mfa-enrolments.d.ts"
-      ],
-      "store-throttle": [
-        "lib/throttle/store-throttle.d.ts"
       ],
       "nonces": [
         "lib/nonces/index.d.ts"
