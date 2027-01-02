@@ -272,7 +272,8 @@ describe('authn.* configuration schema', () => {
 
   describe('bad values', () => {
     it('refuses negative delays and counts', () => {
-      refused({ throttle: { login: { account: { ...LOGIN_ACCOUNT, baseDelayMs: -1 } } } }, '/throttle/login/account/baseDelayMs');
+      // Coercion reads null and false as 0, which would switch the wait off.
+      for (const baseDelayMs of [-1, 0, null, false]) refused({ throttle: { login: { account: { ...LOGIN_ACCOUNT, baseDelayMs } } } }, '/throttle/login/account/baseDelayMs');
       refused({ throttle: { login: { account: { ...LOGIN_ACCOUNT, free: -1 } } } }, '/throttle/login/account/free');
       refused({ throttle: { mfa: { ip: { free: 1, baseDelayMs: 1, maxDelayMs: 0 } } } }, '/throttle/mfa/ip/maxDelayMs');
       refused({ throttle: { global: { free: -1, baseDelayMs: 1, maxDelayMs: 1 } } }, '/throttle/global/free');

@@ -23,7 +23,7 @@ const PROCESS = `
   const { DefaultKeyRegistry } = await import('@spinajs/authn-keys');
   const { TotpService } = await import('@spinajs/authn-totp');
   const { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingPrincipalFactory } = await import('@spinajs/authn-testing');
-  class LoadOrderConfiguration extends FrameworkConfiguration {
+  class CallersConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'test'; }
     loadSources() { this.Sources = []; }
     onLoad() {
@@ -34,7 +34,7 @@ const PROCESS = `
       };
     }
   }
-  DI.register(LoadOrderConfiguration).as(Configuration);
+  DI.register(CallersConfiguration).as(Configuration);
   const kit = [[FakeIdentityStore, IdentityStore], [MemoryPasswordCredentialStore, PasswordCredentialStore], [RecordingPrincipalFactory, PrincipalFactory], [MemorySessionIssuer, SessionIssuer]];
   for (const [fake, type] of kit) DI.register(fake).as(type);
   DI.register(() => ({})).as(PasskeyService);
@@ -65,11 +65,9 @@ function run(order: readonly string[], service: string): unknown {
 
 describe('one AuthnThrottle and one store for every caller', function () {
   this.timeout(120000);
-
   const shared = { LocalPasswordService: true, DefaultAuthnService: true, TotpService: true, DefaultKeyRegistry: true, AuthnIpThrottleMiddleware: true, AuthnPasskeyController: true, AuthnRegistrationController: true };
-
   for (const order of [['@spinajs/authn', '@spinajs/authn-orm'], ['@spinajs/authn-orm', '@spinajs/authn']]) {
-    it(`${order.join(' before ')}: over the shared store, or the one throttle.service names`, () => {
+    it(`${order[0].replace('@spinajs/', '')} first: over the shared store, or the one throttle.service names`, () => {
       expect(run(order, '')).to.deep.eq({ shared, store: 'DbThrottleStore' });
       expect(run(order, 'MemoryThrottleStore')).to.deep.eq({ shared, store: 'MemoryThrottleStore' });
     });
