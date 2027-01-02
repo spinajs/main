@@ -144,7 +144,7 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
         const response = new ResponseClass(problem);
         problem.status = err instanceof CodedHttpException && isErrorStatus(err.status) ? err.status : response.statusCode;
 
-        logErrorAnswer(log, { error: err, status: problem.status, method: req.method, url: loggableUrl(req) });
+        logErrorAnswer(log, { error: err, status: problem.status, code: problem.code, method: req.method, url: loggableUrl(req) });
 
         if (!httpResponse) {
             log.warn({ errorType: err.constructor?.name }, 'Error type ${errorType} dont have assigned http response. Map error to response via _http_error_map__ in DI container');

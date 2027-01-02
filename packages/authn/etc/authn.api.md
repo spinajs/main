@@ -762,14 +762,15 @@ export declare abstract class NonceStore {
 ## src/contracts/passkeys.ts
 
 ```ts
+import { CodedHttpException } from "@spinajs/exceptions";
 import type { AuthnContext, IdentityRef } from "./credentials.js";
 /** WebAuthn options for the browser (`PublicKeyCredential*OptionsJSON`) and the id of the challenge they carry. */
 export interface PasskeyCeremony {
     readonly challengeId: string;
     readonly options: Readonly<Record<string, unknown>>;
 }
-/** Thrown by `PasskeyService.challenge` while the stored challenges are at their cap; the login route answers 503. */
-export declare class PasskeyChallengesFull extends Error {
+/** Thrown by `PasskeyService.challenge` while the stored challenges are at their cap. */
+export declare class PasskeyChallengesFull extends CodedHttpException<"challenge_store_full"> {
     constructor();
 }
 /** A registered passkey as its owner sees it; never the public key. */

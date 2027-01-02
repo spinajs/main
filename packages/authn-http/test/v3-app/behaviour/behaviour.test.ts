@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
-import { config } from '../app.js';
+import { clearLog, config, logLines } from '../app.js';
 import { LaneClient, expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 
 import { PORTS, ROUTES, bootBehaviourApp, httpHarness, laneHttpHarness, shutdownBehaviourApp, supports } from './harness.js';
@@ -96,6 +96,27 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expect(errorOf(await register({ challengeId: 'c', response: RESPONSE, label: 'x' }))).to.deep.eq([400, 'invalid_field']);
       expect(errorOf(await c.send({ method: 'POST', path: '/user/passkeys/options', body: { label: 'x' } }))).to.deep.eq([400, 'invalid_field']);
       expect(errorOf(await c.send({ method: 'DELETE', path: '/user/passkeys/not.an.id' }))).to.deep.eq([404, 'passkey_not_found']);
+    });
+
+    it('a full challenge store answers each call 503 with the code and Retry-After, and writes one error line', async () => {
+      config().set('authn.webauthn.challenges', { maxRows: 1 });
+      const challenge = () => new LaneClient(h).send({ method: 'POST', path: '/auth/passkeys/challenge' });
+      expect((await challenge()).status).to.eq(200);
+      clearLog();
+      for (let i = 0; i < 3; i++) {
+        const res = await challenge();
+        expect(res.status).to.eq(503);
+        expect(res.headers).to.include({ 'cache-control': 'no-store', 'retry-after': '30' });
+        expect(res.body).to.deep.eq({
+          type: 'about:blank',
+          title: 'Passkey Challenges Full',
+          status: 503,
+          detail: 'the passkey challenge store is full; try again later',
+          instance: '/auth/passkeys/challenge',
+          code: 'challenge_store_full',
+        });
+      }
+      expect(logLines().filter((line) => line.includes('"code":"challenge_store_full"'))).to.have.length(1);
     });
   });
 
