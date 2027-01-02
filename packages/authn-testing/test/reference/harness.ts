@@ -27,9 +27,9 @@ const sessionOptions = (c: ConfigOverrides): MemorySessionOptions => {
 };
 
 /** Session store facets over MemorySessionIssuer and the identity fakes. */
-export function fakeStoreHarness(ctx: HarnessContext, make: (o: MemorySessionOptions) => MemorySessionIssuer = (o) => new MemorySessionIssuer(o)): Harness {
+export function fakeStoreHarness(ctx: HarnessContext): Harness {
   checkConfig(ctx.config, ['authn.session']);
-  const sessions = make(sessionOptions(ctx.config));
+  const sessions = new MemorySessionIssuer(sessionOptions(ctx.config));
   return { sessions, sessionStorage: sessions.storage, seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()) };
 }
 

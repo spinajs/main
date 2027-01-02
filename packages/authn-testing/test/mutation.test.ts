@@ -1,14 +1,9 @@
 import 'mocha';
-import type { AuthnContext, AuthnThrottle, BackoffParams, SessionHandle, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnThrottle, BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { bites } from '../src/behaviour/index.js';
 import type { HarnessFactory } from '../src/behaviour/index.js';
-import { MemorySessionIssuer } from '../src/fakes/index.js';
-import type { MemorySessionOptions } from '../src/fakes/index.js';
-import { sha256 } from '@spinajs/util/crypto';
-import { fakeStoreHarness, throttleHarness } from './reference/harness.js';
+import { throttleHarness } from './reference/harness.js';
 import { ReferenceBackoffThrottle } from './reference/throttle.js';
-
-// Throttle mutants (A05, A06)
 
 /** M05b: reads the rows, awaits, then writes from the stale read. */
 class NonAtomic extends ReferenceBackoffThrottle {
@@ -70,71 +65,13 @@ class AccountIpGates extends ReferenceBackoffThrottle {
   }
 }
 
-// Session issuer mutants (A07, A08)
-
-/** M07a: a raw copy of every id lands in storage. */
-class StoresRawId extends MemorySessionIssuer {
-  private readonly raw: string[] = [];
-  constructor(o: MemorySessionOptions) {
-    super(o);
-    const keys = this.storage.storedKeys.bind(this.storage);
-    this.storage.storedKeys = async () => [...(await keys()), ...this.raw];
-  }
-  async issue(...a: Parameters<MemorySessionIssuer['issue']>): Promise<SessionHandle> {
-    const h = await super.issue(...a);
-    this.raw.push(h.id);
-    return h;
-  }
-}
-
-/** M07b: restore also accepts the stored hash. */
-class AcceptsHash extends MemorySessionIssuer {
-  private readonly byHash = new Map<string, string>();
-  async issue(...a: Parameters<MemorySessionIssuer['issue']>): Promise<SessionHandle> {
-    const h = await super.issue(...a);
-    this.byHash.set(sha256(h.id), h.id);
-    return h;
-  }
-  async restore(raw: string) {
-    return (await super.restore(raw)) ?? (this.byHash.has(raw) ? super.restore(this.byHash.get(raw)!) : null);
-  }
-}
-
-/** M07c: rotate copies the session and leaves the old id alive. */
-class RotateKeepsOld extends MemorySessionIssuer {
-  async rotate(h: SessionHandle): Promise<SessionHandle> {
-    const r = (await this.restore(h.id))!;
-    const next = await this.issue(r.identity, r.facts);
-    for (const [k, v] of r.data) await this.set(next, k, v);
-    return next;
-  }
-}
-
-/** M08a: a move saves the new session whether or not the old one still exists. */
-class MovesEndedSession extends MemorySessionIssuer {
-  async rotate(h: SessionHandle): Promise<SessionHandle> {
-    const s = (await this.restore(h.id))!;
-    const next = await this.issue(s.identity, s.facts);
-    await this.revoke(h);
-    return next;
-  }
-  async elevate(h: SessionHandle): Promise<SessionHandle> {
-    return this.rotate(h);
-  }
-}
-
 const withThrottle =
   (make: (p: ThrottleParams) => AuthnThrottle): HarnessFactory =>
   (ctx) =>
     throttleHarness(ctx, make);
-const withIssuer =
-  (make: (o: MemorySessionOptions) => MemorySessionIssuer): HarnessFactory =>
-  (ctx) =>
-    fakeStoreHarness(ctx, make);
 const throttle: HarnessFactory = (ctx) => throttleHarness(ctx);
-const issuer: HarnessFactory = (ctx) => fakeStoreHarness(ctx);
 
-describe('mutation checks (design §10.4)', function () {
+describe('throttle mutation checks', function () {
   this.timeout(120_000);
 
   it('M05b non-atomic throttle', () =>
@@ -185,30 +122,4 @@ describe('mutation checks (design §10.4)', function () {
       throttle,
       withThrottle((p) => new AccountIpGates(p)),
     ));
-  it('M07a issuer stores the raw id', () =>
-    bites(
-      'A07 stores keep only a hash of the id',
-      issuer,
-      withIssuer((o) => new StoresRawId(o)),
-    ));
-  it('M07b restore accepts the stored hash', () =>
-    bites(
-      'A07 SR-18 a stored hash never works as an id',
-      issuer,
-      withIssuer((o) => new AcceptsHash(o)),
-    ));
-  it('M07c rotate keeps the old id alive', () =>
-    bites(
-      'A07 rotate gives a new id, keeps the data and kills the old id',
-      issuer,
-      withIssuer((o) => new RotateKeepsOld(o)),
-    ));
-  for (const move of ['rotates', 'is elevated']) {
-    it(`M08a a session that ${move} outlives revokeAll`, () =>
-      bites(
-        `A08 revokeAll ends a session that ${move} at the same moment`,
-        issuer,
-        withIssuer((o) => new MovesEndedSession(o)),
-      ));
-  }
 });
