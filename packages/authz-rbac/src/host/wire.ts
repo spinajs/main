@@ -16,7 +16,7 @@ import { registerRbacStores, storeClass } from '../stores/register.js';
 
 /** What config cannot hold of an RbacModel DI builds; an `RbacOptions` registration gives it. */
 export interface RegisterRbacOptions {
-  /** Default: one instance from each factory of DEFAULT_RBAC_EXTENSIONS, built with the store options. */
+  /** Default: createRbacExtensions(options). */
   readonly extensions?: (options: RbacModelOptions) => readonly RbacExtension[];
   readonly log?: RbacModelOptions['log'];
   /** Default: the domain's AuthzClock. */

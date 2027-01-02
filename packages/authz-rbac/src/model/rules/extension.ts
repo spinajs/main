@@ -3,7 +3,7 @@ import type { AuthzContribution, CompiledCondition, Condition, DecisionRequest, 
 import { compareStrings, toArray } from '@spinajs/util';
 
 import type { RuleDef, RuleStore } from '../../contracts.js';
-import type { RbacExtension, RbacExtensionFactory, RbacInput, RbacSources } from '../evaluate.js';
+import type { RbacExtension, RbacInput, RbacSources } from '../evaluate.js';
 import type { GrantIndex } from '../grants.js';
 import { compileLadders } from '../ladder/ladders.js';
 import type { LadderIndex } from '../ladder/ladders.js';
@@ -175,8 +175,6 @@ export class RulesExtension implements RbacExtension {
     return pending.some((p) => p instanceof Promise) ? Promise.all(pending).then(done) : done(pending as (ActiveRule | undefined)[]);
   }
 }
-
-export const rulesExtension: RbacExtensionFactory = (opts) => new RulesExtension(opts.rules);
 
 const DB_RULES_KEY = 'rbac:db-rules';
 
