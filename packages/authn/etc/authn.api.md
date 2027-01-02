@@ -1313,6 +1313,8 @@ export declare abstract class SessionIssuer {
      * that is not a non-empty string.
      */
     abstract restore(rawId: string): Promise<Session | null>;
+    /** `restore` for a check that is no user activity: it neither extends the session nor records that it was seen. */
+    abstract peek(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
     abstract rotate(h: SessionHandle): Promise<SessionHandle>;
     /** pending → active, aal2; rotates. Refuses an active session, whose facts only `reissue` changes. */

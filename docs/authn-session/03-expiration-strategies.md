@@ -18,7 +18,7 @@ When each step runs:
 | --- | --- | --- |
 | `issue` (active) | `save` | `initial()` |
 | `issue` (pending) | `save` | now + `authn.session.pendingTtlSeconds`, set by the issuer |
-| `restore` of an active session (not peeking) | `touch`, only when last-seen or the expiry moves by `touchThresholdSeconds` | `renew()` |
+| `restore` of an active session (not `peek`) | `touch`, only when last-seen or the expiry moves by `touchThresholdSeconds` | `renew()` |
 | `set` | `touch` | `renew()` for an active session, unchanged for a pending one |
 | `rotate` | `save` | copied from the old row |
 | `elevate` | `save` | `initial()` of the now active row, with the original `Creation` |

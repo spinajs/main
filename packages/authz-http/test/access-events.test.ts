@@ -69,6 +69,9 @@ class ListOnlySessions extends SessionIssuer {
   public restore(): never {
     throw new Error('unused');
   }
+  public peek(): never {
+    throw new Error('unused');
+  }
   public rotate(): never {
     throw new Error('unused');
   }

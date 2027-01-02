@@ -65,7 +65,6 @@ const PUBLIC_EXPORTS = [
   'belongsTo',
   'decodeSessionData',
   'encodeSessionData',
-  'peekingSessions',
   'sessionHandleOf',
   'storageKeyOf',
 ];

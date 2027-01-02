@@ -110,6 +110,13 @@ class RotateKeepsOld extends MemorySessionIssuer {
   }
 }
 
+/** M08b: a peek is a restore. */
+class PeekExtends extends MemorySessionIssuer {
+  async peek(raw: string) {
+    return this.restore(raw);
+  }
+}
+
 /** M08a: a move saves the new session whether or not the old one still exists. */
 class MovesEndedSession extends MemorySessionIssuer {
   async rotate(h: SessionHandle): Promise<SessionHandle> {
@@ -211,4 +218,10 @@ describe('mutation checks (design §10.4)', function () {
         withIssuer((o) => new MovesEndedSession(o)),
       ));
   }
+  it('M08b a peek extends the session', () =>
+    bites(
+      'A08 a peek reads the session without extending it',
+      issuer,
+      withIssuer((o) => new PeekExtends(o)),
+    ));
 });

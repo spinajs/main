@@ -55,17 +55,17 @@ http: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SocketPrincipalSource.revalidate()` | Method of each registered source | Re-runs `authenticate(handshake)`: same `principalKey` is `valid` with the fresh principal; an `AuthenticationFailed` or an unthrottled `unauthenticated` `SocketException` is `invalid`; any other throw is `unavailable` | `AuthnCredentialSource.revalidate()` (throttled or failing `AuthnService` is `unavailable`); `SessionSocketPrincipalSource` (session slides on active checks) | Override it in your source; see [Principal sources](08-principal-sources.md) |
+| `SocketPrincipalSource.revalidate()` | Method of each registered source | Re-runs `authenticate(handshake, check)`: same `principalKey` is `valid` with the fresh principal; an `AuthenticationFailed` or an unthrottled `unauthenticated` `SocketException` is `invalid`; any other throw is `unavailable` | `AuthnCredentialSource.revalidate()` (throttled or failing `AuthnService` is `unavailable`); `SessionSocketPrincipalSource` (session slides on active checks) | Override it in your source; see [Principal sources](08-principal-sources.md) |
 | `SocketPrincipalGuard` | `SocketPrincipalGuard` (self), singleton; injected into `SocketServer`, `SocketHub`, `SocketDispatcher` and `AuthenticationStage` | `SocketPrincipalGuard` | Your subclass | Override the protected `close()`, `expiredAt()`, `dueAt()` or `ask()`; `DI.register(Mine).as(SocketPrincipalGuard)` before anything resolves it |
 
-### `revalidate()`: slide a session only for active clients
+### `authenticate()`: slide a session only for active clients
 
-A session store usually extends a session on every request. A socket sweep is not a request: slide only when `check.active` is `true`, so an idle tab does not keep a session alive forever.
+A session store usually extends a session on every request. A socket sweep is not a request: the default `revalidate()` hands its `check` to `authenticate()`; slide only when `check.active` is `true`, so an idle tab does not keep a session alive forever.
 
 ```ts sample
 import { Injectable } from '@spinajs/di';
 import type { Principal } from '@spinajs/authz';
-import { ISocketHandshake, ISocketRevalidation, SocketPrincipalSource, SocketRevalidationResult } from '@spinajs/http-socket';
+import { ISocketHandshake, ISocketRevalidation, SocketPrincipalSource } from '@spinajs/http-socket';
 
 interface StoredSession {
   userId: string;
@@ -80,23 +80,17 @@ export class TicketSource extends SocketPrincipalSource {
   public readonly name = 'ticket';
   public readonly order = 30;
 
-  public async authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
+  // the default revalidate() carries the principal to the connection, which renews its ceiling.expiresAt
+  public async authenticate(handshake: ISocketHandshake, check?: ISocketRevalidation): Promise<Principal | null> {
     const session = this.session(handshake);
-    return session ? this.principal(session) : null;
-  }
-
-  public async revalidate(handshake: ISocketHandshake, principal: Principal, check?: ISocketRevalidation): Promise<SocketRevalidationResult> {
-    const session = this.session(handshake);
-    if (!session || session.userId !== principal.id) {
-      return 'invalid';
+    if (!session) {
+      return null;
     }
 
     if (check?.active) {
       session.expiresAt = Date.now() + IDLE_MS;
     }
-
-    // carrying the principal renews its ceiling.expiresAt on the connection
-    return { status: 'valid', principal: this.principal(session) };
+    return this.principal(session);
   }
 
   protected session(handshake: ISocketHandshake): StoredSession | undefined {

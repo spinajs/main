@@ -1,6 +1,5 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { peekingSessions } from '../src/index.js';
 import { MIN, alice, bootIssuer, facts, useFakeClock } from './support.js';
 
 describe('DefaultSessionIssuer.peek: validation without activity', () => {
@@ -49,20 +48,5 @@ describe('DefaultSessionIssuer.peek: validation without activity', () => {
     expect(await issuer.peek(revoked.id)).to.be.null;
     clock.advance(31 * MIN);
     expect(await issuer.peek(expired.id)).to.be.null;
-  });
-
-  it('peekingSessions: a restore inside the scope does not slide, one running beside it still does', async () => {
-    const { issuer } = await bootIssuer();
-    const peeked = await issuer.issue(alice, facts());
-    const used = await issuer.issue(alice, facts());
-
-    clock.advance(29 * MIN);
-    const [inside, beside] = await Promise.all([peekingSessions(() => issuer.restore(peeked.id)), issuer.restore(used.id)]);
-    expect(inside).to.not.be.null;
-    expect(beside).to.not.be.null;
-
-    clock.advance(2 * MIN);
-    expect(await issuer.restore(peeked.id)).to.be.null;
-    expect(await issuer.restore(used.id)).to.not.be.null;
   });
 });

@@ -60,4 +60,4 @@ No live service is needed.
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend
-them: `peekingSessions` and its module-level store, `ambientTenant` and `bindTenant`.
+them: `ambientTenant` and `bindTenant`.

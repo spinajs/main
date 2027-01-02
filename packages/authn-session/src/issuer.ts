@@ -52,16 +52,6 @@ function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
 /** Typed row members. */
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
 
-const PEEKING = new AsyncLocalStorage<true>();
-
-/**
- * Runs `fn` with every DefaultSessionIssuer.restore in it working as `peek`: a background re-check (a socket's
- * revalidation sweep) is no user activity.
- */
-export function peekingSessions<T>(fn: () => Promise<T>): Promise<T> {
-  return PEEKING.run(true, fn);
-}
-
 const ref = (r: IdentityRef | PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
 const unknownSession = () => new InvalidOperation('Unknown or expired session');
@@ -104,16 +94,15 @@ export class DefaultSessionIssuer extends SessionIssuer {
     return handle;
   }
 
-  /** `restore` without its side effects: checks the session but neither slides its idle deadline nor records lastSeenAt. */
-  public peek(rawId: string): Promise<Session | null> {
-    return peekingSessions(() => this.restore(rawId));
-  }
-
   public restore(rawId: string): Promise<Session | null> {
-    return Perf.measure('authn.session.restore', () => this.restoreTimed(rawId)) as Promise<Session | null>;
+    return Perf.measure('authn.session.restore', () => this.read(rawId, true)) as Promise<Session | null>;
   }
 
-  private async restoreTimed(rawId: string): Promise<Session | null> {
+  public peek(rawId: string): Promise<Session | null> {
+    return Perf.measure('authn.session.restore', () => this.read(rawId, false)) as Promise<Session | null>;
+  }
+
+  private async read(rawId: string, renew: boolean): Promise<Session | null> {
     const key = checkedStorageKey(rawId);
     const session = key === null ? null : await this.Store.restore(key);
     const stored = session && readFacts(session.Data);
@@ -121,7 +110,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       return null;
     }
 
-    if (session.State === 'active' && !PEEKING.getStore()) {
+    if (renew && session.State === 'active') {
       await this.refresh(session);
     }
     // The store checked the row before the renewal; a renewal capped at Creation + maxLifetime can land in the past
