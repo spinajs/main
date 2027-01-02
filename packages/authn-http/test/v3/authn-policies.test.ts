@@ -83,7 +83,7 @@ async function outcome(run: Promise<void>): Promise<string> {
   }
 }
 
-describe('3.0 authn policies and route args', function () {
+describe('authn policies and route args', function () {
   this.timeout(60000);
 
   const s = suiteFakes();

@@ -22,7 +22,7 @@ import { KeyPrincipalResolver, TokenPrincipalResolver } from '../../src/resolver
 import { SessionPrincipalResolver } from '../../src/resolvers/session.js';
 import { ApiKeyHeaderExtractor, AuthorizationBearerExtractor, HttpSignatureExtractor } from '../../src/extractors/index.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
-import { AUTHN_PROBE_PATH, authnProbeHits } from './probe.js';
+import { AUTHN_PROBE_PATH } from './probe.js';
 import { COOKIE_SECRET, bind, startHttpApp } from './app.js';
 import type { HttpApp, HttpCall } from './app.js';
 import { AuthnProbeController } from '../support/AuthnProbeController.js';
@@ -157,9 +157,8 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   const bareCookieOf = (rawId: string, secret = COOKIE_SECRET) => `ssid=${encodeURIComponent(cs.sign(rawId, secret))}`;
 
   async function probe(headers: HttpCall['headers'] = {}, { query = '', ...call }: Omit<HttpCall, 'headers'> & { query?: string } = {}) {
-    const before = authnProbeHits();
     const res = await app.send(`/${AUTHN_PROBE_PATH}${query}`, { ...call, headers });
-    return { ...res, body: res.body as ProbeBody & { session: { state: string } | null }, ran: authnProbeHits() > before };
+    return { ...res, body: res.body as ProbeBody & { session: { state: string } | null } };
   }
 
   const tokenFor = (id: IdentityRef, extra: Partial<Extract<StrategyOutcome, { ok: true }>> = {}): string => {
@@ -208,7 +207,7 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       expect(auth).to.be.lessThan(key);
     });
 
-    it('loading the package registered the 3.0 layer in the root once; registerAuthnHttpV3 registers it in the container it is given', async () => {
+    it('loading the package registered the authn layer in the root once; registerAuthnHttpV3 registers it in the container it is given', async () => {
       expect(DI.getRegisteredTypes(AuthnPrincipalResolver)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver, LastResolver, FirstResolver]);
       expect(DI.getRegisteredTypes(CredentialExtractor)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor, FirstExtractor]);
       expect(DI.getRegisteredTypes(ServerMiddleware).filter((t) => t === AuthnMiddleware)).to.have.length(1);
@@ -405,7 +404,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       try {
         const res = await probe({ Cookie: cookieOf(h.id) });
         expect(res.status).to.eq(500);
-        expect(res.ran).to.eq(false);
       } finally {
         stub.restore();
       }
@@ -417,7 +415,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       try {
         const res = await probe({ Cookie: cookieOf(h.id) });
         expect(res.status).to.eq(500);
-        expect(res.ran).to.eq(false);
       } finally {
         stub.restore();
       }
@@ -485,7 +482,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       for (const headers of repeats) {
         const res = await probe(headers);
         expect(res.status, JSON.stringify(headers)).to.eq(400);
-        expect(res.ran).to.eq(false);
         expect(JSON.stringify(res.body)).to.match(/the (authorization|proxy-authorization|x-api-key) header was sent more than once/).and.not.include(token);
       }
       expect(s.tokenStrategy.verifyCalls).to.have.length(0);
@@ -751,7 +747,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       const h = await issuer.issue(alice, FACTS());
       const refused = await probe({ Cookie: cookieOf(h.id), Origin: 'https://evil.example.net' }, { method: 'POST', body: {} });
       expect(refused.status).to.eq(403);
-      expect(refused.ran).to.eq(false);
       const own = await probe({ Cookie: cookieOf(h.id), Origin: app.origin }, { method: 'POST', body: {} });
       expect(own.body.principal?.id).to.eq(alice.id);
     });

@@ -6,7 +6,7 @@ import { Authenticated, AuthnSession, FreshAuth, FreshMfaIfEnrolled, FromSession
 import type { AuthnIdentity } from '../../src/v3/index.js';
 
 // The controller scan takes a file's first export, so this file exports nothing else.
-/** Test-only routes behind the 3.0 policies, and one that echoes the 3.0 route args. */
+/** Test-only routes behind the policies of this package, and one that echoes its route args. */
 @BasePath('authn-policy-probe')
 export class AuthnPolicyProbeController extends BaseController {
   @Get('authenticated')

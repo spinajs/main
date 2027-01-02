@@ -71,7 +71,7 @@ const ESM = `
   ${BODY}
 `;
 
-// An app that never imports the barrel loads the package through its controller scan: a scanned 3.0 controller
+// An app that never imports the barrel loads the package through its controller scan: a scanned controller
 // imports v3/index.js.
 const SCAN_ENTRY = (entry: string) => `
   const di = await import('@spinajs/di');

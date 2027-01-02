@@ -61,7 +61,7 @@ const principalWrites = (principal: Write[0]): Write[] => [
 
 const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 
-describe('action hooks on the 3.0 routes', function () {
+describe('action hooks on the authn routes', function () {
   this.timeout(30000);
 
   const hook = new ScriptedActionHook();

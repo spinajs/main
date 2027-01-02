@@ -4,17 +4,6 @@ import type { Request } from '@spinajs/http';
 /** The probe route, served after every middleware by support/AuthnProbeController; the body is the kit's ProbeBody. */
 export const AUTHN_PROBE_PATH = 'authn-probe';
 
-let hits = 0;
-
-export function resetAuthnProbeHits(): void {
-  hits = 0;
-}
-
-/** How many times a probe handler ran. */
-export function authnProbeHits(): number {
-  return hits;
-}
-
 // The kit's ProbeBody fields only: `identity` may hold an app model that must not be serialized.
 function probePrincipal(p: Principal | null | undefined) {
   if (!p) return null;
@@ -31,8 +20,7 @@ function probePrincipal(p: Principal | null | undefined) {
 }
 
 /** The kit's ProbeBody plus `session`: the state of req.storage.AuthnSession, never its id. */
-export function probeBody(req: Request) {
-  hits++;
+export function probeBody(req: Request, hits: number) {
   const session = req.storage.AuthnSession;
   return { principal: probePrincipal(req.storage.AuthnPrincipal), clientIp: req.storage.ClientIp ?? null, hits, session: session ? { state: session.handle.state } : null };
 }

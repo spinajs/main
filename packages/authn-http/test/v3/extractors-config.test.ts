@@ -103,7 +103,7 @@ describe('credential extractors through @Config', () => {
     });
   });
 
-  describe('V6 the header formats they accept (RFC 6750 b64token)', () => {
+  describe('the header formats they accept (RFC 6750 b64token)', () => {
     const B64TOKEN = 'spt_AZaz09-._~+/==';
 
     it('AuthorizationBearerExtractor: b64token values only; a malformed value of ours is a failing bearer, any other gives nothing', async () => {

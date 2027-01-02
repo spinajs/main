@@ -1,4 +1,4 @@
-// The child app of route-groups-boot.test.ts: the built package as an app loads it, with the 3.0 controllers scanned
+// The child app of route-groups-boot.test.ts: the built package as an app loads it, with its controllers scanned
 // and only the named strategy packages loaded. No database: the probes stop at the authentication policies and the
 // field checks. Takes a `ChildInput` of the test as its one argument, prints one JSON line.
 //
