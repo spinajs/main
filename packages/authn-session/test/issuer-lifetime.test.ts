@@ -1,9 +1,8 @@
 import { expect } from 'chai';
 import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { configurationOf, disposeTestApps } from '@spinajs/testing';
 import { DateTime } from 'luxon';
 import { DefaultSessionIssuer, storageKeyOf } from '../src/index.js';
@@ -58,7 +57,7 @@ describe('DefaultSessionIssuer lifetime', () => {
       const { issuer, store, h, key } = await issuedWithUnreadableCreation(true);
       let failed: unknown;
       await issuer.elevate(h, { assurance: 'aal2' }).catch((e: unknown) => (failed = e));
-      expect(failed).to.be.instanceOf(InvalidOperation);
+      expect(failed).to.be.instanceOf(SessionEnded);
       expect(await store.restore(key)).to.equal(null);
       expect(await store.listBySubject(alice)).to.deep.equal([]);
     });

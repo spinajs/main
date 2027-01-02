@@ -24,9 +24,9 @@ const facts: Omit<AuthnFacts, 'authenticatedAt'> = { method: 'password', strateg
 const user: IdentityRef = { type: 'user', id: 'u1' };
 
 describe('credential, context and result contracts', () => {
-  it('has no runtime exports besides SessionIssuer', () => {
+  it('has no runtime exports besides SessionIssuer and its error', () => {
     expect(Object.keys(credentialsModule)).to.deep.eq([]);
-    expect(Object.keys(sessionModule)).to.deep.eq(['SessionIssuer']);
+    expect(Object.keys(sessionModule)).to.have.members(['SessionEnded', 'SessionIssuer']);
   });
 
   it('re-exports every type from the contracts index', () => {

@@ -7,7 +7,7 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { Session, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
+import { Session, SessionEnded, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionInit, SessionIssueOptions } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
 import { TenantContext } from '@spinajs/principal';
@@ -37,8 +37,6 @@ function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
 
 const ref = (r: IdentityRef | PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
-
-const unknownSession = () => new InvalidOperation('Unknown or expired session');
 
 @PerChildInstance()
 @Injectable(SessionIssuer)
@@ -145,7 +143,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const bound = session.Data.get(TENANT_KEY);
     const ambient = this.Tenant?.current();
     if (bound !== undefined && ambient !== undefined && ambient !== bound) {
-      throw unknownSession();
+      throw new SessionEnded();
     }
     // No expiration: the store gives the now-active session its initial one.
     return this.moveTo(session, data, { State: 'active', Expiration: undefined });
@@ -176,7 +174,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     // touch is the store's update-only write, so a revocation since the read stays in force.
     await this.Store.touch(session, key);
     if (!(await this.Store.restore(session.SessionId))) {
-      throw unknownSession();
+      throw new SessionEnded();
     }
   }
 
@@ -313,7 +311,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const session = await this.Store.restore(key);
     const stored = session && readFacts(session.Data);
     if (!session || !stored) {
-      throw unknownSession();
+      throw new SessionEnded();
     }
     return { session, stored };
   }
@@ -343,12 +341,12 @@ export class DefaultSessionIssuer extends SessionIssuer {
     if (this.Store.isExpired(moved)) {
       await this.Store.delete(moved.SessionId);
       await this.Store.delete(session.SessionId);
-      throw unknownSession();
+      throw new SessionEnded();
     }
     // restore first: a delete also reports an expired row that the store has not swept yet.
     if (!(await this.Store.restore(session.SessionId)) || !(await this.Store.delete(session.SessionId))) {
       await this.Store.delete(moved.SessionId);
-      throw unknownSession();
+      throw new SessionEnded();
     }
     return handle;
   }

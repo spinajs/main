@@ -51,7 +51,7 @@ export class PickingController extends BaseController {
 
 ## How it works
 
-- `set` writes this one entry into the stored row through the store's update-only `touch`, then checks that the row still exists. A session revoked in the meantime stays revoked, and `set` throws `InvalidOperation('Unknown or expired session')`.
+- `set` writes this one entry into the stored row through the store's update-only `touch`, then checks that the row still exists. A session revoked in the meantime stays revoked, and `set` throws `SessionEnded`.
 - The next `restore` builds a `Session` whose `data` holds every entry except the issuer's own `authn:` entries. `AuthnMiddleware` puts it in `req.storage.AuthnSession`, where `@FromSession()` reads it.
 - Persistent stores serialize `Data` with the [session data codec](../06-session-data-codec.md): plain JSON values, `Map`, `Set` and luxon `DateTime` come back as they were written.
 - `rotate`, `elevate` and `reissue` copy the data to the new id, so it survives a role switch and the second factor.

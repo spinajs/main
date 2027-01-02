@@ -20,7 +20,7 @@ import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Ceiling, Principal } from '../contracts/principal.js';
 import { AuthnService, PrincipalFactory } from '../contracts/service.js';
-import { SessionIssuer } from '../contracts/session.js';
+import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
@@ -368,7 +368,7 @@ export class DefaultAuthnService extends AuthnService {
     try {
       session = await this.Sessions.elevate({ id: pendingId, state: 'pending' }, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
       const now = await this.Sessions.restore(session.id);
-      if (!now) throw new InvalidOperation('the elevated session is gone');
+      if (!now) throw new SessionEnded();
       const { authenticatedAt: _at, ...rest } = now.facts;
       facts = rest;
       await this.Throttle.succeed(keys, 'mfa');
@@ -491,7 +491,7 @@ export class DefaultAuthnService extends AuthnService {
     try {
       next = await this.Sessions.reissue(stored.handle, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
       const now = await this.Sessions.restore(next.id);
-      if (!now) throw new InvalidOperation('the reissued session is gone');
+      if (!now) throw new SessionEnded();
       const { authenticatedAt: _at, ...rest } = now.facts;
       facts = rest;
       await this.Throttle.succeed(keys, 'mfa');

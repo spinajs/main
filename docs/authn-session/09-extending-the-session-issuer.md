@@ -24,7 +24,7 @@ Protected members of `DefaultSessionIssuer`:
 | `refresh(session)` | Records last-seen and calls `Store.touch`, only once last-seen or the expiry moves by `authn.session.touchThresholdSeconds`; runs on every `restore` of an active session, not on `peek` | Do more when a session is renewed. The call writes the last-seen entry only: store an entry of your own with `Store.touch(session, key)` |
 | `publicData(session)` | The entries `Session.data` gets: all except `authn:` ones, plus the pending steps | Hide or add entries |
 | `factsOf(session, stored)` | Builds `AuthnFacts` from the stored facts, the row's impersonator and the handle | Rarely; `stored` is what `need(h)` answers, its type is not exported |
-| `need(h)` | Answers `{ session, stored }`, the row of a handle and its stored facts, or throws `InvalidArgument` / `InvalidOperation` | |
+| `need(h)` | Answers `{ session, stored }`, the row of a handle and its stored facts, or throws `InvalidArgument` / `SessionEnded` | |
 | `moveTo(session, data, over)` | The re-keying of `rotate`, `elevate` and `reissue`; `over` may set `State` and `Expiration` | |
 
 ### `DefaultSessionIssuer`: custom implementation

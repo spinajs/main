@@ -1,5 +1,6 @@
 import { expect } from 'chai';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { SessionEnded } from '@spinajs/authn/contracts';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { disposeTestApps } from '@spinajs/testing';
 import { alice, bootIssuer, facts, inScope } from './support.js';
 
@@ -60,7 +61,7 @@ describe('session tenant binding', () => {
       refused = err;
     }
 
-    expect(refused).to.be.instanceOf(InvalidOperation);
+    expect(refused).to.be.instanceOf(SessionEnded);
     expect((await issuer.restore((await inScope('acme', () => issuer.elevate(h, { mfa: ['totp'] }))).id))!.facts.tenant).to.equal('acme');
   });
 });

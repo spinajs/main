@@ -48,9 +48,8 @@ export declare abstract class AuthnEventListener {
 }
 /**
  * A blocking listener did not take a success event, so the operation that raised it stops. `@spinajs/http` answers it
- * 503 with the code `authn_listener_failed`: the caller is not at fault and may try again. Not an InvalidOperation,
- * which the session routes of authn-http read as an ended session. The message is the problem document's `detail`, so it
- * names neither the listener nor the event: those are fields for the log.
+ * 503 with the code `authn_listener_failed`: the caller is not at fault and may try again. The message is the problem
+ * document's `detail`, so it names neither the listener nor the event: those are fields for the log.
  */
 export declare class AuthnListenerFailed extends CodedHttpException<"authn_listener_failed"> {
     readonly listener: string;
@@ -1217,6 +1216,7 @@ const SessionKeys = Object.freeze({
 ## src/contracts/session.ts
 
 ```ts
+import { AuthenticationFailed } from "@spinajs/exceptions";
 import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { AuthnFacts } from "./principal.js";
 import type { Session } from "./session-state.js";
@@ -1232,6 +1232,12 @@ export interface SessionFactsChange {
     readonly authenticatedAt?: Date;
     /** Only after a step was verified. */
     readonly mfaAt?: Date;
+}
+/** The session of a call has ended meanwhile: a logout, a ban or its expiry. `@spinajs/http` answers 401. */
+export declare class SessionEnded extends AuthenticationFailed {
+    static readonly problemFields: string[];
+    readonly error = "unauthenticated";
+    constructor();
 }
 export interface SessionIssueOptions {
     readonly pending?: {
@@ -1249,7 +1255,10 @@ export interface ListedSession {
     /** Set on the row of the handle `list` was asked with. */
     current?: boolean;
 }
-/** Implemented by @spinajs/authn-session. */
+/**
+ * Implemented by @spinajs/authn-session. `rotate`, `elevate`, `reissue` and `set` throw `SessionEnded` for a session
+ * that no longer exists.
+ */
 export declare abstract class SessionIssuer {
     /**
      * With `pending`: a pre-MFA session that yields no principal and expires after authn.session.pendingTtlSeconds (A09).

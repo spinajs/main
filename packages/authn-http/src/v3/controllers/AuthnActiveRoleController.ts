@@ -1,7 +1,7 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
+import { PrincipalFactory, RoleSource, SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
@@ -10,13 +10,12 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { refused, unauthenticated } from '../../policies/v3/errors.js';
+import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
@@ -108,11 +107,11 @@ export class AuthnActiveRoleController extends BaseController {
         'authn.role.switch',
         { session, role, ctx },
         async () => {
-          const next = await onLiveSession(() => sessions.rotate(session.handle));
+          const next = await sessions.rotate(session.handle);
           rotated = next;
-          await onLiveSession(() => sessions.set(next, ACTIVE_ROLE_KEY, role));
+          await sessions.set(next, ACTIVE_ROLE_KEY, role);
           const now = await sessions.restore(next.id);
-          if (!now) throw unauthenticated('the session has ended');
+          if (!now) throw new SessionEnded();
           return (await this.Principals).principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });
         },
         { mutable: [] },

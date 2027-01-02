@@ -1,8 +1,7 @@
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { SessionEnded, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import { DefaultSessionIssuer } from '../src/index.js';
 import { MIN, alice, bob, bootIssuer, carol, facts, rowOf, useFakeClock } from './support.js';
 
@@ -28,7 +27,7 @@ describe('DefaultSessionIssuer', () => {
       expect(await issuer.restore(active.id)).to.equal(null);
       for (const call of [() => issuer.rotate(active), () => issuer.set(active, 'k', 1), () => issuer.reissue(active, {}), () => issuer.elevate(pending, {})]) {
         const refused: unknown = await call().catch((err: unknown) => err);
-        expect(refused).to.be.instanceOf(InvalidOperation).with.property('message', 'Unknown or expired session');
+        expect(refused).to.be.instanceOf(SessionEnded);
       }
     });
 
