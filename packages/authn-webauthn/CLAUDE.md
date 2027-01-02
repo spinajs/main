@@ -15,7 +15,7 @@ From this directory, no server needed (in-memory sqlite):
   `{ uv: false }` is a key without PIN, `counter` sets where it starts.
 - `store.test.ts` runs each case on the memory and the sqlite store: put a store rule there, not in a test of one.
 - These tests build every class with `new`. Resolving from DI, and the routes, run only in authn-http
-  (`test/v3-app/behaviour/behaviour.test.ts`, title "A33 passkeys"), with memory stores.
+  (`test/v3-app/behaviour/behaviour.test.ts`, titles "passkey ..."), with memory stores.
 
 ## Invariants
 

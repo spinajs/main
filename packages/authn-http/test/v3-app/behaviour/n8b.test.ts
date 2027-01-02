@@ -13,16 +13,16 @@ import { tokenRoutesSuite } from '../suites/tokens.js';
 import { tokenEndToEndSuite } from '../suites/token-e2e.js';
 import { credentialAdminRoutesSuite } from '../suites/credential-admin.js';
 import { ROUTES, supports } from './harness.js';
-import { ADMIN_ROUTES, KEY_ROUTES, MFA_ROUTES, N8B_PORTS, N8B_SUPPORTED_CONFIG, PASSWORD_ROUTES, TOKEN_ROUTES, bootN8bApp, laneEvents, n8bHarness, shutdownN8bApp } from './n8b-harness.js';
+import { KEY_ROUTES, MFA_ROUTES, N8B_PORTS, N8B_SUPPORTED_CONFIG, PASSWORD_ROUTES, TOKEN_ROUTES, bootN8bApp, laneEvents, n8bHarness, shutdownN8bApp } from './n8b-harness.js';
 
 /** Plan §N8b task 7. */
-const PLAN_LIST = ['A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
+const PLAN_LIST = ['A10', 'A11', 'A13', 'A14', 'A17', 'A30'] as const;
 
 /** The plan list and A09, whose http facet N8a left to this lane (two of its cases need N8b's routes). */
 const RULES = ['A09', ...PLAN_LIST] as const;
 
 /** The kit README's facets of N8b ("Lane → facets"). */
-const N8B_FACETS: readonly Facet[] = ['A10/core', 'A10/http', 'A11/http', 'A13/http', 'A14/http', 'A17/core', 'A17/http', 'A25/http', 'A30/http'];
+const N8B_FACETS: readonly Facet[] = ['A10/core', 'A10/http', 'A11/http', 'A13/http', 'A14/http', 'A17/core', 'A17/http', 'A30/http'];
 
 /** Every facet of N8b, and A09/http. */
 const CLAIM: readonly Facet[] = ['A09/http', ...N8B_FACETS];
@@ -42,7 +42,7 @@ const EXPECTED_PENDING: Readonly<Record<string, { owner: string; needs: readonly
 const PENDING_SR = ['A10 SR-09 TOTP secret encrypted at rest'];
 
 // mfa.recovery: the runner checks the mfa step for recovery methods, which authn-totp's TotpMfaStep has.
-const have = (need: string): boolean => (need.startsWith('http.routes.') ? need.slice('http.routes.'.length) in { ...ROUTES, ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES, ...ADMIN_ROUTES } : need === 'fakeDate' || need === 'mfa.recovery' || (N8B_PORTS as readonly string[]).includes(need));
+const have = (need: string): boolean => (need.startsWith('http.routes.') ? need.slice('http.routes.'.length) in { ...ROUTES, ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES } : need === 'fakeDate' || need === 'mfa.recovery' || (N8B_PORTS as readonly string[]).includes(need));
 
 const ALICE = { login: 'lane-alice@example.test', password: 'Lane-Alice-Pass-1' };
 
@@ -76,12 +76,6 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
     expect(unsupported, 'cases the harness config cannot apply go pending').to.deep.eq([]);
     const sr = planned.filter((p) => / SR-\d+ /.test(p.kase.name));
     expect(sr.filter((p) => p.kase.needs.some((n) => !have(n))).map((p) => p.kase.name)).to.deep.eq(PENDING_SR);
-  });
-
-  it('A25/http is claimed as soon as an A25 route builder exists', () => {
-    const builders = [...new Set(planCases(['A25'], { facets: ['A25/http'] }).flatMap((p) => p.kase.needs.filter((n) => n.startsWith('http.routes.') && !(n.slice('http.routes.'.length) in ROUTES))))];
-    expect(builders, 'the credential admin route builders').to.have.length(4);
-    if (builders.some(have)) expect(CLAIM, 'an A25 route builder exists: claim A25/http').to.include('A25/http');
   });
 
   it('every planned case of the claimed facets has its needs', () => {

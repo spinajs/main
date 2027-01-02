@@ -8,7 +8,7 @@ import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { FakeIdentityStore, Harness, HarnessContext, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { FakeIdentityStore, Harness, HarnessContext, HttpRequest, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
@@ -516,20 +516,23 @@ export const keysPart: LanePart = {
 
 const adminPath = (target: IdentityRef, action: string): string => `/authn/admin/users/${encodeURIComponent(target.id)}/${action}`;
 
-export const ADMIN_ROUTES: Partial<HttpRoutes> = {
-  adminPasswordReset: (target) => ({ method: 'POST', path: adminPath(target, 'password-reset') }),
-  adminMfaReset: (target) => ({ method: 'POST', path: adminPath(target, 'mfa-reset') }),
-  adminSessionsRevoke: (target) => ({ method: 'DELETE', path: adminPath(target, 'sessions') }),
-  adminTokensRevoke: (target) => ({ method: 'DELETE', path: adminPath(target, 'tokens') }),
-};
+export const ADMIN_ROUTES = {
+  adminPasswordReset: (target: IdentityRef) => ({ method: 'POST', path: adminPath(target, 'password-reset') }),
+  adminMfaReset: (target: IdentityRef) => ({ method: 'POST', path: adminPath(target, 'mfa-reset') }),
+  adminSessionsRevoke: (target: IdentityRef) => ({ method: 'DELETE', path: adminPath(target, 'sessions') }),
+  adminTokensRevoke: (target: IdentityRef) => ({ method: 'DELETE', path: adminPath(target, 'tokens') }),
+} satisfies Record<string, (target: IdentityRef) => HttpRequest>;
 
 interface AdminState {
   /** Identities that hold users:credentials. */
   readonly rights: Set<string>;
-  /** The kit's targetGuard port: the target rule users' guard asks AuthzTargetGuard for. */
+  /** The target rule, for which users' guard asks AuthzTargetGuard. */
   readonly targets: FakeImpersonationGuard;
   readonly calls: { actor: Principal; target: IdentityRef; action: CredentialAdminAction }[];
 }
+
+/** The case name of the credential admin suite. */
+export const ADMIN_CASE = 'credential admin';
 
 let adminState: AdminState | undefined;
 let adminBound = false;
@@ -540,9 +543,22 @@ const adminNow = (): AdminState => loaded(adminState, 'the admin part');
 /** The calls the lane's CredentialAdminRule got in this case. */
 export const laneAdminGuardCalls = (): AdminState['calls'] => adminNow().calls;
 
+/** Allows or denies credential admin actions on a target. */
+export const laneTargetGuard = (): FakeImpersonationGuard => adminNow().targets;
+
+/** A user with or without users:credentials. */
+export async function laneAdmin(h: Harness, { credentialsRight }: { credentialsRight: boolean }): Promise<{ ref: IdentityRef; login: string; password: string }> {
+  admins++;
+  const login = `lane-admin-${admins}@example.test`;
+  const password = `Lane-Admin-Pass-${admins}`;
+  const ref = await h.seed!.user({ login, password });
+  if (credentialsRight) adminNow().rights.add(ref.id);
+  return { ref, login, password };
+}
+
 /**
  * Stands in for users' AuthzCredentialAdminRule: an impersonating actor or one without users:credentials is
- * `forbidden`, then the targetGuard port decides.
+ * `forbidden`, then the target guard decides.
  */
 class N8bCredentialAdminRule extends CredentialAdminRule {
   public async allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict> {
@@ -568,31 +584,14 @@ export const adminPart: LanePart = {
       DI.uncache(Hooks);
     }
   },
-  routes: ADMIN_ROUTES,
-  ports: ['actors', 'targetGuard'],
+  ports: [],
   async open() {
     adminState = { rights: new Set(), targets: new FakeImpersonationGuard(), calls: [] };
   },
-  async addPorts(c, base) {
-    const state = adminNow();
-    const seed = base.seed!;
+  async addPorts(c) {
     // TotpService (adminReset's mfa.disable) resolves its listeners with Array.ofType, which skips N8a's factory listener behind
-    // the events port; the class recorder gets every event. Only for A25, so the other rules' event counts stay as claimed.
-    const events = c.ctx.rule === 'A25' ? { events: { all: () => [...laneEvents], clear: () => void (laneEvents.length = 0) } } : {};
-    return {
-      ...events,
-      targetGuard: state.targets,
-      actors: {
-        async admin({ credentialsRight }) {
-          admins++;
-          const login = `lane-admin-${admins}@example.test`;
-          const password = `Lane-Admin-Pass-${admins}`;
-          const ref = await seed.user({ login, password });
-          if (credentialsRight) state.rights.add(ref.id);
-          return { ref, login, password };
-        },
-      },
-    };
+    // the events port; the class recorder gets every event. Only for the admin suite, so the rules' event counts stay as claimed.
+    return c.ctx.caseName === ADMIN_CASE ? { events: { all: () => [...laneEvents], clear: () => void (laneEvents.length = 0) } } : {};
   },
   async close() {
     adminState = undefined;
