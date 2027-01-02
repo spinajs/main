@@ -9,7 +9,7 @@ import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 
 import type { AuthnIdentity } from '../api.js';
 import { AuthnInput } from '../dto/base.js';
-import { reauthOf } from '../mfa/index.js';
+import { reauthOf } from '../mfa/fields.js';
 import { isAuthnFailed } from '../policies/v3/errors.js';
 import { freshAuthOf } from '../policies/v3/fresh-auth.js';
 import { authenticatedPrincipal } from '../policies/v3/principal.js';
