@@ -135,7 +135,7 @@ describe('hand-off and hook contracts', () => {
       for (const h of hooks) expect(h.synced).to.deep.eq([[alice, ['eng', 'ops']]]);
     });
 
-    it('CredentialAdminGuard is gone (D17): a CredentialAdminRule on authn.admin.credentials (@spinajs/authn/hooks) replaces it', () => {
+    it('CredentialAdminGuard is gone (D17): CredentialAdminRule replaces it', () => {
       expect((index as unknown as Record<string, unknown>).CredentialAdminGuard).to.eq(undefined);
       expect((hooksModule as unknown as Record<string, unknown>).CredentialAdminGuard).to.eq(undefined);
     });

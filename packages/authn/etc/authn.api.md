@@ -75,6 +75,40 @@ const CLI_ACTOR = Object.freeze({
 });
 ```
 
+## src/contracts/credential-admin.ts
+
+```ts
+import type { IdentityRef } from "./credentials.js";
+import type { CredentialAdminAction } from "./hooks.js";
+import type { Principal } from "./principal.js";
+/** `not_found` answers 404, the others 403. */
+export type CredentialAdminRefusal = "forbidden" | "protected_role" | "escalation" | "not_found";
+export type CredentialAdminVerdict = {
+    readonly ok: true;
+} | {
+    readonly ok: false;
+    readonly code: CredentialAdminRefusal;
+};
+export declare const CREDENTIAL_ADMIN_REFUSALS: ReadonlySet<string>;
+/**
+ * Who may administer whose credentials. AuthnCredentialAdminService asks it before the hooks of `authn.admin.credentials`;
+ * users registers AuthzCredentialAdminRule with authz. Every registered rule must admit an action, so a second rule only
+ * narrows. Without a rule nobody may act, and the credential admin routes of authn-http are off (404).
+ */
+export declare abstract class CredentialAdminRule {
+    /** Any answer but `ok: true` refuses. `not_found` is for a target the rule does not know: it answers as an id that names no user. */
+    abstract allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict>;
+}
+
+// values
+const CREDENTIAL_ADMIN_REFUSALS = new Set<CredentialAdminRefusal>([
+    "forbidden",
+    "protected_role",
+    "escalation",
+    "not_found"
+]);
+```
+
 ## src/contracts/credential-tags.ts
 
 ```ts
@@ -320,7 +354,7 @@ export declare abstract class RoleSource {
         requirePassword: boolean;
     }[]>;
 }
-/** The credential admin routes of authn-http (A25); the `action` of `authn.admin.credentials` (CredentialAdminRule, `@spinajs/authn/hooks`). */
+/** The credential admin routes of authn-http (A25); the `action` a CredentialAdminRule judges and the hooks of `authn.admin.credentials` get. */
 export type CredentialAdminAction = "password-reset" | "mfa-reset" | "sessions" | "tokens";
 ```
 
@@ -440,6 +474,7 @@ export * from "./mfa.js";
 export * from "./secrets.js";
 export * from "./audit.js";
 export * from "./impersonation.js";
+export * from "./credential-admin.js";
 export * from "./password.js";
 export * from "./token.js";
 export * from "./keys.js";

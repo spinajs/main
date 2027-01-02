@@ -95,6 +95,8 @@ The returned function unsubscribes.
 | `authn.webhooks[].timeoutMs` | `2000` | How long one POST may take (1 to 60000). |
 | `authz.http.webhooks` | `[]` | The authz targets: `url`, `secret.secret`, `timeoutMs`, as above. |
 
+`@spinajs/authn-http` registers the schema of `authn.webhooks` (`AUTHN_WEBHOOKS_CONFIGURATION_SCHEMA`) at import. A misspelt field of a target fails the start.
+
 ## Related
 
 - [Audit events](../authn/06-audit-events.md): the event shape and the other listeners.

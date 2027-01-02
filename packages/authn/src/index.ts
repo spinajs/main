@@ -8,6 +8,7 @@ export * from './nonces/index.js';
 export * from './audit/index.js';
 export * from './service/index.js';
 export * from './flow/index.js';
+export * from './identity/credential-admin-service.js';
 export * from './identity/identity-status-check.js';
 export * from './identity/session-principals.js';
 export * from './freshauth/index.js';

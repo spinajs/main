@@ -41,26 +41,24 @@ The input and output types are exported from `@spinajs/authn` (`AuthnLoginInput`
 
 | Input | Type |
 | --- | --- |
-| `actor` | The caller's whole `Principal`, its authn facts included, as a deep frozen copy |
+| `actor` | The caller's whole `Principal`, its authn facts included |
 | `target` | `IdentityRef` |
 | `action` | `CredentialAdminAction`: `password-reset`, `mfa-reset`, `sessions` or `tokens` |
 
 No key is mutable. The output is the route's answer body, or `{}` for a route that answers none.
 
-`CredentialAdminRule` decides who may administer whom. It is an abstract `ActionHook` with `actions = ['authn.admin.credentials']` and `order = CREDENTIAL_ADMIN_RULE_ORDER` (`-1000`), so it runs before the hooks of the default order. Implement `allowed(actor, target, action)`. It answers `{ ok: true }` or `{ ok: false, code }`, with `code` one of `forbidden`, `protected_role`, `escalation` and `not_found` (`CREDENTIAL_ADMIN_REFUSALS`). Its `before` refuses with that code. Any other answer refuses `forbidden`. `@spinajs/users` registers `AuthzCredentialAdminRule`.
+`CredentialAdminRule` of `@spinajs/authn/contracts` decides who may administer whom. It is not a hook: it is asked before the hooks of the action, which see only what it admitted. Implement `allowed(actor, target, action)`. It answers `{ ok: true }` or `{ ok: false, code }`, with `code` one of `forbidden`, `protected_role`, `escalation` and `not_found` (`CREDENTIAL_ADMIN_REFUSALS`). Any other answer refuses `forbidden`. `@spinajs/users` registers `AuthzCredentialAdminRule`.
 
-Register a rule as a class, with `@Injectable(ActionHook)`. `credentialAdminRuleRegistered(container)` finds a rule by its class, and authn-http asks it at start before it mounts its credential admin routes; a rule registered through a factory does not count.
+Register a rule with `@Injectable(CredentialAdminRule)`. authn-http asks at start whether one is registered before it mounts its credential admin routes. Every registered rule must admit an action, so a rule beside the shipped one only narrows it. `hooks.timeoutMs` does not bound a rule. A rule still registered as an `ActionHook` stops the boot: `Hook <class> declares no valid actions/order`.
 
-`runCredentialAdmin(hooks, input, effect, output?)` runs `effect` as the action and fails closed. An effect that no rule admitted in this run is refused with `ActionRefused('authn.admin.credentials', 'forbidden')` and never runs. That covers no rule registered, and a rule registered after the runner resolved. `output` maps the effect's result for the `after` hooks; by default a plain object passes as is and anything else becomes `{}`.
+`AuthnCredentialAdminService.run(input, effect, output?)` of `@spinajs/authn` asks the rules, then runs `effect` as the action. It fails closed: without a rule, or when one refuses, it throws `ActionRefused('authn.admin.credentials', code)`, and a rule that throws gives `ActionHookFailed`. Then no hook and no effect runs. `output` maps the effect's result for the `after` hooks; by default a plain object passes as is and anything else becomes `{}`.
 
 ```ts
 import { Injectable } from '@spinajs/di';
-import { ActionHook } from '@spinajs/hooks';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
-import type { CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
+import { CredentialAdminRule } from '@spinajs/authn/contracts';
+import type { CredentialAdminAction, CredentialAdminVerdict, IdentityRef, Principal } from '@spinajs/authn/contracts';
 
-@Injectable(ActionHook)
+@Injectable(CredentialAdminRule)
 export class HelpdeskRule extends CredentialAdminRule {
   async allowed(actor: Principal, _target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict> {
     if (actor.attributes.team !== 'helpdesk') return { ok: false, code: 'forbidden' };
@@ -169,7 +167,7 @@ Call `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md): it cop
 | `hookFailure(refusal)` | The `{ reason, data? }` of the audit event, from the error `onRefused` gets: `hook:<code>` for an `ActionRefused`, `hook_error` with `data: { hook, failure }` for an `ActionHookFailed`. |
 | `hookRefusalOf(err, action)` | For a `catch` around an action: the same with the `code` to answer with (the hook's, or `hook_error`), as a `HookRefusal`. `null` for any other error, and for a refusal or failure of another action (a nested run). |
 | `HookFailure`, `HookRefusal` | The types of the two. |
-| `CredentialAdminRule`, `runCredentialAdmin`, `credentialAdminRuleRegistered`, `CREDENTIAL_ADMIN_REFUSALS`, `CREDENTIAL_ADMIN_RULE_ORDER`, `CredentialAdminInput`, `CredentialAdminVerdict`, `CredentialAdminRefusal` | `authn.admin.credentials`; see [above](#authnadmincredentials-and-credentialadminrule). |
+| `CredentialAdminInput` | The input type of `authn.admin.credentials`; see [above](#authnadmincredentials-and-credentialadminrule). |
 | `AuthnLoginInput`, `AuthnLoginIdentifiedInput`, `AuthnMfaVerifyInput`, `AuthnReauthInput`, `AuthnStepUpInput`, `AuthnSessionStartInput`, `AuthnImpersonationStartInput`, `AuthnImpersonationStopInput`, `AuthnLinkInput`, `AuthnUnlinkInput` | The input types of the authn actions. Importing the module also brings their `HookActions` declaration. |
 
 ```ts sample

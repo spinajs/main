@@ -11,6 +11,7 @@ export * from './mfa.js';
 export * from './secrets.js';
 export * from './audit.js';
 export * from './impersonation.js';
+export * from './credential-admin.js';
 export * from './password.js';
 export * from './token.js';
 export * from './keys.js';

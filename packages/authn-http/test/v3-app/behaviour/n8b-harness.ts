@@ -2,11 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AuthnEventListener, AuthnService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
-import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
+import { AuthnEventListener, AuthnService, CredentialAdminRule, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import type { AuthnEvent, AuthnFacts, CredentialAdminAction, CredentialAdminVerdict, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
@@ -566,10 +563,8 @@ export const adminPart: LanePart = {
   async beforeDb() {
     if (!adminBound) {
       adminBound = true;
-      // As a class: the route gate finds a rule by its type. The runner reads its hooks once, when it resolves.
-      DI.register(N8bCredentialAdminRule).as(ActionHook);
-      DI.uncache(DefaultHooks);
-      DI.uncache(Hooks);
+      DI.register(N8bCredentialAdminRule).as(CredentialAdminRule);
+      DI.uncache('AuthnCredentialAdminService');
     }
   },
   routes: ADMIN_ROUTES,

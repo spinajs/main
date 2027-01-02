@@ -13,5 +13,5 @@ export abstract class RoleSource {
   abstract rolesOf(principal: Principal): Promise<readonly { role: string; requirePassword: boolean }[]>;
 }
 
-/** The credential admin routes of authn-http (A25); the `action` of `authn.admin.credentials` (CredentialAdminRule, `@spinajs/authn/hooks`). */
+/** The credential admin routes of authn-http (A25); the `action` a CredentialAdminRule judges and the hooks of `authn.admin.credentials` get. */
 export type CredentialAdminAction = 'password-reset' | 'mfa-reset' | 'sessions' | 'tokens';

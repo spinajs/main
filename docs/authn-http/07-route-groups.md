@@ -25,7 +25,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | API tokens | a registered `TokenService` ([`@spinajs/authn-token`](../authn-token/README.md)) | [API token routes](14-api-token-routes.md) |
 | Keys | a registered `KeyRegistry` ([`@spinajs/authn-keys`](../authn-keys/README.md)) and `authn.keys.challenge.audience` or `authn.keys.assertion.audience` set | [Key routes](15-key-routes.md) |
 | JWKS | a registered `JwsSigner` (`authn.keys.signer` of [`@spinajs/authn-keys`](../authn-keys/10-signing-keys.md)) | [JWKS route](20-jwks-route.md) |
-| Credential admin | a `CredentialAdminRule` class registered as an `ActionHook` (`AuthzCredentialAdminRule` of `@spinajs/users`); each route also needs its own service | [Credential admin routes](16-credential-admin-routes.md) |
+| Credential admin | a registered `CredentialAdminRule` (`AuthzCredentialAdminRule` of `@spinajs/users`); each route also needs its own service | [Credential admin routes](16-credential-admin-routes.md) |
 
 ## Every route
 

@@ -61,3 +61,35 @@ export const AUTHN_HTTP_CONFIGURATION_SCHEMA = {
     },
   },
 };
+
+/** The `authn.webhooks` part of the authn section, read by WebhookAuthnEventListener. Its module is the section: the default of an array needs a parent. */
+export const AUTHN_WEBHOOKS_CONFIGURATION_SCHEMA = {
+  $id: 'spinajs/authn-http.webhooks.configuration.schema.json',
+  $configurationModule: 'authn',
+  description: 'Outbound webhooks of the authentication events (authn.webhooks)',
+  type: 'object',
+  properties: {
+    webhooks: {
+      type: 'array',
+      default: [],
+      description: 'Outbound webhooks (WebhookAuthnEventListener): each target receives the audit events whose type is in `types` (all when absent), signed in Spinajs-Signature.',
+      items: {
+        type: 'object',
+        required: ['url', 'secret'],
+        propertyNames: { enum: ['url', 'secret', 'types', 'timeoutMs'] },
+        properties: {
+          url: { type: 'string', pattern: '^https?://[^\\s]+$' },
+          secret: {
+            type: 'object',
+            description: 'A reference the configuration resolves (e.g. aws-parameters://), never an inline value.',
+            propertyNames: { enum: ['secret'] },
+            required: ['secret'],
+            properties: { secret: { type: 'string', minLength: 1 } },
+          },
+          types: { type: 'array', uniqueItems: true, items: { type: 'string', minLength: 1 } },
+          timeoutMs: { type: 'integer', minimum: 1, maximum: 60000, default: 2000 },
+        },
+      },
+    },
+  },
+};

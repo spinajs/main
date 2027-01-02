@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { kitHooks } from '@spinajs/authn-testing';
-import { Container } from '@spinajs/di';
 import { ActionHook, ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext } from '@spinajs/hooks';
 
-import { CREDENTIAL_ADMIN_RULE_ORDER, CredentialAdminRule, credentialAdminRuleRegistered, runCredentialAdmin } from '../../src/hooks.js';
-import type { CredentialAdminInput, CredentialAdminVerdict } from '../../src/hooks.js';
-import type { CredentialAdminAction, IdentityRef, Principal } from '../../src/contracts/index.js';
+import { AuthnCredentialAdminService, CredentialAdminRule } from '../../src/index.js';
+import type { CredentialAdminAction, CredentialAdminInput, CredentialAdminVerdict, IdentityRef, Principal } from '../../src/index.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import type { CoreParts } from '../behaviour/harness.js';
 
 const ACTOR = Object.freeze({
   type: 'user',
@@ -54,37 +53,45 @@ async function refusalOf(p: Promise<unknown>): Promise<unknown> {
   return assert.fail('expected a refusal');
 }
 
-describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', () => {
-  it('runs the effect once a rule allowed it, and the after hooks see its answer', async () => {
-    const rule = new AnsweringRule(() => ({ ok: true }));
+describe('AuthnCredentialAdminService', function () {
+  this.timeout(30000);
+
+  useHarnessLog();
+
+  const allow = () => new AnsweringRule(() => ({ ok: true }));
+  let parts: CoreParts | undefined;
+
+  afterEach(async () => {
+    await parts?.dispose();
+    parts = undefined;
+  });
+
+  async function service(rules: readonly CredentialAdminRule[], hooks: readonly ActionHook[] = []): Promise<AuthnCredentialAdminService> {
+    await parts?.dispose();
+    parts = await buildCore({}, { hooks, register: (c) => rules.forEach((rule) => c.register(() => rule).as(CredentialAdminRule)) });
+    return parts.child.resolve(AuthnCredentialAdminService);
+  }
+
+  it('runs the effect once the rule allowed it, and the after hooks see its answer', async () => {
+    const rule = allow();
     const watcher = new Watcher();
     let ran = 0;
-    const out = await runCredentialAdmin(await kitHooks([watcher, rule]), input('password-reset'), async () => {
+    const out = await (await service([rule], [watcher])).run(input('password-reset'), async () => {
       ran++;
       return { revoked: 2 };
     });
     assert.deepEqual(out, { revoked: 2 });
     assert.equal(ran, 1);
-    assert.equal(rule.calls.length, 1);
-    assert.deepEqual(rule.calls[0][1], TARGET);
-    assert.equal(rule.calls[0][2], 'password-reset');
+    assert.deepEqual(rule.calls, [[ACTOR, TARGET, 'password-reset']]);
     assert.deepEqual(watcher.seen, ['before:authn.admin.credentials', 'after:authn.admin.credentials:{"revoked":2}']);
   });
 
-  it("hands the rule the actor's whole principal, as a copy it cannot change", async () => {
-    const rule = new AnsweringRule(() => ({ ok: true }));
-    await runCredentialAdmin(await kitHooks([rule]), input(), async () => ({}));
-    const [actor] = rule.calls[0];
-    assert.notEqual(actor, ACTOR);
-    assert.deepEqual(actor, ACTOR);
-    assert.equal(Object.isFrozen(actor.authn), true);
-  });
-
-  it("refuses with the rule's code and never runs the effect", async () => {
+  it("refuses with the rule's code; no hook sees the action and the effect never runs", async () => {
     for (const code of ['forbidden', 'protected_role', 'escalation', 'not_found']) {
+      const watcher = new Watcher();
       let ran = false;
       const err = await refusalOf(
-        runCredentialAdmin(await kitHooks([new AnsweringRule(() => ({ ok: false, code }))]), input(), async () => {
+        (await service([new AnsweringRule(() => ({ ok: false, code }))], [watcher])).run(input(), async () => {
           ran = true;
         }),
       );
@@ -92,22 +99,25 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
       assert.equal(err.action, 'authn.admin.credentials');
       assert.equal(err.code, code);
       assert.equal(ran, false, code);
+      assert.deepEqual(watcher.seen, []);
     }
   });
 
   it('refuses forbidden for any answer but ok: true', async () => {
-    for (const verdict of [undefined, null, {}, { ok: 'true' }, { ok: 1 }, { ok: false }, { ok: false, code: 'something' }, { ok: false, code: 'toString' }, 'ok']) {
-      const err = await refusalOf(runCredentialAdmin(await kitHooks([new AnsweringRule(() => verdict)]), input(), async () => ({})));
+    let verdict: unknown;
+    const svc = await service([new AnsweringRule(() => verdict)]);
+    for (verdict of [undefined, null, {}, { ok: 'true' }, { ok: 1 }, { ok: false }, { ok: false, code: 'something' }, { ok: false, code: 'toString' }, 'ok']) {
+      const err = await refusalOf(svc.run(input(), async () => ({})));
       assert.ok(err instanceof ActionRefused, JSON.stringify(verdict));
       assert.equal(err.code, 'forbidden', JSON.stringify(verdict));
     }
   });
 
-  it('refuses forbidden without a rule, also when other hooks match the action', async () => {
-    for (const hooks of [await kitHooks([]), await kitHooks([new Watcher()])]) {
+  it('refuses forbidden without a rule, also when hooks match the action', async () => {
+    for (const hooks of [[], [new Watcher()]]) {
       let ran = false;
       const err = await refusalOf(
-        runCredentialAdmin(hooks, input(), async () => {
+        (await service([], hooks)).run(input(), async () => {
           ran = true;
         }),
       );
@@ -118,12 +128,17 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
     }
   });
 
-  it('runs before the hooks of the default order, which never see what it refused', async () => {
-    const watcher = new Watcher();
-    const rule = new AnsweringRule(() => ({ ok: false, code: 'escalation' }));
-    assert.equal(rule.order, CREDENTIAL_ADMIN_RULE_ORDER);
-    await refusalOf(runCredentialAdmin(await kitHooks([watcher, rule]), input(), async () => ({})));
-    assert.deepEqual(watcher.seen, []);
+  it('every registered rule must allow, whatever their order', async () => {
+    const refusing = new AnsweringRule(() => ({ ok: false, code: 'protected_role' }));
+    for (const rules of [
+      [refusing, allow()],
+      [allow(), refusing],
+    ]) {
+      const err = await refusalOf((await service(rules)).run(input(), async () => ({})));
+      assert.ok(err instanceof ActionRefused);
+      assert.equal(err.code, 'protected_role');
+    }
+    assert.deepEqual(await (await service([allow(), allow()])).run(input(), async () => ({ revoked: 1 })), { revoked: 1 });
   });
 
   it('a rule that throws fails the action closed', async () => {
@@ -132,47 +147,33 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
       throw new Error('store down');
     });
     const err = await refusalOf(
-      runCredentialAdmin(await kitHooks([rule]), input(), async () => {
+      (await service([rule])).run(input(), async () => {
         ran = true;
       }),
     );
     assert.ok(err instanceof ActionHookFailed);
     assert.equal(err.action, 'authn.admin.credentials');
+    assert.equal(err.hook, 'AnsweringRule');
     assert.equal(ran, false);
   });
 
   it("a refusal of an action the effect runs is that action's, not this one's", async () => {
     const nested = new ActionRefused('users.delete', 'nope');
     const err = await refusalOf(
-      runCredentialAdmin(await kitHooks([new AnsweringRule(() => ({ ok: true }))]), input(), async () => {
+      (await service([allow()])).run(input(), async () => {
         throw nested;
       }),
     );
     assert.equal(err, nested);
   });
 
-  describe('credentialAdminRuleRegistered', () => {
-    class UsersRule extends CredentialAdminRule {
+  it('a rule still registered as an ActionHook stops the boot', async () => {
+    class HookRule extends CredentialAdminRule {
       async allowed(): Promise<CredentialAdminVerdict> {
         return { ok: true };
       }
     }
-
-    it('is true while a CredentialAdminRule class is registered as an ActionHook, here or in an ancestor', () => {
-      const root = new Container();
-      assert.equal(credentialAdminRuleRegistered(root), false);
-      root.register(Watcher).as(ActionHook);
-      assert.equal(credentialAdminRuleRegistered(root), false);
-      root.register(UsersRule).as(ActionHook);
-      assert.equal(credentialAdminRuleRegistered(root), true);
-      assert.equal(credentialAdminRuleRegistered(root.child()), true);
-    });
-
-    it('does not count a rule registered by a factory, whose class it cannot see', () => {
-      const root = new Container();
-      root.register(() => new UsersRule()).as(ActionHook);
-      assert.equal(credentialAdminRuleRegistered(root), false);
-    });
+    await assert.rejects(buildCore({}, { register: (c) => c.register(HookRule).as(ActionHook) }), /HookRule declares no valid actions/);
   });
 
   it('wrong shapes do not compile', () => {
