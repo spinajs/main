@@ -60,6 +60,11 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
       await h.links.link(b, { provider: 'kit-h', subject: 'x' });
       assert.deepStrictEqual((await h.links.find('kit-g', 'x'))?.identity, a);
       assert.deepStrictEqual((await h.links.find('kit-h', 'x'))?.identity, b);
+      assert.deepStrictEqual(
+        (await h.links.list(a)).map((l) => l.provider),
+        ['kit-g'],
+        "the other identity's link is not listed",
+      );
     },
   }),
   defineCase({
