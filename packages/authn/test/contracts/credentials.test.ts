@@ -4,6 +4,7 @@ import 'mocha';
 import * as credentialsModule from '../../src/contracts/credentials.js';
 import * as sessionModule from '../../src/contracts/session.js';
 import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, SignedRequest, StrategyOutcome } from '../../src/contracts/credentials.js';
+import type { AuthnEvent } from '../../src/contracts/audit.js';
 import type { SessionHandle } from '../../src/contracts/session.js';
 import type { AuthnFacts, Ceiling } from '../../src/contracts/principal.js';
 import type * as index from '../../src/contracts/index.js';
@@ -193,7 +194,7 @@ describe('credential, context and result contracts', () => {
 
   describe('StrategyOutcome', () => {
     it('is exactly the design union', () => {
-      same<StrategyOutcome, { readonly ok: true; readonly identity?: IdentityRef; readonly external?: ExternalSubject; readonly method: string; readonly ceiling?: Ceiling; readonly delegation?: Delegation; readonly attributes?: Attributes; readonly assurance?: 'aal1' | 'aal2'; readonly mfaAt?: Date; readonly tenant?: string } | { readonly ok: false; readonly reason: AuthnFailure; readonly retryAfterSeconds?: number }>(true);
+      same<StrategyOutcome, { readonly ok: true; readonly identity?: IdentityRef; readonly external?: ExternalSubject; readonly method: string; readonly ceiling?: Ceiling; readonly delegation?: Delegation; readonly attributes?: Attributes; readonly assurance?: 'aal1' | 'aal2'; readonly mfaAt?: Date; readonly tenant?: string } | { readonly ok: false; readonly reason: AuthnFailure; readonly retryAfterSeconds?: number; readonly audit?: Pick<AuthnEvent, 'identity' | 'data'> }>(true);
     });
 
     it('attributes are strategy-owned keys that lose to derived ones (review I3, R2)', () => {

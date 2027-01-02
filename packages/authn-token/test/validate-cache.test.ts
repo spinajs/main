@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { credentialTag, identityTag } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, IdentityStatus, TokenValidation } from '@spinajs/authn/contracts';
 import { FakeClock, FakeIdentityStore } from '@spinajs/authn-testing';
 import { LogLevel } from '@spinajs/log-common';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
@@ -21,6 +21,9 @@ import { tokenServiceOver } from './v3/services.js';
 const CACHE_PATH = ['authn', 'token', 'cache'];
 
 type Executor = { executeOnDb(stmt: unknown, params: unknown[], context: unknown): Promise<unknown> };
+
+/** A refusal without the token it names for the audit. */
+const answerOf = (v: TokenValidation): TokenValidation => (v.ok ? v : { ok: v.ok, reason: v.reason });
 
 /** Every statement the sqlite connection runs until `restore()`. */
 function recordStatements(): { readonly statements: string[]; reset(): void; restore(): void } {
@@ -148,13 +151,13 @@ describe('DbTokenService validation cache', function () {
     }
 
     assert.strictEqual(await w.service.revoke(owner, byOwner.token.id, w.ctx()), true);
-    assert.deepStrictEqual((await w.validate(byOwner.plaintext)).result, { ok: false, reason: 'revoked' });
+    assert.deepStrictEqual(answerOf((await w.validate(byOwner.plaintext)).result), { ok: false, reason: 'revoked' });
 
     assert.strictEqual(await w.service.revokeById(byId.token.id, w.ctx()), true);
-    assert.deepStrictEqual((await w.validate(byId.plaintext)).result, { ok: false, reason: 'revoked' });
+    assert.deepStrictEqual(answerOf((await w.validate(byId.plaintext)).result), { ok: false, reason: 'revoked' });
 
     assert.strictEqual(await w.service.revokeAllFor(owner, w.ctx()), 1);
-    assert.deepStrictEqual((await w.validate(all.plaintext)).result, { ok: false, reason: 'revoked' });
+    assert.deepStrictEqual(answerOf((await w.validate(all.plaintext)).result), { ok: false, reason: 'revoked' });
   });
 
   it('publishes each revoke on the bus, so the caches of other services evict too', async () => {
@@ -208,7 +211,7 @@ describe('DbTokenService validation cache', function () {
     w.identities.setStatus(owner, { banned: true });
     await w.bus.publish([identityTag(owner)]);
 
-    assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'invalid_credentials' });
+    assert.deepStrictEqual(answerOf((await w.validate(t.plaintext)).result), { ok: false, reason: 'invalid_credentials' });
   });
 
   it('a published token change evicts that token', async () => {
@@ -251,7 +254,7 @@ describe('DbTokenService validation cache', function () {
 
     await connection().del().from('users').where({ Uuid: owner.id });
     const orphan = await w.validate(t.plaintext);
-    assert.deepStrictEqual(orphan.result, { ok: false, reason: 'invalid_credentials' });
+    assert.deepStrictEqual(answerOf(orphan.result), { ok: false, reason: 'invalid_credentials' });
     assert.strictEqual(orphan.statements.length, 1);
     assert.strictEqual(orphan.statusReads, 0);
   });
@@ -273,7 +276,7 @@ describe('DbTokenService validation cache', function () {
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
     clock.tick(5 * SECOND);
-    assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'expired' });
+    assert.deepStrictEqual(answerOf((await w.validate(t.plaintext)).result), { ok: false, reason: 'expired' });
   });
 
   it('keeps no result of a validation that a revoke overtook', async () => {
@@ -293,7 +296,7 @@ describe('DbTokenService validation cache', function () {
     release();
     await racing;
 
-    assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'revoked' });
+    assert.deepStrictEqual(answerOf((await w.validate(t.plaintext)).result), { ok: false, reason: 'revoked' });
   });
 
   it('serves the stamp touch wrote, so a cached token is not stamped again on every request', async () => {
@@ -363,8 +366,8 @@ describe('DbTokenService validation cache', function () {
     assert.strictEqual(await w.service.revokeByPlaintext('spt_unknown', w.ctx()), false);
 
     assert.deepStrictEqual(seen, [credentialTag('token', t.token.id)], 'one message, for the revocation only');
-    assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'revoked' });
-    assert.deepStrictEqual(await other.validate(t.plaintext, w.ctx()), { ok: false, reason: 'revoked' });
+    assert.deepStrictEqual(answerOf((await w.validate(t.plaintext)).result), { ok: false, reason: 'revoked' });
+    assert.deepStrictEqual(answerOf(await other.validate(t.plaintext, w.ctx())), { ok: false, reason: 'revoked' });
   });
 
   it('publishes each rotation and update on the bus', async () => {

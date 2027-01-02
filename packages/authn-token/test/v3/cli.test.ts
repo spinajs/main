@@ -302,7 +302,7 @@ describe('token cli commands', function () {
       expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data])).to.deep.equal([[a.ref, { type: 'system', id: 'cli' }, { token: t.token.id, kind: 'pat' }]]);
 
       const validation = await (await service()).validate(t.plaintext, ctx(new Date()));
-      expect(validation).to.deep.equal({ ok: false, reason: 'revoked' });
+      expect(validation).to.deep.include({ ok: false, reason: 'revoked' });
     });
 
     it('reports an unknown or already revoked token instead of rejecting', async () => {

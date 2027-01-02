@@ -60,6 +60,22 @@ sequenceDiagram
 3. Of several requests that race past the same stale read, only one writes.
 4. A failing stamp is logged; the request still succeeds.
 
+### The event of a refused token
+
+The core publishes `token.use` with outcome `failure` for every refused token. When the secret belongs to a stored token, the event names it as the other token events do:
+
+| Field | Value |
+| --- | --- |
+| `reason` | `revoked`, `expired` or `invalid_credentials` |
+| `identity` | The owner, also for an agent token; absent when the owner is gone. The event of an accepted agent token has the agent, `{ type: 'agent', id: <token id> }` |
+| `data` | `{ token, kind }`: the token's `Uuid`, as in the token list, and its kind |
+
+While a token is in the [validation cache](01-token-service.md#validation-cache), the core itself refuses an owner who may no longer sign in: that event has the status as `reason`, the identity an accepted token has, and no `data`.
+
+An unknown secret, and one that a rotation replaced and whose grace has ended, belongs to no token: its event has neither field. The event never has the secret or its hash, and the client gets the same answer in every case.
+
+The default `security` trail of `@spinajs/audit-authn` writes the identity as a keyed hash and no `data`; record the events in [a table trail](../authn/06-audit-events.md#recording) to read both.
+
 ### Throttling
 
 `TokenStrategy.throttleKeys` answers one `account` key for a token in its format, and `[]` for any other value: `token:` plus the first 32 hex characters of `SHA-256('authn-token-throttle:' + token)`.
@@ -127,7 +143,7 @@ Both `TokenStrategy` and the subclass are registered; only the class named in `a
 - **The prefix is part of the format.** Changing `authn.token.prefix` makes every token minted with the old prefix fail the format gate, here and in the `authn-http` extractors.
 - **One read of the credential.** `verify`, `accepts` and `throttleKeys` read `credentials.token` once, so a getter cannot answer differently after the format check.
 - **A broken config fails the request.** A `bearer` value is matched against the prefix outside the error guard, so a refused `authn.token` section fails a token request instead of passing the value on.
-- **No events from the strategy.** `TokenStrategy.verify` and `DbTokenService.validate` publish nothing; the core publishes `token.use` for every success and failure, with the reason.
+- **No events from the strategy.** `TokenStrategy.verify` and `DbTokenService.validate` publish nothing; the core publishes `token.use` for every success and failure, with the reason and [the refused token](#the-event-of-a-refused-token).
 - **Boot.** Resolving `TokenStrategy` resolves `TokenService` with the strict check; `DbTokenService` in turn fails to resolve when no `IdentityStore`, `TokenOwnerResolver` or `TokenProfilePolicy` is registered. `TokenStrategy.resolve()` also fails boot on a prefix and length over 1024 characters.
 
 ## Best practices

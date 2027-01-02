@@ -86,7 +86,7 @@ export class TokenStrategy extends AuthenticationStrategy {
 
     const v = await this.Tokens.validate(token, ctx);
     if (!v.ok) {
-      return { ok: false, reason: v.reason };
+      return { ok: false, reason: v.reason, ...(v.audit !== undefined ? { audit: v.audit } : {}) };
     }
 
     await this.stamp(v.token, ctx);

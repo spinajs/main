@@ -1,3 +1,4 @@
+import type { AuthnEvent } from './audit.js';
 import type { AuthnFacts, Ceiling } from './principal.js';
 import type { SessionHandle } from './session.js';
 
@@ -115,4 +116,10 @@ export type StrategyOutcome =
       readonly reason: AuthnFailure;
       /** Only with reason 'throttled' (a strategy short of capacity, not a backoff): seconds the client should wait; the service answers 1 when absent. */
       readonly retryAfterSeconds?: number;
+      /**
+       * What the failure event names when the caller proved to hold a stored credential that is not accepted: its owner and, in `data`,
+       * its public id. Not for a credential found by an id or a login alone. Never the credential or its hash. AuthenticationResult
+       * does not carry it.
+       */
+      readonly audit?: Pick<AuthnEvent, 'identity' | 'data'>;
     };

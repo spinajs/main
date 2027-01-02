@@ -297,9 +297,10 @@ describe('TokenStrategy', function () {
       }
     });
 
-    describe('failures keep the validation reason and nothing else', () => {
-      const failed = async (outcome: Promise<StrategyOutcome>, reason: string, label: string) => {
-        expect({ ...(await outcome) }, label).to.deep.equal({ ok: false, reason });
+    describe('failures keep the validation reason and what it names for the audit, and nothing else', () => {
+      const failed = async (outcome: Promise<StrategyOutcome>, reason: string, label: string, t?: Minted) => {
+        const audit = t && { identity: t.token.owner, data: { token: t.token.id, kind: t.token.kind } };
+        expect({ ...(await outcome) }, label).to.deep.equal({ ok: false, reason, ...(audit ? { audit } : {}) });
       };
 
       it('unknown, revoked, expired and banned-owner tokens', async () => {
@@ -309,14 +310,14 @@ describe('TokenStrategy', function () {
 
         const revoked = await pat(a);
         expect(await tokens.revoke(a, revoked.token.id, ctx())).to.equal(true);
-        await failed(strategy.verify(bearer(revoked.plaintext), ctx()), 'revoked', 'revoked');
+        await failed(strategy.verify(bearer(revoked.plaintext), ctx()), 'revoked', 'revoked', revoked);
 
         const expired = await pat(a, { expiresAt: at(MINUTE) });
-        await failed(strategy.verify(bearer(expired.plaintext), ctx(at(MINUTE))), 'expired', 'expired');
+        await failed(strategy.verify(bearer(expired.plaintext), ctx(at(MINUTE))), 'expired', 'expired', expired);
 
         const banned = await pat(a);
         identities.setStatus(a, { banned: true });
-        await failed(strategy.verify(bearer(banned.plaintext), ctx()), 'invalid_credentials', 'banned owner');
+        await failed(strategy.verify(bearer(banned.plaintext), ctx()), 'invalid_credentials', 'banned owner', banned);
 
         expect(tokens.validated).to.deep.equal([unknown, revoked.plaintext, expired.plaintext, banned.plaintext]);
         expect(tokens.touched).to.deep.equal([]);

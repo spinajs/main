@@ -210,7 +210,7 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       await connection().update().in(TABLE).update({ ExpiresAt: null }).where({ Uuid: t.token.id });
 
-      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'expired' });
+      expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'expired' });
       const listed = await tokens.list(a);
       expect(listed.map((r) => [r.id, r.expiresAt.getTime()])).to.deep.equal([[t.token.id, NOW.getTime()]]);
     });
@@ -640,7 +640,7 @@ describe('DbTokenService', function () {
       expect(await tokens.revoke(a, t.token.id, ctx(at(MINUTE)))).to.equal(true);
       expect((await row(t.token.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
       expect((await row(keep.token.id)).RevokedAt).to.equal(null);
-      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'revoked' });
+      expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'revoked' });
     });
 
     it('is owner-bound and answers false for unknown ids and a second call', async () => {
@@ -722,15 +722,15 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a, { expiresAt: at(HOUR) });
       expect((await validate(t.plaintext, ctx(at(HOUR - 1)))).ok).to.equal(true);
-      expect(await validate(t.plaintext, ctx(at(HOUR)))).to.deep.equal({ ok: false, reason: 'expired' });
-      expect(await validate(t.plaintext, ctx(at(HOUR + SECOND)))).to.deep.equal({ ok: false, reason: 'expired' });
+      expect(await validate(t.plaintext, ctx(at(HOUR)))).to.deep.include({ ok: false, reason: 'expired' });
+      expect(await validate(t.plaintext, ctx(at(HOUR + SECOND)))).to.deep.include({ ok: false, reason: 'expired' });
     });
 
     it('checks revocation before expiry', async () => {
       const a = await owner();
       const t = await pat(a, { expiresAt: at(SECOND) });
       await tokens.revoke(a, t.token.id, ctx());
-      expect(await validate(t.plaintext, ctx(at(DAY)))).to.deep.equal({ ok: false, reason: 'revoked' });
+      expect(await validate(t.plaintext, ctx(at(DAY)))).to.deep.include({ ok: false, reason: 'revoked' });
     });
 
     // LEDGER actions-validate rows 6, 7 and 8
@@ -747,8 +747,8 @@ describe('DbTokenService', function () {
 
         identities.setStatus(a, status);
         await identityChanged(a);
-        expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-        expect(await validate(g.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+        expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'invalid_credentials' });
+        expect(await validate(g.plaintext)).to.deep.include({ ok: false, reason: 'invalid_credentials' });
 
         identities.setStatus(a, { active: true, banned: false, deleted: false });
         await identityChanged(a);
@@ -760,12 +760,12 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       identities.remove(a);
-      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+      expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'invalid_credentials' });
 
       const b = await owner();
       const u = await pat(b);
       await connection().update().in(TABLE).update({ user_id: 999_999 }).where({ Uuid: u.token.id });
-      expect(await validate(u.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+      expect(await validate(u.plaintext)).to.deep.include({ ok: false, reason: 'invalid_credentials' });
     });
 
     it('asks the identity store about an owner of type service too, when a resolver names one', async () => {
@@ -774,7 +774,7 @@ describe('DbTokenService', function () {
       const t = await service.create(ref, { name: 'ci', kind: 'service', expiresAt: at(DAY) }, ctx());
       const { plaintext } = t as Minted;
 
-      expect(await service.validate(plaintext, ctx()), 'unknown to the store').to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+      expect(await service.validate(plaintext, ctx()), 'unknown to the store').to.deep.include({ ok: false, reason: 'invalid_credentials' });
       identities.add({ ...ref, login: 'ci' });
       expect((await service.validate(plaintext, ctx())).ok).to.equal(true);
     });
@@ -787,7 +787,7 @@ describe('DbTokenService', function () {
 
       profiles.allowed = [];
       await identityChanged(a);
-      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+      expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'invalid_credentials' });
     });
 
     it('returns the owner, the ceiling and the profile of a personal token', async () => {
@@ -962,7 +962,7 @@ describe('DbTokenService', function () {
       await ok(a, t.token.id, ctx(), { graceSeconds: 3600 });
 
       expect((await validate(t.plaintext, ctx(at(MINUTE)))).ok).to.equal(true);
-      expect(await validate(t.plaintext, ctx(at(2 * MINUTE)))).to.deep.equal({ ok: false, reason: 'expired' });
+      expect(await validate(t.plaintext, ctx(at(2 * MINUTE)))).to.deep.include({ ok: false, reason: 'expired' });
     });
 
     it('does not let a stored previous hash outlive its PreviousValidUntil, whatever the clock of the row', async () => {
@@ -1221,7 +1221,7 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       expect(await tokens.revokeByPlaintext(t.plaintext, ctx())).to.equal(true);
-      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'revoked' });
+      expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'revoked' });
     });
 
     it('revokes the token of an owner who is banned since', async () => {
@@ -1284,7 +1284,7 @@ describe('DbTokenService', function () {
       expect((await validate(t.plaintext)).ok).to.equal(true);
 
       expect(await tokens.revoke(a, t.token.id, ctx())).to.equal(true);
-      expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'revoked' });
+      expect(await validate(t.plaintext)).to.deep.include({ ok: false, reason: 'revoked' });
 
       await pat(a);
       expect(await tokens.revokeAllFor(a, ctx())).to.equal(1);
@@ -1339,7 +1339,7 @@ describe('DbTokenService', function () {
 
         const id = failureOf(a);
         expect((await row(id)).RevokedAt?.toMillis()).to.equal(NOW.getTime());
-        expect(await validate(plaintext)).to.deep.equal({ ok: false, reason: 'revoked' });
+        expect(await validate(plaintext)).to.deep.include({ ok: false, reason: 'revoked' });
         expect(await tokens.list(a)).to.deep.equal([]);
       });
 

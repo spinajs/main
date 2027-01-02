@@ -100,9 +100,11 @@ const policyRefusal = (err: unknown, otherwise: string): { reason: string; data:
   return refusal ? { reason: refusal.reason, data: { steps: [...refusal.steps] } } : { reason: otherwise, data: { error: errorClass(err) } };
 };
 
+const validAudit = (v: unknown): boolean => isPlainObject(v) && (v.identity === undefined || isRef(v.identity)) && (v.data === undefined || isPlainObject(v.data));
+
 function checkOutcome(o: unknown): StrategyOutcome | null {
   if (!isPlainObject(o)) return null;
-  if (o.ok === false) return isNonEmptyString(o.reason) && STRATEGY_FAILURES.has(o.reason) ? (o as StrategyOutcome) : null;
+  if (o.ok === false) return isNonEmptyString(o.reason) && STRATEGY_FAILURES.has(o.reason) && (o.audit === undefined || validAudit(o.audit)) ? (o as StrategyOutcome) : null;
   if (o.ok !== true || !isNonEmptyString(o.method)) return null;
   const hasIdentity = o.identity !== undefined;
   if (hasIdentity === (o.external !== undefined)) return null;
@@ -295,7 +297,8 @@ export class DefaultAuthnService extends AuthnService {
     }
     if ('broken' in v) return this.refuse(ctx, v.s, v.broken, 'invalid_credentials', v.data ? { data: v.data } : {});
     if (!v.outcome.ok) {
-      const refused = await this.refuse(ctx, v.s, v.outcome.reason, v.outcome.reason);
+      const { identity, data } = v.outcome.audit ?? {};
+      const refused = await this.refuse(ctx, v.s, v.outcome.reason, v.outcome.reason, { ...(identity ? { identity } : {}), ...(data ? { data } : {}) });
       return v.outcome.reason === 'throttled' ? { ...refused, retryAfterSeconds: retryAfterOf(v.outcome) } : refused;
     }
     try {

@@ -14,10 +14,16 @@ import { storedScope } from '../scope.js';
 import { TokenValidationCache } from './cache.js';
 import type { TokenCacheConfig, ValidatedToken } from './cache.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
+import type { TokenWithOwner } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
 import { isTokenTenant } from './tenant.js';
 
-const fail = (reason: AuthnFailure): Extract<TokenValidation, { ok: false }> => ({ ok: false, reason });
+type Refusal = Extract<TokenValidation, { ok: false }>;
+
+const fail = (reason: AuthnFailure): Refusal => ({ ok: false, reason });
+
+/** The refusal of a stored token, named as the other token events name it. */
+const refuse = (reason: AuthnFailure, { token, owner }: TokenWithOwner): Refusal => ({ ok: false, reason, audit: { ...(owner ? { identity: owner } : {}), data: { token: token.Uuid, kind: token.Kind } } });
 
 /** False for a row that no create stores: edited by hand, it could widen what the token may do. */
 function isWellFormed(token: AccessToken): boolean {
@@ -122,10 +128,10 @@ export class TokenValidator {
     const { token, owner } = found;
     const refusal = rowRefusal(token, now);
     if (refusal) {
-      return fail(refusal);
+      return refuse(refusal, found);
     }
     if (owner === null || !(await this.ownerAllows(owner, token))) {
-      return fail('invalid_credentials');
+      return refuse('invalid_credentials', found);
     }
 
     const validation = validationOf(token.toRecord(owner), owner);

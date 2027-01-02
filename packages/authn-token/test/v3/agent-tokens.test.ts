@@ -53,8 +53,8 @@ describe('agent tokens (A15)', function () {
   }
 
   async function failsClosed(plaintext: string, label: string): Promise<void> {
-    expect(await tokens.validate(plaintext, ctx()), label).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-    expect(await strategy.verify(bearer(plaintext), ctx()), label).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+    expect(await tokens.validate(plaintext, ctx()), label).to.deep.include({ ok: false, reason: 'invalid_credentials' });
+    expect(await strategy.verify(bearer(plaintext), ctx()), label).to.deep.include({ ok: false, reason: 'invalid_credentials' });
   }
 
   describe('a stored row must agree with its kind', () => {

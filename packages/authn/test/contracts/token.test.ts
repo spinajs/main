@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { TokenService } from '../../src/contracts/token.js';
 import type { TokenCreateOptions, TokenCreateResult, TokenKind, TokenRecord, TokenRotateResult, TokenScope, TokenUpdate, TokenUpdateResult, TokenValidation } from '../../src/contracts/token.js';
+import type { AuthnEvent } from '../../src/contracts/audit.js';
 import type { AuthnContext, AuthnFailure, IdentityRef, StrategyOutcome } from '../../src/contracts/credentials.js';
 import type { Ceiling, PrincipalRef, ResourceRef } from '../../src/contracts/principal.js';
 import * as index from '../../src/contracts/index.js';
@@ -272,7 +273,7 @@ describe('token service contract', () => {
             readonly profile?: never;
             readonly token: TokenRecord;
           }
-        | { readonly ok: false; readonly reason: AuthnFailure }
+        | { readonly ok: false; readonly reason: AuthnFailure; readonly audit?: Pick<AuthnEvent, 'identity' | 'data'> }
       >(true);
     });
 

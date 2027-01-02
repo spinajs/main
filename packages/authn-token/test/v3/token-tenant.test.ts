@@ -77,7 +77,7 @@ describe('API tokens bound to a tenant', function () {
     const t = await pat(a);
     await AccessToken.update({ Tenant: 'Not A Tenant' }).where('Uuid', t.token.id);
 
-    expect(await tokens.validate(t.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+    expect(await tokens.validate(t.plaintext, ctx())).to.deep.include({ ok: false, reason: 'invalid_credentials' });
   });
 
   it("lists, rotates, updates and revokes inside a tenant only that tenant's tokens", async () => {
@@ -114,7 +114,7 @@ describe('API tokens bound to a tenant', function () {
 
     expect(await tokens.revokeTenant(doomed, ctx())).to.equal(2);
 
-    for (const t of [doomed1, doomed2]) expect(await tokens.validate(t.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
+    for (const t of [doomed1, doomed2]) expect(await tokens.validate(t.plaintext, ctx())).to.deep.include({ ok: false, reason: 'revoked' });
     for (const t of [other, across, unbound]) expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(true);
     expect(await tokens.revokeTenant(doomed, ctx()), 'nothing left').to.equal(0);
   });
