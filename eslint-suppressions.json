@@ -400,17 +400,6 @@
       "count": 3
     }
   },
-  "packages/authn-oidc/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
-    }
-  },
   "packages/authn-oidc/test/contracts.test.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -421,22 +410,9 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/late-schema.test.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/test/support/harness.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 2
-    }
-  },
-  "packages/authn-oidc/test/token.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authn-orm/src/mfa/db-mfa-store.ts": {
