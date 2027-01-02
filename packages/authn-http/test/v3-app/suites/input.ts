@@ -1,7 +1,8 @@
 import { expect } from 'chai';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { CSRF_REFUSED_BODY } from '@spinajs/http';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { Client, events, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle } from '../app.js';
 import type { Res } from '../app.js';
 import { FREE, backoffOn } from './ip-gate.js';

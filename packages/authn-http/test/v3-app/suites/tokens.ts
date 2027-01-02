@@ -1,11 +1,11 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
 
 import { expiryOf } from '../../../src/token/fields.js';
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
