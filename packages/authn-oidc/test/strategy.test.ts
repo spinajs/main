@@ -374,37 +374,16 @@ describe('authn-oidc login', () => {
     });
 
     /** A login of alice from one address and browser; answers the session it leaves. */
-    const loginFrom = async (w: Awaited<ReturnType<typeof world>>) => {
+    it('keeps the address and the browser of the login in the session', async () => {
+      const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const begun = await w.login.begin('corp', w.request());
       const request = w.request(w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } }), { [flowCookieName(ENV)]: w.flowOf(begun) });
       const done = await w.login.callback('corp', { ...request, ctx: { ...request.ctx, userAgent: 'Firefox' } });
-      expect(done.status).to.eq(303);
-      return (await w.sessions.restore(done.cookies.find((c) => c.Name === SESSION_COOKIE)!.Value))!;
-    };
 
-    it('keeps the address and the browser of the login in the session, also in one that waits for MFA', async () => {
-      const direct = await loginFrom(await world());
-      expect([direct.state, direct.ip, direct.userAgent]).to.deep.eq(['active', '192.0.2.10', 'Firefox']);
-
-      const w = await world();
-      const authenticate = w.service.authenticate.bind(w.service);
-      w.service.authenticate = async (c, ctx) => {
-        const r = await authenticate(c, ctx);
-        if (r.status !== 'success') return r;
-        const facts = (await w.sessions.restore(r.session!.id))!.facts;
-        return { status: 'mfa_required', pending: await w.sessions.issue(r.identity, facts, { pending: { steps: ['totp'] } }), steps: ['totp'] };
-      };
-      const pending = await loginFrom(w);
-      expect([pending.state, pending.ip, pending.userAgent]).to.deep.eq(['pending', '192.0.2.10', 'Firefox']);
-    });
-
-    it('still logs in when the session cannot keep the address, and logs why', async () => {
-      const w = await world();
-      w.sessions.set = () => Promise.reject(new Error('the store is down'));
-      expect((await loginFrom(w)).ip).to.eq(undefined);
-      expect(w.logged.join('\n')).to.contain('could not be kept in the session');
+      const session = (await w.sessions.restore(done.cookies.find((c) => c.Name === SESSION_COOKIE)!.Value))!;
+      expect([session.state, session.ip, session.userAgent]).to.deep.eq(['active', '192.0.2.10', 'Firefox']);
     });
 
     it('a throwing hook fails the login and no session is issued', async () => {

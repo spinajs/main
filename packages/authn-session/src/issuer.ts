@@ -8,7 +8,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { Session, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionInit } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionInit, SessionIssueOptions } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
 import { TenantContext } from '@spinajs/principal';
 import { SessionProvider, SessionWriteConflict } from './contracts.js';
@@ -23,6 +23,9 @@ const RESERVED_PREFIX = 'authn:';
 const LAST_SEEN_KEY = 'authn:lastSeenAt';
 const TENANT_KEY = 'authn:tenant';
 const ALL_TENANTS = '*';
+
+// A client sends the user agent, so the stored copy is bounded.
+const USER_AGENT_CAP = 512;
 
 /** ISession.Tenant of a row holding `data`: the bound tenant id; none for no binding and for '*'. */
 function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
@@ -57,9 +60,9 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   private readonly HandedOut = new WeakSet<Session>();
 
-  public async issue(identity: IdentityRef, facts: AuthnFacts, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> {
+  public async issue(identity: IdentityRef, facts: AuthnFacts, opts: SessionIssueOptions = {}): Promise<SessionHandle> {
     const now = DateTime.now();
-    const pending = opts?.pending;
+    const { pending, client } = opts;
     const data = new Map<string, unknown>([
       [FACTS_KEY, toStored(facts)],
       [LAST_SEEN_KEY, now.toMillis()],
@@ -67,6 +70,8 @@ export class DefaultSessionIssuer extends SessionIssuer {
     if (pending !== undefined) {
       data.set(PENDING_KEY, { steps: [...pending.steps] });
     }
+    if (isNonEmptyString(client?.ip)) data.set(SessionKeys.Ip.name, client.ip);
+    if (isNonEmptyString(client?.userAgent)) data.set(SessionKeys.UserAgent.name, client.userAgent.slice(0, USER_AGENT_CAP));
 
     const { handle, row } = this.newRow(data, {
       Subject: ref(identity),

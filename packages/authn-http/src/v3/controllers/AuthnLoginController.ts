@@ -17,7 +17,7 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, hookRefusedAnswer } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';

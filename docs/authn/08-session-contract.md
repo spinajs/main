@@ -14,7 +14,7 @@
 
 | Method | Obligation |
 | --- | --- |
-| `issue(identity, facts, { pending? })` | A new session. With `pending: { steps }`, a pre-MFA session that yields no principal and expires after `authn.session.pendingTtlSeconds` |
+| `issue(identity, facts, { pending?, client? })` | A new session. With `pending: { steps }`, a pre-MFA session that yields no principal and expires after `authn.session.pendingTtlSeconds`. `client: { ip?, userAgent? }` is who asked for it, stored for `list`; an `AuthnContext` fits |
 | `restore(rawId)` | Looks the session up by `sha256(rawId)` only, so a stored hash never works as an id. Answers a new instance of the class registered as `Session` |
 | `peek(rawId)` | `restore` for a check that is no user activity, such as the sweep over open sockets: neither extends the session nor records that it was seen |
 | `rotate(handle)` | New id, same data |

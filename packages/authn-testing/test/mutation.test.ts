@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityStatus, SessionHandle, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, AuthnFacts, AuthnThrottle, Credentials, IdentityRef, IdentityStatus, SessionHandle, SessionIssueOptions, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
 import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
@@ -167,6 +167,13 @@ class RotateKeepsOld extends MemorySessionIssuer {
   }
 }
 
+/** M07d: issue forgets the client. */
+class ForgetsClient extends MemorySessionIssuer {
+  async issue(identity: IdentityRef, facts: AuthnFacts, opts?: SessionIssueOptions): Promise<SessionHandle> {
+    return super.issue(identity, facts, { pending: opts?.pending });
+  }
+}
+
 /** M08b: a peek is a restore. */
 class PeekExtends extends MemorySessionIssuer {
   async peek(raw: string) {
@@ -298,6 +305,12 @@ describe('mutation checks (design §10.4)', function () {
       'A07 rotate gives a new id, keeps the data and kills the old id',
       issuer,
       withIssuer((o) => new RotateKeepsOld(o)),
+    ));
+  it('M07d issue forgets the client', () =>
+    bites(
+      'A07 the listed session shows the client it was issued to',
+      issuer,
+      withIssuer((o) => new ForgetsClient(o)),
     ));
   for (const move of ['rotates', 'is elevated']) {
     it(`M08a a session that ${move} outlives revokeAll`, () =>

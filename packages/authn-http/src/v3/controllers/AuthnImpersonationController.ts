@@ -8,9 +8,8 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import { stampClient } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, MfaSatisfied } from '../index.js';
@@ -99,7 +98,6 @@ export class AuthnImpersonationController extends BaseController {
     // only with the password, which it then needs too.
     const started = await service.start(session.handle, target, ctx, reauth ?? undefined);
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
-    await stampClient(this.Sessions, started.session, client);
     const principal = await service.principalOf(started.session, ctx);
     if (!principal) return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()], Headers: [NO_STORE] });
     return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [this.Cookies.set(started.session)], Headers: [NO_STORE] });
@@ -130,7 +128,6 @@ export class AuthnImpersonationController extends BaseController {
       if (back) await sessions.revoke(back);
       return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()], Headers: [NO_STORE] });
     }
-    await stampClient(sessions, back, client);
     // stop gave the actor its role switch back; answer with the principal the next request resolves to.
     const narrowed = await narrowedBySwitch(this._container, restored, own);
     return new Ok(await this.Answers.answerFor('impersonation', narrowed), { Coockies: [this.Cookies.set(back)], Headers: [NO_STORE] });

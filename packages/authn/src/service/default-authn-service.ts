@@ -604,11 +604,11 @@ export class DefaultAuthnService extends AuthnService {
     await this.Throttle.succeed(keys, 'login');
     const issued: AuthnFacts = { ...facts, authenticatedAt: ctx.now };
     if (steps.length > 0) {
-      const pending = await sessions.issue(id, issued, { pending: { steps } });
+      const pending = await sessions.issue(id, issued, { pending: { steps }, client: ctx });
       await this.announce(ctx, pending, { type: 'mfa.challenge', outcome: 'success', strategy: s.name, identity: id, session: await this.handleOf(pending) });
       return { status: 'mfa_required', pending, steps };
     }
-    const session = await sessions.issue(id, issued);
+    const session = await sessions.issue(id, issued, { client: ctx });
     const handle = await this.handleOf(session);
     const success: Success = { status: 'success', identity: id, facts: { ...facts, ...(handle !== undefined ? { sessionHandle: handle } : {}) }, session, ...extra };
     const ended = await this.startSession('login', success, ctx, { identity: id, strategy: s.name, ...(handle !== undefined ? { session: handle } : {}) });

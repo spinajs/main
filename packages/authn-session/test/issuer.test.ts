@@ -401,9 +401,7 @@ describe('DefaultSessionIssuer', () => {
     it('lists live active sessions with handle, times, ip, user agent and the current flag', async () => {
       const c = fake();
       const { issuer } = await setup();
-      const h1 = await issuer.issue(alice, facts());
-      await issuer.set(h1, SessionKeys.Ip.name, '203.0.113.5');
-      await issuer.set(h1, SessionKeys.UserAgent.name, 'kit-agent');
+      const h1 = await issuer.issue(alice, facts(), { client: { ip: '203.0.113.5', userAgent: 'kit-agent' } });
       const h2 = await issuer.issue(alice, facts());
       await issuer.issue(bob, facts());
 
@@ -422,6 +420,17 @@ describe('DefaultSessionIssuer', () => {
         expect(r.handle).to.not.equal(h1.id);
         expect(r.handle).to.not.equal(sha256hex(h1.id));
       }
+    });
+
+    it('cuts a user agent at 512 characters and stores no empty address or user agent', async () => {
+      const { issuer } = await setup();
+      const long = await issuer.issue(alice, facts(), { client: { ip: '', userAgent: 'a'.repeat(600) } });
+      const empty = await issuer.issue(alice, facts(), { client: { userAgent: '' } });
+
+      const stored = (await issuer.restore(long.id))!.data;
+      expect(stored.get(SessionKeys.UserAgent.name)).to.equal('a'.repeat(512));
+      expect(stored.has(SessionKeys.Ip.name)).to.equal(false);
+      expect((await issuer.restore(empty.id))!.data.has(SessionKeys.UserAgent.name)).to.equal(false);
     });
 
     it('includes sessions in which someone impersonates the subject, but not those the subject impersonates from', async () => {

@@ -11,7 +11,7 @@ import { _check_arg, _gte, _integer, _is_number, isPlainObject } from '@spinajs/
 
 import { clientOf } from '../../v3/client.js';
 import type { AuthnClientContext } from '../../v3/client.js';
-import { contextOf } from '../../v3/context.js';
+import { contextOf } from '../../v3/client.js';
 import { authnFailureResponse } from '../../v3/responses.js';
 import { authnFailed, isAuthnFailed, refused } from './errors.js';
 import { authenticatedPrincipal, isSessionPrincipal } from './principal.js';

@@ -53,7 +53,7 @@ Inject `SessionCookies` to write or read the session cookie. `AuthnMiddleware`, 
 
 The service reads the app env and checks the secret when it is resolved: a missing `http.cookie.secret`, or the public default outside development and test, throws `InvalidOption`, and the public default inside them logs a warning.
 
-`stampClient(sessions, handle, client)` stores the `ip` and `userAgent` of `client` (what `@ClientContext()` gives) in a new session, pending ones included, so `GET /user/sessions` shows them. The user agent is cut to 512 characters. When the session ended meanwhile, it throws the 401 of an ended session.
+A session, a pending one included, keeps the `ip` and `userAgent` of the context that `AuthnService.authenticate()` got, so `GET /user/sessions` shows them. Pass both from `@ClientContext()` in a login route of your own.
 
 ## Services and extension points
 
@@ -89,7 +89,7 @@ DI.register(TermsResponseExtension).as(AuthnResponseExtension);
 
 ## Best practices
 
-- Build your own login routes (magic link, SSO) with `authnFailureResponse()` and `SessionCookies`, so clients see one answer format. Call `stampClient()` after the login, so the list of sessions shows where it came from.
+- Build your own login routes (magic link, SSO) with `authnFailureResponse()` and `SessionCookies`, so clients see one answer format. Pass the `ip` and `userAgent` of `@ClientContext()` to `authenticate()`, so the list of sessions shows where the login came from.
 - Never put the session id or handle in an extension's fields.
 
 ## Examples
@@ -98,9 +98,9 @@ DI.register(TermsResponseExtension).as(AuthnResponseExtension);
 
 ```ts sample
 import '@spinajs/authn-http';
-import { ClientContext, SessionCookies, authnFailureResponse, stampClient } from '@spinajs/authn-http';
+import { ClientContext, SessionCookies, authnFailureResponse } from '@spinajs/authn-http';
 import type { AuthnClientContext } from '@spinajs/authn-http';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService } from '@spinajs/authn/contracts';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -139,16 +139,13 @@ export class MagicLinkController extends BaseController {
   public async redeem(@Body({ required: true }) body: MagicLinkRedeemBody, @ClientContext() client: AuthnClientContext) {
     const token = body.token;
     const authn = await this.Container.resolve(AuthnService);
-    const ip = client.ip;
-    const result = await authn.authenticate({ kind: 'external', provider: 'magic-link', payload: { token } }, { ...(ip ? { ip } : {}), now: new Date(), purpose: 'login' });
+    const { ip, userAgent } = client;
+    const result = await authn.authenticate({ kind: 'external', provider: 'magic-link', payload: { token } }, { ip, userAgent, now: new Date(), purpose: 'login' });
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
-    const sessions = await this.Container.resolve(SessionIssuer);
     if (result.status === 'mfa_required') {
-      await stampClient(sessions, result.pending, client);
       return new Ok({ MfaRequired: [...result.steps] }, { Coockies: [this.Cookies.set(result.pending)], Headers: [NO_STORE] });
     }
     if (!result.session) return authnFailureResponse();
-    await stampClient(sessions, result.session, client);
     const principal = await authn.principalOf(result);
     return new Ok({ Identity: { type: principal.type, id: principal.id } }, { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
   }

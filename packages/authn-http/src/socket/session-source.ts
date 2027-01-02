@@ -7,7 +7,7 @@ import type { ISocketHandshake, ISocketRevalidation } from '@spinajs/http-socket
 
 import { SessionPrincipalResolver } from '../resolvers/session.js';
 import { SessionCookies } from '../session-cookie.js';
-import { clientContext } from '../v3/context.js';
+import { addressOf, contextOf } from '../v3/client.js';
 
 /**
  * The browser session cookie as a socket principal: AuthnMiddleware's restore and SessionPrincipalResolver for a handshake.
@@ -58,6 +58,6 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   }
 
   protected context(handshake: ISocketHandshake): AuthnContext {
-    return clientContext(handshake.address, handshake.headers['user-agent'], 'request');
+    return contextOf(addressOf(handshake.address, handshake.headers['user-agent']), 'request');
   }
 }

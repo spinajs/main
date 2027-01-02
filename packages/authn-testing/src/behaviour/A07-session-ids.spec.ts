@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { AppEnv } from '../harness/config.js';
+import type { SessionHandle } from '@spinajs/authn/contracts';
 import { sha256 } from '@spinajs/util/crypto';
 import { idBits } from '../helpers/ids.js';
 import { ALICE, factsAal1, in4xx, routes, seedUser, send, sessionCookieOf, sessionJar } from './steps.js';
@@ -76,6 +77,22 @@ export const A07: AuthnRule = defineRule('A07', 'session ids are strong, hashed 
       assert.ok(r && cur, 'restored and listed as current');
       assert.strictEqual(cur.handle, r.facts.sessionHandle);
       assert.ok(cur.handle !== h1.id && cur.handle !== sha256(h1.id), 'the handle is neither the id nor sha256(id)');
+    },
+  }),
+  defineCase({
+    name: 'A07 the listed session shows the client it was issued to',
+    facet: 'A07/store',
+    needs: ['sessions', 'seed'],
+    async run(h, k) {
+      const a = await seedUser(h, ALICE);
+      const pending = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] }, client: { ip: '192.0.2.7', userAgent: 'KitBrowser/1' } });
+      const h1 = await h.sessions.elevate(pending, { mfa: ['totp'] });
+      const h2 = await h.sessions.issue(a, factsAal1(k));
+      const of = async (x: SessionHandle) => (await h.sessions.list(a, { current: x })).find((s) => s.current);
+      const [known, unknown] = [await of(h1), await of(h2)];
+      assert.ok(known && unknown, 'both are listed');
+      assert.deepStrictEqual([known.ip, known.userAgent], ['192.0.2.7', 'KitBrowser/1']);
+      assert.deepStrictEqual([unknown.ip, unknown.userAgent], [undefined, undefined]);
     },
   }),
   table(ENVS, (env) =>

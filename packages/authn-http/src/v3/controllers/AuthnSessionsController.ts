@@ -14,7 +14,7 @@ import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, hookRefusedAnswer } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 import '../../hooks.js';
 
 const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });

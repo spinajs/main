@@ -1217,7 +1217,7 @@ const SessionKeys = Object.freeze({
 ## src/contracts/session.ts
 
 ```ts
-import type { IdentityRef } from "./credentials.js";
+import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { AuthnFacts } from "./principal.js";
 import type { Session } from "./session-state.js";
 export interface SessionHandle {
@@ -1232,6 +1232,12 @@ export interface SessionFactsChange {
     readonly authenticatedAt?: Date;
     /** Only after a step was verified. */
     readonly mfaAt?: Date;
+}
+export interface SessionIssueOptions {
+    readonly pending?: {
+        readonly steps: readonly string[];
+    };
+    readonly client?: Pick<AuthnContext, "ip" | "userAgent">;
 }
 /** A row of `SessionIssuer.list`. */
 export interface ListedSession {
@@ -1249,12 +1255,9 @@ export declare abstract class SessionIssuer {
      * With `pending`: a pre-MFA session that yields no principal and expires after authn.session.pendingTtlSeconds (A09).
      * Impersonation start and end each issue a NEW session (start: for the target, with facts.impersonator, stored as its
      * Impersonator; end: for the impersonator) and revoke the old one, so the id rotates and `set` never switches identities.
+     * `client` is who asked for the session: its address and browser are stored with it, for `list`.
      */
-    abstract issue(identity: IdentityRef, facts: AuthnFacts, opts?: {
-        pending?: {
-            steps: readonly string[];
-        };
-    }): Promise<SessionHandle>;
+    abstract issue(identity: IdentityRef, facts: AuthnFacts, opts?: SessionIssueOptions): Promise<SessionHandle>;
     /**
      * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Every call answers a new
      * instance of the class registered as Session.
