@@ -6,7 +6,7 @@ import { Log } from '@spinajs/log';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
-import { AuthnMailRequests, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
+import { AuthnMailRequests, LocalPasswordResetService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -47,12 +47,12 @@ async function setup() {
       c.register(() => events).as(AuthnEventListener);
     },
   });
-  const service = await app.resolve(LocalPasswordService);
+  const resets = await app.resolve(LocalPasswordResetService);
   const mails = await app.resolve(AuthnMailRequests);
   const warn = sinon.spy(DI.resolve(Log, ['authn-local']), 'warn');
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
   const dave = identities.add({ login: 'dave@example.com', email: 'dave@example.com', name: 'Dave', status: { active: false, invitePending: true } });
-  return { ...email, service, mails, events, warn, alice, dave };
+  return { ...email, resets, mails, events, warn, alice, dave };
 }
 
 function expectNothingHolds(text: string, secrets: string[]) {
@@ -70,8 +70,8 @@ describe('SR-09 password mails through @spinajs/email', function () {
   it('SR-09 queued mail holds no secret: the secret reaches only the transport, never the queue, the email log or an error', async () => {
     const x = await setup();
 
-    await x.service.invite(x.dave, ctx());
-    expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+    await x.resets.invite(x.dave, ctx());
+    expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
     await x.mails.drain();
 
     expect(x.sender.Captured.map((m) => m.tag)).to.deep.equal(['authn-password-invite', 'authn-password-reset']);
@@ -95,11 +95,11 @@ describe('SR-09 password mails through @spinajs/email', function () {
     const x = await setup();
     x.sender.fail = (m: IEmail) => new Error(`550 rejected ${m.model.ResetUrl} token ${m.model.Token}`, { cause: new Error(m.model.Token) });
 
-    const thrown = await x.service.invite(x.dave, ctx()).then(
+    const thrown = await x.resets.invite(x.dave, ctx()).then(
       () => null,
       (e: unknown) => e,
     );
-    await x.service.requestReset(LOGIN, ctx());
+    await x.resets.requestReset(LOGIN, ctx());
     await x.mails.drain();
 
     expect(thrown, 'invite returns before the mail is sent').to.equal(null);

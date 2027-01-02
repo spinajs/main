@@ -103,11 +103,11 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('is written on a reset', async () => {
       const x = await setup();
       const { ref } = await withPassword(x, 'state-reset');
-      await x.service.requestReset('state-reset@spinajs.pl', ctx());
+      await x.resets.requestReset('state-reset@spinajs.pl', ctx());
       await x.mails.drain();
       const now = new Date('2026-10-05T12:00:00.000Z');
 
-      expect(await x.service.redeemReset('state-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx({ now }))).to.deep.eq({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset('state-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx({ now }))).to.deep.eq({ status: 'reset', purpose: 'reset' });
 
       expect(await recorded(ref)).to.eq(now.getTime());
     });
@@ -136,11 +136,11 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('an invite redeem activates the pending account, marks the address verified and emits UserActivated', async () => {
       const x = await setup();
       const { ref } = await withPassword(x, 'state-invite', { active: false, invitePending: true });
-      await x.service.invite(ref, ctx());
+      await x.resets.invite(ref, ctx());
       await x.mails.drain();
       const now = new Date('2026-10-05T13:00:00.000Z');
 
-      expect(await x.service.redeemReset('state-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx({ now }))).to.deep.eq({ status: 'reset', purpose: 'invite' });
+      expect(await x.resets.redeemReset('state-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx({ now }))).to.deep.eq({ status: 'reset', purpose: 'invite' });
 
       const u = await storedUser(ref.id);
       expect(Boolean(u.IsActive)).to.eq(true);
@@ -153,10 +153,10 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('an invite completed with a reset link activates the account too', async () => {
       const x = await setup();
       const { ref } = await withPassword(x, 'state-invite-reset', { active: false, invitePending: true });
-      await x.service.requestReset('state-invite-reset@spinajs.pl', ctx());
+      await x.resets.requestReset('state-invite-reset@spinajs.pl', ctx());
       await x.mails.drain();
 
-      expect(await x.service.redeemReset('state-invite-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset('state-invite-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'reset' });
 
       const u = await storedUser(ref.id);
       expect(Boolean(u.IsActive)).to.eq(true);
@@ -167,7 +167,7 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('an invite redeemed while the address changes does not mark the new address', async () => {
       const x = await setup();
       const { ref } = await withPassword(x, 'state-invite-moved', { active: false, invitePending: true });
-      await x.service.invite(ref, ctx());
+      await x.resets.invite(ref, ctx());
       await x.mails.drain();
       const store = x.passwords.set.bind(x.passwords);
       sinon.stub(x.passwords, 'set').callsFake(async (...args) => {
@@ -175,7 +175,7 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
         return store(...args);
       });
 
-      expect(await x.service.redeemReset('state-invite-moved@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'invite' });
+      expect(await x.resets.redeemReset('state-invite-moved@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'invite' });
 
       const u = await storedUser(ref.id);
       expect(u.Email).to.eq('state-invite-new@spinajs.pl');
@@ -185,10 +185,10 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('a plain reset of an active account does not mark the address verified', async () => {
       const x = await setup();
       const { ref } = await withPassword(x, 'state-plain-reset');
-      await x.service.requestReset('state-plain-reset@spinajs.pl', ctx());
+      await x.resets.requestReset('state-plain-reset@spinajs.pl', ctx());
       await x.mails.drain();
 
-      await x.service.redeemReset('state-plain-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx());
+      await x.resets.redeemReset('state-plain-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx());
 
       expect((await storedUser(ref.id)).EmailVerifiedAt).to.not.be.ok;
       expect(emitted().some((e) => e instanceof UserActivated)).to.eq(false);
@@ -229,9 +229,9 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('is cancelled by a reset', async () => {
       const x = await setup();
       const ref = await withPending(x, 'pending-reset');
-      await x.service.requestReset('pending-reset@spinajs.pl', ctx());
+      await x.resets.requestReset('pending-reset@spinajs.pl', ctx());
       await x.mails.drain();
-      expect((await x.service.redeemReset('pending-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).status).to.eq('reset');
+      expect((await x.resets.redeemReset('pending-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).status).to.eq('reset');
       expect(await pending(ref)).to.eq(null);
     });
 

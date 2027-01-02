@@ -16,6 +16,7 @@ import { PasswordMailer } from '../../src/mailer.js';
 import { AuthnMailDispatcher } from '../../src/mail/contracts.js';
 import { AuthnMailDelivery } from '../../src/mail/delivery.js';
 import { AuthnMailRequests } from '../../src/mail/requests.js';
+import { LocalPasswordResetService } from '../../src/password-reset.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import type { LocalPasswordService } from '../../src/service.js';
 import '../../src/service.js';
@@ -76,6 +77,7 @@ export async function startLocal({ local, register, ...fakes }: LocalAppOptions)
     warnings,
     hasher: (await app.resolve<PasswordHasher>(PasswordHasher)) as Argon2PasswordHasher,
     service: (await app.resolve<PasswordService>(PasswordService)) as LocalPasswordService,
+    resets: await app.resolve(LocalPasswordResetService),
     verification: await app.resolve(AddressVerificationService),
     emailCodes: await app.resolve(EmailCodeService),
     delivery: await app.resolve(AuthnMailDelivery),

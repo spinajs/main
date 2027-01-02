@@ -188,7 +188,7 @@ describe('LocalAddressVerificationService email change', function () {
       expect(x.verifier.marked).to.deep.equal([x.alice]);
       expect(x.change.confirmed).to.have.length(0);
       for (const secret of [change.secret, change.secret.split('.')[1]]) {
-        expect(await x.service.redeemReset(LOGIN, secret, 'New-Password-2', from())).to.deep.equal({ status: 'invalid' });
+        expect(await x.resets.redeemReset(LOGIN, secret, 'New-Password-2', from())).to.deep.equal({ status: 'invalid' });
       }
     });
 

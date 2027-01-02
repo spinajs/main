@@ -170,7 +170,7 @@ describe('LocalPasswordService expire (D15, A30)', function () {
     await x.service.expire(x.alice, { cause: 'aged' }, ctx());
     await x.mails.drain();
     const secret = x.mailer.mails[0].secret;
-    expect(await x.service.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'reset' });
+    expect(await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'reset' });
     expect((await x.login(NEW)).ok).to.equal(true);
     expect((await x.login(OLD)).ok).to.equal(false);
   });

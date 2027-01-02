@@ -26,7 +26,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
 
   it('requestReset for a known login answers accepted before any mail and before any secret exists', async () => {
     const x = await setup();
-    expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+    expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
     expect(x.mailer.mails).to.have.length(0);
     expect(x.secrets.rows()).to.have.length(0);
     await x.mails.drain();
@@ -34,7 +34,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
 
   it('after drain() exactly one PasswordMailer.send of purpose reset, with a secret that redeems', async () => {
     const x = await setup({}, RecordingDispatcher);
-    await x.service.requestReset(LOGIN, ctx());
+    await x.resets.requestReset(LOGIN, ctx());
     await x.mails.drain();
 
     expect(x.mailer.mails).to.have.length(1);
@@ -42,7 +42,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     expect(mail).to.include({ purpose: 'reset', url: RESET_URL, ttlSeconds: 3600 });
     expect(mail.identity).to.deep.equal(x.alice);
     expect(mail.to).to.deep.equal({ email: LOGIN, name: 'Alice' });
-    expect(await x.service.redeemReset(LOGIN, mail.secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+    expect(await x.resets.redeemReset(LOGIN, mail.secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
 
     expect(x.dispatcher!.requests).to.have.length(1);
     const [request] = x.dispatcher!.requests;
@@ -53,7 +53,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
 
   it('an unknown login dispatches nothing', async () => {
     const x = await setup({}, RecordingDispatcher);
-    expect(await x.service.requestReset('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
+    expect(await x.resets.requestReset('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
     await x.mails.drain();
     expect(x.dispatcher!.requests).to.have.length(0);
     expect(x.mailer.mails).to.have.length(0);
@@ -65,7 +65,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     const x = await setup({ mailer }, RecordingDispatcher);
     const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
 
-    const outcome = await Promise.race([x.service.invite(dave, ctx()).then(() => 'returned'), new Promise((resolve) => setTimeout(() => resolve('waited for the send'), 5_000))]);
+    const outcome = await Promise.race([x.resets.invite(dave, ctx()).then(() => 'returned'), new Promise((resolve) => setTimeout(() => resolve('waited for the send'), 5_000))]);
     expect(outcome).to.equal('returned');
     expect(x.dispatcher!.requests).to.have.length(1);
     expect(x.dispatcher!.requests[0]).to.include({ purpose: 'invite', ttlSeconds: 900 });
@@ -75,13 +75,13 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     mailer.release();
     await x.mails.drain();
     expect(mailer.mails.map((m) => m.purpose)).to.deep.equal(['invite']);
-    expect(await x.service.redeemReset('dave@example.com', mailer.mails[0].secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'invite' });
+    expect(await x.resets.redeemReset('dave@example.com', mailer.mails[0].secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'invite' });
   });
 
   it('the dispatched request carries the time it was made, from the real clock', async () => {
     const x = await setup({}, RecordingDispatcher);
     const before = Date.now();
-    await x.service.requestReset(LOGIN, ctx({ now: new Date('2026-01-01T00:00:00Z') }));
+    await x.resets.requestReset(LOGIN, ctx({ now: new Date('2026-01-01T00:00:00Z') }));
     await x.mails.drain();
     expect(x.dispatcher!.requests[0].requestedAt.getTime()).to.be.within(before, Date.now());
   });
@@ -118,7 +118,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
       expect(await x.delivery.deliver({ identity: x.alice, purpose: 'reset', ttlSeconds: 3600, requestedAt: new Date() })).to.equal(true);
       const [mail] = x.mailer.mails;
       expect(mail).to.include({ url: '/password-reset', link: '' });
-      expect(await x.service.redeemReset(LOGIN, mail.secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset(LOGIN, mail.secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
     });
 
     it('passes the request language to the mailer', async () => {

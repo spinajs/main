@@ -61,7 +61,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
 
   it('dispatch emits one AuthnMailJob whose payload holds exactly the D13 fields and no secret, link or address', async () => {
     const x = await queued();
-    expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+    expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
     await x.mails.drain();
 
     expect(x.queue.emitted).to.have.length(1);
@@ -98,7 +98,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
     expect(x.mailer.mails).to.have.length(1);
     expect(x.secrets.rows()).to.have.length(1);
     expect(x.queue.emitted).to.have.length(0);
-    expect(await x.service.redeemReset(LOGIN, x.mailer.mails[0].secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+    expect(await x.resets.redeemReset(LOGIN, x.mailer.mails[0].secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
   });
 
   it('a job of purpose email-change holds no address and delivers to the one pending when it runs', async () => {
@@ -122,8 +122,8 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
     await consumed(payload).execute();
     const [first, second] = x.mailer.mails.map((m) => m.secret);
     expect(second).to.not.equal(first);
-    expect(await x.service.redeemReset(LOGIN, first, NEW, ctx())).to.deep.equal({ status: 'invalid' });
-    expect(await x.service.redeemReset(LOGIN, second, NEW, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'reset', purpose: 'reset' });
+    expect(await x.resets.redeemReset(LOGIN, first, NEW, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(await x.resets.redeemReset(LOGIN, second, NEW, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'reset', purpose: 'reset' });
   });
 
   it('a job past requestedAt + ttlSeconds drops itself with result false and issues nothing', async () => {

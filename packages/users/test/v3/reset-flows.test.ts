@@ -58,7 +58,7 @@ describe('reset and invite over the users stores', function () {
   }
 
   async function requested(x: Parts, email: string): Promise<void> {
-    await x.service.requestReset(email, ctx());
+    await x.resets.requestReset(email, ctx());
     await x.mails.drain();
   }
 
@@ -73,7 +73,7 @@ describe('reset and invite over the users stores', function () {
 
       await requested(x, 'expired-ban@spinajs.pl');
 
-      expect(await x.service.redeemReset('expired-ban@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset('expired-ban@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'reset' });
       expect((await x.login('expired-ban', NEW)).ok).to.eq(true);
     });
 
@@ -84,7 +84,7 @@ describe('reset and invite over the users stores', function () {
       await requested(x, 'no-trace@spinajs.pl');
       expect((await metadataKeys(user.Id)).filter((k) => AUTH_STATE.test(k))).to.deep.eq([]);
 
-      await x.service.redeemReset('no-trace@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx());
+      await x.resets.redeemReset('no-trace@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx());
       expect((await metadataKeys(user.Id)).filter((k) => AUTH_STATE.test(k))).to.deep.eq([]);
     });
 
@@ -94,7 +94,7 @@ describe('reset and invite over the users stores', function () {
       await requested(x, 'banned-reset@spinajs.pl');
       await ban(await storedUser(user.Uuid), 'testing', 3600);
 
-      expect(await x.service.redeemReset('banned-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('banned-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
       expect(await x.hasher.verify(await x.passwords.get(ref), OLD)).to.eq(true);
     });
 
@@ -104,7 +104,7 @@ describe('reset and invite over the users stores', function () {
       await requested(x, 'deactivated-reset@spinajs.pl');
       await deactivate(await storedUser(user.Uuid));
 
-      expect(await x.service.redeemReset('deactivated-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('deactivated-reset@spinajs.pl', x.secretOf(ref, 'reset'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
       expect(await x.hasher.verify(await x.passwords.get(ref), OLD)).to.eq(true);
     });
 
@@ -113,7 +113,7 @@ describe('reset and invite over the users stores', function () {
       const { ref } = await seedWithPassword(x, 'never-invited', { active: false });
       const secret = await x.secrets.issue(ref, 'reset', 3600);
 
-      expect(await x.service.redeemReset('never-invited@spinajs.pl', secret, NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('never-invited@spinajs.pl', secret, NEW, ctx())).to.deep.eq({ status: 'invalid' });
       expect((await storedUser(ref.id)).IsActive).to.not.be.ok;
     });
   });
@@ -121,7 +121,7 @@ describe('reset and invite over the users stores', function () {
   describe('an invite', () => {
     async function invited(x: Parts, name: string) {
       const seeded = await seedUser({ login: name, email: `${name}@spinajs.pl`, active: false, invitePending: true });
-      await x.service.invite(seeded.ref, ctx());
+      await x.resets.invite(seeded.ref, ctx());
       await x.mails.drain();
       return seeded;
     }
@@ -132,7 +132,7 @@ describe('reset and invite over the users stores', function () {
       const secret = randomUUID();
       x.secrets.seedHash(ref, 'invite', createHash('sha256').update(secret).digest('hex'), new Date(Date.now() - 1000), new Date(Date.now() - 901_000));
 
-      expect(await x.service.redeemReset('expired-invite@spinajs.pl', secret, NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('expired-invite@spinajs.pl', secret, NEW, ctx())).to.deep.eq({ status: 'invalid' });
       expect((await storedUser(ref.id)).IsActive).to.not.be.ok;
     });
 
@@ -141,7 +141,7 @@ describe('reset and invite over the users stores', function () {
       const { user, ref } = await invited(x, 'banned-invite');
       await ban(await storedUser(user.Uuid), 'testing', 3600);
 
-      expect(await x.service.redeemReset('banned-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('banned-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
     });
 
     it('is refused for an account soft-deleted before redeeming', async () => {
@@ -149,7 +149,7 @@ describe('reset and invite over the users stores', function () {
       const { user, ref } = await invited(x, 'deleted-invite');
       await deleteUser(await storedUser(user.Uuid));
 
-      expect(await x.service.redeemReset('deleted-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('deleted-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
     });
 
     it('is withdrawn by deactivate: whoever holds the mailed link can no longer activate the account', async () => {
@@ -157,7 +157,7 @@ describe('reset and invite over the users stores', function () {
       const { user, ref } = await invited(x, 'deactivated-invite');
       await deactivate(await storedUser(user.Uuid));
 
-      expect(await x.service.redeemReset('deactivated-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('deactivated-invite@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
       expect((await storedUser(user.Uuid)).IsActive).to.not.be.ok;
     });
 
@@ -167,7 +167,7 @@ describe('reset and invite over the users stores', function () {
       user.Metadata[USER_COMMON_METADATA.USER_INVITE_PENDING] = 'false';
       await user.Metadata.update();
 
-      expect(await x.service.redeemReset('string-marker@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
+      expect(await x.resets.redeemReset('string-marker@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'invalid' });
       expect((await storedUser(user.Uuid)).IsActive).to.not.be.ok;
     });
   });

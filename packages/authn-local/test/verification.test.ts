@@ -146,7 +146,7 @@ describe('LocalAddressVerificationService', function () {
 
   it('a reset secret cannot be redeemed as verify', async () => {
     const x = await verifying();
-    await x.service.requestReset(LOGIN, ctx());
+    await x.resets.requestReset(LOGIN, ctx());
     await x.mails.drain();
     const reset = x.mailer.mails.find((m) => m.purpose === 'reset')!;
     const verify = await requested(x);

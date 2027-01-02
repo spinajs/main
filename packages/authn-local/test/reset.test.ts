@@ -98,29 +98,29 @@ function recordThrottleKeys(x: Setup): (readonly ThrottleKey[])[] {
 const { ip: _ip, ...NO_IP } = ctx();
 
 async function requestAndTake(x: Setup, at: AuthnContext = ctx()): Promise<string> {
-  expect(await x.service.requestReset(LOGIN, at)).to.deep.equal({ status: 'accepted' });
+  expect(await x.resets.requestReset(LOGIN, at)).to.deep.equal({ status: 'accepted' });
   await x.mails.drain();
   const secret = x.mailer.secretFor(x.alice, 'reset');
   expect(secret, 'the reset mail holds a secret').to.be.a('string');
   return secret!;
 }
 
-describe('LocalPasswordService reset and invite', function () {
+describe('LocalPasswordResetService', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
   describe('requestReset (D11, A11)', () => {
     it('answers accepted for known and unknown logins alike', async () => {
       const x = await setup();
-      const known = await x.service.requestReset(LOGIN, ctx());
-      const unknown = await x.service.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }));
+      const known = await x.resets.requestReset(LOGIN, ctx());
+      const unknown = await x.resets.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }));
       expect(known).to.deep.equal({ status: 'accepted' });
       expect(unknown).to.deep.equal(known);
     });
 
     it('mails only after the work ran, with a secret that redeems and the reset url', async () => {
       const x = await setup();
-      await x.service.requestReset(LOGIN, ctx());
+      await x.resets.requestReset(LOGIN, ctx());
       expect(x.mailer.mails).to.have.length(0);
       await x.mails.drain();
 
@@ -137,7 +137,7 @@ describe('LocalPasswordService reset and invite', function () {
 
     it('mails nothing for an unknown login', async () => {
       const x = await setup();
-      await x.service.requestReset('nobody@example.com', ctx());
+      await x.resets.requestReset('nobody@example.com', ctx());
       await x.mails.drain();
       expect(x.mailer.mails).to.have.length(0);
     });
@@ -151,7 +151,7 @@ describe('LocalPasswordService reset and invite', function () {
       it(`${mailed ? 'mails' : 'does not mail'} an identity that is ${label}`, async () => {
         const x = await setup();
         x.identities.setStatus(x.alice, status);
-        expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+        expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
         await x.mails.drain();
         expect(x.mailer.mails).to.have.length(mailed ? 1 : 0);
       });
@@ -159,28 +159,28 @@ describe('LocalPasswordService reset and invite', function () {
 
     it('a second request for one login at the same instant is throttled for 60 s', async () => {
       const x = await setup();
-      expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
-      expect(await x.service.requestReset(LOGIN, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 60 });
-      expect(await x.service.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'accepted' });
-      expect(await x.service.requestReset('nobody@example.com', ctx({ ip: '203.0.113.10' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 60 });
+      expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LOGIN, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 60 });
+      expect(await x.resets.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset('nobody@example.com', ctx({ ip: '203.0.113.10' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 60 });
     });
 
     it('counts the addresses of one IPv6 /64 on one ip key, and another /64 apart', async () => {
       const x = await setup();
       for (let i = 0; i < 5; i++) {
-        expect(await x.service.requestReset(`v6-${i}@example.com`, ctx({ ip: `2001:db8::${i + 1}` }))).to.deep.equal({ status: 'accepted' });
+        expect(await x.resets.requestReset(`v6-${i}@example.com`, ctx({ ip: `2001:db8::${i + 1}` }))).to.deep.equal({ status: 'accepted' });
       }
-      expect(await x.service.requestReset('v6-5@example.com', ctx({ ip: '2001:db8::ffff' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
-      expect(await x.service.requestReset('v6-6@example.com', ctx({ ip: '2001:db8:0:1::1' }))).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset('v6-5@example.com', ctx({ ip: '2001:db8::ffff' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
+      expect(await x.resets.requestReset('v6-6@example.com', ctx({ ip: '2001:db8:0:1::1' }))).to.deep.equal({ status: 'accepted' });
     });
 
     it('without ctx.ip counts against the fallback ip key, so ip-less requests are throttled across logins', async () => {
       const x = await setup();
       const keys = recordThrottleKeys(x);
       for (let i = 0; i < 5; i++) {
-        expect(await x.service.requestReset(`user-${i}@example.com`, NO_IP)).to.deep.equal({ status: 'accepted' });
+        expect(await x.resets.requestReset(`user-${i}@example.com`, NO_IP)).to.deep.equal({ status: 'accepted' });
       }
-      expect(await x.service.requestReset('user-5@example.com', NO_IP)).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
+      expect(await x.resets.requestReset('user-5@example.com', NO_IP)).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
       expect(keys[0]).to.deep.equal([
         { kind: 'account', value: 'user-0@example.com' },
         { kind: 'ip', value: 'unknown' },
@@ -190,8 +190,8 @@ describe('LocalPasswordService reset and invite', function () {
 
     it('normalises the login for the account key', async () => {
       const x = await setup();
-      await x.service.requestReset(LOGIN, ctx());
-      expect(await x.service.requestReset('  ALICE@example.com ', ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 60 });
+      await x.resets.requestReset(LOGIN, ctx());
+      expect(await x.resets.requestReset('  ALICE@example.com ', ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 60 });
     });
 
     it('a request after 61 s voids the older secret', async () => {
@@ -199,14 +199,14 @@ describe('LocalPasswordService reset and invite', function () {
       const first = await requestAndTake(x);
       const second = await requestAndTake(x, later(61));
       expect(second).to.not.equal(first);
-      expect(await x.service.redeemReset(LOGIN, first, NEW, later(62))).to.deep.equal({ status: 'invalid' });
-      expect(await x.service.redeemReset(LOGIN, second, NEW, later(63))).to.deep.equal({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset(LOGIN, first, NEW, later(62))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, second, NEW, later(63))).to.deep.equal({ status: 'reset', purpose: 'reset' });
     });
 
     it('SR-04 reset request answers before the work', async () => {
       const identities = new SlowIdentityStore();
       const x = await setup({ identities });
-      const answer = await x.service.requestReset(LOGIN, ctx());
+      const answer = await x.resets.requestReset(LOGIN, ctx());
       expect(answer).to.deep.equal({ status: 'accepted' });
       expect(x.mailer.mails).to.have.length(0);
       identities.release();
@@ -216,7 +216,7 @@ describe('LocalPasswordService reset and invite', function () {
 
     it('without a mailer logs a warning, issues and sends nothing', async () => {
       const x = await setup({ mailer: null });
-      expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       await x.mails.drain();
       expect(x.secrets.rows()).to.have.length(0);
       expect(x.warnings.some((w) => w.includes('PasswordMailer'))).to.equal(true);
@@ -229,7 +229,7 @@ describe('LocalPasswordService reset and invite', function () {
         }
       }
       const x = await setup({ mailer: new BrokenMailer() });
-      expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       await x.mails.drain();
       expect(x.warnings).to.have.length(1);
       expect(x.warnings[0]).to.contain('"errorName":"Error"');
@@ -239,7 +239,7 @@ describe('LocalPasswordService reset and invite', function () {
     it('audits the request with the identity, never the login or the secret', async () => {
       const x = await setup();
       const secret = await requestAndTake(x);
-      await x.service.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }));
+      await x.resets.requestReset('nobody@example.com', ctx({ ip: '203.0.113.9' }));
       await x.mails.drain();
       const requests = x.events.ofType('password.reset.request');
       expect(requests.map((e) => e.outcome)).to.deep.equal(['success', 'failure']);
@@ -252,7 +252,7 @@ describe('LocalPasswordService reset and invite', function () {
 
     it('SR-09 the reset secret exists only in the mail sent at once: no queued or persisted payload, event or log holds it', async () => {
       const x = await setup();
-      expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       // While the job waits in the queue no secret exists yet, so nothing queued can carry one.
       expect(x.secrets.rows(), 'issued before the job ran').to.have.length(0);
       expect(x.mailer.mails).to.have.length(0);
@@ -260,7 +260,7 @@ describe('LocalPasswordService reset and invite', function () {
       const secret = x.mailer.secretFor(x.alice, 'reset')!;
       expect(secret).to.be.a('string');
 
-      await x.service.redeemReset(LOGIN, secret, NEW, later(1));
+      await x.resets.redeemReset(LOGIN, secret, NEW, later(1));
       const { secret: _secret, link: _link, ...rest } = x.mailer.mails[0];
       const text = JSON.stringify([rest, x.events.all(), x.warnings]);
       expect(text).to.not.contain(secret);
@@ -277,7 +277,7 @@ describe('LocalPasswordService reset and invite', function () {
         }
       }
       const y = await setup({ mailer: new LeakingMailer() });
-      await y.service.requestReset(LOGIN, ctx());
+      await y.resets.requestReset(LOGIN, ctx());
       await y.mails.drain();
       expect(leaked).to.not.equal('');
       const logged = JSON.stringify([y.warnings, y.events.all()]);
@@ -295,7 +295,7 @@ describe('LocalPasswordService reset and invite', function () {
       const carols = await x.sessions.issue(carol, facts());
       const secret = await requestAndTake(x);
 
-      expect(await x.service.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'reset' });
 
       expect(await x.hasher.verify(await x.passwords.get(x.alice), NEW)).to.equal(true);
       expect(await x.hasher.verify(await x.passwords.get(x.alice), OLD)).to.equal(false);
@@ -312,52 +312,52 @@ describe('LocalPasswordService reset and invite', function () {
     it('with revokeTokens false keeps the tokens', async () => {
       const x = await setup({ local: { reset: { revokeTokens: false } } });
       const secret = await requestAndTake(x);
-      expect((await x.service.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
+      expect((await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
       expect(x.tokens.calls).to.deep.equal([]);
     });
 
     it('a policy violation is rejected and leaves the secret usable', async () => {
       const x = await setup();
       const secret = await requestAndTake(x);
-      expect(await x.service.redeemReset(LOGIN, secret, 'Short-7', later(1))).to.deep.equal({ status: 'rejected', violations: ['too_short'] });
+      expect(await x.resets.redeemReset(LOGIN, secret, 'Short-7', later(1))).to.deep.equal({ status: 'rejected', violations: ['too_short'] });
       expect(x.secrets.redeems).to.have.length(0);
-      expect(await x.service.redeemReset(LOGIN, secret, NEW, later(2))).to.deep.equal({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset(LOGIN, secret, NEW, later(2))).to.deep.equal({ status: 'reset', purpose: 'reset' });
     });
 
     it('a secret redeems once', async () => {
       const x = await setup();
       const secret = await requestAndTake(x);
-      expect((await x.service.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
-      expect(await x.service.redeemReset(LOGIN, secret, 'Third-Password-3', later(2))).to.deep.equal({ status: 'invalid' });
+      expect((await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
+      expect(await x.resets.redeemReset(LOGIN, secret, 'Third-Password-3', later(2))).to.deep.equal({ status: 'invalid' });
     });
 
     it('a wrong, expired, other identity or other purpose secret is invalid', async () => {
       const x = await setup();
       const bob = x.identities.add({ login: 'bob@example.com', email: 'bob@example.com' });
-      expect(await x.service.redeemReset(LOGIN, 'not-the-secret', NEW, later(1))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, 'not-the-secret', NEW, later(1))).to.deep.equal({ status: 'invalid' });
 
       const expired = randomUUID();
       x.secrets.seedHash(x.alice, 'reset', sha256hex(expired), new Date(Date.now() - 1000), new Date(Date.now() - 3_601_000));
-      expect(await x.service.redeemReset(LOGIN, expired, NEW, later(2))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, expired, NEW, later(2))).to.deep.equal({ status: 'invalid' });
 
       const bobs = await x.secrets.issue(bob, 'reset', 3600);
-      expect(await x.service.redeemReset(LOGIN, bobs, NEW, later(3))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, bobs, NEW, later(3))).to.deep.equal({ status: 'invalid' });
 
       const other = await x.secrets.issue(x.alice, 'email-confirm', 3600);
-      expect(await x.service.redeemReset(LOGIN, other, NEW, later(4))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, other, NEW, later(4))).to.deep.equal({ status: 'invalid' });
       expect(await x.hasher.verify(await x.passwords.get(x.alice), OLD)).to.equal(true);
     });
 
     it('SR-17 a redeem without a pending reset fails with invalid', async () => {
       const x = await setup();
-      expect(await x.service.redeemReset(LOGIN, randomUUID(), NEW, ctx())).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, ctx())).to.deep.equal({ status: 'invalid' });
       const [e] = x.events.ofType('password.reset');
       expect(e).to.include({ outcome: 'failure', reason: 'secret' });
     });
 
     it('an unknown login is invalid after two redeems on throwaway identities', async () => {
       const x = await setup();
-      expect(await x.service.redeemReset('nobody@example.com', randomUUID(), NEW, ctx())).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset('nobody@example.com', randomUUID(), NEW, ctx())).to.deep.equal({ status: 'invalid' });
       expect(x.secrets.redeems.map((r) => r.purpose)).to.deep.equal(['reset', 'invite']);
       expect(x.identities.calls.status).to.have.length(1);
       for (const r of x.secrets.redeems) {
@@ -374,7 +374,7 @@ describe('LocalPasswordService reset and invite', function () {
         const x = await setup();
         const secret = await requestAndTake(x);
         x.identities.setStatus(x.alice, status);
-        expect(await x.service.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
+        expect(await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
         expect(x.secrets.redeems).to.have.length(2);
         for (const r of x.secrets.redeems) {
           expect(r.identity).to.not.deep.equal(x.alice);
@@ -401,7 +401,7 @@ describe('LocalPasswordService reset and invite', function () {
       ];
       for (const [label, login, check] of paths) {
         x.secrets.redeems.length = 0;
-        expect(await x.service.redeemReset(login, randomUUID(), NEW, ctx({ ip: randomUUID() })), label).to.deep.equal({ status: 'invalid' });
+        expect(await x.resets.redeemReset(login, randomUUID(), NEW, ctx({ ip: randomUUID() })), label).to.deep.equal({ status: 'invalid' });
         expect(
           x.secrets.redeems.map((r) => r.purpose),
           label,
@@ -414,7 +414,7 @@ describe('LocalPasswordService reset and invite', function () {
       const x = await setup();
       x.identities.setStatus(x.alice, { active: false, invitePending: true });
       const secret = await requestAndTake(x);
-      expect(await x.service.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'reset' });
       expect(x.events.ofType('password.reset').map((e) => e.outcome)).to.deep.equal(['success']);
       const invites = x.events.ofType('invite.redeem');
       expect(invites).to.have.length(1);
@@ -426,32 +426,32 @@ describe('LocalPasswordService reset and invite', function () {
     it('a reset on an identity without a pending invite records no invite.redeem', async () => {
       const x = await setup();
       const secret = await requestAndTake(x);
-      expect((await x.service.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
+      expect((await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
       expect(x.events.ofType('invite.redeem')).to.have.length(0);
     });
 
     it('a redeem 1 s after the request is not refused by the throttle', async () => {
       const x = await setup();
       const secret = await requestAndTake(x);
-      expect((await x.service.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
+      expect((await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
     });
 
     it('counts redeems against the ip key only', async () => {
       const x = await setup();
       for (let i = 0; i < 5; i++) {
-        expect(await x.service.redeemReset(LOGIN, randomUUID(), NEW, ctx())).to.deep.equal({ status: 'invalid' });
+        expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, ctx())).to.deep.equal({ status: 'invalid' });
       }
-      expect(await x.service.redeemReset(LOGIN, randomUUID(), NEW, ctx())).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
-      expect(await x.service.redeemReset(LOGIN, randomUUID(), NEW, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, ctx())).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
+      expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'invalid' });
     });
 
     it('without ctx.ip counts against the fallback ip key, so ip-less redeems are throttled too', async () => {
       const x = await setup();
       const keys = recordThrottleKeys(x);
       for (let i = 0; i < 5; i++) {
-        expect(await x.service.redeemReset(LOGIN, randomUUID(), NEW, NO_IP)).to.deep.equal({ status: 'invalid' });
+        expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, NO_IP)).to.deep.equal({ status: 'invalid' });
       }
-      expect(await x.service.redeemReset(LOGIN, randomUUID(), NEW, NO_IP)).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
+      expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, NO_IP)).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
       expect(keys[0]).to.deep.equal([{ kind: 'ip', value: 'unknown' }]);
     });
   });
@@ -460,13 +460,13 @@ describe('LocalPasswordService reset and invite', function () {
     it('mails an invite secret that redeems with purpose invite while the identity is invite-pending', async () => {
       const x = await setup();
       const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
-      await x.service.invite(dave, ctx());
+      await x.resets.invite(dave, ctx());
 
       await x.mails.drain();
       expect(x.mailer.mails).to.have.length(1);
       expect(x.mailer.mails[0]).to.include({ purpose: 'invite', ttlSeconds: 900, url: 'https://app.example.com/password-reset' });
       const secret = x.mailer.secretFor(dave, 'invite')!;
-      expect(await x.service.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'invite' });
+      expect(await x.resets.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'invite' });
       expect(await x.hasher.verify(await x.passwords.get(dave), NEW)).to.equal(true);
       expect(x.events.ofType('invite.redeem').map((e) => e.outcome)).to.deep.equal(['success']);
       expect(x.events.ofType('invite.redeem')[0].data).to.equal(undefined);
@@ -476,10 +476,10 @@ describe('LocalPasswordService reset and invite', function () {
     it('an invite secret is invalid once the invite is no longer pending', async () => {
       const x = await setup();
       const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: true } });
-      await x.service.invite(dave, ctx());
+      await x.resets.invite(dave, ctx());
       await x.mails.drain();
       const secret = x.mailer.secretFor(dave, 'invite')!;
-      expect(await x.service.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
+      expect(await x.resets.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
     });
 
     for (const [label, status] of [
@@ -489,18 +489,18 @@ describe('LocalPasswordService reset and invite', function () {
       it(`a ${label} identity never redeems its invite`, async () => {
         const x = await setup();
         const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
-        await x.service.invite(dave, ctx());
+        await x.resets.invite(dave, ctx());
         x.identities.setStatus(dave, status);
         await x.mails.drain();
         const secret = x.mailer.secretFor(dave, 'invite')!;
-        expect(await x.service.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
+        expect(await x.resets.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'invalid' });
       });
     }
 
     it('an invite never holds the secret in an event', async () => {
       const x = await setup();
       const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
-      await x.service.invite(dave, ctx(), { actor: { type: 'user', id: 'admin-1' } });
+      await x.resets.invite(dave, ctx(), { actor: { type: 'user', id: 'admin-1' } });
       await x.mails.drain();
       const secret = x.mailer.secretFor(dave, 'invite')!;
       expect(JSON.stringify(x.events.all())).to.not.contain(secret);

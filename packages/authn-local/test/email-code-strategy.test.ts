@@ -180,7 +180,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
     it('does not use up the reset request of the same account', async () => {
       const x = await strategySetup({}, true);
       await x.emailCodes.requestCode(LOGIN, ctx());
-      expect(await x.service.requestReset(LOGIN, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LOGIN, ctx({ ip: '203.0.113.9' }))).to.deep.equal({ status: 'accepted' });
     });
 
     it('audits code.request without the code', async () => {

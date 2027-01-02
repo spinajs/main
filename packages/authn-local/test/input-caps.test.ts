@@ -26,7 +26,7 @@ describe('authn-local input caps (VAL V9)', function () {
     expect(LONG_LOGIN).to.have.length(PASSWORD_HARD_CAP + 1);
   });
 
-  describe('LocalPasswordService', () => {
+  describe('the services that mail', () => {
     async function withLongLogin() {
       const x = await setup({}, RecordingDispatcher);
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
@@ -36,7 +36,7 @@ describe('authn-local input caps (VAL V9)', function () {
 
     it('requestReset accepts a login longer than the cap and mails nothing', async () => {
       const x = await withLongLogin();
-      expect(await x.service.requestReset(LONG_LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LONG_LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       await x.mails.drain();
       expect(x.mailer.mails).to.deep.equal([]);
     });

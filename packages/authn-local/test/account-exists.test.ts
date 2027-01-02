@@ -4,13 +4,13 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { LOGIN, RESET_URL, RecordingDispatcher, ctx, setup } from './mail/support.js';
 
-describe('LocalPasswordService.notifyAccountExists (FEAT-4)', function () {
+describe('LocalPasswordResetService.notifyAccountExists (FEAT-4)', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
   it('dispatches one account-exists request that holds no secret', async () => {
     const x = await setup({}, RecordingDispatcher);
-    await x.service.notifyAccountExists(x.alice, ctx());
+    await x.resets.notifyAccountExists(x.alice, ctx());
 
     expect(x.dispatcher!.requests).to.have.length(1);
     const [request] = x.dispatcher!.requests;
@@ -22,7 +22,7 @@ describe('LocalPasswordService.notifyAccountExists (FEAT-4)', function () {
 
   it('delivering it sends one mail to the stored address with no secret and the reset page as the link', async () => {
     const x = await setup({}, RecordingDispatcher);
-    await x.service.notifyAccountExists(x.alice, ctx());
+    await x.resets.notifyAccountExists(x.alice, ctx());
     await x.mails.drain();
 
     expect(x.mailer.mails).to.have.length(1);
@@ -36,7 +36,7 @@ describe('LocalPasswordService.notifyAccountExists (FEAT-4)', function () {
   it('mails nobody for an identity that cannot sign in', async () => {
     const x = await setup({}, RecordingDispatcher);
     x.identities.setStatus(x.alice, { banned: true });
-    await x.service.notifyAccountExists(x.alice, ctx());
+    await x.resets.notifyAccountExists(x.alice, ctx());
     await x.mails.drain();
 
     expect(x.dispatcher!.requests).to.have.length(0);
@@ -45,7 +45,7 @@ describe('LocalPasswordService.notifyAccountExists (FEAT-4)', function () {
 
   it('sends nothing, and does not fail, without a mailer', async () => {
     const x = await setup({ mailer: null }, RecordingDispatcher);
-    await x.service.notifyAccountExists(x.alice, ctx());
+    await x.resets.notifyAccountExists(x.alice, ctx());
     await x.mails.drain();
 
     expect(x.dispatcher!.requests).to.have.length(0);
