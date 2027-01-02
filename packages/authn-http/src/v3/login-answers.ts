@@ -4,9 +4,9 @@ import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di
 import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
-import { AuthnAudit, mfaEnrolmentRefusal } from '@spinajs/authn';
+import { mfaEnrolmentRefusal } from '@spinajs/authn';
 import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
+import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
@@ -15,6 +15,7 @@ import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
 import { NO_STORE, authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
+import { SessionEnder } from './session-ender.js';
 
 export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami';
 
@@ -55,8 +56,8 @@ export class LoginAnswers {
   @LazyInject(AuthnService)
   protected Authn!: Promise<AuthnService>;
 
-  @LazyInject(AuthnAudit)
-  protected Audit!: Promise<AuthnAudit>;
+  @Autoinject(SessionEnder)
+  protected Ender!: SessionEnder;
 
   @LazyInject(Array.ofType(AuthnResponseExtension))
   protected Extensions!: Promise<AuthnResponseExtension[]>;
@@ -71,16 +72,14 @@ export class LoginAnswers {
    * answer, plus Retry-After when throttled, clearing the ended session's cookie.
    */
   public async completeLogin(client: AuthnClientContext, credentials: Credentials | null): Promise<Ok | Unauthorized> {
+    const ctx = contextOf(client, 'login');
     const held = client.session;
-    if (held) {
-      await this.Sessions.revoke(held.handle);
-      await this.auditEnded(contextOf(client, 'login'), held, 'session.revoke', 'login');
-    }
+    if (held) await this.Ender.replace(held, ctx);
     const cleared: ICookie[] = held ? [authnClearedSessionCookie(this.Configuration)] : [];
     if (credentials === null) return authnFailureResponse(undefined, cleared);
 
     const authn = await this.Authn;
-    const result = await authn.authenticate(credentials, contextOf(client, 'login'));
+    const result = await authn.authenticate(credentials, ctx);
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined, cleared);
     if (result.status === 'mfa_required') {
       await stampClient(this.Sessions, result.pending, client);
@@ -104,19 +103,6 @@ export class LoginAnswers {
     const session = await this.Sessions.restore(handle.id);
     if (!session) throw unauthenticated('the session has ended');
     return narrowedBySwitch(this.Container, session, principal);
-  }
-
-  /**
-   * Audits the end of `session` by this request: `type` for the session, plus `impersonation.end` with `reason` when it
-   * was an impersonation, which AuthnImpersonationService audits only for its own stop and expiry.
-   */
-  public async auditEnded(ctx: AuthnContext, session: Session, type: 'logout' | 'session.revoke', reason: string): Promise<void> {
-    const { sessionHandle, impersonator } = session.facts;
-    const about = { identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) };
-    const actor = impersonator ? { actor: { type: impersonator.type, id: impersonator.id } } : {};
-    const audit = await this.Audit;
-    await audit.publishIn(ctx, { type, outcome: 'success', reason, ...about, ...actor });
-    if (impersonator) await audit.publishIn(ctx, { type: 'impersonation.end', outcome: 'success', reason, ...about, ...actor });
   }
 
   /** The principal summary, then each registered AuthnResponseExtension in turn (users adds `Access`). */

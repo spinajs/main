@@ -227,6 +227,7 @@ function applyConfig(leaves: readonly string[], overrides: ConfigOverrides, stra
 async function uncacheCaseServices(): Promise<void> {
   const authn = await import('@spinajs/authn');
   const { LoginAnswers } = await import('../../../src/v3/login-answers.js');
+  const { SessionEnder } = await import('../../../src/v3/session-ender.js');
   const bases: (Class<unknown> | (abstract new (...args: never[]) => unknown))[] = [
     AuthnService,
     SessionIssuer,
@@ -252,7 +253,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, LoginAnswers]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, LoginAnswers, SessionEnder]) DI.uncache(type as Class<unknown>);
 }
 
 function freshFakes(): CaseFakes {

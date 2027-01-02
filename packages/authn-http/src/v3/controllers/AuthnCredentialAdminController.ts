@@ -5,7 +5,7 @@ import { Hooks } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn';
 import { CREDENTIAL_ADMIN_REFUSALS, credentialAdminRuleRegistered, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
-import { MfaEnrolmentService, PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { MfaEnrolmentService, PasswordService, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEventType, CredentialAdminAction, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
 import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/fields.js';
@@ -19,6 +19,7 @@ import { uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
@@ -61,8 +62,8 @@ export class AuthnCredentialAdminController extends BaseController {
   @LazyInject(PasswordService)
   protected Passwords!: Promise<PasswordService>;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(SessionEnder)
+  protected Ender!: SessionEnder;
 
   @LazyInject(MfaEnrolmentService)
   protected MfaEnrolment!: Promise<MfaEnrolmentService>;
@@ -136,12 +137,7 @@ export class AuthnCredentialAdminController extends BaseController {
   public async sessions(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
     const admitted = await this.admit(principal, ctx, client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
-    return this.effect(admitted, 'sessions', async () => {
-      const revoked = await this.Sessions.revokeAll(admitted.target, { includeImpersonations: true });
-      // SessionIssuer audits nothing.
-      await (await this.Audit).publishIn(admitted.ctx, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: admitted.target, actor: admitted.actor, data: { count: revoked } });
-      return { revoked };
-    });
+    return this.effect(admitted, 'sessions', async () => ({ revoked: await this.Ender.revokeAllOf(admitted.target, admitted.actor, admitted.ctx) }));
   }
 
   /**

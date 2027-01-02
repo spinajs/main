@@ -30,6 +30,7 @@ import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { SessionEnder } from '../../src/v3/session-ender.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -131,8 +132,9 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
 
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
-    const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Sessions: sessions });
-    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Sessions: sessions });
+    const ender = Object.assign(bindContainer(new SessionEnder(), container), { Hooks: hooks, Sessions: sessions });
+    const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Ender: ender, Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Ender: ender, Sessions: sessions });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };
@@ -284,7 +286,7 @@ describe('action hooks on the 3.0 routes', function () {
         revoked.push(id);
         return 1;
       };
-      Object.assign(controller, { Sessions: { revokeAll } });
+      Object.assign(controller, { Ender: Object.assign(bindContainer(new SessionEnder(), w.container), { Sessions: { revokeAll } }) });
       return { w, controller, revoked, rule };
     }
 

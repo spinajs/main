@@ -13,7 +13,7 @@ import { kitHooks } from '@spinajs/authn-testing';
 
 import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
-import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { SessionEnder } from '../../src/v3/session-ender.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 
@@ -76,7 +76,7 @@ function world(): World {
     },
   };
   const controller = new AuthnLoginController();
-  Object.assign(bindContainer(controller, container), { Sessions: sessions, Hooks: hooks, Answers: bindContainer(new LoginAnswers(), container), _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
+  Object.assign(bindContainer(controller, container), { Ender: Object.assign(bindContainer(new SessionEnder(), container), { Sessions: sessions, Hooks: hooks }), _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
   Object.defineProperty(controller, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
   Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
 

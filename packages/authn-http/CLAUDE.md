@@ -54,6 +54,9 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   exported. The `AuthnContext` comes from `@RequestContext(purpose)`, with `session: false` on a public route, not from
   `contextOf(client, ...)`. A password check in an action gets that context: one request has one time in the audit and
   the throttle.
+- **A route ends a session through `SessionEnder`** (`v3/session-ender.ts`), never through `SessionIssuer.revoke*`, which
+  runs no hook and audits nothing. The refusal of a hook is audited there; the route only answers it. One
+  exception: the impersonation route takes back a session it has just issued.
 - **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
   last where 404 wins. Session and principal come after them (-10), so a refused body answers first.
 
