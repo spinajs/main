@@ -88,7 +88,7 @@ class V3AppConfiguration extends FrameworkConfiguration {
         targets: [{ name: 'Memory', type: 'MemoryTarget', limit: 100000 }],
         rules: [{ name: '*', level: 'trace', target: 'Memory' }],
       },
-      system: { dirs: { controllers: [dir('./../src/v3/controllers'), dir('./v3-app/support')] } },
+      system: { dirs: { controllers: [dir('./../src/v3/controllers'), dir('./support')] } },
       fs: { defaultProvider: 'fs-temp', providers: [{ service: 'fsNative', name: 'fs-temp', basePath: dir('./files') }] },
       http: {
         port: 0,
