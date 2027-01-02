@@ -5,7 +5,7 @@ export type AppEnv = 'development' | 'test' | 'production' | 'staging';
 type DeepPartial<T> = { readonly [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
 /**
- * Semantic overrides of design §22.5 (authn.*); the factory applies them its own way.
+ * The `authn.*` settings a case sets; the factory applies them its own way.
  * `linking.jit` and `linking.byVerifiedEmail` apply globally and to the provider under test. `session.expiration` means
  * SlidingCappedExpiration with these minutes. `throttle` merges over DEFAULT_THROTTLE_PARAMS.
  */

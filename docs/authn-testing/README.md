@@ -102,4 +102,3 @@ describe('order history', () => {
 - [`@spinajs/authn`](../authn/README.md): the contracts every fake implements and every suite checks; read it for what a strategy, store or session must do.
 - [`@spinajs/authn-orm`](../authn-orm/README.md): its SQL throttle, secret store and link store run the store wrappers of this kit in their own tests.
 - [`@spinajs/authz-testing`](../authz-testing/README.md): the matching kit for authorization (fake models, conformance suites, behaviour fixtures).
-- `packages/authn-testing/README.md` in the repository: which SpinaJS package claims which facet, and the open hand-offs between them.

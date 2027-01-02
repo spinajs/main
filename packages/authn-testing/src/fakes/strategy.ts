@@ -11,7 +11,7 @@ export interface FakeStrategyOptions {
   readonly interactive: boolean;
   readonly verify: (c: Credentials, ctx: AuthnContext) => StrategyOutcome | Promise<StrategyOutcome>;
   readonly keys: (c: Credentials, ctx: AuthnContext) => readonly ThrottleKey[];
-  /** The provider's own linking switches `linkingFor` answers (K6); both off when unset. */
+  /** The provider's own linking switches `linkingFor` answers; both off when unset. */
   readonly linking?: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
 }
 

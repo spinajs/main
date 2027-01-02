@@ -45,12 +45,12 @@ const KEY_KINDS: ReadonlySet<string> = new Set(['jws-assertion', 'http-signature
 type Peek = (keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) => Promise<Verdict>;
 
 /**
- * The authentication flow over the contracts, for lanes that need a `service` port before N1's AuthnService:
+ * The authentication flow over the contracts:
  * route by credential kind, count the attempt (strategy keys + ip) before verify (a per-request strategy over a throttle
- * with `peek`: peek before verify and count failures only, K5), audit every failure with its real reason, answer
+ * with `peek`: peek before verify and count failures only), audit every failure with its real reason, answer
  * status refusals as invalid_credentials, link or provision external subjects, run `authn.login.identified` before
  * any session, issue a pending session when MFA is required, elevate on completeMfa, reissue on stepUp (both refuse the step
- * named as the login's method), and re-authenticate without touching the session. A fake, not N1's implementation: unlike the core it links before the status check.
+ * named as the login's method), and re-authenticate without touching the session. Unlike the core it links before the status check.
  */
 export class FakeAuthnService extends AuthnService {
   /** Subclasses may turn this off to claim the slot only after verification (the A05 mutation check). */
@@ -135,7 +135,7 @@ export class FakeAuthnService extends AuthnService {
     return [...base, ...(ctx.ip ? [{ kind: 'ip', value: ctx.ip }] : [])];
   }
 
-  /** Past an existing link, each way needs the global switch and the strategy's own `linkingFor` switch (K6). */
+  /** Past an existing link, each way needs the global switch and the strategy's own `linkingFor` switch. */
   private async linkedIdentity(s: AuthenticationStrategy, external: ExternalSubject): Promise<IdentityRef | null> {
     const link = await this.d.links.find(external.provider, external.subject);
     if (link) return link.identity;
@@ -162,8 +162,8 @@ export class FakeAuthnService extends AuthnService {
   }
 
   /**
-   * As the core (K6): account keys apart per kind of strategy, and a per-request one scoped by ip, so nobody elsewhere
-   * can hold it in backoff. The ip is its throttle form: an IPv6 client shares its prefix (L3).
+   * As the core: account keys apart per kind of strategy, and a per-request one scoped by ip, so nobody elsewhere
+   * can hold it in backoff. The ip is its throttle form: an IPv6 client shares its prefix.
    */
   private loginKeys(s: AuthenticationStrategy, c: Credentials, ctx: AuthnContext): ThrottleKey[] {
     const prefix = s.interactive ? 'login:' : 'request:';
