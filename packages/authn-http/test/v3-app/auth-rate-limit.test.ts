@@ -1,8 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
-import { rateLimitHeaders } from './answers.js';
+import { expectFailureBody, rateLimitHeaders } from './answers.js';
 import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp } from './app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './suites/ip-gate.js';
@@ -34,9 +33,7 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
 
     // The IP throttle lets everything through again: only the rate limit can refuse the right password now.
     const limited = await new Client().post('/auth/login', { login: u.login, password: u.password });
-    expect(limited.status, JSON.stringify(limited.body)).to.eq(held.status);
-    expect(limited.body).to.deep.eq(held.body).and.to.deep.eq(AUTHN_FAILURE_BODY);
-    expect(limited.headers['cache-control']).to.eq(held.headers['cache-control']).and.to.eq('no-store');
+    for (const res of [held, limited]) expectFailureBody(res, { retryAfter: res.headers['retry-after'] });
     expect(Number(limited.headers['retry-after'])).to.be.within(1, WINDOW);
     expect(passwordStrategy.verifyCalls, 'refused before the strategy').to.have.length(0);
     for (const res of [...seen, held, limited]) expect(rateLimitHeaders(res)).to.deep.eq([]);
@@ -59,8 +56,7 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
       expect([res.status, res.headers['retry-after']], `failed login ${i + 1}`).to.deep.eq([401, undefined]);
     }
     const limited = await new Client().post('/auth/login', { login: 'nobody@example.test', password: 'wrong-password' });
-    expect(limited.status).to.eq(401);
-    expect(limited.body).to.deep.eq(AUTHN_FAILURE_BODY);
+    expectFailureBody(limited, { retryAfter: limited.headers['retry-after'] });
     expect(Number(limited.headers['retry-after'])).to.be.within(1, 60);
     expect(rateLimitHeaders(limited)).to.deep.eq([]);
   });

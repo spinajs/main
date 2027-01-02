@@ -9,7 +9,6 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
-import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
@@ -31,7 +30,6 @@ export const endOfTomorrow = (): string => `${isoIn(DAY).slice(0, 10)}T24:00:00Z
 type Entry = Record<string, unknown> & { Uuid: string };
 
 const isEntry = (v: unknown): v is Entry => isPlainObject(v) && isNonEmptyString(v.Uuid);
-const isEntries = (v: unknown): v is Entry[] => Array.isArray(v) && v.every(isEntry);
 
 /** The entry in an answer that holds one. */
 const entryOf = (res: HttpResponse) => read(res.body, isEntry, 'Token');
@@ -134,7 +132,7 @@ export function tokenRoutesSuite(): void {
       const res = await list(c);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const entries = read(res.body, isEntries);
+      const entries = rowsOf(res);
       expect(entries).to.have.length(2);
       for (const e of entries) expectEntry(e);
       const byId = new Map(entries.map((e) => [e.Uuid, e]));
@@ -288,12 +286,12 @@ export function tokenRoutesSuite(): void {
       const c = await loggedIn(u);
       expectBadRequest(await create(c, valid({ expiresAt: isoIn(7 * DAY + MINUTE) })), 'invalid_expiry');
       expect(await stored(u.ref)).to.eq(0);
-      // The database keeps whole seconds.
-      const asked = new Date(new Date(Date.now() + 7 * DAY - MINUTE).setMilliseconds(0)).toISOString();
+      const asked = isoIn(7 * DAY - MINUTE);
+      const kept = `${asked.slice(0, 19)}.000Z`;
       const res = await create(c, valid({ expiresAt: asked }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(entryOf(res).ExpiresAt).to.eq(asked);
-      expect(rowsOf(await list(c)).map((e) => e.ExpiresAt)).to.deep.eq([asked]);
+      expect(entryOf(res).ExpiresAt).to.eq(kept);
+      expect(rowsOf(await list(c)).map((e) => e.ExpiresAt)).to.deep.eq([kept]);
     });
   });
 
@@ -400,8 +398,7 @@ export function tokenRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new Client(null, { 'x-forwarded-for': '203.0.113.7' });
-      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const c = await loggedIn(u, new Client(null, { 'x-forwarded-for': '203.0.113.7' }));
       const Token = entryOf(await create(c, valid()));
       expect((await rotate(c, Token.Uuid)).status).to.eq(200);
       expect(tokenEvents('token.rotate').map((e) => e.ip)).to.deep.eq(['203.0.113.7']);
