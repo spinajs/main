@@ -8,10 +8,10 @@ import type { AuthnMailRequest } from './contracts.js';
 import { AuthnMailDelivery } from './delivery.js';
 
 /**
- * Delivers in this process, after the caller has its answer (`authn.local.mail.delivery: 'inline'`). A failed delivery is
- * logged by its error name and never reaches the caller; nothing retries it.
+ * Delivers in this process, after the caller has its answer (`authn.local.mail.delivery: 'InlineAuthnMailDispatcher'`). A failed
+ * delivery is logged by its error name and never reaches the caller; nothing retries it.
  */
-@Injectable()
+@Injectable(AuthnMailDispatcher)
 @PerChildInstance()
 export class InlineAuthnMailDispatcher extends AuthnMailDispatcher {
   @Logger('authn-local')

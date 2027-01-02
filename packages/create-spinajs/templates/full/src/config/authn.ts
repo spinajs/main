@@ -8,6 +8,6 @@ export default {
     },
     // The app has no queue: send reset and invite mails from this process instead of the shipped black-hole queue.
     // They still need an email connection (email.defaultConnection); without one each send logs an error.
-    local: { mail: { delivery: 'inline' } },
+    local: { mail: { delivery: 'InlineAuthnMailDispatcher' } },
   },
 };

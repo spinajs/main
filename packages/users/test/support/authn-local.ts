@@ -39,7 +39,7 @@ export async function startAuthnLocal({ local, register }: AuthnLocalOptions = {
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
-    config: { authn: { local: { reset: { url: 'https://app.test/reset', revokeTokens: false }, mail: { delivery: 'inline' }, ...local } } },
+    config: { authn: { local: { reset: { url: 'https://app.test/reset', revokeTokens: false }, mail: { delivery: 'InlineAuthnMailDispatcher' }, ...local } } },
     register: (c) => {
       c.register(() => identities).as(IdentityStore);
       c.register(() => passwords).as(PasswordCredentialStore);

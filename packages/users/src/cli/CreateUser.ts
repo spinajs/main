@@ -27,7 +27,7 @@ export class CreateUser extends RbacCliCommand {
     const roles = options.roles ? options.roles.split(',') : undefined;
     await authz.runAs(SYSTEM, 'cli', () => create({ Email: options.email, Login: options.login, Password: options.password }, roles, SYSTEM));
 
-    // The bin exits when the command returns, which would cut off a mail of delivery 'inline'. Not built: nothing was mailed.
+    // The bin exits when the command returns, which would cut off a mail delivered inline. Not built: nothing was mailed.
     await DI.get(AuthnMailRequests)?.drain();
 
     this.Log.success(options.password ? `User created` : `User created and invited to set a password`);

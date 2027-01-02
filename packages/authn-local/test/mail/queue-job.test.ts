@@ -25,7 +25,8 @@ class CapturingQueue {
 
 async function queued() {
   const queue = new CapturingQueue();
-  const x = await setup({}, () => new QueueAuthnMailDispatcher(queue));
+  const capturing = () => new QueueAuthnMailDispatcher(queue);
+  const x = await setup({}, capturing);
   return { ...x, queue };
 }
 
@@ -103,7 +104,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
 
   it('a job of purpose email-change holds no address and delivers to the one pending when it runs', async () => {
     const change = new PendingAddress('first@example.com');
-    const x = await setup({ addressChange: change }, () => new QueueAuthnMailDispatcher(new CapturingQueue()));
+    const x = await setup({ addressChange: change });
     const payload = serialized(AuthnMailJob.of({ identity: x.alice, purpose: 'email-change', ttlSeconds: 3600, requestedAt: new Date() }));
     change.address = 'second@example.com';
     runWith(x.delivery);

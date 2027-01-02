@@ -22,7 +22,7 @@ The password is never a command-line argument, which would stay in the shell his
 ### `authn:password-expire`
 
 1. Resolves `PasswordExpirationJob` and calls `run()`.
-2. With [`authn.local.mail.delivery: 'inline'`](13-mail-delivery.md) waits until the reset mails are sent. A mail that fails is only logged, as a warning; it does not change the result.
+2. With [`authn.local.mail.delivery: 'InlineAuthnMailDispatcher'`](13-mail-delivery.md) waits until the reset mails are sent. A mail that fails is only logged, as a warning; it does not change the result.
 3. Logs one of:
    - `Password expiry is disabled (authn.local.expiration.enabled)`;
    - `No PasswordAgeSource is registered; nothing was expired`;

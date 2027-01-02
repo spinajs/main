@@ -112,7 +112,7 @@ export function useSmsMailer(sms: SmsGateway, staff: StaffDirectory): void {
 
 ## Best practices
 
-- Keep `send()` synchronous with the provider call. Queue the request (`authn.local.mail.delivery: 'queue'`), never the mail: a queued mail would have to store the secret.
+- Keep `send()` synchronous with the provider call. Queue the request (`authn.local.mail.delivery: 'QueueAuthnMailDispatcher'`), never the mail: a queued mail would have to store the secret.
 - Use `mail.purpose` to pick the template; one mailer serves every purpose. Name each one and throw on a purpose you do not know: the wrong text is worse than none.
 - Test your mailer with a fake transport and assert the secret never shows up in logged output.
 

@@ -2,12 +2,11 @@ import { Injectable, Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { EmailPasswordMailer } from '@spinajs/email';
 import { IdentityRegistrar } from '@spinajs/authn/contracts';
-import { AuthnMailDispatcher, PasswordMailer } from '@spinajs/authn-local';
+import { PasswordMailer } from '@spinajs/authn-local';
 
 import { User, USER_SECURITY_METADATA_KEYS } from './models/User.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { RBAC_USER_MODEL } from './model-token.js';
-import { authnMailDispatcher } from './mail/dispatcher.js';
 import { identityRegistrar } from './identity/registrar.js';
 
 export * from './interfaces.js';
@@ -31,8 +30,6 @@ export * from './user-resource-adapter.js';
 export * from './default-roles-check.js';
 export * from './identity/index.js';
 export * from './authn/index.js';
-export * from './mail/check.js';
-export * from './mail/dispatcher.js';
 export { actorView, userView } from './hooks.js';
 export type { ActorView, EmailChangeResult, UserDraft, UserView, UsersBanInput, UsersCreateData, UsersCreateInput, UsersCreateOutput, UsersEmailChangeInput, UsersMetadataSetInput, UsersPasswordExpireInput, UsersUpdateInput, UsersUserInput } from './hooks.js';
 export * from './hooks/lifecycle-mail.js';
@@ -62,11 +59,6 @@ export class RbacBootstrapper extends Bootstrapper {
     // on it). Bootstrappers run after the application's imports, so a mailer it registered is seen here and kept.
     if (!DI.RootContainer.hasRegistered(PasswordMailer)) {
       DI.register(EmailPasswordMailer).as(PasswordMailer);
-    }
-
-    if (!DI.RootContainer.hasRegistered(AuthnMailDispatcher)) {
-      // An arrow: the container builds a function declaration with `new`, as if it were a class.
-      DI.register((container: IContainer) => authnMailDispatcher(container)).as(AuthnMailDispatcher);
     }
 
     // A factory because bootstrappers run before the configuration loads: it yields no registrar until users.registration.enabled.

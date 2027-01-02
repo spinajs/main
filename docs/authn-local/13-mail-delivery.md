@@ -2,12 +2,14 @@
 
 Reset and invite mails leave `LocalPasswordResetService` as an `AuthnMailRequest`: who the mail is for, its purpose, the secret lifetime and when it was asked for. No secret is in it. `AuthnMailRequests` gives it to an `AuthnMailDispatcher`, and `AuthnMailDelivery.deliver()` issues the secret and sends the mail through the `PasswordMailer` in one step, when the request is delivered.
 
-`authn.local.mail.delivery` picks the dispatcher:
+`authn.local.mail.delivery` names the dispatcher, by its class name:
 
-| Value | Dispatcher | Where `deliver()` runs | Retries |
+| Value | Imported from | Where `deliver()` runs | Retries |
 | --- | --- | --- | --- |
-| `'queue'` (default) | `QueueAuthnMailDispatcher` from `@spinajs/authn-local/queue` | in the queue consumer that runs `AuthnMailJob` | the queue's job retries |
-| `'inline'` | `InlineAuthnMailDispatcher` | in this process, after the caller has its answer | none |
+| `'QueueAuthnMailDispatcher'` | `@spinajs/authn-local/queue` | in the queue consumer that runs `AuthnMailJob` | the queue's job retries |
+| `'InlineAuthnMailDispatcher'` | `@spinajs/authn-local` | in this process, after the caller has its answer | none |
+
+Without the setting the queue delivers once `@spinajs/authn-local/queue` is imported, and the process itself otherwise. `@spinajs/users` imports it.
 
 ## How it works
 
@@ -54,15 +56,15 @@ sequenceDiagram
 
 ### Who registers the dispatcher
 
-`AuthnMailRequests` takes the `AuthnMailDispatcher` that is registered when it is built. Nothing registered: it delivers inline. `@spinajs/users` registers a factory under `AuthnMailDispatcher` (unless the app registered one) that reads `authn.local.mail.delivery` and builds the matching dispatcher, so with users the default is the queue.
+Each dispatcher registers itself when its module is imported, and `AuthnMailRequests` takes the one that `authn.local.mail.delivery` names when it is built. A name that nobody registered stops the services that mail with `InvalidOption`, which lists the registered names. So does a missing setting in an application that registered a dispatcher of its own.
 
-Outside development and test, that factory refuses `'queue'` when `queue.routing.AuthnMailJob` (or `queue.default`, without a route) names a connection that `queue.connections` does not define, or one served by `BlackHoleQueueClient`: building the `PasswordService` fails with `InvalidOption` naming `queue.routing.AuthnMailJob`.
+Outside development and test, `QueueAuthnMailDispatcher` refuses to start when `queue.routing.AuthnMailJob` (or `queue.default`, without a route) names a connection that `queue.connections` does not define, or one served by `BlackHoleQueueClient`: building the `PasswordService` fails with `InvalidOption` naming `queue.routing.AuthnMailJob`.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.local.mail.delivery` | `string` | `'queue'` | `'queue'`, `'inline'` | How reset and invite mails are delivered. |
+| `authn.local.mail.delivery` | `string` | unset: `'QueueAuthnMailDispatcher'` once `@spinajs/authn-local/queue` is imported, else `'InlineAuthnMailDispatcher'` | the name of a registered `AuthnMailDispatcher` | How reset and invite mails are delivered. |
 | `queue.routing.AuthnMailJob` | routing option | `{ connection: 'authn-mail' }` | a connection name | Connection the job goes to. |
 | `queue.connections` (entry `authn-mail`) | connection | `BlackHoleQueueClient` | any queue client | Shipped so the app boots; it drops every job. Replace it with a real connection. |
 | `system.dirs.jobs` | `string[]` | the package's `lib/queue` | directory paths | Where a consumer finds `AuthnMailJob`. |
@@ -97,7 +99,7 @@ export async function consumeAuthnMails(): Promise<void> {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Dispatcher | `AuthnMailDispatcher`, optional `@Autoinject` of `AuthnMailRequests`, set when that is built | inline, or the `@spinajs/users` factory | `QueueAuthnMailDispatcher`, `InlineAuthnMailDispatcher`, your own | `DI.register(MyDispatcher).as(AuthnMailDispatcher)` before `PasswordService` is first resolved. |
+| Dispatcher | `AuthnMailDispatcher`, `@AutoinjectNamedService('authn.local.mail.delivery')` of `AuthnMailRequests`, set when that is built; the shipped ones one per container | see the setting | `QueueAuthnMailDispatcher`, `InlineAuthnMailDispatcher`, your own | `@Injectable(AuthnMailDispatcher)` on your class, imported before `PasswordService` is first resolved, and its name in `authn.local.mail.delivery`. |
 
 A custom dispatcher must keep the request as it is: it holds no secret, and must not gain one. `drain()` resolves when everything dispatched so far has been delivered or handed on.
 
@@ -105,8 +107,8 @@ A custom dispatcher must keep the request as it is: it holds no secret, and must
 
 - **No secret waits anywhere.** The queue holds the identity and the purpose; the secret is issued when the job runs (SR-09). For the same reason the mail of [`inviteLink()`](06-reset-and-invite.md#invitelinkid-ctx--actor-mail-), whose secret exists already, skips the dispatcher and is sent in the call. `EmailService.sendDeferred()` refuses a mail with secrets for the same reason.
 - **A stale job is dropped**, not sent: past `requestedAt + ttlSeconds` its link could not be redeemed anyway.
-- **The shipped `authn-mail` connection is a black hole.** In development and test the mails vanish; set `authn.local.mail.delivery: 'inline'` there, or configure a real connection.
-- **`AuthnMailRequests.drain()`** waits for the lookups that `requestReset()` and `requestCode()` defer, then for the dispatcher. `DI.dispose()` waits the same way, for at most 10 seconds together, so a server that stops this way sends the mails on their way. With `delivery: 'queue'` resolve `QueueService` at startup, before the services of this package that mail (`PasswordService`, `PasswordResetService`, `AddressVerificationService`, `EmailCodeService`): services are disposed in reverse order, and a queue that is first used by a mail closes before the last request reaches it. Call it yourself at the end of a command or script of your own that sends an invite or requests a reset: with `'inline'` a process that exits earlier loses the mail. `authn:password-expire` and `rbac:user-create` do this.
+- **The shipped `authn-mail` connection is a black hole.** In development and test the mails vanish; set `authn.local.mail.delivery: 'InlineAuthnMailDispatcher'` there, or configure a real connection.
+- **`AuthnMailRequests.drain()`** waits for the lookups that `requestReset()` and `requestCode()` defer, then for the dispatcher. `DI.dispose()` waits the same way, for at most 10 seconds together, so a server that stops this way sends the mails on their way. With `QueueAuthnMailDispatcher` resolve `QueueService` at startup, before the services of this package that mail (`PasswordService`, `PasswordResetService`, `AddressVerificationService`, `EmailCodeService`): services are disposed in reverse order, and a queue that is first used by a mail closes before the last request reaches it. Call it yourself at the end of a command or script of your own that sends an invite or requests a reset: with `InlineAuthnMailDispatcher` a process that exits earlier loses the mail. `authn:password-expire` and `rbac:user-create` do this.
 
 ## Related
 

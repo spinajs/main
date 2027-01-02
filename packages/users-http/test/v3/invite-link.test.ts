@@ -96,7 +96,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
     const local = await createTestApp({
       scope: 'child',
       bootstrap: false,
-      config: { authn: { local: { reset: { url: resetUrl, revokeTokens: false }, mail: { delivery: 'inline' } } } },
+      config: { authn: { local: { reset: { url: resetUrl, revokeTokens: false }, mail: { delivery: 'InlineAuthnMailDispatcher' } } } },
       register: (c) => {
         // Built here, so they use the Orm of the http app.
         c.register(() => new UserIdentityStore()).as(IdentityStore);

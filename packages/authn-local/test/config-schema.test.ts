@@ -54,7 +54,7 @@ describe('authn.local through the schema', function () {
         verify: { ttlSeconds: 86400, url: '' },
         emailCode: { ttlSeconds: 600 },
         expiration: { enabled: false, maxAgeDays: 31 },
-        mail: { delivery: 'queue' },
+        mail: {},
       };
       expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} })).config.get('authn.local')).to.deep.eq(expected);
       expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL })).config.get('authn.local')).to.deep.eq(expected);
@@ -132,7 +132,7 @@ describe('authn.local through the schema', function () {
         [{ emailCode: { ttlSeconds: 0 } }, 'authn.local.emailCode.ttlSeconds'],
         [{ expiration: { maxAgeDays: 0 } }, 'authn.local.expiration.maxAgeDays'],
         [{ expiration: { maxAgeDays: -3 } }, 'authn.local.expiration.maxAgeDays'],
-        [{ mail: { delivery: 'smtp' } }, 'authn.local.mail.delivery'],
+        [{ mail: { delivery: '' } }, 'authn.local.mail.delivery'],
         [{ mail: { delivery: null } }, 'authn.local.mail.delivery'],
         [{ mail: { transport: 'queue' } }, 'authn.local.mail.transport'],
       ];

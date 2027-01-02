@@ -144,7 +144,7 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - `create()` makes the account **inactive** (`IsActive = false`), with or without a password. Activate it with `activate()`, a `users.create` [hook](04-action-hooks.md#activate-accounts-from-a-trusted-domain), or the invite redeem (which activates invite-pending accounts, see [the password state](07-identity-and-password-stores.md#the-password-state)).
 - `create()` sends no users mail for an invited account; authn-local mails the invite, by default from [a queued request that holds no secret](../authn-local/13-mail-delivery.md).
 - `Invite.url` is a credential: whoever holds it sets the password of the account. `create()` puts it in its result only; the `users.create` hooks, the events and `UserCreatedIncomplete` never hold it. Show it once, and do not log or store it.
-- `{ inviteLink: true }` asks for no mail, so no queued mail can void the link later. It needs [`authn.local.reset.url`](../authn-local/06-reset-and-invite.md#configuration); without it `create()` refuses before it writes anything. An installation without mail also needs `authn.local.mail.delivery: 'inline'`, see [the example](#invite-a-new-employee-without-mail).
+- `{ inviteLink: true }` asks for no mail, so no queued mail can void the link later. It needs [`authn.local.reset.url`](../authn-local/06-reset-and-invite.md#configuration); without it `create()` refuses before it writes anything. An installation without mail also needs `authn.local.mail.delivery: 'InlineAuthnMailDispatcher'`, see [the example](#invite-a-new-employee-without-mail).
 - Whoever passes the link on vouches for the address: redeeming it [marks the address verified](../authn-local/06-reset-and-invite.md#important-behaviour), as for a mailed invitation, although nobody proved it. The link works for `authn.local.invite.ttlSeconds`, 900 seconds by default; raise it when links are passed on by hand.
 - `create()` as `SYSTEM` skips `AuthzAdmin`'s guard. A caller acting for a user must pass that user's principal as `actor`, or it can grant roles above its own.
 - A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. Call `revokeUserSessions` and `revokeUserTokens` again to finish.
@@ -219,13 +219,13 @@ export default {
       reset: { url: 'https://app.acme.com/reset-password' },
       // A day, because a person passes the link on. The default is 900 seconds.
       invite: { ttlSeconds: 86400 },
-      mail: { delivery: 'inline' },
+      mail: { delivery: 'InlineAuthnMailDispatcher' },
     },
   },
 };
 ```
 
-`mail.delivery: 'inline'` is needed although this call mails nothing. The default is `'queue'`, and the queue connection that authn-local ships drops every mail. Outside development and test the `PasswordService` [refuses to start with it](../authn-local/13-mail-delivery.md#who-registers-the-dispatcher), so `create()` throws `InvalidOption` and writes nothing. An application whose `authn-mail` connection delivers keeps `'queue'`.
+`mail.delivery` is needed although this call mails nothing. With this package the default is the queue, and the queue connection that authn-local ships drops every mail. Outside development and test the `PasswordService` [refuses to start with it](../authn-local/13-mail-delivery.md#who-registers-the-dispatcher), so `create()` throws `InvalidOption` and writes nothing. An application whose `authn-mail` connection delivers leaves the setting out.
 
 ```ts sample
 import { create } from '@spinajs/users';

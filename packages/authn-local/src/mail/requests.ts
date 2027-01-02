@@ -1,4 +1,6 @@
+import { AutoinjectNamedService } from '@spinajs/configuration';
 import { Autoinject, Injectable, PerChildInstance, Service } from '@spinajs/di';
+import type { ResolvesAsync } from '@spinajs/di';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { settleWithin, TaskTracker } from '@spinajs/util';
@@ -12,25 +14,36 @@ import { InlineAuthnMailDispatcher } from './inline.js';
 /** How long a shutdown waits for the deferred lookups and the mails on their way. */
 const DISPOSE_TIMEOUT_MS = 10_000;
 
+const INLINE = InlineAuthnMailDispatcher.name;
+/** Not imported: `@spinajs/queue` is an optional peer. */
+const QUEUE = 'QueueAuthnMailDispatcher';
+
 /**
- * Takes the mail requests of the flows to the `AuthnMailDispatcher`, and keeps a shutdown waiting for them and for the lookups
- * before them. A container that registers its own stores or mailer has its own one.
+ * The queue once its entry (`@spinajs/authn-local/queue`) is imported, else inline. None beside a dispatcher of the
+ * application: the configuration has to name that one, or it would be left out without a word.
+ */
+function defaultDispatcher(registered: readonly string[]): string | undefined {
+  if (registered.some((name) => name !== INLINE && name !== QUEUE)) return undefined;
+  return registered.includes(QUEUE) ? QUEUE : INLINE;
+}
+
+/**
+ * Takes the mail requests of the flows to the `AuthnMailDispatcher` that `authn.local.mail.delivery` names, and keeps a
+ * shutdown waiting for them and for the lookups before them. A container that registers its own stores or mailer has its own one.
  */
 @Injectable()
 @PerChildInstance()
 export class AuthnMailRequests extends Service {
+  declare readonly [ResolvesAsync]: true;
+
   @Logger('authn-local')
   protected Log: Log;
 
   @Autoinject(AuthnMailDelivery)
   protected Delivery: AuthnMailDelivery;
 
-  /** `@spinajs/users` registers one per `authn.local.mail.delivery`; none: inline. */
-  @Autoinject(AuthnMailDispatcher, { optional: true })
-  protected Dispatcher: AuthnMailDispatcher | undefined;
-
-  @Autoinject(InlineAuthnMailDispatcher)
-  protected Inline: InlineAuthnMailDispatcher;
+  @AutoinjectNamedService('authn.local.mail.delivery', AuthnMailDispatcher, { default: defaultDispatcher })
+  protected Dispatcher: AuthnMailDispatcher;
 
   protected readonly Work = new TaskTracker((err) => this.Log.warn({ errorName: errorClassOf(err) }, 'Deferred authn-local work failed: ${errorName}'));
 
@@ -46,14 +59,14 @@ export class AuthnMailRequests extends Service {
   public async request(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number): Promise<boolean> {
     if (!this.Delivery.canSend(id, purpose)) return false;
     // The real clock, not ctx.now: the delivery measures the age of the request against it.
-    await this.dispatcher().dispatch({ identity: id, purpose, ttlSeconds, requestedAt: new Date() });
+    await this.Dispatcher.dispatch({ identity: id, purpose, ttlSeconds, requestedAt: new Date() });
     return true;
   }
 
   /** Resolves once the deferred lookups are done and every mail requested so far was delivered (inline) or handed to the queue. */
   public async drain(): Promise<void> {
     await this.Work.drain();
-    await this.dispatcher().drain();
+    await this.Dispatcher.drain();
   }
 
   public async dispose(): Promise<void> {
@@ -62,9 +75,5 @@ export class AuthnMailRequests extends Service {
       this.Log.warn({ status }, 'The process stopped before its authn mails were sent (${status}); some may be lost');
     }
     await super.dispose();
-  }
-
-  protected dispatcher(): AuthnMailDispatcher {
-    return this.Dispatcher ?? this.Inline;
   }
 }

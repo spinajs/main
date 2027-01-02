@@ -39,7 +39,7 @@ Reset and invite mails are **not** sent here. They carry a secret, so authn-loca
 
 `RbacBootstrapper` registers `EmailPasswordMailer` (`@spinajs/email`) as authn-local's `PasswordMailer`, unless something is already registered under `PasswordMailer` when the bootstrappers run. authn-local calls it for `PasswordService.invite()` (from `create()` without a password) and for password resets. See [Password mails](../email/08-password-mailer.md) for its configuration (`email.password.*`) and MJML templates.
 
-It also registers a factory under authn-local's `AuthnMailDispatcher`, unless one is registered. When the first service that mails is built (`PasswordService`, `PasswordResetService`), the factory reads `authn.local.mail.delivery`: `'queue'` (the default) gives `QueueAuthnMailDispatcher`, `'inline'` the in-process one. Outside development and test, `'queue'` with `queue.routing.AuthnMailJob` routed to a missing connection or a `BlackHoleQueueClient` fails with `InvalidOption`. See [Mail delivery](../authn-local/13-mail-delivery.md).
+The package imports `@spinajs/authn-local/queue`, so these mails go through the queue unless `authn.local.mail.delivery` names another dispatcher, such as `'InlineAuthnMailDispatcher'` for this process. Outside development and test, the queue with `queue.routing.AuthnMailJob` routed to a missing connection or a `BlackHoleQueueClient` fails with `InvalidOption`. See [Mail delivery](../authn-local/13-mail-delivery.md).
 
 ## Configuration
 
@@ -97,7 +97,7 @@ export default {
 | Lifecycle mail sender | `ActionHook` list, `@Injectable(ActionHook)` on import; `Hooks` resolves one instance on the first matching run | `UserLifecycleMailHook` | your subclass | Override the protected `send(user, mail)` to replace one mail (`sendAddressNotice(user, mail, model, to)` for `emailChanged`, which does not go to the user's current address, and `emailChangeRequested`), then `DI.unregister(UserLifecycleMailHook)` before boot; `DI.unregister(UserLifecycleMailHook)` before boot to send none. See [Action hooks](04-action-hooks.md#replace-one-mail-or-turn-them-off). |
 | Lifecycle mail transport | `users.email.connection` → `@spinajs/email` connection | `rbac-email-connection` (not defined by users) | any connection | Define the connection in `email.connections`, or point the key at an existing one. |
 | Password mailer | `PasswordMailer` (`@spinajs/authn-local`), singleton; registered by `RbacBootstrapper` only when none is registered | `EmailPasswordMailer` | your `PasswordMailer` | `DI.register(MyMailer).as(PasswordMailer)` before or after the bootstrap: before, the bootstrapper keeps yours; after, the last registration wins. |
-| Authn mail dispatcher | `AuthnMailDispatcher` (`@spinajs/authn-local`), a factory registered by `RbacBootstrapper` only when none is registered | `QueueAuthnMailDispatcher` or `InlineAuthnMailDispatcher`, per `authn.local.mail.delivery` | your `AuthnMailDispatcher` | `DI.register(MyDispatcher).as(AuthnMailDispatcher)` before the bootstrap. |
+| Authn mail dispatcher | `AuthnMailDispatcher` (`@spinajs/authn-local`), named by `authn.local.mail.delivery` | `QueueAuthnMailDispatcher` | `InlineAuthnMailDispatcher`, your own | `@Injectable(AuthnMailDispatcher)` on your class and its name in `authn.local.mail.delivery`. |
 
 ### Password mailer: custom implementation
 
