@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { EnrolledMfaPolicy, FakeMfaStep, MemoryMfaEnrolmentMarks } from '../../src/fakes/index.js';
+import { runAuthnBehaviour } from '../../src/behaviour/index.js';
+import type { HarnessFactory } from '../../src/behaviour/index.js';
+import { EnrolledMfaPolicy, FakeIdentityStore, FakeMfaStep, MemoryMfaEnrolmentMarks, MemoryPasswordCredentialStore, fakeSeedPort } from '../../src/fakes/index.js';
 
 const A = { type: 'user', id: 'a' };
 const B = { type: 'user', id: 'b' };
 
+const stepHarness: HarnessFactory = () => {
+  const step = new FakeMfaStep();
+  return { seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()), mfa: { step, enrol: async (id) => step.enrol(id), code: async (id) => step.nextCode(id) } };
+};
+
 describe('FakeMfaStep', () => {
+  runAuthnBehaviour(['A10'], stepHarness, { facets: ['A10/step'], claim: ['A10/step'] });
+
   it('names the step and refuses the name recovery', () => {
     assert.equal(new FakeMfaStep().name, 'fake');
     assert.equal(new FakeMfaStep({ name: 'totp' }).name, 'totp');
