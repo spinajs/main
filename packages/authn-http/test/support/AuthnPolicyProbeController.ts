@@ -2,13 +2,12 @@ import { BaseController, BasePath, Get, Ok, Policy, Post, Req } from '@spinajs/h
 import type { Request } from '@spinajs/http';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 
-import { Authenticated, AuthnSession, FromSession, Identity, NoImpersonationPolicy, NoSession, NoTokenAuthPolicy, NotLoggedPolicy, SessionId } from '../../src/v3/index.js';
+import { Authenticated, AuthnSession, FreshAuth, FreshMfaIfEnrolled, FromSession, Identity, MfaSatisfied, NoImpersonationPolicy, NoSession, NoTokenAuthPolicy, NotLoggedPolicy, PendingMfaEnrolment, SessionId } from '../../src/v3/index.js';
 import type { AuthnIdentity } from '../../src/v3/index.js';
-import { POLICY_PROBE_PATH, SuiteFreshAuth, SuiteFreshMfaIfEnrolled, SuiteMfaSatisfied, SuitePendingMfaEnrolment } from '../v3/policy-probe.js';
 
 // The controller scan takes a file's first export, so this file exports nothing else.
 /** Test-only routes behind the 3.0 policies, and one that echoes the 3.0 route args. */
-@BasePath(POLICY_PROBE_PATH)
+@BasePath('authn-policy-probe')
 export class AuthnPolicyProbeController extends BaseController {
   @Get('authenticated')
   @Policy(Authenticated)
@@ -17,27 +16,27 @@ export class AuthnPolicyProbeController extends BaseController {
   }
 
   @Post('fresh')
-  @Policy(SuiteFreshAuth)
+  @Policy(FreshAuth)
   public fresh(@Req() req: Request) {
     const raw = (req as { rawBody?: Buffer }).rawBody;
     return new Ok({ ok: true, bodyKeys: Object.keys((req.body as object | undefined) ?? {}), rawBody: raw ? raw.toString('utf8') : null });
   }
 
   @Post('fresh-600')
-  @Policy(SuiteFreshAuth, 600)
+  @Policy(FreshAuth, 600)
   public fresh600() {
     return new Ok({ ok: true });
   }
 
   @Get('mfa')
-  @Policy(SuiteMfaSatisfied)
+  @Policy(MfaSatisfied)
   public mfa() {
     return new Ok({ ok: true });
   }
 
   @Get('enrol')
-  @Policy(SuitePendingMfaEnrolment)
-  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, SuiteFreshMfaIfEnrolled])
+  @Policy(PendingMfaEnrolment)
+  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   public enrol() {
     return new Ok({ ok: true });
   }

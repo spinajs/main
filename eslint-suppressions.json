@@ -89,11 +89,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3/authn-in-child.ts": {
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3/authn-middleware.test.ts": {
     "promise/param-names": {
       "count": 1
@@ -101,10 +96,7 @@
   },
   "packages/authn-http/test/v3/authn-policies.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 21
+      "count": 1
     }
   },
   "packages/authn-http/test/v3/check-config-cli.test.ts": {
