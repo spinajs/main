@@ -65,8 +65,8 @@ class Journal extends Gate {
 describe('blocking listeners', function () {
   this.timeout(30000);
 
-  const logged = useRecordedLog();
   const start = useAudited();
+  const logged = useRecordedLog();
 
   /** The real service over one interactive strategy that accepts the password `right`, with `listeners` registered. */
   async function boot(...listeners: Gate[]): Promise<CoreParts> {
