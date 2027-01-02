@@ -1,13 +1,13 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, MountWhen, Post, Public } from '@spinajs/http';
 import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
-import { CodeLoginRegistered, codeRequestThrottled, invalidLogin } from '../../password/index.js';
+import { codeRequestThrottled, invalidLogin } from '../../password/index.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
@@ -26,7 +26,7 @@ const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(CodeLoginRegistered)
+@MountWhen(async (container) => container.hasRegistered(PasswordService) && typeof (await container.resolve(PasswordService)).requestCode === 'function')
 export class AuthnCodeLoginController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -50,6 +50,7 @@ export class AuthnCodeLoginController extends BaseController {
    * @security []
    */
   @Post('auth/code/request')
+  @Public('anyone may ask for a code; it goes to the mailbox of the account')
   @AuthnRateLimit('codeRequest', codeRequestThrottled)
   @BotCheck('code_request')
   @IpThrottle('reset', codeRequestThrottled)
@@ -89,6 +90,7 @@ export class AuthnCodeLoginController extends BaseController {
    * @security []
    */
   @Post('auth/code/login')
+  @Public('anyone may try to sign in; the credentials are the guard')
   @AuthnRateLimit('codeLogin', throttledLogin)
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)

@@ -7,7 +7,7 @@
           "Authentication"
         ],
         "summary": "Get the active role",
-        "description": "`ActiveRole` (null before any switch: every held role applies) and the roles RoleSource gives.\n\n**Policies applied:**\n- [`RoleSourceRegistered`](#policy-rolesourceregistered) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)",
+        "description": "`ActiveRole` (null before any switch: every held role applies) and the roles RoleSource gives.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)",
         "responses": {
           "200": {
             "description": "The active role and the roles held",
@@ -36,7 +36,6 @@
           }
         ],
         "x-policies": [
-          "RoleSourceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy"
         ]
@@ -47,7 +46,7 @@
           "Authentication"
         ],
         "summary": "Switch the active role",
-        "description": "Body `{ role, password? }`. 400 for a malformed role (`invalid_field` for an unknown field), 403 for a role not held, 401 with the login failure body when the password fails or is no string (no Retry-After). Not while impersonating.\n\n**Policies applied:**\n- [`RoleSourceRegistered`](#policy-rolesourceregistered) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ role, password? }`. 400 for a malformed role (`invalid_field` for an unknown field), 403 for a role not held, 401 with the login failure body when the password fails or is no string (no Retry-After). Not while impersonating.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The principal summary narrowed to the role",
@@ -139,7 +138,6 @@
           }
         },
         "x-policies": [
-          "RoleSourceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -153,7 +151,7 @@
           "Authentication"
         ],
         "summary": "Request a login code",
-        "description": "Body `{ login }`. Answers 202 `{ Ok: true }` at once, whether or not the account exists and whether or not a mail goes\nout; the code travels only in the mail. 429 with Retry-After when throttled (per login and per client ip), 400\n`invalid_login` without a login. An `authn.code.request` hook that refuses gets the same 202, and no mail goes out.\n\n**Policies applied:**\n- [`CodeLoginRegistered`](#policy-codeloginregistered) (controller)",
+        "description": "Body `{ login }`. Answers 202 `{ Ok: true }` at once, whether or not the account exists and whether or not a mail goes\nout; the code travels only in the mail. 429 with Retry-After when throttled (per login and per client ip), 400\n`invalid_login` without a login. An `authn.code.request` hook that refuses gets the same 202, and no mail goes out.",
         "responses": {
           "202": {
             "description": "Always { Ok: true }",
@@ -215,10 +213,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "CodeLoginRegistered"
-        ]
+        }
       }
     },
     "/auth/code/login": {
@@ -228,7 +223,7 @@
           "Authentication"
         ],
         "summary": "Log in with a code",
-        "description": "Body `{ login, code }`. Ends a session the caller already holds. Success: the session cookie and the principal summary\nwith the login extensions. Any failure, a wrong or spent code included: 401 with the one login failure body, plus\nRetry-After when throttled.\n\n**Policies applied:**\n- [`CodeLoginRegistered`](#policy-codeloginregistered) (controller)",
+        "description": "Body `{ login, code }`. Ends a session the caller already holds. Success: the session cookie and the principal summary\nwith the login extensions. Any failure, a wrong or spent code included: 401 with the one login failure body, plus\nRetry-After when throttled.",
         "responses": {
           "200": {
             "description": "The principal summary, or the pending answer when MFA is required",
@@ -281,10 +276,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "CodeLoginRegistered"
-        ]
+        }
       }
     },
     "/authn/admin/users/{uuid}/password-reset": {
@@ -294,7 +286,7 @@
           "Authentication"
         ],
         "summary": "Reset a user's password",
-        "description": "Body `{ sendReset?, reauthPassword? }`. The current password stops working at once; every session of the user ends,\nthose where it impersonates included, and with authn.local.reset.revokeTokens every token. With `sendReset`\n(default true) the owner gets a reset mail; the secret is never in this answer. Answers\n`{ expired: true, resetMailRequested }`. `resetMailRequested` echoes `sendReset` only: the password service decides\nwhether a mail goes out (none without a PasswordMailer or for a user it finds not eligible). 400\n`invalid_send_reset` for a `sendReset` that is not a boolean.\n\n**Policies applied:**\n- [`CredentialAdminRuleRegistered`](#policy-credentialadminruleregistered) (controller) — The first policy of the credential admin controller: 404 `not_found` while no CredentialAdminRule (an ActionHook on `authn.\n- [`PasswordServiceRegistered`](#policy-passwordserviceregistered) — 404 while no PasswordService is registered: the password routes are off (design §22.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ sendReset?, reauthPassword? }`. The current password stops working at once; every session of the user ends,\nthose where it impersonates included, and with authn.local.reset.revokeTokens every token. With `sendReset`\n(default true) the owner gets a reset mail; the secret is never in this answer. Answers\n`{ expired: true, resetMailRequested }`. `resetMailRequested` echoes `sendReset` only: the password service decides\nwhether a mail goes out (none without a PasswordMailer or for a user it finds not eligible). 400\n`invalid_send_reset` for a `sendReset` that is not a boolean.\n\n**Policies applied:**\n- [`CredentialAdminRuleRegistered`](#policy-credentialadminruleregistered) (controller) — The first policy of the credential admin controller: 404 `not_found` while no CredentialAdminRule (an ActionHook on `authn.\n- [`PasswordServiceRegistered`](#policy-passwordserviceregistered) — 404 while no PasswordService is registered: the admin password reset is off.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "uuid",
@@ -641,7 +633,7 @@
           "Impersonation"
         ],
         "summary": "Impersonation state",
-        "description": "`{ Active: false }`, or the impersonator, the target and the start time.\n\n**Policies applied:**\n- [`ImpersonationGuardRegistered`](#policy-impersonationguardregistered) (controller)\n- [`Authenticated`](#policy-authenticated)",
+        "description": "`{ Active: false }`, or the impersonator, the target and the start time.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)",
         "responses": {
           "200": {
             "description": "Whether the session impersonates, and whom",
@@ -660,7 +652,6 @@
           }
         ],
         "x-policies": [
-          "ImpersonationGuardRegistered",
           "Authenticated"
         ]
       },
@@ -670,7 +661,7 @@
           "Impersonation"
         ],
         "summary": "Start impersonating",
-        "description": "Body `{ target, password? }`: `target` is a user id or `{ type, id }`. 400 for a malformed target (`invalid_field` for an unknown field), 401 with the login failure body when the password fails or is no string, 403 when refused.\n\n**Policies applied:**\n- [`ImpersonationGuardRegistered`](#policy-impersonationguardregistered) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`MfaSatisfied`](#policy-mfasatisfied)",
+        "description": "Body `{ target, password? }`: `target` is a user id or `{ type, id }`. 400 for a malformed target (`invalid_field` for an unknown field), 401 with the login failure body when the password fails or is no string, 403 when refused.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`MfaSatisfied`](#policy-mfasatisfied)",
         "responses": {
           "200": {
             "description": "The principal summary of the target",
@@ -787,7 +778,6 @@
           }
         },
         "x-policies": [
-          "ImpersonationGuardRegistered",
           "Authenticated",
           "MfaSatisfied"
         ]
@@ -798,7 +788,7 @@
           "Impersonation"
         ],
         "summary": "Stop impersonating",
-        "description": "A new session for the impersonator. When the impersonator may no longer log in, the impersonation ends anyway, the\ncookie is cleared and the answer is `{ Active: false }`. 400 when no impersonation is active.\n\n**Policies applied:**\n- [`ImpersonationGuardRegistered`](#policy-impersonationguardregistered) (controller)\n- [`Authenticated`](#policy-authenticated)",
+        "description": "A new session for the impersonator. When the impersonator may no longer log in, the impersonation ends anyway, the\ncookie is cleared and the answer is `{ Active: false }`. 400 when no impersonation is active.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)",
         "responses": {
           "200": {
             "description": "The principal summary of the impersonator, or { Active: false }",
@@ -817,7 +807,6 @@
           }
         ],
         "x-policies": [
-          "ImpersonationGuardRegistered",
           "Authenticated"
         ]
       }
@@ -847,7 +836,7 @@
           "Keys"
         ],
         "summary": "List own keys",
-        "description": "Every key of the caller, revoked and expired ones included and marked.\n\n**Policies applied:**\n- [`KeyRoutesOn`](#policy-keyrouteson) (controller) — The first policy of the key routes: 404 `not_found` while no KeyRegistry is registered, or while authn.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Every key of the caller, revoked and expired ones included and marked.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The own keys",
@@ -869,7 +858,6 @@
           }
         ],
         "x-policies": [
-          "KeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -881,7 +869,7 @@
           "Keys"
         ],
         "summary": "Register a key",
-        "description": "Body `{ jwk, proof: { challengeId, signature }, kid?, name?, expiresAt?, reauthPassword? }`: an Ed25519 or P-256\npublic JWK and its signature over a register challenge this user asked for (POST /auth/keys/challenge). Needs fresh\nauth: a login within authn.freshAuth.maxAgeSeconds or the account password in `reauthPassword`, verified for this\nrequest only. Answers the key. 400 `invalid_key`, `invalid_kid`, `invalid_name`, `invalid_expiry`, `invalid_scope`\nor `invalid_proof` (also a used, expired or foreign challenge), `invalid_field` for another unknown field; 409\n`key_taken` when the kid or the key is registered already; 403 `fresh_auth_required` for a stale session without\nthe password, `fresh_mfa_required` under authn.freshAuth.requireMfa; a wrong or throttled password, or one that is\nno string, the login failure body without Retry-After. The body is checked before fresh auth, so a\nmalformed one costs no re-authentication.\n\n**Policies applied:**\n- [`KeyRoutesOn`](#policy-keyrouteson) (controller) — The first policy of the key routes: 404 `not_found` while no KeyRegistry is registered, or while authn.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ jwk, proof: { challengeId, signature }, kid?, name?, expiresAt?, reauthPassword? }`: an Ed25519 or P-256\npublic JWK and its signature over a register challenge this user asked for (POST /auth/keys/challenge). Needs fresh\nauth: a login within authn.freshAuth.maxAgeSeconds or the account password in `reauthPassword`, verified for this\nrequest only. Answers the key. 400 `invalid_key`, `invalid_kid`, `invalid_name`, `invalid_expiry`, `invalid_scope`\nor `invalid_proof` (also a used, expired or foreign challenge), `invalid_field` for another unknown field; 409\n`key_taken` when the kid or the key is registered already; 403 `fresh_auth_required` for a stale session without\nthe password, `fresh_mfa_required` under authn.freshAuth.requireMfa; a wrong or throttled password, or one that is\nno string, the login failure body without Retry-After. The body is checked before fresh auth, so a\nmalformed one costs no re-authentication.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The registered key",
@@ -1037,7 +1025,6 @@
           }
         },
         "x-policies": [
-          "KeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -1051,7 +1038,7 @@
           "Keys"
         ],
         "summary": "Revoke an own key",
-        "description": "The key fails on its next request. 404 `key_not_found` for any kid that is not a key of the caller, whoever owns\nit; revoking a revoked key of the caller changes nothing.\n\n**Policies applied:**\n- [`KeyRoutesOn`](#policy-keyrouteson) (controller) — The first policy of the key routes: 404 `not_found` while no KeyRegistry is registered, or while authn.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "The key fails on its next request. 404 `key_not_found` for any kid that is not a key of the caller, whoever owns\nit; revoking a revoked key of the caller changes nothing.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "kid",
@@ -1087,7 +1074,6 @@
           }
         ],
         "x-policies": [
-          "KeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -1101,7 +1087,7 @@
           "Keys"
         ],
         "summary": "Key challenge",
-        "description": "Body `{ purpose: 'login', kid }` (anonymous) or `{ purpose: 'register' }` (the caller's own full session, the\nchallenge bound to its user). Answers `{ id, nonce, expiresAt }`. A login challenge for an unknown kid looks the\nsame as one for a known kid (A02); login challenges count against the client ip, and a throttled one answers 429\nwith Retry-After. Register challenges count against nothing here: each throttle flow (login, mfa, reset, reauth)\nis a budget of the owner's own, which a burst of challenges would spend; the route's rate limit caps it per ip.\n400 `invalid_purpose`, `invalid_kid`.\n\n**Policies applied:**\n- [`KeyRoutesOn`](#policy-keyrouteson) (controller) — The first policy of the key routes: 404 `not_found` while no KeyRegistry is registered, or while authn.",
+        "description": "Body `{ purpose: 'login', kid }` (anonymous) or `{ purpose: 'register' }` (the caller's own full session, the\nchallenge bound to its user). Answers `{ id, nonce, expiresAt }`. A login challenge for an unknown kid looks the\nsame as one for a known kid (A02); login challenges count against the client ip, and a throttled one answers 429\nwith Retry-After. Register challenges count against nothing here: each throttle flow (login, mfa, reset, reauth)\nis a budget of the owner's own, which a burst of challenges would spend; the route's rate limit caps it per ip.\n400 `invalid_purpose`, `invalid_kid`.",
         "responses": {
           "200": {
             "description": "The challenge to sign",
@@ -1170,10 +1156,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "KeyRoutesOn"
-        ]
+        }
       }
     },
     "/auth/keys/login": {
@@ -1183,7 +1166,7 @@
           "Keys"
         ],
         "summary": "Key login",
-        "description": "Body `{ keyId, challengeId, signature }`: the key's signature over a login challenge for it. Logs in as POST\n/auth/login does: ends a session the caller already holds, sets the session cookie and answers the principal\nsummary with the login extensions. Key logins ask for no MFA step under the default MFA policy (a key challenge\nproves possession); a policy that asks for one gets 200 `{ MfaRequired: [steps] }` with the pending session cookie.\nAny failure: 401 with the login failure body, plus Retry-After when throttled.\n\n**Policies applied:**\n- [`KeyRoutesOn`](#policy-keyrouteson) (controller) — The first policy of the key routes: 404 `not_found` while no KeyRegistry is registered, or while authn.",
+        "description": "Body `{ keyId, challengeId, signature }`: the key's signature over a login challenge for it. Logs in as POST\n/auth/login does: ends a session the caller already holds, sets the session cookie and answers the principal\nsummary with the login extensions. Key logins ask for no MFA step under the default MFA policy (a key challenge\nproves possession); a policy that asks for one gets 200 `{ MfaRequired: [steps] }` with the pending session cookie.\nAny failure: 401 with the login failure body, plus Retry-After when throttled.",
         "responses": {
           "200": {
             "description": "The principal summary, or the pending answer when MFA is required",
@@ -1241,10 +1224,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "KeyRoutesOn"
-        ]
+        }
       }
     },
     "/auth/login": {
@@ -1717,7 +1697,7 @@
           "Authentication"
         ],
         "summary": "MFA status",
-        "description": "`{ steps: [{ name, enrolled }] }` for each step of authn.mfa.steps; a begun but unconfirmed enrolment is not\nenrolled. Never a secret.\n\n**Policies applied:**\n- [`TotpEnrolmentOn`](#policy-totpenrolmenton) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "`{ steps: [{ name, enrolled }] }` for each step of authn.mfa.steps; a begun but unconfirmed enrolment is not\nenrolled. Never a secret.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "Each configured step and whether the caller is enrolled in it",
@@ -1736,7 +1716,6 @@
           }
         ],
         "x-policies": [
-          "TotpEnrolmentOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -1748,7 +1727,7 @@
           "Authentication"
         ],
         "summary": "Begin a TOTP enrolment",
-        "description": "Body `{ reauthPassword? }`. Answers `{ provisioning }`, the otpauth URI, once; a later begin replaces a begun\nenrolment with a new secret.\n\n**Policies applied:**\n- [`TotpEnrolmentOn`](#policy-totpenrolmenton) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)\n- [`PendingMfaEnrolment`](#policy-pendingmfaenrolment)",
+        "description": "Body `{ reauthPassword? }`. Answers `{ provisioning }`, the otpauth URI, once; a later begin replaces a begun\nenrolment with a new secret.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)\n- [`PendingMfaEnrolment`](#policy-pendingmfaenrolment)",
         "responses": {
           "200": {
             "description": "The otpauth URI",
@@ -1836,7 +1815,6 @@
           }
         },
         "x-policies": [
-          "TotpEnrolmentOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy",
@@ -1851,7 +1829,7 @@
           "Authentication"
         ],
         "summary": "Confirm the TOTP enrolment",
-        "description": "Body `{ code }`: a code of the begun secret. Answers `{ recoveryCodes }` once; each is single use. A caller enrolled\nin another step needs a recent second factor.\n\n**Policies applied:**\n- [`TotpEnrolmentOn`](#policy-totpenrolmenton) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)\n- [`PendingMfaEnrolment`](#policy-pendingmfaenrolment)",
+        "description": "Body `{ code }`: a code of the begun secret. Answers `{ recoveryCodes }` once; each is single use. A caller enrolled\nin another step needs a recent second factor.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)\n- [`PendingMfaEnrolment`](#policy-pendingmfaenrolment)",
         "responses": {
           "200": {
             "description": "The recovery codes, shown once",
@@ -1942,7 +1920,6 @@
           }
         },
         "x-policies": [
-          "TotpEnrolmentOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy",
@@ -1957,7 +1934,7 @@
           "Authentication"
         ],
         "summary": "Disable TOTP",
-        "description": "Body `{ code, reauthPassword? }`: a TOTP code or a recovery code. Removes the secret and the recovery codes.\n\n**Policies applied:**\n- [`TotpEnrolmentOn`](#policy-totpenrolmenton) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ code, reauthPassword? }`: a TOTP code or a recovery code. Removes the secret and the recovery codes.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "Successful response"
@@ -2046,7 +2023,6 @@
           }
         },
         "x-policies": [
-          "TotpEnrolmentOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -2060,7 +2036,7 @@
           "Authentication"
         ],
         "summary": "New recovery codes",
-        "description": "Body `{ reauthPassword? }`. Answers `{ recoveryCodes }` once and voids every older code.\n\n**Policies applied:**\n- [`TotpEnrolmentOn`](#policy-totpenrolmenton) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ reauthPassword? }`. Answers `{ recoveryCodes }` once and voids every older code.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "New recovery codes, shown once",
@@ -2148,7 +2124,6 @@
           }
         },
         "x-policies": [
-          "TotpEnrolmentOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -2162,7 +2137,7 @@
           "Authentication"
         ],
         "summary": "Passkey challenge",
-        "description": "Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active\nsession. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the\ncredentials of the session's own identity and logs nobody in; its answer goes as the step code to POST\n/auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session). A session that began with a passkey\ngets none: its second factor is another one, or it signs in with the passkey again.\nAnswers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After\nwhen refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)",
+        "description": "Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active\nsession. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the\ncredentials of the session's own identity and logs nobody in; its answer goes as the step code to POST\n/auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session). A session that began with a passkey\ngets none: its second factor is another one, or it signs in with the passkey again.\nAnswers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After\nwhen refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.",
         "responses": {
           "200": {
             "description": "The challenge and the options for navigator.credentials.get()",
@@ -2244,10 +2219,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "PasskeyRoutesOn"
-        ]
+        }
       }
     },
     "/auth/passkeys/login": {
@@ -2257,7 +2229,7 @@
           "Authentication"
         ],
         "summary": "Passkey login",
-        "description": "Body `{ challengeId, response }`: a login challenge and the browser's AuthenticationResponseJSON. Logs in as POST\n/auth/login does: ends a session the caller already holds, sets the session cookie and answers the principal\nsummary with the login extensions. Any failure: 401 with the login failure body, plus Retry-After when throttled.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)",
+        "description": "Body `{ challengeId, response }`: a login challenge and the browser's AuthenticationResponseJSON. Logs in as POST\n/auth/login does: ends a session the caller already holds, sets the session cookie and answers the principal\nsummary with the login extensions. Any failure: 401 with the login failure body, plus Retry-After when throttled.",
         "responses": {
           "200": {
             "description": "The principal summary, or the pending answer when MFA is required",
@@ -2360,10 +2332,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "PasskeyRoutesOn"
-        ]
+        }
       }
     },
     "/user/passkeys/options": {
@@ -2373,7 +2342,7 @@
           "Authentication"
         ],
         "summary": "Passkey registration options",
-        "description": "Body `{ reauthPassword? }`. Answers `{ challengeId, options }` for navigator.credentials.create(): a discoverable\ncredential bound to the caller, the caller's passkeys excluded.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ reauthPassword? }`. Answers `{ challengeId, options }` for navigator.credentials.create(): a discoverable\ncredential bound to the caller, the caller's passkeys excluded.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The challenge and the options for navigator.credentials.create()",
@@ -2441,7 +2410,6 @@
           }
         },
         "x-policies": [
-          "PasskeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -2455,7 +2423,7 @@
           "Authentication"
         ],
         "summary": "Register a passkey",
-        "description": "Body `{ challengeId, response, name?, reauthPassword? }`: a challenge from POST /user/passkeys/options and the\nbrowser's RegistrationResponseJSON. Answers the passkey `{ id, name, transports, createdAt, lastUsedAt }`. 400\n`invalid_response` (also a used, expired or foreign challenge), `invalid_name` or `invalid_field`; 409\n`passkey_taken`; 403 `action_refused` with `code` when an `authn.passkey.register` hook refuses. The body is checked\nbefore fresh auth.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ challengeId, response, name?, reauthPassword? }`: a challenge from POST /user/passkeys/options and the\nbrowser's RegistrationResponseJSON. Answers the passkey `{ id, name, transports, createdAt, lastUsedAt }`. 400\n`invalid_response` (also a used, expired or foreign challenge), `invalid_name` or `invalid_field`; 409\n`passkey_taken`; 403 `action_refused` with `code` when an `authn.passkey.register` hook refuses. The body is checked\nbefore fresh auth.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The registered passkey",
@@ -2609,7 +2577,6 @@
           }
         },
         "x-policies": [
-          "PasskeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -2621,7 +2588,7 @@
           "Authentication"
         ],
         "summary": "List own passkeys",
-        "description": "**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The own passkeys",
@@ -2643,7 +2610,6 @@
           }
         ],
         "x-policies": [
-          "PasskeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -2657,7 +2623,7 @@
           "Authentication"
         ],
         "summary": "Delete an own passkey",
-        "description": "404 `passkey_not_found` for any id that is not a passkey of the caller, whoever holds it; 403 `action_refused` with\n`code` when an `authn.passkey.revoke` hook refuses; 403 `fresh_mfa_required` for a caller enrolled in an MFA step without\na recent second factor.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "404 `passkey_not_found` for any id that is not a passkey of the caller, whoever holds it; 403 `action_refused` with\n`code` when an `authn.passkey.revoke` hook refuses; 403 `fresh_mfa_required` for a caller enrolled in an MFA step without\na recent second factor.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "id",
@@ -2703,7 +2669,6 @@
           }
         ],
         "x-policies": [
-          "PasskeyRoutesOn",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -2717,7 +2682,7 @@
           "Authentication"
         ],
         "summary": "Password policy",
-        "description": "What every new password must satisfy: `minLength`, `maxLength`, and `pattern` and `description` when a rule is\nconfigured. Public: the reset flow needs it before there is a session.\n\n**Policies applied:**\n- [`PasswordServiceRegistered`](#policy-passwordserviceregistered) (controller)",
+        "description": "What every new password must satisfy: `minLength`, `maxLength`, and `pattern` and `description` when a rule is\nconfigured. Public: the reset flow needs it before there is a session.",
         "responses": {
           "200": {
             "description": "The rules a new password must satisfy",
@@ -2730,10 +2695,7 @@
             }
           }
         },
-        "security": [],
-        "x-policies": [
-          "PasswordServiceRegistered"
-        ]
+        "security": []
       }
     },
     "/auth/password/reset-request": {
@@ -2743,7 +2705,7 @@
           "Authentication"
         ],
         "summary": "Request a password reset",
-        "description": "Body `{ login }`. Answers at once with `{ Ok: true }`, whether or not the account exists and whether or not the\nmail goes out (A11, SR-04); the secret travels only in the mail. 429 with Retry-After when throttled (per login\nand per client ip), 400 `invalid_login` without a login.\n\n**Policies applied:**\n- [`PasswordServiceRegistered`](#policy-passwordserviceregistered) (controller)",
+        "description": "Body `{ login }`. Answers at once with `{ Ok: true }`, whether or not the account exists and whether or not the\nmail goes out (A11, SR-04); the secret travels only in the mail. 429 with Retry-After when throttled (per login\nand per client ip), 400 `invalid_login` without a login.",
         "responses": {
           "200": {
             "description": "Always { Ok: true }",
@@ -2805,10 +2767,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "PasswordServiceRegistered"
-        ]
+        }
       }
     },
     "/auth/password/reset": {
@@ -2818,7 +2777,7 @@
           "Authentication"
         ],
         "summary": "Reset the password",
-        "description": "Body `{ login, secret, password, confirmPassword? }`. Redeems a reset secret, or an invite secret while the\naccount is invite-pending (A32), once, and sets the password; ends every session of the account. `{ Ok: true }`\non success; 400 `password_rejected` with `violations` before the secret is spent; 400 `password_mismatch` or\n`invalid_password`; 400 `action_refused` with `code` when an `authn.password.reset.redeem` hook refuses (the secret is\nnot spent); any other failure, a malformed login or secret and an unknown field included, the login failure body\n(A02, A11).\n\n**Policies applied:**\n- [`PasswordServiceRegistered`](#policy-passwordserviceregistered) (controller)",
+        "description": "Body `{ login, secret, password, confirmPassword? }`. Redeems a reset secret, or an invite secret while the\naccount is invite-pending (A32), once, and sets the password; ends every session of the account. `{ Ok: true }`\non success; 400 `password_rejected` with `violations` before the secret is spent; 400 `password_mismatch` or\n`invalid_password`; 400 `action_refused` with `code` when an `authn.password.reset.redeem` hook refuses (the secret is\nnot spent); any other failure, a malformed login or secret and an unknown field included, the login failure body\n(A02, A11).",
         "responses": {
           "200": {
             "description": "The password is set",
@@ -2889,10 +2848,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "PasswordServiceRegistered"
-        ]
+        }
       }
     },
     "/user/password": {
@@ -2902,7 +2858,7 @@
           "Authentication"
         ],
         "summary": "Change the own password",
-        "description": "Body `{ oldPassword, password, confirmPassword? }`. The old password is the fresh authentication, verified inline\nand counted in the reauth throttle. Success: 200 with the rotated session cookie; every other session of the\naccount ends, API tokens stay (A30). 400 `password_rejected` with `violations`, `password_mismatch` or\n`invalid_password`; 400 `action_refused` with `code` when an `authn.password.change` hook refuses; a wrong old password\nor a throttled change: the login failure body without Retry-After. A session only: 403 `session_required` for a token\nor key, 403 `impersonating` while impersonating.\n\n**Policies applied:**\n- [`PasswordServiceRegistered`](#policy-passwordserviceregistered) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ oldPassword, password, confirmPassword? }`. The old password is the fresh authentication, verified inline\nand counted in the reauth throttle. Success: 200 with the rotated session cookie; every other session of the\naccount ends, API tokens stay (A30). 400 `password_rejected` with `violations`, `password_mismatch` or\n`invalid_password`; 400 `action_refused` with `code` when an `authn.password.change` hook refuses; a wrong old password\nor a throttled change: the login failure body without Retry-After. A session only: 403 `session_required` for a token\nor key, 403 `impersonating` while impersonating.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "Successful response"
@@ -2976,7 +2932,6 @@
           }
         },
         "x-policies": [
-          "PasswordServiceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3292,7 +3247,7 @@
           "AccessTokens"
         ],
         "summary": "Revoke a token by its plaintext",
-        "description": "Body `{ token }`, as JSON or a form. Answers `200 {}` whether or not a token was revoked (unknown, malformed,\nalready revoked, or a previous secret whose grace has ended), so the answer tells nothing about any token. Every\nrequest counts in the `reset` throttle flow keyed on the client ip, shared with the password reset routes, before\nits body is read; a refused one answers 429 with Retry-After and revokes nothing.\n\n**Policies applied:**\n- [`TokenServiceRegistered`](#policy-tokenserviceregistered) (controller) — 404 while no TokenService is registered: the 3.",
+        "description": "Body `{ token }`, as JSON or a form. Answers `200 {}` whether or not a token was revoked (unknown, malformed,\nalready revoked, or a previous secret whose grace has ended), so the answer tells nothing about any token. Every\nrequest counts in the `reset` throttle flow keyed on the client ip, shared with the password reset routes, before\nits body is read; a refused one answers 429 with Retry-After and revokes nothing.",
         "responses": {
           "200": {
             "description": "Always {}",
@@ -3333,10 +3288,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "TokenServiceRegistered"
-        ]
+        }
       }
     },
     "/user/tokens": {
@@ -3346,7 +3298,7 @@
           "AccessTokens"
         ],
         "summary": "List own tokens",
-        "description": "A bare list of the caller's live and expired tokens (`Expired` tells them apart); revoked ones are left out.\n\n**Policies applied:**\n- [`TokenServiceRegistered`](#policy-tokenserviceregistered) (controller) — 404 while no TokenService is registered: the 3.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "A bare list of the caller's live and expired tokens (`Expired` tells them apart); revoked ones are left out.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The own tokens",
@@ -3368,7 +3320,6 @@
           }
         ],
         "x-policies": [
-          "TokenServiceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3380,7 +3331,7 @@
           "AccessTokens"
         ],
         "summary": "Create a token",
-        "description": "Body `{ name, expiresAt, roles?, profile?, kind?, scope?, reauthPassword? }`. Needs fresh auth: a login within\nauthn.freshAuth.maxAgeSeconds or the account password in `reauthPassword`, verified for this request only. Answers\n`{ Token, Plaintext }`; the plaintext is shown here once and never again. `expiresAt` is mandatory, at most\nauthn.token.maxTtlDays ahead (an agent token authn.token.agentMaxTtlMinutes). 400 `invalid_name`,\n`invalid_expiry`, `invalid_kind`, `invalid_roles`, `invalid_profile`, or `invalid_scope` (also a role the owner\ndoes not hold, a profile the profile policy does not offer, or a scope that does not fit the kind), `invalid_field`\nfor an unknown field; 403 `fresh_auth_required` for a stale session without the password, `fresh_mfa_required` under\nauthn.freshAuth.requireMfa; a wrong or throttled password, or one that is no string, the login failure body\nwithout Retry-After. The body is checked before fresh auth.\n\n**Policies applied:**\n- [`TokenServiceRegistered`](#policy-tokenserviceregistered) (controller) — 404 while no TokenService is registered: the 3.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ name, expiresAt, roles?, profile?, kind?, scope?, reauthPassword? }`. Needs fresh auth: a login within\nauthn.freshAuth.maxAgeSeconds or the account password in `reauthPassword`, verified for this request only. Answers\n`{ Token, Plaintext }`; the plaintext is shown here once and never again. `expiresAt` is mandatory, at most\nauthn.token.maxTtlDays ahead (an agent token authn.token.agentMaxTtlMinutes). 400 `invalid_name`,\n`invalid_expiry`, `invalid_kind`, `invalid_roles`, `invalid_profile`, or `invalid_scope` (also a role the owner\ndoes not hold, a profile the profile policy does not offer, or a scope that does not fit the kind), `invalid_field`\nfor an unknown field; 403 `fresh_auth_required` for a stale session without the password, `fresh_mfa_required` under\nauthn.freshAuth.requireMfa; a wrong or throttled password, or one that is no string, the login failure body\nwithout Retry-After. The body is checked before fresh auth.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "200": {
             "description": "The token and its plaintext, shown once",
@@ -3539,7 +3490,6 @@
           }
         },
         "x-policies": [
-          "TokenServiceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3553,7 +3503,7 @@
           "AccessTokens"
         ],
         "summary": "Revoke an own token",
-        "description": "The token stops working on its next request. 404 `token_not_found` for any id that is not a live token of the\ncaller, whoever owns it; 403 `action_refused` with the hook's code when an `authn.token.revoke` hook refuses.\n\n**Policies applied:**\n- [`TokenServiceRegistered`](#policy-tokenserviceregistered) (controller) — 404 while no TokenService is registered: the 3.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "The token stops working on its next request. 404 `token_not_found` for any id that is not a live token of the\ncaller, whoever owns it; 403 `action_refused` with the hook's code when an `authn.token.revoke` hook refuses.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "uuid",
@@ -3600,7 +3550,6 @@
           }
         ],
         "x-policies": [
-          "TokenServiceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3612,7 +3561,7 @@
           "AccessTokens"
         ],
         "summary": "Narrow an own token",
-        "description": "Body `{ name?, roles?, expiresAt? }`. Only narrows: roles must be a subset of the token's (or of the owner's, for a token\nwithout roles) and expiresAt not later than the current one. No fresh auth. 400 `invalid_name`, `invalid_roles`,\n`invalid_expiry`, `invalid_scope` or `invalid_field` (any other key, before the others); 404 `token_not_found`; 403\n`action_refused` with `code` when an `authn.token.update` hook refuses.\n\n**Policies applied:**\n- [`TokenServiceRegistered`](#policy-tokenserviceregistered) (controller) — 404 while no TokenService is registered: the 3.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Body `{ name?, roles?, expiresAt? }`. Only narrows: roles must be a subset of the token's (or of the owner's, for a token\nwithout roles) and expiresAt not later than the current one. No fresh auth. 400 `invalid_name`, `invalid_roles`,\n`invalid_expiry`, `invalid_scope` or `invalid_field` (any other key, before the others); 404 `token_not_found`; 403\n`action_refused` with `code` when an `authn.token.update` hook refuses.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "uuid",
@@ -3706,7 +3655,6 @@
           }
         },
         "x-policies": [
-          "TokenServiceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3720,7 +3668,7 @@
           "AccessTokens"
         ],
         "summary": "Rotate an own token",
-        "description": "Replaces the secret of a live token; the id, name, roles and expiry stay. Needs fresh auth like the create route.\nBody `{ graceSeconds?, reauthPassword? }`: the old secret works for `graceSeconds` more (0 to 604800, default 0).\nAnswers `{ Token, Plaintext }`; the new plaintext is shown here once. 400 `invalid_grace` or `invalid_field`; 404\n`token_not_found` for any id that is not a live token of the caller; 403 `action_refused` with `code` when an\n`authn.token.rotate` hook refuses.\n\n**Policies applied:**\n- [`TokenServiceRegistered`](#policy-tokenserviceregistered) (controller) — 404 while no TokenService is registered: the 3.\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Replaces the secret of a live token; the id, name, roles and expiry stay. Needs fresh auth like the create route.\nBody `{ graceSeconds?, reauthPassword? }`: the old secret works for `graceSeconds` more (0 to 604800, default 0).\nAnswers `{ Token, Plaintext }`; the new plaintext is shown here once. 400 `invalid_grace` or `invalid_field`; 404\n`token_not_found` for any id that is not a live token of the caller; 403 `action_refused` with `code` when an\n`authn.token.rotate` hook refuses.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "parameters": [
           {
             "name": "uuid",
@@ -3822,7 +3770,6 @@
           }
         },
         "x-policies": [
-          "TokenServiceRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3836,7 +3783,7 @@
           "Authentication"
         ],
         "summary": "Request a verification mail",
-        "description": "Mails a single-use link to the address of the session's account. 202 `{ Ok: true }` whether or not a mail goes out\n(an address already verified gets none); 429 with Retry-After when throttled. A session only: 403\n`session_required` for a token or key, 403 `impersonating` while impersonating.\n\n**Policies applied:**\n- [`AddressVerificationRegistered`](#policy-addressverificationregistered) (controller)\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
+        "description": "Mails a single-use link to the address of the session's account. 202 `{ Ok: true }` whether or not a mail goes out\n(an address already verified gets none); 429 with Retry-After when throttled. A session only: 403\n`session_required` for a token or key, 403 `impersonating` while impersonating.\n\n**Policies applied:**\n- [`Authenticated`](#policy-authenticated)\n- [`NoTokenAuthPolicy`](#policy-notokenauthpolicy)\n- [`NoImpersonationPolicy`](#policy-noimpersonationpolicy)",
         "responses": {
           "202": {
             "description": "Always { Ok: true }",
@@ -3873,7 +3820,6 @@
           }
         ],
         "x-policies": [
-          "AddressVerificationRegistered",
           "Authenticated",
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
@@ -3887,7 +3833,7 @@
           "Authentication"
         ],
         "summary": "Verify the address",
-        "description": "Body `{ secret }`, the secret of the verification link. 200 `{ Ok: true }`; any refused secret, a missing one\nincluded, 400 `invalid_secret` with one body. 429 with Retry-After while the client ip is throttled (the `reset` flow).\n\n**Policies applied:**\n- [`AddressVerificationRegistered`](#policy-addressverificationregistered) (controller)",
+        "description": "Body `{ secret }`, the secret of the verification link. 200 `{ Ok: true }`; any refused secret, a missing one\nincluded, 400 `invalid_secret` with one body. 429 with Retry-After while the client ip is throttled (the `reset` flow).",
         "responses": {
           "200": {
             "description": "The address is verified",
@@ -3949,10 +3895,7 @@
               }
             }
           }
-        },
-        "x-policies": [
-          "AddressVerificationRegistered"
-        ]
+        }
       }
     }
   },

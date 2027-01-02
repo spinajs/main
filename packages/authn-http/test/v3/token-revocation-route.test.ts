@@ -7,7 +7,6 @@ import type { IControllerDescriptor, Request } from '@spinajs/http';
 import { AuthnThrottle, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
-import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -128,12 +127,11 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
   describe('route table', () => {
     const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokenRevocationController.prototype) as IControllerDescriptor;
 
-    it('mounts one POST route, behind the TokenService gate and nothing else', () => {
+    it('holds one public POST route', () => {
       const d = descriptor();
       expect([...d.Routes.keys()]).to.deep.eq(['revoke']);
       expect(d.Routes.get('revoke')).to.include({ Type: RouteType.POST, Path: 'auth/tokens/revoke' });
-      expect(d.Policies.map((group) => group.map((p) => p.Type))).to.deep.eq([[TokenServiceRegistered]]);
-      expect(d.Routes.get('revoke')!.Policies ?? [], 'the route needs no session, no principal and no fresh authentication').to.have.length(0);
+      expect([...d.Policies, ...(d.Routes.get('revoke')!.Policies ?? [])], 'the route needs no session, no principal and no fresh authentication').to.have.length(0);
     });
   });
 

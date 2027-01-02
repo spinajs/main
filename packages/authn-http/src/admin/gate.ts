@@ -1,4 +1,4 @@
-import { Config } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -6,9 +6,9 @@ import type { IController, IRoute, Request } from '@spinajs/http';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { credentialAdminRuleRegistered } from '@spinajs/authn/hooks';
 
-import { mfaEnrolmentOn } from '../mfa/gate.js';
 import { notFound } from '../policies/v3/errors.js';
 import { GroupGate, serviceRegistered } from '../policies/v3/groups.js';
+import { mfaEnrolmentOn } from '../route-groups.js';
 
 // Not exported by the package barrel; nothing here registers at import.
 
@@ -34,10 +34,10 @@ export class AdminMfaResetOn extends GroupGate {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Config('authn.mfa.policy.service')
-  protected MfaPolicyService: string;
+  @Autoinject(Configuration)
+  protected Config!: Configuration;
 
   public async execute(_req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    if (!(await mfaEnrolmentOn(this.Container, this.MfaPolicyService))) throw notFound('not_found', 'the admin MFA reset route is off');
+    if (!(await mfaEnrolmentOn(this.Container, this.Config))) throw notFound('not_found', 'the admin MFA reset route is off');
   }
 }

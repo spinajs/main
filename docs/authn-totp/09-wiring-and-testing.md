@@ -40,7 +40,7 @@ Each method uses only what it needs, so `adminReset` runs with the step and `Aut
 ## Important behaviour
 
 - Each child container gets a `TotpService` of its own, built with the services that container resolves.
-- `@spinajs/authn-http` injects the `MfaEnrolmentService` as optional and serves its routes while `enabled(steps)` is true for the steps of the configured MFA policy. A subclass of `TotpMfaStep` listed in `authn.mfa.steps` turns them off (404).
+- `@spinajs/authn-http` injects the `MfaEnrolmentService` as optional and mounts its routes when `enabled(steps)` is true at start for the steps of the configured MFA policy. A subclass of `TotpMfaStep` listed in `authn.mfa.steps` turns them off (404).
 - Both keep their injected services, and `TotpMfaStep` its key ring, for their lifetime. A test that swaps a registration after that needs a new app.
 - `@spinajs/authn-testing` has the helpers the package's own tests use: `totp(secret, at, options)` computes a code, `parseOtpauth(uri)` reads the secret and options of a URI, and `FakeClock` controls `Date.now()`.
 
