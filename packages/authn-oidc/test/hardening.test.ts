@@ -3,12 +3,14 @@ import { expect } from 'chai';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { OidcDiscovery } from '../src/discovery.js';
 import { FetchOidcHttpClient, OIDC_HTTP_MAX_BODY_BYTES } from '../src/http/client.js';
 import { OidcJwks } from '../src/jwks.js';
 import { appPathOrNull } from '../src/flow/cookie.js';
 import { FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { oidcApp } from './support/oidc-app.js';
 import { readOidcOptions } from './support/oidc-config.js';
 
 const SECRET = 'SUPER-SECRET-VALUE-42';
@@ -89,6 +91,8 @@ describe('authn-oidc hardening', () => {
           res.writeHead(200, { 'content-type': 'text/html' }).end('{"ok":true}');
         } else if (path === '/big') {
           res.writeHead(200, { 'content-type': 'application/json' }).end(`"${'x'.repeat(OIDC_HTTP_MAX_BODY_BYTES)}"`);
+        } else if (path === '/stalls') {
+          res.writeHead(200, { 'content-type': 'application/json' }).write('{');
         } else {
           res.writeHead(200, { 'content-type': 'application/json' }).end('not json');
         }
@@ -103,25 +107,44 @@ describe('authn-oidc hardening', () => {
     });
 
     after(async () => close());
+    afterEach(disposeTestApps);
+
+    const clientIn = async (env: string) => (await oidcApp(env, {}, [])).container.resolve(FetchOidcHttpClient);
 
     it('refuses http outside development and test without sending anything', async () => {
       const before = hits;
-      await rejects(new FetchOidcHttpClient(false).getJson(`${url}/json`));
+      await rejects((await clientIn('production')).getJson(`${url}/json`));
       expect(hits).to.eq(before);
-      await rejects(new FetchOidcHttpClient(true).getJson('ftp://127.0.0.1/x'));
+      await rejects((await clientIn('test')).getJson('ftp://127.0.0.1/x'));
     });
 
     it('fetches JSON over http in development and test, GET and POST', async () => {
-      const client = new FetchOidcHttpClient(true);
+      const client = await clientIn('test');
       expect(await client.getJson(`${url}/json`)).to.deep.eq({ status: 200, json: { ok: true, method: 'GET' } });
       expect(await client.postForm(`${url}/json`, { a: 'b' })).to.deep.eq({ status: 200, json: { ok: true, method: 'POST' } });
     });
 
     it('fails on a redirect, a non-JSON content type or body, and a body over the cap', async () => {
-      const client = new FetchOidcHttpClient(true);
+      const client = await clientIn('test');
       for (const path of ['/redirect', '/html', '/garbage', '/big']) {
         await rejects(client.getJson(`${url}${path}`));
       }
+    });
+
+    it('gives up on an answer that is not complete after 5 seconds', async () => {
+      const client = await clientIn('test');
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const asked: number[] = [];
+      AbortSignal.timeout = (ms) => {
+        asked.push(ms);
+        return timeout(100);
+      };
+      try {
+        expect((await rejects(client.getJson(`${url}/stalls`))).name).to.eq('TimeoutError');
+      } finally {
+        AbortSignal.timeout = timeout;
+      }
+      expect(asked).to.deep.eq([5_000]);
     });
   });
 });

@@ -33,16 +33,11 @@ export const OIDC_HTTP_MAX_BODY_BYTES = 1024 * 1024;
  */
 @Injectable(OidcHttpClient)
 export class FetchOidcHttpClient extends OidcHttpClient {
-  @Autoinject(Configuration, { optional: true })
-  protected Configuration: Configuration | undefined;
-
-  /** @param relaxed - allow http; default: from the app env as authn-session reads it (none set: production) */
-  constructor(protected readonly relaxed?: boolean) {
-    super();
-  }
+  @Autoinject(Configuration)
+  protected Configuration: Configuration;
 
   protected allowsHttp(): boolean {
-    return this.relaxed ?? (this.Configuration ? isDevOrTestEnv(appEnvOf(this.Configuration)) : false);
+    return isDevOrTestEnv(appEnvOf(this.Configuration));
   }
 
   public async getJson(url: string, headers: OidcHttpHeaders = {}): Promise<OidcHttpResponse> {
@@ -71,7 +66,7 @@ export class FetchOidcHttpClient extends OidcHttpClient {
       await response.body?.cancel();
       throw new UnexpectedServerError(`authn-oidc: the provider answered HTTP ${response.status} without a JSON content type`);
     }
-    const text = await this.readCapped(response);
+    const text = await readCappedText(response, OIDC_HTTP_MAX_BODY_BYTES, () => new UnexpectedServerError('authn-oidc: the provider answer is too large'));
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -79,9 +74,5 @@ export class FetchOidcHttpClient extends OidcHttpClient {
       throw new UnexpectedServerError(`authn-oidc: the provider answered HTTP ${response.status} without a JSON body`);
     }
     return { status: response.status, json };
-  }
-
-  protected async readCapped(response: Response): Promise<string> {
-    return readCappedText(response, OIDC_HTTP_MAX_BODY_BYTES, () => new UnexpectedServerError('authn-oidc: the provider answer is too large'));
   }
 }
