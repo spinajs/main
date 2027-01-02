@@ -6,7 +6,7 @@ import { Configuration } from '@spinajs/configuration';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict } from '../src/index.js';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA, AbsoluteExpiration, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
 
@@ -56,6 +56,14 @@ class TwoStepStore extends MemorySessionStore {
   }
 }
 
+/** A store that renews with its own strategy, not with the configured one. */
+class AbsoluteStore extends MemorySessionStore {
+  public override async resolve(): Promise<void> {
+    await super.resolve();
+    this.Expiration = await DI.resolve(AbsoluteExpiration);
+  }
+}
+
 /** An issuer over a store that is not selected by configuration. */
 class IssuerOver extends DefaultSessionIssuer {
   public useStore(store: MemorySessionStore): void {
@@ -74,7 +82,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
   afterEach(() => {
     clock.uninstall();
     sinon.restore();
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer, IssuerOver, TwoStepStore]);
+    uncacheOwned([DefaultSessionIssuer, SessionIssuer, IssuerOver, TwoStepStore, AbsoluteStore]);
   });
 
   /** Restores `h` at each offset from `t0`, in order. */
@@ -127,13 +135,26 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
     expect((await issuer.list(alice))[0].lastSeenAt.getTime()).to.equal(t0 + 121 * SECOND);
   });
 
-  async function twoStep() {
-    await withSessionConfig(configFor('SlidingCappedExpiration'), [IssuerOver, TwoStepStore]);
+  async function issuedOver(type: typeof MemorySessionStore) {
+    await withSessionConfig(configFor('SlidingCappedExpiration'), [IssuerOver, type]);
     const issuer = await DI.resolve(IssuerOver);
-    const store = await DI.resolve(TwoStepStore);
+    const store = await DI.resolve(type);
     issuer.useStore(store);
-    return { issuer, store, h: await issuer.issue(alice, facts()) };
+    return { issuer, h: await issuer.issue(alice, facts()) };
   }
+
+  const twoStep = async () => ({ ...(await issuedOver(TwoStepStore)), store: await DI.resolve(TwoStepStore) });
+
+  it('a store with its own strategy decides whether the expiry moves', async () => {
+    const t0 = clock.now().getTime();
+    const { issuer, h } = await issuedOver(AbsoluteStore);
+    const touch = sinon.spy(await DI.resolve(AbsoluteStore), 'touch');
+
+    // From 61 s on the configured strategy would move the expiry by more than the threshold on every restore.
+    await restoreAt(issuer, h, t0, [61 * SECOND, 62 * SECOND, 100 * SECOND, 120 * SECOND]);
+
+    expect(touch.callCount, 'only lastSeenAt moved').to.equal(1);
+  });
 
   it('a restore that loses to a parallel one in the last moment of the session leaves the user signed in', async () => {
     const { issuer, store, h } = await twoStep();

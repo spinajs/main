@@ -11,7 +11,7 @@ import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
-import { SessionExpirationProvider, SessionProvider, SessionWriteConflict } from './contracts.js';
+import { SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
 import { refMatches } from './match.js';
@@ -156,10 +156,6 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   @Config('authn.session.touchThresholdSeconds')
   protected TouchThresholdSeconds!: number;
-
-  /** The strategy the store renews with, so restore can tell whether a touch would move the expiry. */
-  @AutoinjectService('authn.session.expiration', SessionExpirationProvider)
-  protected Expiration!: SessionExpirationProvider;
 
   public async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
     await this.Store.checkConfiguration?.(booting);
@@ -404,10 +400,10 @@ export class DefaultSessionIssuer extends SessionIssuer {
    */
   protected async refresh(session: ISession): Promise<void> {
     const now = Date.now();
-    const threshold = this.touchThresholdMs();
+    const threshold = this.TouchThresholdSeconds * 1000;
     const lastSeen = session.Data.get(LAST_SEEN_KEY);
     const seenMoved = typeof lastSeen !== 'number' || now - lastSeen >= threshold;
-    if (!seenMoved && !this.expiryMoves(session, threshold)) {
+    if (!seenMoved && !this.Store.renewalMoves(session, threshold)) {
       return;
     }
     // Also when only the expiry moves: the changed entry tells parallel renewals that this one was written.
@@ -420,21 +416,6 @@ export class DefaultSessionIssuer extends SessionIssuer {
         throw err;
       }
     }
-  }
-
-  private touchThresholdMs(): number {
-    return this.TouchThresholdSeconds * 1000;
-  }
-
-  private expiryMoves(session: ISession, thresholdMs: number): boolean {
-    const next = this.Expiration.renew(session);
-    const current = session.Expiration;
-    if (!next || !current) {
-      return next !== current;
-    }
-    const delta = next.toMillis() - current.toMillis();
-    // An expiry that moves back (a lowered maxLifetime) or turns unreadable (delta NaN) is written at once, so restore sees the row expire.
-    return !(delta >= 0 && delta < thresholdMs);
   }
 
   protected async need(h: SessionHandle): Promise<ISession> {

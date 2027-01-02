@@ -520,6 +520,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'renewalOf', modifiers: ['protected'], params: ['stored', 'view', 'only'], decorators: [] },
         { name: 'renewStored', modifiers: ['protected', 'async'], params: ['view', 'only', 'read', 'write'], decorators: [] },
         { name: 'isExpired', modifiers: ['public'], params: ['s'], decorators: [] },
+        { name: 'renewalMoves', modifiers: ['public'], params: ['s', 'thresholdMs'], decorators: [] },
       ]);
     });
 

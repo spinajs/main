@@ -61,7 +61,7 @@ authn: {
 | Reader of stored rows | `StoredSessionReader`, singleton | itself | | A persistent store injects it to turn a stored row into a session: [Damaged rows](05-writing-a-session-store.md#damaged-rows) |
 | Expiration strategy | `SessionExpirationProvider`, injected into each store | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | [Expiration strategies](03-expiration-strategies.md) |
 
-The methods of `SessionProvider` and the rules each one keeps are in one table: [Writing a session store](05-writing-a-session-store.md#how-it-works). The base class also has one public method that no store writes itself, `isExpired(session)`, so `DefaultSessionIssuer` judges a row the way its store does. The method answers `true` when:
+The methods of `SessionProvider` and the rules each one keeps are in one table: [Writing a session store](05-writing-a-session-store.md#how-it-works). The base class also has two public methods that no store writes itself, so `DefaultSessionIssuer` judges a row the way its store does, also when the store brings its own expiration strategy. `renewalMoves(session, thresholdMs)` says whether a `touch` would move the expiry by that much or more, or back at all. `isExpired(session)` answers `true` when:
 
 - `Creation` is not a valid instant;
 - `Expiration` is set and is at or before now, or is not a valid instant (an invalid luxon `DateTime`);
