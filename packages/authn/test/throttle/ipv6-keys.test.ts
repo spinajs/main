@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { FakeStrategy } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
 import { throttleIp } from '@spinajs/util';
 
-import { MemoryAuthnThrottle } from '../../src/index.js';
+import { AuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, Credentials, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 describe('throttleIp', () => {
@@ -75,7 +73,7 @@ const IP6_A = '2001:db8::1';
 const IP6_B = '2001:db8::ffff';
 const IP6_OTHER_56 = '2001:db8:0:ff::1';
 
-class RecordingThrottle extends MemoryAuthnThrottle {
+class RecordingThrottle extends AuthnThrottle {
   readonly attempts: { keys: ThrottleKey[]; flow: ThrottleFlow }[] = [];
 
   async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
@@ -106,11 +104,12 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
   async function boot(interactive: boolean, config = {}, account = 'acct-1', raw?: Record<string, unknown>): Promise<CoreParts> {
     const s = new FakeStrategy({ name: 'probe', kinds: ['bearer'], interactive, keys: () => [{ kind: 'account', value: account }], verify: refuse });
     const opts: CoreOptions = {
-      throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)),
+      throttle: RecordingThrottle,
       strategies: [{ name: s.name, service: 'Svc_probe', instance: s, listed: true }],
       raw,
     };
     parts = await buildCore(config, opts);
+    throttle = parts.throttle as RecordingThrottle;
     return parts;
   }
 

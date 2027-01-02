@@ -6,9 +6,9 @@ import { randomBytes } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { ACTIVE_ROLE_KEY, AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { ACTIVE_ROLE_KEY, AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, IdentityLinkStore, IdentityStore, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import type { AuthnLoginIdentifiedInput, IdentityRef, SessionHandle } from '@spinajs/authn';
-import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
@@ -103,7 +103,6 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
     configurationOf({
       authn: {
         strategies: [{ name: STRATEGY, service: STRATEGY }],
-        throttle: { service: 'MemoryAuthnThrottle' },
         mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
         linking: { jit: false, byVerifiedEmail: false },
         oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } },
@@ -111,7 +110,7 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
     }),
   ).as(Configuration);
   await child.resolve(Configuration);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS));
+  bind(child, AuthnThrottle, 'KitThrottle', new FakeBackoffThrottle(DEFAULT_THROTTLE));
   bind(child, IdentityStore, 'KitIdentityStore', identities);
   bind(child, IdentityLinkStore, 'KitIdentityLinkStore', links);
   bind(child, SessionIssuer, 'KitSessionIssuer', sessions);

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
-import { AuthenticationStrategy, AuthnListenerFailed, AuthnService, AuthnThrottle, IdentityStore, MemoryAuthnThrottle, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnListenerFailed, AuthnService, AuthnThrottle, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn';
-import { FakeIdentityStore, FakeStrategy, MemorySessionIssuer, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeStrategy, MemorySessionIssuer, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
@@ -78,8 +78,7 @@ describe('a login on a rejecting security trail', function () {
 
     child = DI.RootContainer.child();
     child.register(StrictAppConfiguration).as(Configuration);
-    // Built in the child, so it reads the child's Configuration rather than the root's.
-    child.register(MemoryAuthnThrottle).as(AuthnThrottle);
+    bind(child, AuthnThrottle, 'KitThrottle', new RecordingThrottle());
     bind(child, IdentityStore, 'KitIdentityStore', identities);
     bind(child, PrincipalFactory, 'KitPrincipalFactory', new RecordingPrincipalFactory());
     bind(child, SessionIssuer, 'KitSessionIssuer', sessions);

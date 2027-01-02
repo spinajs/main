@@ -8,6 +8,10 @@ export abstract class FakeThrottle extends AuthnThrottle {
     super();
   }
 
+  abstract override attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }>;
+  abstract override peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<PeekVerdict>;
+  abstract override succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void>;
+
   override ipKey(ctx: AuthnContext): ThrottleKey | null {
     return ctx.ip ? { kind: 'ip', value: throttleIp(ctx.ip, this.prefix) } : null;
   }

@@ -74,8 +74,8 @@ export class TotpService extends MfaEnrolmentService {
   @Autoinject(AuthnService, { optional: true })
   protected Authn: AuthnService | undefined;
 
-  @Autoinject(AuthnThrottle, { optional: true })
-  protected Throttle: AuthnThrottle | undefined;
+  @Autoinject(AuthnThrottle)
+  protected Throttle: AuthnThrottle;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;

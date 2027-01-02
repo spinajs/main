@@ -3,13 +3,13 @@ import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { AuthnService, MemoryAuthnThrottle } from '@spinajs/authn';
+import { AuthnService } from '@spinajs/authn';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnEventListener, IdentityStore, PrincipalFactory } from '@spinajs/authn/contracts';
 import { AuthnThrottle } from '@spinajs/authn/throttle';
-import { FakeIdentityStore, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { FakeIdentityStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
 
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA, MemorySessionStore, SessionProvider } from '../src/index.js';
 import type { ISession } from '../src/index.js';
@@ -95,9 +95,7 @@ async function resolveAuthn(boot: Boot): Promise<void> {
   child.register(configurationOf(values, boot.env)).as(Configuration);
   await child.resolve(Configuration);
 
-  const throttle = new MemoryAuthnThrottle();
-  (throttle as unknown as Record<string, unknown>)[CONFIGURATION_CONTAINER_KEY] = child;
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
+  bind(child, AuthnThrottle, 'KitThrottle', new RecordingThrottle());
   bind(child, IdentityStore, 'KitIdentityStore', new FakeIdentityStore());
   bind(child, PrincipalFactory, 'KitPrincipalFactory', new RecordingPrincipalFactory());
   // Without a listener AuthnAudit warns at boot, and this suite loads no Log implementation (@spinajs/log).

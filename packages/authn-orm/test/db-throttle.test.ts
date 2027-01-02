@@ -7,9 +7,11 @@ import 'mocha';
 
 import { createHmac } from 'node:crypto';
 
+import type { ThrottleParams } from '@spinajs/authn-testing';
+import { DbThrottleStore } from '@spinajs/throttle/db';
 import type { ClaimState, Claimed, StoreTimes } from '@spinajs/throttle/db';
 
-import { AuthnThrottleRows, DbAuthnThrottle, ThrottleParams, readInstant } from '../src/index.js';
+import { DbAuthnThrottle, readInstant } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 import { throttleOn } from './support/throttle.js';
 
@@ -53,7 +55,7 @@ async function rejectsWith(p: Promise<unknown>, message: RegExp): Promise<void> 
 }
 
 /** Runs `between` once, right after the first gating key of the next attempt was claimed. */
-class InterleavingRows extends AuthnThrottleRows {
+class InterleavingRows extends DbThrottleStore {
   public between: (() => Promise<void>) | undefined;
 
   protected override async claimKey(k: string, delay: (n: number) => number, state: ClaimState | undefined, t: StoreTimes, rest?: readonly string[]): Promise<Claimed> {
@@ -68,7 +70,7 @@ class InterleavingRows extends AuthnThrottleRows {
 }
 
 /** Every write misses, as if other attempts always won the race. */
-class AlwaysMissRows extends AuthnThrottleRows {
+class AlwaysMissRows extends DbThrottleStore {
   public writes = 0;
 
   protected override async writeLive(): Promise<boolean> {

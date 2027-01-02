@@ -1,22 +1,14 @@
-import { AuthnThrottle } from '@spinajs/authn/throttle';
 import { checkThrottleParams } from '@spinajs/authn/env';
 import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { ThrottleStore } from '@spinajs/throttle';
 import { DbThrottleStore } from '@spinajs/throttle/db';
 
 import { checkedMs } from '../support/sql.js';
-
-/** The rows of the authn flows, which count as zero after `authn.throttle.resetAfterSeconds`. */
-@PerChildInstance()
-export class AuthnThrottleRows extends DbThrottleStore {
-  @Config('authn.throttle.resetAfterSeconds')
-  protected override ResetAfterSeconds: number;
-}
 
 /**
  * Backoff per key, never a lock (A05, A06, H31), shared by every app instance. The rows are those of `DbThrottleStore`,
@@ -26,10 +18,9 @@ export class AuthnThrottleRows extends DbThrottleStore {
  * account-ip row can outlive the ip run it counted in by that skew, and a later success subtracts it from the new run.
  */
 @PerChildInstance()
-@Injectable(AuthnThrottle)
 export class DbAuthnThrottle extends StoreAuthnThrottle {
-  @Autoinject(AuthnThrottleRows)
-  protected Rows: AuthnThrottleRows;
+  @Autoinject(DbThrottleStore)
+  protected Rows: DbThrottleStore;
 
   @Config('authn.throttle')
   protected ConfiguredParams: ThrottleParams;

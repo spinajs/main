@@ -6,7 +6,9 @@ import 'mocha';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { KeyedBackoffVerdict, ThrottleFlowRules, ThrottleGate, ThrottleLower, ThrottleOptions, ThrottlePeekVerdict, ThrottleStore } from '@spinajs/throttle';
 
-import { DEFAULT_THROTTLE_PARAMS, StoreAuthnThrottle } from '../../src/index.js';
+import { DEFAULT_THROTTLE } from '@spinajs/authn-testing';
+
+import { StoreAuthnThrottle } from '../../src/index.js';
 import type { AuthnContext, BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
 
 type Call = { op: string; flow: string; gates?: readonly ThrottleGate[]; counted?: readonly string[]; lower?: readonly ThrottleLower[]; clear?: readonly string[]; nowMs: number };
@@ -50,7 +52,7 @@ const backoff = (free: number): BackoffParams => ({ free, baseDelayMs: 1000, max
 const ACCOUNT = backoff(5);
 const IP = backoff(20);
 const GLOBAL = backoff(100);
-const PARAMS: ThrottleParams = { login: { account: ACCOUNT, ip: IP }, mfa: { account: ACCOUNT, ip: IP }, reset: { account: ACCOUNT, ip: IP }, reauth: { account: ACCOUNT }, register: { account: ACCOUNT, ip: IP }, resetAfterSeconds: 60, global: null };
+const PARAMS: ThrottleParams = { login: { account: ACCOUNT, ip: IP }, mfa: { account: ACCOUNT, ip: IP }, reset: { account: ACCOUNT, ip: IP }, reauth: { account: ACCOUNT }, register: { account: ACCOUNT, ip: IP }, global: null };
 
 const keys: ThrottleKey[] = [
   { kind: 'account', value: 'alice' },
@@ -90,7 +92,7 @@ describe('StoreAuthnThrottle', () => {
     });
 
     it('covers every flow of the defaults', () => {
-      assert.deepStrictEqual(Object.keys(new Recording(DEFAULT_THROTTLE_PARAMS).table()).sort(), ['login', 'mfa', 'reauth', 'register', 'reset']);
+      assert.deepStrictEqual(Object.keys(new Recording(DEFAULT_THROTTLE).table()).sort(), ['login', 'mfa', 'reauth', 'register', 'reset']);
     });
   });
 

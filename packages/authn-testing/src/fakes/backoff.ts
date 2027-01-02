@@ -15,7 +15,7 @@ export interface BackoffRow {
  * refused attempts count nothing; account-ip only keeps bookkeeping; a success resets the account key and takes
  * that account's attempts off the ip key ('reset' clears nothing); a key idle for resetAfterSeconds starts over.
  * In memory and synchronous inside one await, so bursts are atomic. `peek` refuses as `attempt` would and counts
- * nothing (K5). A fake for lanes before N1's MemoryAuthnThrottle.
+ * nothing (K5). It shares no code with `AuthnThrottle`, so the conformance suite can check one against the other.
  */
 export class FakeBackoffThrottle extends FakeThrottle {
   protected readonly rows = new Map<string, BackoffRow>();

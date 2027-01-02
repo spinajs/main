@@ -20,17 +20,17 @@ describe('harness: the authn schema applies to every boot', function () {
   });
 
   it('configuredChild resolves a Configuration with the schema defaults applied', async () => {
-    const child = await configuredChild({ authn: { throttle: {} } });
+    const child = await configuredChild({ authn: { freshAuth: {} } });
     try {
-      assert.strictEqual(child.get(Configuration)!.get('authn.throttle.resetAfterSeconds'), 86400);
+      assert.strictEqual(child.get(Configuration)!.get('authn.freshAuth.maxAgeSeconds'), 300);
     } finally {
       await child.dispose();
     }
   });
 
   it('configuredChild fails with InvalidConfiguration and leaves no child behind', async () => {
-    const error = await invalidOf(configuredChild({ authn: { throttle: { resetAfterSeconds: 0 } } }));
-    assert.ok(error.violations.some((v) => v.path === 'authn.throttle.resetAfterSeconds'));
+    const error = await invalidOf(configuredChild({ authn: { freshAuth: { maxAgeSeconds: 0 } } }));
+    assert.ok(error.violations.some((v) => v.path === 'authn.freshAuth.maxAgeSeconds'));
   });
 
   it('pinConfiguration points an instance built with new at the Configuration of the child', async () => {

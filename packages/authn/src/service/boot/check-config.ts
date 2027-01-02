@@ -8,7 +8,6 @@ import { AuthenticationStrategy } from '../../contracts/strategy.js';
 import { MfaPolicy } from '../../contracts/mfa.js';
 import { MfaEnrolments } from '../../flow/mfa-enrolments.js';
 import { AuthnThrottle } from '../../throttle/authn-throttle.js';
-import { AUTHN_THROTTLE_SERVICE } from '../../throttle/select.js';
 import { MFA_POLICY_SERVICE } from '../../flow/select-policy.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '../../schemas/authn.configuration.js';
 import type { StrategyEntry } from '../../registry/strategy-registry.js';
@@ -29,13 +28,13 @@ function strategyFindings(container: IContainer, config: AuthnConfigSource): Aut
   return [{ topic: 'strategies', level: 'error', message: `authn.strategies: no AuthenticationStrategy is registered for ${names}; install the package that provides it` }];
 }
 
-// What boot refuses: a throttle that cannot be selected or does not start.
+// What boot refuses: a throttle whose store cannot be selected or does not start.
 async function throttleFindings(container: IContainer): Promise<AuthnConfigFinding[]> {
   try {
-    await resolveNamedService(container, 'authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE);
+    await container.resolve(AuthnThrottle);
     return [];
   } catch (e) {
-    return [{ topic: 'throttle', level: 'error', message: safeMessage(e, 'selecting the throttle') }];
+    return [{ topic: 'throttle', level: 'error', message: safeMessage(e, 'starting the throttle') }];
   }
 }
 

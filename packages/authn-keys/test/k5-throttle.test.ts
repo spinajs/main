@@ -7,13 +7,12 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy, AuthnEventListener, AuthnService, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthenticationResult, AuthnContext, Credentials, KeyOwner } from '@spinajs/authn/contracts';
-import { MemoryAuthnThrottle } from '@spinajs/authn';
-import { FakeClock, FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
 import type { ConfigOverrides, KitKeyPair } from '@spinajs/authn-testing';
 import { assertionIssuer } from '../src/strategies/index.js';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
 
-// K5: the real DefaultAuthnService over the real per-request key strategies and MemoryAuthnThrottle.
+// K5: the real DefaultAuthnService over the real per-request key strategies, with the backoff of the kit.
 
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'runner-k5' };
 const ADMIN = { type: 'user', id: 'admin' };
@@ -43,16 +42,16 @@ function configurationOf(values: Record<string, unknown>): Class<Configuration> 
 async function world(config: ConfigOverrides = {}) {
   const clock = new FakeClock();
   const p = await keysParts({}, 'memory');
-  const throttle = new MemoryAuthnThrottle(throttleParams(config) as ConstructorParameters<typeof MemoryAuthnThrottle>[0]);
+  const throttle = new FakeBackoffThrottle(throttleParams(config));
   const listed = [
     { name: p.strategies[0].name, service: 'K5Assertion', instance: p.strategies[0] },
     { name: p.strategies[1].name, service: 'K5HttpSig', instance: p.strategies[1] },
   ];
   const child = DI.RootContainer.child();
-  child.register(configurationOf({ authn: { strategies: listed.map(({ name, service }) => ({ name, service })), throttle: { service: 'MemoryAuthnThrottle' }, audit: {} } })).as(Configuration);
+  child.register(configurationOf({ authn: { strategies: listed.map(({ name, service }) => ({ name, service })), audit: {} } })).as(Configuration);
   // AuthnService's dependencies resolve together, and StrategyRegistry reads @Config in its resolve: the Configuration must be resolved first.
   await child.resolve(Configuration);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
+  bind(child, AuthnThrottle, 'KitThrottle', throttle);
   bind(child, IdentityStore, 'K5IdentityStore', new FakeIdentityStore());
   bind(child, PrincipalFactory, 'K5PrincipalFactory', new RecordingPrincipalFactory());
   bind(child, SessionIssuer, 'K5SessionIssuer', new MemorySessionIssuer());

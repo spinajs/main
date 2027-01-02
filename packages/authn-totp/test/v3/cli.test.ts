@@ -5,9 +5,7 @@ import type { ICommand } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { DbAuthnThrottle } from '@spinajs/authn-orm';
 import { AuthnEventListener, AuthnService, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
-import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
@@ -154,8 +152,6 @@ describe('v3 cli: authn:mfa-reset', () => {
     }
     before(async () => {
       DI.clearCache();
-      // Other files in this run load @spinajs/authn-totp/db, which registers authn-orm's DB defaults; the reset needs none.
-      DI.unregister(DbAuthnThrottle);
       DI.register(KitSink).as(AuthnEventListener);
       DI.register(KitIdentities).as(IdentityStore);
       DI.register(KitTotp).as(TotpService);
@@ -168,12 +164,11 @@ describe('v3 cli: authn:mfa-reset', () => {
       DI.unregister(KitSink);
       DI.unregister(KitIdentities);
       DI.unregister(KitTotp);
-      DI.register(DbAuthnThrottle).as(AuthnThrottle);
       DI.clearCache();
     });
 
     it('adminReset needs only the step and the listeners', async () => {
-      for (const t of [SessionIssuer, AuthnService, AuthnThrottle]) {
+      for (const t of [SessionIssuer, AuthnService]) {
         assert.strictEqual(DI.hasImplementation<unknown>(t), false, t.name);
       }
       await enrol();

@@ -70,9 +70,7 @@ const THROTTLE_DEFAULTS = {
   reset: { account: { free: 1, baseDelayMs: 60000, maxDelayMs: 3600000 }, ip: { free: 5, baseDelayMs: 10000, maxDelayMs: 900000 } },
   reauth: { account: { free: 3, baseDelayMs: 1000, maxDelayMs: 300000 } },
   register: { account: { free: 3, baseDelayMs: 60000, maxDelayMs: 3600000 }, ip: { free: 10, baseDelayMs: 30000, maxDelayMs: 3600000 } },
-  resetAfterSeconds: 86400,
   global: null as null | Json,
-  maxRows: 1_000_000,
 };
 
 // Design §22.5; authn.oidc has a schema of its own in @spinajs/authn-oidc.
@@ -104,7 +102,7 @@ function example(): Json {
       encryptionKey: { secret: null },
       totp: { issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 },
     },
-    throttle: { service: 'DbAuthnThrottle', ...clone(THROTTLE_DEFAULTS) },
+    throttle: clone(THROTTLE_DEFAULTS),
     freshAuth: { maxAgeSeconds: 300, requireMfa: false },
     token: { prefix: 'spt_', length: 32, maxTtlDays: 90, defaultTtlDays: 30, agentMaxTtlMinutes: 1440, headerName: 'x-api-key', lastUsedUpdateInterval: 60 },
     jwt: { issuers: [] },
@@ -247,8 +245,8 @@ describe('authn.* configuration schema', () => {
     });
 
     it('fills a missing flow or key of a given throttle', () => {
-      const r = check({ throttle: { service: 'MemoryAuthnThrottle', login: { account: { free: 10, baseDelayMs: 500, maxDelayMs: 30000 } } } });
-      expect(r.config.throttle).to.deep.eq({ ...THROTTLE_DEFAULTS, service: 'MemoryAuthnThrottle', login: { ...THROTTLE_DEFAULTS.login, account: { free: 10, baseDelayMs: 500, maxDelayMs: 30000 } } });
+      const r = check({ throttle: { login: { account: { free: 10, baseDelayMs: 500, maxDelayMs: 30000 } } } });
+      expect(r.config.throttle).to.deep.eq({ ...THROTTLE_DEFAULTS, login: { ...THROTTLE_DEFAULTS.login, account: { free: 10, baseDelayMs: 500, maxDelayMs: 30000 } } });
     });
 
     it('fills the security floors inside objects that exist, and nothing else', () => {
@@ -278,7 +276,6 @@ describe('authn.* configuration schema', () => {
       refused({ throttle: { login: { account: { ...LOGIN_ACCOUNT, free: -1 } } } }, '/throttle/login/account/free');
       refused({ throttle: { mfa: { ip: { free: 1, baseDelayMs: 1, maxDelayMs: 0 } } } }, '/throttle/mfa/ip/maxDelayMs');
       refused({ throttle: { global: { free: -1, baseDelayMs: 1, maxDelayMs: 1 } } }, '/throttle/global/free');
-      refused({ throttle: { resetAfterSeconds: -5 } }, '/throttle/resetAfterSeconds');
     });
 
     it('refuses a backoff key without defaults that misses a parameter', () => {
