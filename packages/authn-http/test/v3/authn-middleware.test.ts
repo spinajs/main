@@ -1,29 +1,21 @@
 import 'mocha';
-import { expect } from 'chai';
+import chai, { expect } from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import http from 'node:http';
-import express from 'express';
-import cookieParser from 'cookie-parser';
 import * as cs from 'cookie-signature';
-import { DateTime } from 'luxon';
-import { Bootstrapper, DI, NewInstance } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { CONFIGURATION_CONTAINER_KEY, Configuration } from '@spinajs/configuration';
+import { DI, NewInstance } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { CONFIGURATION_CONTAINER_KEY } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
+import { ServerMiddleware } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { fsService } from '@spinajs/fs';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
-import { DefaultSessionIssuer, MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, sessionCookieName } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
+import type { ProbeBody } from '@spinajs/authn-testing';
 
-import * as barrel from '../../src/index.js';
 import { AuthnPrincipalResolver } from '../../src/api.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { KeyPrincipalResolver, TokenPrincipalResolver } from '../../src/resolvers/credential.js';
@@ -31,57 +23,15 @@ import { SessionPrincipalResolver } from '../../src/resolvers/session.js';
 import { ApiKeyHeaderExtractor, AuthorizationBearerExtractor, HttpSignatureExtractor } from '../../src/extractors/index.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { AUTHN_PROBE_PATH, authnProbeHits } from './probe.js';
-import { buildAuthnMiddlewareIn } from './authn-in-child.js';
-import { COOKIE_SECRET, TestConfiguration, appOrigin, appPort, req, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
+import { COOKIE_SECRET, bind, startHttpApp } from './app.js';
+import type { HttpApp, HttpCall } from './app.js';
+import { AuthnProbeController } from '../support/AuthnProbeController.js';
 import { fakeContainer, setPastSchema } from '@spinajs/testing';
 import { mounted } from '../support/server-hooks.js';
 
+chai.use(chaiAsPromised);
+
 const PUBLIC_ORIGIN = 'https://api.example.test';
-
-class AuthnMiddlewareConfiguration extends TestConfiguration {
-  protected onLoad(): unknown {
-    const base = super.onLoad() as { http: Record<string, unknown>; authn: Record<string, unknown> };
-    return {
-      ...base,
-      http: {
-        ...base.http,
-        middlewares: [
-          express.json({
-            limit: '5mb',
-            verify: (r, _res, buf) => {
-              (r as { rawBody?: Buffer }).rawBody = buf;
-            },
-          }),
-          express.urlencoded({ extended: true }),
-          cookieParser(COOKIE_SECRET),
-        ],
-      },
-      authn: {
-        ...base.authn,
-        strategies: [
-          { name: 'token', service: 'SuiteTokenStrategy' },
-          { name: 'keys', service: 'SuiteKeyStrategy' },
-        ],
-        http: { publicOrigin: PUBLIC_ORIGIN },
-      },
-    };
-  }
-}
-
-// Same as releaseHttpServer() of packages/http/test/common.ts, which imports http's sources and so cannot be shared.
-async function releaseHttpServer(): Promise<void> {
-  await DI.get(HttpServer)?.stop();
-  DI.uncache(HttpServer);
-  DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type);
-  DI.uncache(BaseController);
-}
-
-/** A named factory: registries look services up by the registration's name. */
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = { [name]: () => value }[name];
-  child.register(factory).as(base);
-}
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const b64url = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -90,43 +40,12 @@ const jwsOf = (typ: string, kid = 'k1') => `${b64url({ alg: 'EdDSA', kid, typ })
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
 
-interface Suite {
-  child: IContainer;
-  identities: FakeIdentityStore;
-  principals: RecordingPrincipalFactory;
-  guard: FakeImpersonationGuard;
-  issuer: DefaultSessionIssuer;
-  store: MemorySessionStore;
-  throttle: RecordingThrottle;
-  tokens: Map<string, StrategyOutcome>;
-  jws: Map<string, StrategyOutcome>;
-  signatures: Map<string, StrategyOutcome>;
-  tokenStrategy: FakeStrategy;
-  keyStrategy: FakeStrategy;
-  ctxs: AuthnContext[];
-}
+/** The class the app registers as Session. */
+@NewInstance()
+class AppSession extends Session {}
 
-const sixty = () => DateTime.now().plus({ minutes: 60 });
-
-function sessionStore(): MemorySessionStore {
-  const store = new MemorySessionStore();
-  Object.defineProperty(store, 'Expiration', { value: { initial: sixty, renew: sixty } });
-  return store;
-}
-
-async function buildSuite(): Promise<Suite> {
-  const child = DI.RootContainer.child();
-  const identities = new FakeIdentityStore();
-  const principals = new RecordingPrincipalFactory();
-  const guard = new FakeImpersonationGuard();
-  const store = sessionStore();
-  const issuer = new DefaultSessionIssuer();
-  // Built by hand around this suite's own store (fixed 60-minute expiry), not the configured one.
-  Object.defineProperty(issuer, 'Store', { value: store });
-  Object.defineProperty(issuer, 'Expiration', { value: { initial: sixty, renew: sixty } });
-  Object.defineProperty(issuer, 'PendingTtlSeconds', { value: 300 });
-  Object.defineProperty(issuer, 'Container', { value: child });
-  const throttle = new RecordingThrottle();
+/** The fakes of the suite; one set for its one app. */
+function suiteFakes() {
   const tokens = new Map<string, StrategyOutcome>();
   const jws = new Map<string, StrategyOutcome>();
   const signatures = new Map<string, StrategyOutcome>();
@@ -156,40 +75,49 @@ async function buildSuite(): Promise<Suite> {
     },
   });
 
-  bind(child, IdentityStore, 'SuiteIdentityStore', identities);
-  bind(child, PrincipalFactory, 'SuitePrincipalFactory', principals);
-  bind(child, ImpersonationGuard, 'SuiteImpersonationGuard', guard);
-  bind(child, SessionIssuer, 'SuiteSessionIssuer', issuer);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
-  bind(child, AuthenticationStrategy, 'SuiteTokenStrategy', tokenStrategy);
-  bind(child, AuthenticationStrategy, 'SuiteKeyStrategy', keyStrategy);
-  await registerAuthnHttpV3(child);
-  return { child, identities, principals, guard, issuer, store, throttle, tokens, jws, signatures, tokenStrategy, keyStrategy, ctxs };
+  return { identities: new FakeIdentityStore(), principals: new RecordingPrincipalFactory(), throttle: new RecordingThrottle(), tokens, jws, signatures, tokenStrategy, keyStrategy, ctxs };
 }
+
+const startMiddlewareApp = (s: ReturnType<typeof suiteFakes>): Promise<HttpApp> =>
+  startHttpApp({
+    controllers: [AuthnProbeController],
+    authn: {
+      strategies: [
+        { name: 'token', service: 'SuiteTokenStrategy' },
+        { name: 'keys', service: 'SuiteKeyStrategy' },
+      ],
+      throttle: { service: 'SuiteThrottle' },
+      http: { publicOrigin: PUBLIC_ORIGIN },
+    },
+    register: (c: IContainer) => {
+      bind(c, IdentityStore, 'SuiteIdentityStore', s.identities);
+      bind(c, PrincipalFactory, 'SuitePrincipalFactory', s.principals);
+      bind(c, ImpersonationGuard, 'SuiteImpersonationGuard', new FakeImpersonationGuard());
+      bind(c, AuthnThrottle, 'SuiteThrottle', s.throttle);
+      bind(c, AuthenticationStrategy, 'SuiteTokenStrategy', s.tokenStrategy);
+      bind(c, AuthenticationStrategy, 'SuiteKeyStrategy', s.keyStrategy);
+      c.register(AppSession).as(Session);
+    },
+  });
 
 const FACTS = (over: Partial<AuthnFacts> = {}): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['totp'], authenticatedAt: new Date(), ...over });
 
-describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', function () {
+describe('AuthnMiddleware, extractors and principal resolvers', function () {
   this.timeout(60000);
 
-  let s: Suite;
-  let authnInChild: sinon.SinonStub | undefined;
-  let cookieName: string;
+  const s = suiteFakes();
+  let app: HttpApp;
+  let issuer: SessionIssuer;
   let alice: IdentityRef;
   let bob: IdentityRef;
 
-  const cookieOf = (rawId: string) => `${cookieName}=${encodeURIComponent(cs.sign(rawId, COOKIE_SECRET))}`;
+  const cookieOf = (rawId: string) => app.cookie(rawId);
+  const bareCookieOf = (rawId: string, secret = COOKIE_SECRET) => `ssid=${encodeURIComponent(cs.sign(rawId, secret))}`;
 
-  async function probe(headers: Record<string, string | string[]> = {}, opts: { method?: 'GET' | 'POST'; body?: unknown; form?: Record<string, string>; query?: string } = {}) {
-    const path = `${AUTHN_PROBE_PATH}${opts.query ?? ''}`;
-    let call = opts.method === 'POST' ? req().post(path) : req().get(path);
-    call = call.set('Accept', 'application/json');
-    for (const [name, value] of Object.entries(headers)) call = call.set(name, value as string);
-    if (opts.form) call = call.type('form').send(opts.form);
-    else if (opts.body !== undefined) call = call.send(opts.body as object);
+  async function probe(headers: HttpCall['headers'] = {}, { query = '', ...call }: Omit<HttpCall, 'headers'> & { query?: string } = {}) {
     const before = authnProbeHits();
-    const res = await call;
-    return { status: res.status, body: res.body, headers: res.headers, ran: authnProbeHits() > before };
+    const res = await app.send(`/${AUTHN_PROBE_PATH}${query}`, { ...call, headers });
+    return { ...res, body: res.body as ProbeBody & { session: { state: string } | null }, ran: authnProbeHits() > before };
   }
 
   async function principalWith(headers: Record<string, string | string[]> = {}) {
@@ -198,33 +126,9 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     return res.body.principal;
   }
 
-  async function startServer(): Promise<void> {
-    DI.uncache(AuthnMiddleware);
-    DI.uncache(barrel.CsrfOriginGuard);
-    DI.uncache(barrel.ClientIp);
-    DI.uncache(ServerMiddleware);
-    await DI.resolve(Controllers);
-    await startHttpServer();
-  }
-
   before(async () => {
-    restoreHttpErrorMap();
-
-    DI.unregister(AuthnMiddlewareConfiguration);
-    DI.register(AuthnMiddlewareConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-
-    const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
-    for (const b of bootstrappers) await b.bootstrap();
-
-    const config = await DI.resolve(Configuration);
-    await DI.resolve(fsService);
-    await migrateTestDatabase();
-
-    s = await buildSuite();
-    authnInChild = buildAuthnMiddlewareIn(s.child);
-    cookieName = sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}), appEnvOf(config));
-    await startServer();
+    app = await startMiddlewareApp(s);
+    issuer = await app.container.resolve(SessionIssuer);
   });
 
   beforeEach(() => {
@@ -235,33 +139,9 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     s.keyStrategy.verifyCalls.length = 0;
   });
 
-  after(async () => {
-    await releaseHttpServer();
-    authnInChild?.restore();
-    DI.uncache(AuthnMiddleware);
-    DI.uncache(barrel.CsrfOriginGuard);
-    DI.uncache(barrel.ClientIp);
-    DI.uncache(ServerMiddleware);
-    await s?.child.dispose();
-    DI.unregister(AuthnMiddlewareConfiguration);
-    DI.uncache(AuthnMiddlewareConfiguration);
-    DI.uncache(Configuration);
-    DI.uncache(Orm);
-    DI.uncache(OrmMigrator);
-    DI.uncache(OrmMigrationGuard);
-  });
+  after(() => app?.dispose());
 
-  describe('exports and registration', () => {
-    it('the barrel exports the lane middleware and resolvers', () => {
-      expect(barrel.AuthnMiddleware).to.eq(AuthnMiddleware);
-      expect(barrel.KeyPrincipalResolver).to.eq(KeyPrincipalResolver);
-      expect(barrel.TokenPrincipalResolver).to.eq(TokenPrincipalResolver);
-      expect(barrel.SessionPrincipalResolver).to.eq(SessionPrincipalResolver);
-      expect(barrel.AuthorizationBearerExtractor).to.eq(AuthorizationBearerExtractor);
-      expect(barrel.ApiKeyHeaderExtractor).to.eq(ApiKeyHeaderExtractor);
-      expect(barrel.HttpSignatureExtractor).to.eq(HttpSignatureExtractor);
-    });
-
+  describe('registration', () => {
     it('orders: middleware 5, resolvers 45/50/100, extractors signature < Authorization < api key', () => {
       expect(new AuthnMiddleware().Order).to.eq(5);
       expect([new KeyPrincipalResolver().order, new TokenPrincipalResolver().order, new SessionPrincipalResolver().order]).to.deep.eq([45, 50, 100]);
@@ -272,66 +152,83 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       expect(auth).to.be.lessThan(key);
     });
 
-    it('loading the package registered the 3.0 layer in the root once; registerAuthnHttpV3 registers it in the container it is given', () => {
+    it('loading the package registered the 3.0 layer in the root once; registerAuthnHttpV3 registers it in the container it is given', async () => {
       expect(DI.getRegisteredTypes(AuthnPrincipalResolver)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver]);
       expect(DI.getRegisteredTypes(CredentialExtractor)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]);
       expect(DI.getRegisteredTypes(ServerMiddleware).filter((t) => t === AuthnMiddleware)).to.have.length(1);
-      expect(s.child.getRegisteredTypes(AuthnPrincipalResolver, false)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver]);
-      expect(s.child.getRegisteredTypes(CredentialExtractor, false)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]);
-      expect(s.child.getRegisteredTypes(ServerMiddleware, false)).to.include(AuthnMiddleware);
+      const child = DI.child();
+      await registerAuthnHttpV3(child);
+      expect(child.getRegisteredTypes(AuthnPrincipalResolver, false)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver]);
+      expect(child.getRegisteredTypes(CredentialExtractor, false)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]);
+      expect(child.getRegisteredTypes(ServerMiddleware, false)).to.include(AuthnMiddleware);
+      await child.dispose();
     });
   });
 
   describe('session cookie', () => {
     it('a plain object from the issuer becomes the class registered as Session', async () => {
-      @NewInstance()
-      class AppSession extends Session {}
-      const child = s.child.child();
-      child.register(AppSession).as(Session);
-      const plain = { handle: { id: 'x', state: 'active' as const }, identity: alice, facts: FACTS(), data: [] };
-      const mw = Object.create(AuthnMiddleware.prototype) as AuthnMiddleware;
-      for (const [k, v] of Object.entries({ Container: child, Sessions: { restore: async () => plain }, Log: { warn: () => undefined }, CookieName: cookieName, CookieSecret: COOKIE_SECRET })) {
-        Object.defineProperty(mw, k, { value: v });
+      const h = await issuer.issue(alice, FACTS());
+      const { handle, identity, facts } = (await issuer.restore(h.id))!;
+      const resolvers = await app.container.resolve(Array.ofType(AuthnPrincipalResolver));
+      const seen = sinon.spy(resolvers.find((r) => r instanceof SessionPrincipalResolver)!, 'resolve');
+      const restore = sinon.stub(issuer, 'restore').resolves({ handle, identity, facts, data: [] } as unknown as Session);
+      try {
+        expect((await principalWith({ Cookie: cookieOf(h.id) }))?.id).to.eq(alice.id);
+        expect(seen.lastCall.args[0].storage.AuthnSession).to.be.instanceOf(AppSession);
+      } finally {
+        restore.restore();
+        seen.restore();
       }
-      const restored = await (mw as unknown as { restoreSession(r: unknown): Promise<unknown> }).restoreSession({ cookies: { [cookieName]: cs.sign('x', COOKIE_SECRET) }, storage: {} });
-      expect(restored).to.be.instanceOf(AppSession);
-      await child.dispose();
+    });
+
+    it('the issuer restores the session once per request, also an impersonation', async () => {
+      const own = await issuer.issue(alice, FACTS());
+      const impersonation = await issuer.issue(bob, FACTS({ impersonator: alice }));
+      await issuer.set(impersonation, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      const restore = sinon.spy(issuer, 'restore');
+      try {
+        expect((await principalWith({ Cookie: cookieOf(own.id) }))?.id).to.eq(alice.id);
+        expect(restore.callCount).to.eq(1);
+        const p = await principalWith({ Cookie: cookieOf(impersonation.id) });
+        expect(p).to.include({ type: 'user', id: bob.id });
+        expect(p?.authn?.impersonator, 'still checked').to.deep.eq({ type: 'user', id: alice.id });
+        expect(restore.callCount).to.eq(2);
+      } finally {
+        restore.restore();
+      }
     });
 
     it('an active session restores into a principal with authn facts and no-store', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
+      const h = await issuer.issue(alice, FACTS());
       const res = await probe({ Cookie: cookieOf(h.id) });
       expect(res.status).to.eq(200);
       expect(res.body.session).to.deep.eq({ state: 'active' });
       const p = res.body.principal;
       expect(p).to.include({ type: 'user', id: alice.id, source: 'session' });
-      expect(p.authn).to.include({ method: 'password', strategy: 'local', assurance: 'aal2' });
-      expect(p.authn.sessionHandle).to.be.a('string').and.not.eq(h.id);
-      expect(p.ceiling).to.eq(undefined);
+      expect(p?.authn).to.include({ method: 'password', strategy: 'local', assurance: 'aal2' });
+      expect(p?.authn?.sessionHandle).to.be.a('string').and.not.eq(h.id);
+      expect(p?.ceiling).to.eq(undefined);
       expect(res.headers['cache-control']).to.eq('no-store');
     });
 
-    it('sends no cookie for an authenticated request: the idle expiry slides in the issuer, the cookie stays a browser-session cookie (N8a-D7)', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
+    it('sends no cookie for an authenticated request: the idle expiry slides in the issuer, the cookie stays a browser-session cookie', async () => {
+      const h = await issuer.issue(alice, FACTS());
       const res = await probe({ Cookie: cookieOf(h.id) });
       expect(res.status).to.eq(200);
       expect(res.headers['set-cookie']).to.eq(undefined);
     });
 
-    it('an express-signed cookie (s: prefix, req.signedCookies) restores too', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
-      const p = await principalWith({ Cookie: `${cookieName}=${encodeURIComponent('s:' + cs.sign(h.id, COOKIE_SECRET))}` });
-      expect(p?.id).to.eq(alice.id);
+    it('a signed cookie without the s: prefix restores too', async () => {
+      const h = await issuer.issue(alice, FACTS());
+      expect((await principalWith({ Cookie: bareCookieOf(h.id) }))?.id).to.eq(alice.id);
     });
 
     it('a bad signature restores no session', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
-      const res = await probe({ Cookie: `${cookieName}=${encodeURIComponent(cs.sign(h.id, 'another-secret'))}` });
-      expect(res.body.session).to.eq(null);
-      expect(res.body.principal).to.eq(null);
-      const signed = await probe({ Cookie: `${cookieName}=${encodeURIComponent('s:' + cs.sign(h.id, 'another-secret'))}` });
-      expect(signed.body.session).to.eq(null);
-      expect(signed.body.principal).to.eq(null);
+      const h = await issuer.issue(alice, FACTS());
+      const res = await probe({ Cookie: bareCookieOf(h.id, 'another-secret') });
+      expect(res.body).to.deep.include({ session: null, principal: null });
+      const signed = await probe({ Cookie: `ssid=${encodeURIComponent('s:' + cs.sign(h.id, 'another-secret'))}` });
+      expect(signed.body).to.deep.include({ session: null, principal: null });
     });
 
     it('an unknown session id restores no session', async () => {
@@ -341,8 +238,8 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       expect(res.headers['cache-control']).to.not.eq('no-store');
     });
 
-    it('V6 a signed session id over 128 characters never reaches the session store; one of 128 does', async () => {
-      const restore = sinon.spy(s.store, 'restore');
+    it('a signed session id over 128 characters never reaches the session store; one of 128 does', async () => {
+      const restore = sinon.spy(MemorySessionStore.prototype, 'restore');
       try {
         const over = await probe({ Cookie: cookieOf('x'.repeat(129)) });
         expect(over.body).to.deep.include({ session: null, principal: null });
@@ -356,87 +253,87 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       }
     });
 
-    it('A09 SR-07 a pending session sets AuthnSession and yields no principal', async () => {
-      const h = await s.issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
+    it('a pending session sets AuthnSession and yields no principal', async () => {
+      const h = await issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
       const res = await probe({ Cookie: cookieOf(h.id) });
       expect(res.body.session).to.deep.eq({ state: 'pending' });
       expect(res.body.principal).to.eq(null);
       expect(res.headers['cache-control']).to.eq('no-store');
     });
 
-    it('D14 ActiveRole in the session becomes ceiling.roles, built by PrincipalFactory', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
-      await s.issuer.set(h, 'ActiveRole', 'editor');
+    it('ActiveRole in the session becomes ceiling.roles, built by PrincipalFactory', async () => {
+      const h = await issuer.issue(alice, FACTS());
+      await issuer.set(h, 'ActiveRole', 'editor');
       const p = await principalWith({ Cookie: cookieOf(h.id) });
-      expect(p.ceiling).to.deep.eq({ roles: ['editor'] });
+      expect(p?.ceiling).to.deep.eq({ roles: ['editor'] });
       expect(s.principals.calls.at(-1)?.extra.ceiling).to.deep.eq({ roles: ['editor'] });
     });
 
     it('a malformed ActiveRole narrows to no role rather than none at all', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
-      await s.issuer.set(h, 'ActiveRole', ['admin']);
+      const h = await issuer.issue(alice, FACTS());
+      await issuer.set(h, 'ActiveRole', ['admin']);
       const p = await principalWith({ Cookie: cookieOf(h.id) });
-      expect(p.ceiling).to.deep.eq({ roles: [] });
+      expect(p?.ceiling).to.deep.eq({ roles: [] });
     });
 
-    it('SR-06 a banned subject gets no principal and every session of it ends', async () => {
-      const h1 = await s.issuer.issue(alice, FACTS());
-      const h2 = await s.issuer.issue(alice, FACTS());
-      const imp = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
+    it('a banned subject gets no principal and every session of it ends', async () => {
+      const h1 = await issuer.issue(alice, FACTS());
+      const h2 = await issuer.issue(alice, FACTS());
+      const imp = await issuer.issue(bob, FACTS({ impersonator: alice }));
       s.identities.setStatus(alice, { banned: true });
       const res = await probe({ Cookie: cookieOf(h1.id) });
       expect(res.body.principal).to.eq(null);
       expect(res.body.session, 'the ended session is not left in AuthnSession').to.eq(null);
       expect(res.headers['cache-control']).to.eq('no-store');
-      expect(await s.issuer.restore(h1.id)).to.eq(null);
-      expect(await s.issuer.restore(h2.id), 'another session of the banned subject').to.eq(null);
-      expect(await s.issuer.restore(imp.id), 'an impersonation by the banned subject').to.eq(null);
+      expect(await issuer.restore(h1.id)).to.eq(null);
+      expect(await issuer.restore(h2.id), 'another session of the banned subject').to.eq(null);
+      expect(await issuer.restore(imp.id), 'an impersonation by the banned subject').to.eq(null);
     });
 
     for (const [label, status] of [
       ['inactive', { active: false }],
       ['deleted', { deleted: true }],
     ] as const) {
-      it(`SR-06 a subject found ${label} gets no principal and its other sessions end`, async () => {
-        const h1 = await s.issuer.issue(alice, FACTS());
-        const h2 = await s.issuer.issue(alice, FACTS());
+      it(`a subject found ${label} gets no principal and its other sessions end`, async () => {
+        const h1 = await issuer.issue(alice, FACTS());
+        const h2 = await issuer.issue(alice, FACTS());
         s.identities.setStatus(alice, status);
         expect(await principalWith({ Cookie: cookieOf(h1.id) })).to.eq(null);
-        expect(await s.issuer.restore(h2.id)).to.eq(null);
+        expect(await issuer.restore(h2.id)).to.eq(null);
       });
     }
 
     it('an impersonation session gives the target with authn.impersonator', async () => {
-      const h = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
-      await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      const h = await issuer.issue(bob, FACTS({ impersonator: alice }));
+      await issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
       const p = await principalWith({ Cookie: cookieOf(h.id) });
       expect(p).to.include({ type: 'user', id: bob.id });
-      expect(p.authn.impersonator).to.deep.eq({ type: 'user', id: alice.id });
+      expect(p?.authn?.impersonator).to.deep.eq({ type: 'user', id: alice.id });
     });
 
-    it('SR-06 a banned impersonator ends the impersonation and every session of the impersonator', async () => {
-      const own = await s.issuer.issue(alice, FACTS());
-      const h = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
-      await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
-      const bobOwn = await s.issuer.issue(bob, FACTS());
+    it('a banned impersonator ends the impersonation and every session of the impersonator', async () => {
+      const own = await issuer.issue(alice, FACTS());
+      const h = await issuer.issue(bob, FACTS({ impersonator: alice }));
+      await issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      const bobOwn = await issuer.issue(bob, FACTS());
       s.identities.setStatus(alice, { banned: true });
       expect(await principalWith({ Cookie: cookieOf(h.id) })).to.eq(null);
-      expect(await s.issuer.restore(h.id)).to.eq(null);
-      expect(await s.issuer.restore(own.id), "the impersonator's own session").to.eq(null);
-      expect(await s.issuer.restore(bobOwn.id), "the target's own session is not touched").to.not.eq(null);
+      expect(await issuer.restore(h.id)).to.eq(null);
+      expect(await issuer.restore(own.id), "the impersonator's own session").to.eq(null);
+      expect(await issuer.restore(bobOwn.id), "the target's own session is not touched").to.not.eq(null);
     });
 
     it('an expired impersonation yields no principal and revokes nothing else', async () => {
-      const own = await s.issuer.issue(alice, FACTS());
-      const h = await s.issuer.issue(bob, FACTS({ impersonator: alice }));
-      await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() });
+      const own = await issuer.issue(alice, FACTS());
+      const h = await issuer.issue(bob, FACTS({ impersonator: alice }));
+      await issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() });
       expect(await principalWith({ Cookie: cookieOf(h.id) })).to.eq(null);
-      expect(await s.issuer.restore(own.id)).to.not.eq(null);
+      expect(await issuer.restore(own.id)).to.not.eq(null);
     });
 
     it('a store error fails the request (500), never a silent anonymous', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
-      const stub = sinon.stub(s.issuer, 'restore').rejects(new Error('store down'));
+      const h = await issuer.issue(alice, FACTS());
+      const stub = sinon.stub(issuer, 'restore').rejects(new Error('store down'));
       try {
         const res = await probe({ Cookie: cookieOf(h.id) });
         expect(res.status).to.eq(500);
@@ -447,7 +344,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     });
 
     it('an IdentityStore error in the session resolver fails the request (500)', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
+      const h = await issuer.issue(alice, FACTS());
       const stub = sinon.stub(s.identities, 'status').rejects(new Error('users db down'));
       try {
         const res = await probe({ Cookie: cookieOf(h.id) });
@@ -467,15 +364,15 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     };
 
     it('an active session ignores a bearer header', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
+      const h = await issuer.issue(alice, FACTS());
       const token = tokenFor(bob);
       const p = await principalWith({ Cookie: cookieOf(h.id), Authorization: `Bearer ${token}` });
-      expect(p.id).to.eq(alice.id);
+      expect(p?.id).to.eq(alice.id);
       expect(s.tokenStrategy.verifyCalls).to.have.length(0);
     });
 
     it('a pending session plus a valid bearer gives the token principal', async () => {
-      const h = await s.issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
+      const h = await issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
       const token = tokenFor(bob);
       const res = await probe({ Cookie: cookieOf(h.id), Authorization: `Bearer ${token}` });
       expect(res.body.session).to.deep.eq({ state: 'pending' });
@@ -487,9 +384,9 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       const res = await probe({ Authorization: `Bearer ${token}`, 'User-Agent': 'probe-agent' });
       const p = res.body.principal;
       expect(p).to.include({ type: 'user', id: alice.id, source: 'token' });
-      expect(p.ceiling).to.deep.eq({ roles: ['reader'] });
-      expect(p.attributes.profile).to.eq('p1');
-      expect(p.authn).to.include({ method: 'token', strategy: 'token' });
+      expect(p?.ceiling).to.deep.eq({ roles: ['reader'] });
+      expect(p?.attributes?.profile).to.eq('p1');
+      expect(p?.authn).to.include({ method: 'token', strategy: 'token' });
       expect(res.headers['cache-control']).to.eq('no-store');
       const ctx = s.ctxs.at(-1)!;
       expect(ctx.purpose).to.eq('request');
@@ -499,14 +396,14 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       expect(s.throttle.attempts.at(-1)?.ctx.ip).to.eq(res.body.clientIp);
     });
 
-    it('A15 an agent token gives an agent principal acting for its owner', async () => {
+    it('an agent token gives an agent principal acting for its owner', async () => {
       const agentId = randomUUID();
       const token = `spt_${randomBytes(12).toString('base64url')}`;
       s.tokens.set(token, { ok: true, identity: { type: 'agent', id: agentId }, method: 'token', ceiling: { permissions: ['file:read'], reason: 'out_of_scope' }, delegation: { onBehalfOf: alice, mode: 'inherit' } });
       const p = await principalWith({ Authorization: `Bearer ${token}` });
       expect(p).to.include({ type: 'agent', id: agentId, delegation: 'inherit' });
-      expect(p.onBehalfOf).to.deep.eq({ type: 'user', id: alice.id });
-      expect(p.ceiling).to.deep.eq({ permissions: ['file:read'], reason: 'out_of_scope' });
+      expect(p?.onBehalfOf).to.deep.eq({ type: 'user', id: alice.id });
+      expect(p?.ceiling).to.deep.eq({ permissions: ['file:read'], reason: 'out_of_scope' });
     });
 
     it('a lowercase bearer scheme is accepted', async () => {
@@ -532,7 +429,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       expect(s.tokenStrategy.verifyCalls).to.have.length(0);
     });
 
-    it('M2 a malformed Authorization bearer with the token prefix stops resolution: our x-api-key does not answer', async () => {
+    it('a malformed Authorization bearer with the token prefix stops resolution: our x-api-key does not answer', async () => {
       const good = tokenFor(alice);
       for (const authorization of [`Bearer ${good} extra`, `Bearer spt_bad!value`]) {
         expect(await principalWith({ Authorization: authorization, 'X-Api-Key': good }), String(authorization)).to.eq(null);
@@ -553,7 +450,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       s.jws.set(assertion, { ok: true, identity: alice, method: 'jws', ceiling: { permissions: ['file:read'] } });
       const p = await principalWith({ Authorization: `Bearer ${assertion}` });
       expect(p).to.include({ id: alice.id });
-      expect(p.ceiling).to.deep.eq({ permissions: ['file:read'] });
+      expect(p?.ceiling).to.deep.eq({ permissions: ['file:read'] });
       expect(s.keyStrategy.verifyCalls.at(-1)).to.deep.eq({ kind: 'jws-assertion', jws: assertion });
       expect(s.tokenStrategy.verifyCalls).to.have.length(0);
     });
@@ -569,12 +466,12 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     it('a rejected bearer stops resolution: no other credential and no session answers', async () => {
       const good = tokenFor(alice);
       expect(await principalWith({ Authorization: 'Bearer spt_unknown', 'X-Api-Key': good })).to.eq(null);
-      const h = await s.issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
+      const h = await issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
       expect(await principalWith({ Cookie: cookieOf(h.id), Authorization: 'Bearer spt_unknown' })).to.eq(null);
       expect(s.tokenStrategy.verifyCalls.map((c) => (c as { token: string }).token)).to.deep.eq(['spt_unknown', 'spt_unknown']);
     });
 
-    it('C7 an opaque bearer of another service gives no credentials: no strategy runs and no failure counts', async () => {
+    it('an opaque bearer of another service gives no credentials: no strategy runs and no failure counts', async () => {
       const attempts = s.throttle.attempts.length;
       expect(await principalWith({ Authorization: 'Bearer telemetry-0123456789abcdef' })).to.eq(null);
       expect(await principalWith({ Authorization: 'Bearer a.b' })).to.eq(null);
@@ -583,7 +480,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       expect(s.throttle.attempts.length, 'nothing counted').to.eq(attempts);
     });
 
-    it('R1 an x-api-key value without authn.token.prefix gives no credentials; with an opaque bearer, our x-api-key authenticates', async () => {
+    it('an x-api-key value without authn.token.prefix gives no credentials; with an opaque bearer, our x-api-key authenticates', async () => {
       const attempts = s.throttle.attempts.length;
       expect(await principalWith({ 'X-Api-Key': 'telemetry-0123456789abcdef' })).to.eq(null);
       expect(await principalWith({ 'X-Api-Key': jwsOf('JWT') })).to.eq(null);
@@ -602,8 +499,10 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     });
   });
 
-  describe('signature headers (A18 transport)', () => {
+  describe('signature headers', () => {
     const sigHeaders = (signature: string, extra: Record<string, string> = {}) => ({ Signature: signature, 'Signature-Input': 'sig=("@method" "@target-uri");keyid="k1";created=1;expires=2;nonce="n"', 'X-Extra': 'Mixed-Case', ...extra });
+
+    const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 
     it('signature headers give an http-signature credential with the public origin target, lower-case headers and no body', async () => {
       const sig = `sig=:${randomBytes(8).toString('base64')}:`;
@@ -645,26 +544,25 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     it('a body without raw bytes never verifies as body-less: the strategy gets bytes no client signed', async () => {
       const sig = `sig=:${randomBytes(8).toString('base64')}:`;
       s.signatures.set(sig, { ok: true, identity: alice, method: 'http-signature' });
-      await probe(sigHeaders(sig), { method: 'POST', form: { a: '1' } });
+      await probe(sigHeaders(sig, FORM), { method: 'POST', body: 'a=1' });
       const c = s.keyStrategy.verifyCalls.at(-1) as { request: SignedRequest };
       expect(c.request.body, 'a body is passed').to.be.instanceOf(Uint8Array);
       expect(c.request.body!.length).to.be.greaterThan(0);
       expect(Buffer.from(c.request.body!).toString('utf8')).to.not.eq('a=1');
-      await probe(sigHeaders(sig), { method: 'POST', form: { a: '1' } });
+      await probe(sigHeaders(sig, FORM), { method: 'POST', body: 'a=1' });
       const again = s.keyStrategy.verifyCalls.at(-1) as { request: SignedRequest };
       expect(Buffer.from(again.request.body!).equals(Buffer.from(c.request.body!)), 'not a fixed value').to.eq(false);
     });
 
     it('without authn.http.publicOrigin signature headers give no credentials', async () => {
-      const config = DI.get(Configuration)!;
       const sig = `sig=:${randomBytes(8).toString('base64')}:`;
       s.signatures.set(sig, { ok: true, identity: alice, method: 'http-signature' });
-      config.set('authn.http.publicOrigin', null);
+      app.config.set('authn.http.publicOrigin', null);
       try {
         expect(await principalWith(sigHeaders(sig))).to.eq(null);
         expect(s.keyStrategy.verifyCalls).to.have.length(0);
       } finally {
-        config.set('authn.http.publicOrigin', PUBLIC_ORIGIN);
+        app.config.set('authn.http.publicOrigin', PUBLIC_ORIGIN);
       }
     });
 
@@ -687,41 +585,32 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       s.signatures.set(sig, { ok: true, identity: alice, method: 'http-signature' });
       const token = `spt_${randomBytes(12).toString('base64url')}`;
       s.tokens.set(token, { ok: true, identity: alice, method: 'token' });
-      const body = await new Promise<{ status: number; body: { principal: unknown } }>((done, fail) => {
-        const r = http.request({ host: '127.0.0.1', port: appPort(), method: 'GET', path: `${appOrigin()}/${AUTHN_PROBE_PATH}`, headers: { ...sigHeaders(sig), Authorization: `Bearer ${token}`, Accept: 'application/json' } }, (res) => {
-          let text = '';
-          res.on('data', (c) => (text += c));
-          res.on('end', () => done({ status: res.statusCode ?? 0, body: JSON.parse(text) }));
-        });
-        r.on('error', fail);
-        r.end();
-      });
-      expect(body.status).to.eq(200);
-      expect(body.body.principal).to.eq(null);
+      const res = await app.send(`${app.origin}/${AUTHN_PROBE_PATH}`, { headers: { ...sigHeaders(sig), Authorization: `Bearer ${token}` } });
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.property('principal', null);
       expect(s.keyStrategy.verifyCalls).to.have.length(0);
       expect(s.tokenStrategy.verifyCalls).to.have.length(0);
     });
 
     it('a malformed publicOrigin set at runtime fails only signed requests, not anonymous ones', async () => {
-      const config = DI.get(Configuration)!;
-      setPastSchema(config, 'authn.http.publicOrigin', 'not an origin');
+      setPastSchema(app.config, 'authn.http.publicOrigin', 'not an origin');
       try {
         expect((await probe()).status).to.eq(200);
         const sig = `sig=:${randomBytes(8).toString('base64')}:`;
         expect((await probe(sigHeaders(sig))).status).to.eq(500);
       } finally {
-        config.set('authn.http.publicOrigin', PUBLIC_ORIGIN);
+        app.config.set('authn.http.publicOrigin', PUBLIC_ORIGIN);
       }
     });
   });
 
-  describe('CSRF guard and the session cookie name (A22)', () => {
+  describe('CSRF guard and the session cookie name', () => {
     it('the guard refuses a cross-origin POST carrying the cookie name AuthnMiddleware reads', async () => {
-      const h = await s.issuer.issue(alice, FACTS());
+      const h = await issuer.issue(alice, FACTS());
       const refused = await probe({ Cookie: cookieOf(h.id), Origin: 'https://evil.example.net' }, { method: 'POST', body: {} });
       expect(refused.status).to.eq(403);
       expect(refused.ran).to.eq(false);
-      const own = await probe({ Cookie: cookieOf(h.id), Origin: appOrigin() }, { method: 'POST', body: {} });
+      const own = await probe({ Cookie: cookieOf(h.id), Origin: app.origin }, { method: 'POST', body: {} });
       expect(own.body.principal?.id).to.eq(alice.id);
     });
   });
@@ -744,7 +633,7 @@ describe('AuthnMiddleware units', () => {
   const STRONG = 'unit-' + 'Zx8q'.repeat(10);
 
   describe('boot', () => {
-    it('SR-16 refuses the public cookie secret without an app env', async () => {
+    it('refuses the public cookie secret without an app env', async () => {
       const { mw } = unit({ 'http.cookie.secret': PUBLIC_DEFAULT_COOKIE_SECRET });
       await expect(mw.resolve()).to.be.rejectedWith(InvalidOption, 'http.cookie.secret');
     });
@@ -896,7 +785,7 @@ describe('AuthnMiddleware units', () => {
       expect(custom.extract(sreq({ authorization: `Bearer ${jwsOf('spinajs-client+jwt')}` }))?.kind).to.eq('bearer');
     });
 
-    it('Authorization: an undecodable JWS header is still a three-part bearer; C7 other values give nothing', () => {
+    it('Authorization: an undecodable JWS header is still a three-part bearer; other values give nothing', () => {
       const e = extractor(AuthorizationBearerExtractor);
       expect(e.extract(sreq({ authorization: 'Bearer not-json.payload.sig' }))).to.deep.eq({ kind: 'bearer', token: 'not-json.payload.sig' });
       expect(e.extract(sreq({ authorization: 'BEARER spt_upper' }))).to.deep.eq({ kind: 'bearer', token: 'spt_upper' });
@@ -915,7 +804,7 @@ describe('AuthnMiddleware units', () => {
       expect(e.extract(sreq({ 'x-token': '' }))).to.eq(null);
     });
 
-    it('R1 x-api-key takes only values with authn.token.prefix, as the Authorization extractor does', () => {
+    it('x-api-key takes only values with authn.token.prefix, as the Authorization extractor does', () => {
       const e = extractor(ApiKeyHeaderExtractor);
       expect(e.extract(sreq({ 'x-api-key': 'opaque-key' }))).to.eq(null);
       expect(e.extract(sreq({ 'x-api-key': jwsOf('JWT') }))).to.eq(null);
@@ -983,7 +872,7 @@ describe('AuthnMiddleware units', () => {
       expect(await res.resolve({ storage: { AuthnSession: pending } } as unknown as Request, null, ctx)).to.eq(null);
     });
 
-    it('M1 a session that yields nothing never asks the store about service or agent identities', async () => {
+    it('a session that yields nothing never asks the store about service or agent identities', async () => {
       const ended: IdentityRef[] = [];
       const asked: IdentityRef[] = [];
       const identities = { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) };

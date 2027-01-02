@@ -9,14 +9,6 @@
       "count": 2
     }
   },
-  "packages/authn-http/test/authn-api-contract.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/app.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
@@ -24,7 +16,7 @@
   },
   "packages/authn-http/test/v3-app/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 8
+      "count": 7
     }
   },
   "packages/authn-http/test/v3-app/behaviour/n8b-harness.ts": {
@@ -103,14 +95,8 @@
     }
   },
   "packages/authn-http/test/v3/authn-middleware.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 49
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "promise/param-names": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/authn-http/test/v3/authn-policies.test.ts": {
@@ -123,17 +109,6 @@
   },
   "packages/authn-http/test/v3/check-config-cli.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3/client-ip.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
@@ -153,11 +128,6 @@
     },
     "promise/param-names": {
       "count": 2
-    }
-  },
-  "packages/authn-http/test/v3/switched-on.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/authn-http/test/v3/token-guard-layout.test.ts": {

@@ -39,15 +39,15 @@ function signedBytesOf(req: Request): Uint8Array | undefined {
  * Order 5, after ClientIp and CsrfOriginGuard and every http built-in (≤ 3); authz-http's PrincipalMiddleware must come later.
  * Restores the session cookie into req.storage.AuthnSession. Without an active session it takes the first CredentialExtractor answer
  * (an active session ignores bearer credentials), asks the AuthnPrincipalResolvers in ascending order and writes the first answer
- * that is not undefined, else null, to req.storage.AuthnPrincipal (D26).
+ * that is not undefined, else null, to req.storage.AuthnPrincipal.
  *
- * The cookie is a browser-session cookie the issuer slides server side (N8a-D7), so it is never re-sent here. Store
+ * The cookie is a browser-session cookie the issuer slides server side, so it is never re-sent here. Store
  * errors fail the request through the global error answer: no principal, never a silent anonymous. Registered on the root container when the package loads
  * (registerAuthnHttpV3). With authn.http.hooks.request, every request then runs the `authn.request` action hooks; a
  * refusal answers 403 `{ code }`.
  */
 export class AuthnMiddleware extends ServerMiddleware {
-  // Stays an injected Configuration: appEnvOf reads its Env for the SR-16 "no env named" rule, which @Config cannot express.
+  // Stays an injected Configuration: appEnvOf reads its Env, where an app that names no environment counts as production; @Config cannot express that.
   @Autoinject(Configuration)
   protected Configuration!: Configuration;
 
