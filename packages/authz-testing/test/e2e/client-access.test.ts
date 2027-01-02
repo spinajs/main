@@ -1,11 +1,10 @@
 import 'mocha';
 
-import { AuthzAdminBackend, AuthzContributor, AuthzService, LinkResolver, SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import { AuthzAdminIdempotency_2026_10_02_00_01_00, AuthzRbac_2026_10_01_00_00_00, RbacModel, RbacService } from '@spinajs/authz-rbac';
+import { AuthzAdminBackend, AuthzService, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import { AuthzAdminIdempotency_2026_10_02_00_01_00, AuthzRbac_2026_10_01_00_00_00 } from '@spinajs/authz-rbac';
 import { CLIENT_ACCESS_FIXTURE, runClientAccessConformance, testHost } from '@spinajs/authz-testing';
 import type { ClientAccessApp } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
 
 import { AccessResource, AuthzChangeLogHorizon_2026_11_06_00_00_00, AuthzChangeLog_2026_11_04_00_00_00, AuthzResourceAncestor_2026_10_14_00_00_00 } from '@spinajs/authz-orm';
@@ -27,28 +26,6 @@ class DocsController extends BaseController {
     const rows = (await Doc.query().accessible('doc:view').withAccess(['doc:edit', 'doc:view'])) as { id: string; $access: unknown }[];
     return new Ok(rows.map((r) => ({ id: r.id, $access: r.$access })));
   }
-}
-
-type RootRegistry = Map<string, unknown[]>;
-const rootRegistry = (): RootRegistry => (DI.RootContainer.Registry as unknown as { registry: RootRegistry }).registry;
-
-/**
- * Returns the undo of every root registration made from now on. The root boot's RbacModel wires its stores and
- * services into the root container, and the e2e suites that run later must not inherit them.
- */
-function rootRegistrationsSince(): () => void {
-  const before = new Map([...rootRegistry()].map(([k, v]) => [k, [...v]]));
-  return () => {
-    const added = [...rootRegistry()].flatMap(([k, v]) => v.filter((e) => !(before.get(k) ?? []).includes(e)).map((e) => [k, e] as const));
-    for (const [key, entry] of added) {
-      const list = rootRegistry().get(key);
-      const i = list?.indexOf(entry) ?? -1;
-      if (i >= 0) list!.splice(i, 1);
-      if (list?.length === 0) rootRegistry().delete(key);
-      if (typeof entry === 'function' && entry.prototype !== undefined) DI.uncache(entry as Class<unknown>);
-    }
-    for (const token of [RbacModel, AuthzContributor, RbacService, LinkResolver, AuthzAdminBackend] as Class<unknown>[]) DI.uncache(token);
-  };
 }
 
 async function startClientApp(): Promise<ClientAccessApp> {
@@ -74,16 +51,15 @@ async function startClientApp(): Promise<ClientAccessApp> {
     db: cfg.get<unknown>('db'),
   };
   for (const [path, value] of Object.entries(config)) cfg.set(path.split('.'), value);
-  const unregisterRbac = rootRegistrationsSince();
   DI.register(E2eAdminBackend).as(AuthzAdminBackend);
-  const unregisterSource = registerHeaderSource();
+  registerHeaderSource();
 
   const stop = async () => {
     try {
+      // Before stopApp(), which puts root back as it was before TestDb and so disposes the Orm.
+      await db.clear();
       await stopApp();
     } finally {
-      unregisterSource();
-      unregisterRbac();
       await db.close();
     }
   };

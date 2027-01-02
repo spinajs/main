@@ -1146,7 +1146,7 @@
   },
   "packages/authz-http-admin/test/support/app.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 3
     }
   },
   "packages/authz-http-admin/test/swagger.test.ts": {
@@ -1284,7 +1284,7 @@
   },
   "packages/authz-http/test/support/app.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 3
     }
   },
   "packages/authz-http/test/support/http-harness.ts": {
@@ -2193,7 +2193,7 @@
   },
   "packages/authz-testing/test/e2e/client-access.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 2

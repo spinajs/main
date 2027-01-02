@@ -13,6 +13,8 @@ import type { Assignment } from '@spinajs/authz-rbac';
 import { bindConfiguration, testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 
+import '@spinajs/authz-http/authn';
+
 import { TelemetryTestConfiguration } from '../common.js';
 
 chai.use(chaiHttp);

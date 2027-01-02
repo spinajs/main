@@ -121,6 +121,9 @@ export class TestDb {
    * `mysql`), 'mysql-b' is a second database on the MySQL server, both connections one `SharedServer`.
    */
   static async open(opts: { postgres?: boolean; other?: boolean; pglite?: boolean; mysql?: boolean; mysqlShared?: boolean } = {}): Promise<TestDb> {
+    // Before installHost(): uninstallHost() takes back what a driver registers on import after it, and an import runs once.
+    if (opts.pglite) await import('@spinajs/orm-pglite');
+    if (opts.mysql) await import('@spinajs/orm-mysql');
     let ownsInstall = false;
     try {
       testHost.config();
@@ -135,10 +138,7 @@ export class TestDb {
     // that name on the search path makes the joined and the unqualified spelling one table.
     const database = opts.postgres ? await createPostgresDatabase() : undefined;
     if (database !== undefined) connections.push({ Driver: 'orm-driver-postgres', Name: 'postgres', ...POSTGRES, Database: database, Options: { Schema: database } });
-    if (opts.pglite) {
-      await import('@spinajs/orm-pglite');
-      connections.push({ Driver: 'orm-driver-pglite', Name: 'pglite', Filename: ':memory:' });
-    }
+    if (opts.pglite) connections.push({ Driver: 'orm-driver-pglite', Name: 'pglite', Filename: ':memory:' });
     const mysqlDatabase = opts.mysql ? `authz_orm_${randomBytes(4).toString('hex')}` : undefined;
     const mysqlDatabases = mysqlDatabase === undefined ? [] : opts.mysqlShared ? [mysqlDatabase, `${mysqlDatabase}_b`] : [mysqlDatabase];
     // The session collation of the server's default: mysql2's default (utf8mb4_unicode_ci) makes `.within()`'s

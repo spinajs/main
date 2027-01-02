@@ -44,12 +44,7 @@ describe('a move under another parent', function () {
   const published: { change: AuthzChange; inTx: boolean }[] = [];
   const undo: (() => void)[] = [];
 
-  const setConfig = (path: string[], value: unknown) => {
-    const config = testHost.config();
-    const prev = config.get<unknown>(path);
-    config.set(path, value);
-    undo.push(() => (prev === undefined ? config.unset(path) : config.set(path, prev)));
-  };
+  const setConfig = (path: string[], value: unknown) => undo.push(testHost.setConfig(path, value));
 
   before(async () => {
     pg = await TestDb.postgresReachable();

@@ -45,7 +45,7 @@ A fixture case is data: a `World` (permissions, combining, kit models, rows, pri
 | `{ calls: { model, method?, count?, atLeast?, lastArgs? } }` | the calls a kit `StaticModel` recorded | |
 | `{ audit: { kind, reason?, permission?, principal?, count? } }` | `session.audit.entries` | |
 | `{ published: { tags, count? } }` | `session.bus.published` | |
-| `{ do: (ctx) => ..., note? }` | anything; use `node:assert` inside | |
+| `{ do: (ctx) => ..., note? }` | anything; use `node:assert` inside. `ctx.vars` is a map for what a later step of the case needs | |
 
 A `CheckRequest` is `{ as, permission, resource?, subject?, actor?, env?, domain? }`. `subject: 'row'` passes the world row of `resource` (or what `session.load` returns for it). Without `resource` the check is type-level.
 
