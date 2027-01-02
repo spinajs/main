@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash, createPrivateKey, createPublicKey, sign, verify, type JsonWebKey } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign, verify, type JsonWebKey } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import 'mocha';
+import { sha256 } from '@spinajs/util/crypto';
 import { C8_ERROR_CODES, C8_SOURCE, loadC8Fixtures } from '../src/fixtures/index.js';
 
 const DIR = dirname(createRequire(`${process.cwd()}/`).resolve('@spinajs/authn-testing/fixtures/c8/keys.json'));
@@ -17,7 +18,7 @@ describe('C8 golden tickets', () => {
     for (const file of FILES) {
       it(`${file} matches C8_SOURCE and has no CR`, () => {
         const bytes = readFileSync(join(DIR, file));
-        assert.equal(createHash('sha256').update(bytes).digest('hex'), C8_SOURCE.files[file].sha256);
+        assert.equal(sha256(bytes), C8_SOURCE.files[file].sha256);
         assert.equal(bytes.length, C8_SOURCE.files[file].size);
         assert.ok(!bytes.includes(0x0d));
       });

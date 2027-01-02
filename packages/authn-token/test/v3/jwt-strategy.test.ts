@@ -9,7 +9,7 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_JWT_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome } from '@spinajs/authn/contracts';
-import { FakeClock, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
+import { FakeClock, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
 import { encodeB64url } from '@spinajs/util/crypto';
 import type { JwksServer, KitKeyPair } from '@spinajs/authn-testing';
 
@@ -473,8 +473,8 @@ describe('JwtBearerStrategy', function () {
       it('an undecodable token', async () => {
         const s = await make([remote()]);
         await refused(s, 'abc.def.ghi');
-        await refused(s, compactJws([encodeB64url('{"alg":"EdDSA"}'), encodeB64url('not json'), 'sig']));
-        await refused(s, compactJws([encodeB64url('not json'), encodeB64url(JSON.stringify(claims())), 'sig']));
+        await refused(s, `${encodeB64url('{"alg":"EdDSA"}')}.${encodeB64url('not json')}.sig`);
+        await refused(s, `${encodeB64url('not json')}.${encodeB64url(JSON.stringify(claims()))}.sig`);
       });
 
       it('a wrong audience', async () => {
@@ -486,7 +486,7 @@ describe('JwtBearerStrategy', function () {
       it('alg none, without a fetch', async () => {
         const s = await make([remote()]);
         const before = jwks.hits();
-        await refused(s, compactJws([encodeB64url(JSON.stringify({ alg: 'none', kid: kp1.kid, typ: 'JWT' })), encodeB64url(JSON.stringify(claims())), '']));
+        await refused(s, signCompactJws({ alg: 'none', kid: kp1.kid, typ: 'JWT' }, claims(), 'none'));
         expect(jwks.hits() - before).to.equal(0);
       });
 

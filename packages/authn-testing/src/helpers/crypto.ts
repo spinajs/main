@@ -3,13 +3,6 @@ import { sha256 } from '@spinajs/util/crypto';
 import type { KeyAlgorithm, PublicJwk } from '@spinajs/authn/contracts';
 import type { KitKeyPair } from '../harness/index.js';
 
-export function b64urlDecode(s: string): Buffer {
-  if (!/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) {
-    throw new RangeError('not unpadded base64url');
-  }
-  return Buffer.from(s, 'base64url');
-}
-
 export function sha256b64(data: Uint8Array): string {
   return sha256(data, 'buffer').toString('base64');
 }

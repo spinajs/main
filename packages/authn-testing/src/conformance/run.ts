@@ -4,6 +4,11 @@ import type { BddApi, TestThis } from '../behaviour/types.js';
 
 export { bddOf };
 
+const T0 = Date.parse('2026-06-01T10:00:00.000Z');
+
+/** `seconds` after a fixed moment, for the stores that take every time as an argument. */
+export const at = (seconds: number): Date => new Date(T0 + seconds * 1000);
+
 // What pending() threw, so withSubject can tell a skip from a failure.
 const skips = new Set<unknown>();
 
