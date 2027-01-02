@@ -1,3 +1,4 @@
+import { attachRowFields, rowFieldsOf } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { Builder, DatetimeValueConverter, IDehydrateOptions, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, LikeLiteral, ModelBase, SelectQueryBuilder, SortOrder, toInstant, WhereFunction, Wrapper } from '@spinajs/orm';
 import { CodedHttpException, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
@@ -248,6 +249,12 @@ async function matching(model: typeof ModelBase, request: Pick<IListRequest, 'fi
   return { answered, extra, projection: omitted(descriptor, answered), query: () => filteredQuery(model, request, options, searched, extra) };
 }
 
+/** The field set of a row hangs on the model instance, so the plain copy needs it again for the reply filter to find it. */
+function keepRowFields(model: ModelBase, row: Record<string, unknown>): Record<string, unknown> {
+  const read = rowFieldsOf(model);
+  return read === undefined ? row : attachRowFields(row, read);
+}
+
 /**
  * One page of `model`, filtered, searched, sorted and counted in SQL; under `options.scope` the rows and the total
  * describe the scoped rows only.
@@ -272,7 +279,7 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
   if (page) {
     checkSignal(options.signal);
     const models: ModelBase[] = await page;
-    rows = models.map((row): Record<string, unknown> => (request.include?.length ? row.dehydrateWithRelations() : row.dehydrate(projection)));
+    rows = models.map((row) => keepRowFields(row, request.include?.length ? row.dehydrateWithRelations() : row.dehydrate(projection)));
   }
   if (rows.length > 0) {
     for (const source of extra) {
@@ -311,7 +318,7 @@ export async function streamList<M extends typeof ModelBase>(model: M, request: 
     for (let offset = 0; offset < total; offset += EXPORT_BATCH) {
       checkSignal(options.signal);
       const models: ModelBase[] = await ordered.clone().take(Math.min(EXPORT_BATCH, total - offset)).skip(offset);
-      yield* models.map((row): Record<string, unknown> => row.dehydrate(projection));
+      yield* models.map((row) => keepRowFields(row, row.dehydrate(projection)));
     }
   })();
 }

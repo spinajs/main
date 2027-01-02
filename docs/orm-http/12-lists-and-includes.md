@@ -143,6 +143,8 @@ With `@spinajs/authz-orm`, the scope can carry row security. `.accessible()` mar
 await readList(Order, request, { scope: (query) => query.accessible('order.read') });
 ```
 
+The rows keep the field set that `.withFields()`, or `.accessible()` on a route with `fields: 'filter-rows'`, gives each of them. The field filter of `@Access` then limits every row of the page, or of an [export](14-exports.md), to its own fields.
+
 ### Limits
 
 - The ORM cannot cancel a statement or give it a timeout, so after an abort the statement in flight runs to its end and the next one does not start. On PostgreSQL a connection-wide `statement_timeout` can be set through `PGOPTIONS` (for example `-c statement_timeout=5000`), which the driver passes on with its connection options; on MSSQL the connection option `RequestTimeout` (milliseconds) bounds every request. There is no timeout per query.
