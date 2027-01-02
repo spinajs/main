@@ -26,7 +26,6 @@ async function aliceIs(role: string): Promise<FakeRoleSource> {
   return source;
 }
 
-
 describe('MFA steps and DefaultMfaPolicy', function () {
   this.timeout(30000);
 
