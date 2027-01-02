@@ -321,9 +321,11 @@ describe('@spinajs/authn-http/socket: session cookie source', function () {
       const other = await loggedIn(u);
       const { socket } = await who({ cookie: c.cookie });
       const notice = disconnectNotice(socket);
+      const revalidate = sinon.spy(SessionSocketPrincipalSource.prototype, 'revalidate');
 
       expect((await other.del('/user/sessions')).body).to.deep.equal({ Revoked: 1 });
       expect(await notice).to.deep.equal({ reason: 'unauthenticated' });
+      expect(await revalidate.lastCall.returnValue).to.eq('invalid');
     });
 
     it('closes the socket of a banned user and ends the session', async () => {
@@ -341,9 +343,11 @@ describe('@spinajs/authn-http/socket: session cookie source', function () {
       const c = await loggedIn(await seedUser());
       const { socket } = await who({ cookie: c.cookie });
       const notice = disconnectNotice(socket);
+      const revalidate = sinon.spy(SessionSocketPrincipalSource.prototype, 'revalidate');
       sessionClockAt(Date.now() + IDLE_MS + 60_000);
 
       expect(await notice).to.deep.equal({ reason: 'unauthenticated' });
+      expect(await revalidate.lastCall.returnValue).to.eq('invalid');
     });
 
     it('refuses a session swapped to another identity', async () => {
@@ -351,9 +355,11 @@ describe('@spinajs/authn-http/socket: session cookie source', function () {
       const other = await seedUser();
       const { socket } = await who({ cookie: c.cookie });
       const notice = disconnectNotice(socket);
+      const revalidate = sinon.spy(SessionSocketPrincipalSource.prototype, 'revalidate');
 
       await swapSubject(c, other.ref);
       expect(await notice).to.deep.equal({ reason: 'unauthenticated' });
+      expect(await revalidate.lastCall.returnValue).to.eq('invalid');
     });
 
     it('keeps serving a socket through a store outage shorter than the grace window', async () => {
