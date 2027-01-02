@@ -1,6 +1,6 @@
 # Code routes
 
-`AuthnCodeLoginController` serves the login with a mailed code of [`@spinajs/authn-local`](../authn-local/15-email-codes.md): an anonymous caller asks for a code by login, then logs in with it. The routes are on while the registered `PasswordService` offers `requestCode`, as `LocalPasswordService` does. Otherwise both answer 404. The login needs the `email-code` strategy in `authn.strategies`; without it `POST /auth/code/login` answers the login failure body.
+`AuthnCodeLoginController` serves the login with a mailed code of [`@spinajs/authn-local`](../authn-local/15-email-codes.md): an anonymous caller asks for a code by login, then logs in with it. The routes are on while an `EmailCodeService` is registered, which importing `@spinajs/authn-local` does; [An application without code login](../authn-local/15-email-codes.md#an-application-without-code-login) shows how to keep them off. Otherwise both answer 404. The login needs the `email-code` strategy in `authn.strategies`; without it `POST /auth/code/login` answers the login failure body.
 
 The code as a second factor uses `POST /auth/mfa/challenge` instead; see [Login, logout and MFA routes](08-login-logout-and-mfa-routes.md#post-authmfachallenge).
 

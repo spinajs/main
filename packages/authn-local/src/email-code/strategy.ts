@@ -17,7 +17,7 @@ function codeFields(c: Credentials): { login: string; code: string } | null {
 
 /**
  * Login with a code mailed to the account's address (A36). Verify only: the caller checks status, counts the throttle, audits
- * and opens sessions. The code is asked for with `PasswordService.requestCode`. Every path spends the same redeems, so an
+ * and opens sessions. The code is asked for with `EmailCodeService.requestCode`. Every path spends the same redeems, so an
  * unknown login takes the time of a known one. A code login is a single factor like a password: assurance `aal1`.
  */
 @Injectable(AuthenticationStrategy)
