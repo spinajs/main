@@ -1,5 +1,5 @@
 import 'mocha';
-import { expect } from 'chai';
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -63,7 +63,7 @@ function cliProcess(db: string, migrate: boolean): ICliResult {
   }
 
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', CLI_PROCESS], { cwd: PKG_ROOT, encoding: 'utf8', env });
-  expect(r.status, r.stderr).to.eq(0);
+  assert.strictEqual(r.status, 0, r.stderr);
   const out = r.stdout.trim().split(/\r?\n/);
   return JSON.parse(out[out.length - 1]) as ICliResult;
 }
@@ -84,15 +84,15 @@ describe('authn:mfa-reset boots the Orm through the services it injects', functi
   it('resolving MfaReset refuses an unmigrated database and names migrate-up', () => {
     const result = cliProcess(join(dir, 'cli.sqlite'), false);
 
-    expect(result.pending, result.message).to.eq(true);
-    expect(result.message).to.contain('npx spinajs migrate-up');
-    expect(result.orm).to.eq(false);
+    assert.strictEqual(result.pending, true, result.message);
+    assert.ok(result.message?.includes('npx spinajs migrate-up'), result.message);
+    assert.strictEqual(result.orm, false);
   });
 
   it('resolving MfaReset after migrate-up brings the Orm up', () => {
     const result = cliProcess(join(dir, 'cli.sqlite'), true);
 
-    expect(result.message).to.eq(undefined);
-    expect(result.orm).to.eq(true);
+    assert.strictEqual(result.message, undefined);
+    assert.strictEqual(result.orm, true);
   });
 });

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import assert from 'node:assert/strict';
 import { ActionHook, ActionRefused } from '@spinajs/hooks';
@@ -33,13 +32,6 @@ class CountingCodes extends MemoryRecoveryCodeStore {
     this.replaced++;
     return super.replace(id, hashes);
   }
-}
-
-async function rejection(p: Promise<unknown>): Promise<unknown> {
-  return p.then(
-    () => null,
-    (e: unknown) => e,
-  );
 }
 
 describe('TotpService action hooks', () => {
@@ -120,8 +112,7 @@ describe('TotpService action hooks', () => {
 
   it('begin refused throws ActionRefused and writes no secret', async () => {
     hook.refuse('authn.mfa.enrol.begin', CODE);
-    const err = await rejection(service.begin(await session(), ctx()));
-    assert.ok(err instanceof ActionRefused && err.code === CODE, String(err));
+    await assert.rejects(service.begin(await session(), ctx()), (err) => err instanceof ActionRefused && err.code === CODE);
     assert.strictEqual(await store.get(alice, 'totp'), null);
     assert.ok(audited('mfa.enrol', `hook:${CODE}`));
   });
@@ -132,7 +123,7 @@ describe('TotpService action hooks', () => {
     assert.ok(begun.ok);
     const before = await row();
     hook.refuse('authn.mfa.enrol.confirm', CODE);
-    assert.ok((await rejection(service.confirm(s, totpFromProvisioning(begun.provisioning, clock.now()), ctx()))) instanceof ActionRefused);
+    await assert.rejects(service.confirm(s, totpFromProvisioning(begun.provisioning, clock.now()), ctx()), ActionRefused);
     assert.strictEqual(await row(), before);
   });
 
@@ -142,7 +133,7 @@ describe('TotpService action hooks', () => {
     const before = await row();
     hook.refuse('authn.mfa.disable', CODE);
     clock.tick(30_000);
-    assert.ok((await rejection(service.disable(s, totpFromProvisioning(provisioning, clock.now()), ctx()))) instanceof ActionRefused);
+    await assert.rejects(service.disable(s, totpFromProvisioning(provisioning, clock.now()), ctx()), ActionRefused);
     assert.strictEqual(await row(), before);
     assert.ok(audited('mfa.disable', `hook:${CODE}`));
   });
@@ -152,7 +143,7 @@ describe('TotpService action hooks', () => {
     const { recoveryCodes } = await enrolled(s);
     const replaced = codes.replaced;
     hook.refuse('authn.mfa.recovery.regenerate', CODE);
-    assert.ok((await rejection(service.regenerateRecoveryCodes(s, ctx()))) instanceof ActionRefused);
+    await assert.rejects(service.regenerateRecoveryCodes(s, ctx()), ActionRefused);
     assert.strictEqual(codes.replaced, replaced, 'no new codes are written');
     assert.strictEqual(await step.verifyRecovery(alice, recoveryCodes[0]), true, 'an old code still redeems');
     hook.reset();
@@ -163,7 +154,7 @@ describe('TotpService action hooks', () => {
   it('a hook writing ctx.ip, the target or the actor in place reaches neither the mfa throttle nor the admin reset', async () => {
     const s = await session();
     await enrolled(s);
-    hook.tamper('authn.mfa.*', (i) => {
+    hook.tamper('authn.mfa.*', (i: { ctx?: { ip?: string }; target?: { id: string }; actor?: { id: string } }) => {
       if (i.ctx) i.ctx.ip = '203.0.113.9';
       if (i.target) i.target.id = 'someone-else';
       if (i.actor) i.actor.id = 'someone-else';
