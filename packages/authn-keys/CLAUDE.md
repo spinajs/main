@@ -6,9 +6,11 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Test
 
 - The command of the root `CLAUDE.md` works as it is. No server is needed: the database is in-memory sqlite.
-- `keysParts()` (`test/harness.ts`) builds the registry, the strategies and a fake core over one store. `bootSqlite()`
-  (`test/db.ts`) registers its configuration in the root container once per run: call `clearKeys()` before each test.
-- Classes built with `new` and a deps object skip injection and configuration: add a test that resolves from DI too.
+- `keysApp(authn, fakes)` (`test/support/keys-app.ts`) resolves the registry in a child container with the given
+  `authn` configuration; `keysParts()` (`test/harness.ts`) adds the strategies and a fake core, and
+  `keysWorld()` a service that registers keys and signs its requests with them. End the describe with
+  `afterEach(disposeTestApps)`. `bootSqlite()` (`test/db.ts`) starts an app in the root container over a new database:
+  call it in each test, before `keysApp()`.
 - `late-schema`, `cli-orm-boot` and `signer-entry` start processes over the built `lib/`: build this package first.
 
 ## Invariants
@@ -17,13 +19,14 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   ("a bad signature burns nothing; a good one redeems once").
 - **A path that finds no usable key does the work of a signature check too (`unknownKeyWork`)**, or the answer time
   tells which keys exist ("does the signature work for unknown, revoked and expired keys").
-- **The algorithm comes from the key.** `publicKeyObject` checks the key again on use, because a verifier's caller hands
+- **The algorithm comes from the key.** `KeySignatures` checks the key again on use, because a verifier's caller hands
   in its own keys ("a weak key handed in by the lookup is unknown_key, never verified").
 - **`isSmallOrder` on an Ed25519 signature looks redundant**: some OpenSSL versions accept such a forgery.
 - **`register` checks key, proof, hooks, duplicate, in that order**, and builds the record before the hooks run. A
   hook must not change what is stored, and only a holder of the key may learn that it exists.
 - **An instant the database cannot give back becomes an invalid `Date`, never a missing one**: a missing `revoked_at`
-  makes a revoked key valid. A new nullable datetime needs its own flag in `withInstantsSet` (`orm-store.ts`).
+  makes a revoked key valid. A `scope` it cannot read ends the key too: without a scope a key has no limits. A new
+  nullable datetime or JSON column needs its own flag in `withValueFlags` (`orm-store.ts`).
 - **`OrmKeyStore.get` compares the `kid` again after the query**, because MySQL ignores case by default.
 - **Announce a change through `store.afterCommit`.** Published inside a caller's transaction, other caches read the old
   row again (`key-revoke-after-commit.test.ts`). A store with transactions must override `afterCommit`.
@@ -46,18 +49,12 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Where a change reaches further
 
 - **Signed and stored formats, which clients or rows already hold:** `challengeSigningInput`, `assertionIssuer`,
-  `signatureBase`, `thumbprint`, `encodePrincipalRef`, `encodeCeiling`. After a change to `nonceKey`, a request that was
-  accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in `authn_secret`.
+  `signatureBase`, `thumbprint`, the JSON of `jwk` and `scope`, and `principalKey` in `created_by`. After a change to the key of `claimOnce`, a
+  request that was accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in
+  `authn_secret`.
 - **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
   `KeyStore` as `KeyStorePort` and holds the behaviour cases A17, A18 and A38.
 - **`authn-http` repeats rules of this package:** the audience fallback (`keys/gate.ts`), and the `typ` that marks an
   assertion (`extractors/bearer.ts`). For that reader `assertion.typ` is in the schema of `authn`, not in this one.
-- **`proofHolds` in `registry.ts` and `KeyChallengeStrategy.verify` check the answer to a challenge.** Change both.
 - **A new per-request credential kind goes into both `KEY_KINDS`**: `authn/src/service/default-authn-service.ts`, or its
   audit events are called `token.use`, and `authn-http/src/resolvers/credential.ts`, or no request is signed in with it.
-
-## Old patterns
-
-They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
-`keysOptionsOf`, the `...Deps` objects and their getters, `usableKey`, `registerJwsSigner`,
-`encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in `registry.ts`, `createHash('sha256')` by hand.

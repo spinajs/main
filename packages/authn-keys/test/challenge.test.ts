@@ -1,23 +1,21 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
-import type { AuthnContext, Credentials, KeyAlgorithm, KeyChallenge, KeyOwner } from '@spinajs/authn/contracts';
-import { FakeClock, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
-import type { KitKeyPair } from '@spinajs/authn-testing';
+import type { Credentials, KeyAlgorithm, KeyChallenge } from '@spinajs/authn/contracts';
+import { generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
+import type { FakeClock, KitKeyPair } from '@spinajs/authn-testing';
 import { challengeSigningInput, signChallenge } from '../src/challenge/index.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 import { KeyChallengeStrategy } from '../src/strategies/index.js';
-import { KIT_AUDIENCE, keysParts } from './harness.js';
+import { disposeTestApps } from '@spinajs/testing';
+import { ALICE, KIT_AUDIENCE, keysParts, userClient } from './harness.js';
 
-const ALICE: KeyOwner & { type: 'user' } = { type: 'user', id: 'alice' };
-
-async function world(clock = new FakeClock()) {
+async function world(clock?: FakeClock) {
   const p = await keysParts({}, 'memory');
-  const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx(over);
+  const user = userClient(p.registry, clock);
+  const { ctx } = user;
   const add = async (kp: KitKeyPair = generateKeyPair('EdDSA'), over: object = {}) => {
-    const reg = await p.registry.challenge({ purpose: 'register', owner: ALICE }, ctx());
-    assert.ok(reg.ok);
-    const r = await p.registry.register({ owner: ALICE, jwk: kp.publicJwk, proof: { challengeId: reg.challenge.id, signature: signChallenge(reg.challenge, 'register', KIT_AUDIENCE, kp.privateKey, kp.alg) }, ...over }, ctx());
+    const r = await p.registry.register({ owner: ALICE, jwk: kp.publicJwk, proof: await user.proofFor(kp), ...over }, ctx());
     assert.ok(r.ok, JSON.stringify(r));
     return { kp, kid: r.key.kid };
   };
@@ -28,11 +26,12 @@ async function world(clock = new FakeClock()) {
     return r.challenge;
   };
   const login = (kid: string, ch: KeyChallenge, kp: KitKeyPair, purpose: 'login' | 'register' = 'login'): Credentials => ({ kind: 'key-challenge', keyId: kid, challengeId: ch.id, signature: signChallenge(ch, purpose, KIT_AUDIENCE, kp.privateKey, kp.alg) });
-  const strategy = p.strategies.find((s) => s instanceof KeyChallengeStrategy) as KeyChallengeStrategy;
-  return { p, clock, ctx, add, challenge, login, strategy };
+  return { p, clock: user.clock, ctx, add, challenge, login, strategy: p.strategies[2] };
 }
 
 describe('KeyChallengeStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('signs spinajs-key-login:<nonce> and logs in once, for Ed25519 and P-256 keys', async () => {
     const w = await world();
     for (const alg of ['EdDSA', 'ES256'] as const) {
@@ -98,7 +97,8 @@ describe('KeyChallengeStrategy', () => {
 
   it('cannot be built without an audience, and does the signature work for unknown keys only', async () => {
     const w = await world();
-    await assert.rejects(new KeyChallengeStrategy({ registry: w.p.registry, secrets: w.p.secrets, options: keysOptionsFor() }).resolve(), /audience/);
+    const noAudience = await keysApp();
+    await assert.rejects(noAudience.resolve(KeyChallengeStrategy), /audience/);
     let work = 0;
     class Counting extends KeyChallengeStrategy {
       protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
@@ -106,7 +106,7 @@ describe('KeyChallengeStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const s = new Counting({ registry: w.p.registry, secrets: w.p.secrets, options: w.p.options });
+    const s = await w.p.app.resolve(Counting);
     const { kp, kid } = await w.add();
     await s.verify(w.login(kid, await w.challenge(kid), generateKeyPair('EdDSA')), w.ctx());
     assert.strictEqual(work, 0);
@@ -124,10 +124,7 @@ describe('KeyChallengeStrategy', () => {
   it('is interactive and throttles by kid', async () => {
     const w = await world();
     assert.strictEqual(w.strategy.interactive, true);
-    assert.deepStrictEqual(
-      w.strategy.throttleKeys({ kind: 'key-challenge', keyId: 'k1', challengeId: 'x', signature: 'y' }, w.ctx({ ip: '192.0.2.4' })).map((k) => k.value),
-      ['key:k1', 'key:k1|192.0.2.4'],
-    );
+    assert.deepStrictEqual(w.strategy.throttleKeys({ kind: 'key-challenge', keyId: 'k1', challengeId: 'x', signature: 'y' }), [{ kind: 'account', value: 'key:k1' }]);
   });
 });
 
@@ -145,6 +142,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { signature?: unknown }).signature), String((c as { challengeId?: unknown }).challengeId)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
+      dispose: () => w.p.app.dispose(),
     };
   },
   { title: 'authn-keys: KeyChallengeStrategy conformance' },

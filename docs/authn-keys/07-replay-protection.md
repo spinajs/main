@@ -10,10 +10,11 @@ Login and register challenges are single use too, through `SecretStore`, not thr
 
 | Strategy | Value | Store key | Kept until |
 | --- | --- | --- | --- |
-| `JwsAssertionStrategy` | the `jti` claim | `nonceKey('jti', kid, jti)` | `exp + authn.keys.assertion.skewSeconds` |
-| `HttpSignatureStrategy` | the `nonce` parameter | `nonceKey('sig', kid, nonce)` | `expires + authn.keys.httpSignature.skewSeconds` |
+| `JwsAssertionStrategy` | the `jti` claim | `jti:<hash>` | `exp + authn.keys.assertion.skewSeconds` |
+| `HttpSignatureStrategy` | the `nonce` parameter | `sig:<hash>` | `expires + authn.keys.httpSignature.skewSeconds` |
 
-- `nonceKey(scope, kid, value)` is `<scope>:` plus the base64url SHA-256 of `<kid>\n<value>`: 47 characters, whatever the client sent. The value is scoped to the key that signed it, so two keys never collide.
+- `SingleUseKeyStrategy`, the base of both, has the store injected and claims through `claimOnce(scope, key, value, expiresAt, ctx)`.
+- `<hash>` is the base64url SHA-256 of `<kid>\n<value>`, so a store key has 47 characters, whatever the client sent. The value is scoped to the key that signed it, so two keys never collide.
 - Each strategy claims only after the signature and every other check pass. A forged credential cannot use up a real client's value.
 - A claim that returns `false` fails the request with `invalid_credentials`.
 - A socket claims once, at its handshake. The later [checks of the same connection](../http-socket/09-revalidation.md#credentials-that-work-once) set `AuthnContext.acceptedAt`, and the strategies then claim nothing. The same credential in another handshake, or in a request, is a replay.
@@ -24,7 +25,7 @@ Login and register challenges are single use too, through `SecretStore`, not thr
 
 ### `NonceStore.claim(key, expiresAt, now)`
 
-The strategies call `claim` and take `false` as a replay. `DbNonceStore` and `MemoryNonceStore` implement it the same way: the first claim of a live key returns `true`, a claim of a key that is still live returns `false`, and a key whose `expiresAt` has passed may be claimed again. Keys over 160 characters throw; `nonceKey` keys are 47. How `DbNonceStore` does this atomically is in [Nonce store](../authn-orm/04-nonce-store.md).
+The strategies call `claim` and take `false` as a replay. `DbNonceStore` and `MemoryNonceStore` implement it the same way: the first claim of a live key returns `true`, a claim of a key that is still live returns `false`, and a key whose `expiresAt` has passed may be claimed again. Keys over 160 characters throw; the keys of the strategies have 47. How `DbNonceStore` does this atomically is in [Nonce store](../authn-orm/04-nonce-store.md).
 
 ## Configuration
 
@@ -86,14 +87,13 @@ DI.register(MemoryNonceStore).as(NonceStore);
 
 ```ts sample
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { nonceKey } from '@spinajs/authn-keys';
 
 /** Shows that a replayed signature nonce is refused until the claim expires. */
 export async function replayIsRefused(): Promise<boolean> {
   const store = new MemoryNonceStore();
   const now = new Date('2026-10-20T12:00:00Z');
   const until = new Date(now.getTime() + 90_000);
-  const key = nonceKey('sig', 'runner-1-key', 'a8f3c2d1e0b94f67');
+  const key = 'sig:a8f3c2d1e0b94f67';
   const first = await store.claim(key, until, now);
   const replay = await store.claim(key, until, new Date(now.getTime() + 10_000));
   return first && !replay;

@@ -19,13 +19,11 @@ challenge-response login.
 - Table `authn_key` (migration `AuthnKeys_2026_10_02_00_00_00`).
 
 `DefaultKeyRegistry` implements `KeyRegistry` over a `KeyStore`
-(`OrmKeyStore` by default, `MemoryKeyStore` for tests) and a `SecretStore`.
+(`OrmKeyStore` by default, `MemoryKeyStore` for tests). `KeyChallengeService`
+keeps its challenges in a `SecretStore`.
 The registry and the strategies get their dependencies through DI. Tests
-build them with `new`, passing the dependencies in one object, e.g.
-`new DefaultKeyRegistry({ store, secrets, throttle, options })` or
-`new HttpSignatureStrategy({ registry, nonces, options })`. `OrmKeyStore`
-injects the `Orm`, so the `authn:key-*` commands bring the database up on
-their own.
+register their doubles in the container of a test app. `OrmKeyStore` injects
+the `Orm`, so the `authn:key-*` commands bring the database up on their own.
 
 `JwsAssertionStrategy` and `HttpSignatureStrategy` claim each `jti` and
 signature nonce in the core `NonceStore` (`@spinajs/authn/contracts`). Only
@@ -144,18 +142,9 @@ unknown key with the same work and result as a bad signature, throttles by
 
 ## Configuration (`authn.keys`)
 
-| Key | Default |
-|---|---|
-| `algorithms` | `['EdDSA', 'ES256']` |
-| `challenge.ttlSeconds` | `120` |
-| `challenge.audience` | `null` (then `assertion.audience`; challenges need one) |
-| `assertion.typ` | `'spinajs-client+jwt'` |
-| `assertion.audience` | `null` (required for `keys-jws`) |
-| `assertion.maxLifetimeSeconds` | `300` (at most 300) |
-| `assertion.skewSeconds` | `30` |
-| `httpSignature.maxAgeSeconds` | `300` (at most 300) |
-| `httpSignature.skewSeconds` | `30` |
-| `httpSignature.requiredComponents` | `['@method', '@target-uri', 'content-digest']` |
+Every setting with its default and its limits is in
+[Setup and configuration](../../docs/authn-keys/01-setup-and-configuration.md#configuration).
+`keys-jws` needs `assertion.audience`; challenges need it or `challenge.audience`.
 
 `authn_nonce` and the `NonceStore` that fills it (`DbNonceStore`) come with
 `@spinajs/authn-orm`; this package has no nonce table or model of its own.

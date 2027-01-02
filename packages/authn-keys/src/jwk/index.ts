@@ -1,3 +1,3 @@
-export * from './ed25519.js';
-export * from './keys.js';
-export * from './signature.js';
+export { KeySignatures } from './key-signatures.js';
+export { checkPublicJwk, thumbprint } from './keys.js';
+export { signRaw } from './signature.js';

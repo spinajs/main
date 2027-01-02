@@ -3,26 +3,30 @@ import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { DI } from '@spinajs/di';
-import { MemorySecretStore, FakeBackoffThrottle, throttleParams } from '@spinajs/authn-testing';
 
-import { keysOptionsOf } from '../src/options/index.js';
-import type { KeysConfig } from '../src/options/index.js';
-import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
+import { KeyChallengeService } from '../src/challenge/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy } from '../src/strategies/index.js';
-import { StrictJwsVerifier } from '../src/jws/index.js';
-import { TEST_KEYS_CONFIG } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_KEYS_CONFIGURATION_SCHEMA];
 const bad = (keys: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn: { keys } } });
 const AUD = 'https://keys.example.test';
+const DEFAULTS = {
+  algorithms: ['EdDSA', 'ES256'],
+  challenge: { ttlSeconds: 120, audience: null },
+  assertion: { typ: 'spinajs-client+jwt', audience: null, maxLifetimeSeconds: 300, skewSeconds: 30 },
+  httpSignature: { maxAgeSeconds: 300, skewSeconds: 30, requiredComponents: ['@method', '@target-uri', 'content-digest'] },
+  signer: null,
+  cache: { ttlSeconds: 10, maxEntries: 10000 },
+};
 
-async function parts(keys: Record<string, unknown>) {
-  const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { keys } } });
-  const registry = bindConfigurationContainer(new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()) }), child);
-  return { child, configuration, registry };
+async function rejectsNaming(promise: Promise<unknown>, key: string): Promise<void> {
+  const error: unknown = await promise.then(
+    () => undefined,
+    (err: unknown) => err,
+  );
+  expect(String(error)).to.contain(key);
 }
 
 describe('authn.keys through the schema', () => {
@@ -36,24 +40,12 @@ describe('authn.keys through the schema', () => {
 
     it('with no user config, the effective authn.keys equals the defaults of the former single authn schema', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.keys')).to.deep.eq({
-        algorithms: ['EdDSA', 'ES256'],
-        challenge: { ttlSeconds: 120, audience: null },
-        assertion: { typ: 'spinajs-client+jwt', audience: null, maxLifetimeSeconds: 300, skewSeconds: 30 },
-        httpSignature: { maxAgeSeconds: 300, skewSeconds: 30, requiredComponents: ['@method', '@target-uri', 'content-digest'] },
-        signer: null,
-        cache: { ttlSeconds: 10, maxEntries: 10000 },
-      });
-    });
-
-    it('fills the whole block, equal to the test fixture', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.keys')).to.deep.eq({ ...TEST_KEYS_CONFIG, signer: null });
+      expect(configuration.get('authn.keys')).to.deep.eq(DEFAULTS);
     });
 
     it('keeps a configured value and fills the rest of its block', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { keys: { assertion: { audience: AUD, skewSeconds: 10 } } } } });
-      expect(configuration.get('authn.keys.assertion')).to.deep.eq({ ...TEST_KEYS_CONFIG.assertion, audience: AUD, skewSeconds: 10 });
+      expect(configuration.get('authn.keys.assertion')).to.deep.eq({ ...DEFAULTS.assertion, audience: AUD, skewSeconds: 10 });
       expect(configuration.get('authn.keys.httpSignature.skewSeconds')).to.eq(30);
     });
   });
@@ -91,61 +83,34 @@ describe('authn.keys through the schema', () => {
     });
   });
 
-  describe('keysOptionsOf', () => {
-    it('falls back to the assertion audience for challenges, and keeps an explicit challenge audience', () => {
-      const withAssertion: KeysConfig = { ...TEST_KEYS_CONFIG, assertion: { ...TEST_KEYS_CONFIG.assertion, audience: AUD } };
-      expect(keysOptionsOf(withAssertion).challenge.audience).to.eq(AUD);
-      expect(keysOptionsOf({ ...withAssertion, challenge: { ttlSeconds: 120, audience: 'other' } }).challenge.audience).to.eq('other');
-      expect(keysOptionsOf(TEST_KEYS_CONFIG).challenge.audience).to.eq(null);
-    });
-
-    it('freezes the result and returns the same object for the same config', () => {
-      const options = keysOptionsOf(TEST_KEYS_CONFIG);
-      expect(Object.isFrozen(options) && Object.isFrozen(options.assertion) && Object.isFrozen(options.httpSignature.requiredComponents)).to.eq(true);
-      expect(keysOptionsOf(TEST_KEYS_CONFIG)).to.eq(options);
-    });
-  });
-
   describe('through @Config', () => {
+    const login = { purpose: 'login', kid: 'k' } as const;
+
     it('DefaultKeyRegistry reads authn.keys from its container and refuses a challenge without an audience', async () => {
-      const without = await parts({});
-      let error: unknown;
-      try {
-        await without.registry.challenge({ purpose: 'login', kid: 'k' }, { now: new Date(), purpose: 'login' });
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('authn.keys.challenge.audience');
-      const configured = await parts({ assertion: { audience: AUD } });
-      const challenge = await configured.registry.challenge({ purpose: 'login', kid: 'k' }, { now: new Date(), purpose: 'login' });
-      expect(challenge).to.be.an('object');
+      const without = await keysApp();
+      await rejectsNaming(without.registry.challenge(login, { now: new Date(), purpose: 'login' }), 'authn.keys.challenge.audience');
+      const configured = await keysApp({ keys: { assertion: { audience: AUD } } });
+      expect(await configured.registry.challenge(login, { now: new Date(), purpose: 'login' })).to.have.property('ok', true);
+    });
+
+    it('challenges fall back to the assertion audience, and keep an audience of their own', async () => {
+      const audienceWith = async (keys: Record<string, unknown>) => (await (await keysApp({ keys })).resolve(KeyChallengeService)).audience;
+      expect(await audienceWith({ assertion: { audience: AUD } })).to.eq(AUD);
+      expect(await audienceWith({ assertion: { audience: AUD }, challenge: { audience: 'other' } })).to.eq('other');
+      expect(await audienceWith({})).to.eq(null);
     });
 
     it('JwsAssertionStrategy and KeyChallengeStrategy fail their boot without an audience', async () => {
-      const { child, registry } = await parts({});
-      const assertion = bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child);
-      let error: unknown;
-      try {
-        await assertion.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('authn.keys.assertion.audience');
-      const challenge = bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child);
-      error = undefined;
-      try {
-        await challenge.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('authn.keys.challenge.audience');
+      const app = await keysApp();
+      await rejectsNaming(app.resolve(JwsAssertionStrategy), 'authn.keys.assertion.audience');
+      await rejectsNaming(app.resolve(KeyChallengeStrategy), 'authn.keys.challenge.audience');
     });
 
     it('the strategies boot with an audience, and HttpSignatureStrategy needs none', async () => {
-      const { child, registry } = await parts({ assertion: { audience: AUD } });
-      await bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child).resolve();
-      await bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child).resolve();
-      await bindConfigurationContainer(new HttpSignatureStrategy({ registry, nonces: new MemoryNonceStore() }), child).resolve();
+      const app = await keysApp({ keys: { assertion: { audience: AUD } } });
+      await app.resolve(JwsAssertionStrategy);
+      await app.resolve(KeyChallengeStrategy);
+      await (await keysApp()).resolve(HttpSignatureStrategy);
     });
   });
 });

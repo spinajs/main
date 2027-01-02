@@ -2,18 +2,19 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
 import type { KeyRecord } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, MemorySecretStore, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { generateKeyPair } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { Orm } from '@spinajs/orm';
+import { Orm, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { IUpdateResult } from '@spinajs/orm';
+import { disposeTestApps } from '@spinajs/testing';
 import { keyLine } from '../src/cli/ListKeys.js';
 import { thumbprint } from '../src/jwk/index.js';
-import { AuthnKey } from '../src/models/AuthnKey.js';
-import { DefaultKeyRegistry, OrmKeyStore } from '../src/registry/index.js';
+import { OrmKeyStore } from '../src/registry/index.js';
 import { isUsableKey } from '../src/registry/registry.js';
-import { usableKey } from '../src/strategies/keys.js';
-import { bootSqlite, clearKeys } from './db.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { HttpSignatureStrategy } from '../src/strategies/index.js';
+import { bootSqlite } from './db.js';
+import { keysApp } from './support/keys-app.js';
 
 function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
   const before = process.env.TZ;
@@ -28,19 +29,21 @@ function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
 }
 
 describe('OrmKeyStore', () => {
-  beforeEach(async () => {
-    await bootSqlite();
-    await clearKeys();
-  });
+  afterEach(() => sinon.restore());
+  afterEach(disposeTestApps);
+  beforeEach(bootSqlite);
 
   it('round-trips a key and keeps its instants whatever the process time zone', async () => {
     const store = new OrmKeyStore();
     const kp = generateKeyPair('ES256');
     const at = new Date(Date.UTC(2026, 9, 25, 0, 30, 0));
-    const key = { alg: 'ES256', jwk: kp.publicJwk, kid: 'k-1', owner: { type: 'service', id: 's' }, thumbprint: thumbprint(kp.publicJwk), name: 'n', scope: { roles: ['r'] }, createdAt: at, createdBy: { type: 'user', id: 'admin' }, expiresAt: new Date(at.getTime() + 3_600_000) } as KeyRecord;
+    const key = { alg: 'ES256', jwk: kp.publicJwk, kid: 'k-1', owner: { type: 'service', id: 's' }, thumbprint: thumbprint(kp.publicJwk), name: 'n', scope: { roles: ['r'], expiresAt: new Date('2030-01-01T00:00:00Z') }, createdAt: at, createdBy: { type: 'user', id: 'admin' }, expiresAt: new Date(at.getTime() + 3_600_000) } as KeyRecord;
     await withZone('America/New_York', () => store.insert(key));
     const read = await withZone('Asia/Tokyo', () => store.get('k-1'));
     assert.deepStrictEqual(read, key);
+    // rows of earlier releases hold this text
+    const [row] = await DI.get(Orm)!.Connections.get('default')!.select<Record<string, unknown>[]>().from('authn_key').columns(['jwk', 'scope', 'created_by']).where('kid', 'k-1');
+    assert.deepStrictEqual({ ...row }, { jwk: JSON.stringify(key.jwk), scope: '{"roles":["r"],"expiresAt":"2030-01-01T00:00:00.000Z"}', created_by: 'user:admin' });
     assert.strictEqual(await withZone('Europe/Warsaw', () => store.revoke({ type: 'service', id: 's' }, 'k-1', at)), 'revoked');
     assert.strictEqual((await withZone('Asia/Tokyo', () => store.get('k-1')))?.revokedAt?.getTime(), at.getTime());
     assert.strictEqual(await store.revoke({ type: 'service', id: 's' }, 'k-1', new Date()), 'already');
@@ -52,21 +55,9 @@ describe('OrmKeyStore', () => {
     const kp = generateKeyPair('ES256');
     const owner = { type: 'service', id: 's' } as const;
     await store.insert({ alg: 'ES256', jwk: kp.publicJwk, kid: 'k-4', owner, thumbprint: thumbprint(kp.publicJwk), createdAt: new Date() } as KeyRecord);
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- detached only to be restored; the patch calls it with its receiver
-    const update = AuthnKey.update;
-    const original = update as unknown as (this: unknown, ...args: unknown[]) => { execute(): Promise<unknown> };
     // A driver that reports no RowsAffected.
-    AuthnKey.update = function (this: unknown, ...args: unknown[]) {
-      const q = original.apply(this, args);
-      const execute = q.execute.bind(q);
-      q.execute = () => execute().then(() => ({}));
-      return q;
-    } as unknown as typeof update;
-    try {
-      assert.strictEqual(await store.revoke(owner, 'k-4', new Date()), 'already');
-    } finally {
-      AuthnKey.update = update;
-    }
+    sinon.stub(UpdateQueryBuilder.prototype, 'execute').resolves({} as IUpdateResult);
+    assert.strictEqual(await store.revoke(owner, 'k-4', new Date()), 'already');
   });
 
   it('reports a duplicate kid or thumbprint', async () => {
@@ -77,18 +68,17 @@ describe('OrmKeyStore', () => {
     assert.strictEqual(await store.insert({ ...key, kid: 'k-3' }), 'duplicate');
     const other = generateKeyPair('EdDSA');
     assert.strictEqual(await store.insert({ ...key, jwk: other.publicJwk, thumbprint: thumbprint(other.publicJwk) } as KeyRecord), 'duplicate');
+    await assert.rejects(store.insert({ ...key, kid: 'k-5', jwk: other.publicJwk, thumbprint: null } as never), /thumbprint cannot be null/, 'another error is not a duplicate');
   });
 
-  describe('an expires_at or revoked_at no datetime converter reads', () => {
+  describe('a stored value the store cannot read', () => {
     const OWNER = { type: 'service', id: 's' } as const;
     // The SQLite column keeps any text; the converter reads each of these as null, as it reads NULL.
     const UNREADABLE = ['not a date', '', 'now', '0000-00-00 00:00:00', '1e300'];
 
-    afterEach(() => sinon.restore());
-
     /** Writes past the model's converter, as an operator's SQL would, and checks the value the table now holds. */
-    const write = async (kid: string, column: 'expires_at' | 'revoked_at' | 'created_at', value: string): Promise<void> => {
-      const connection = DI.get(Orm)!.Connections.get('sqlite')!;
+    const write = async (kid: string, column: 'expires_at' | 'revoked_at' | 'created_at' | 'scope' | 'jwk', value: string): Promise<void> => {
+      const connection = DI.get(Orm)!.Connections.get('default')!;
       await connection.update().in('authn_key').update({ [column]: value }).where('kid', kid);
       const [stored] = await connection.select<Record<string, unknown>[]>().from('authn_key').columns([column]).where('kid', kid);
       assert.deepStrictEqual(Object.values(stored), [value], 'the value the test meant to store');
@@ -104,10 +94,18 @@ describe('OrmKeyStore', () => {
 
     const warnings = (): sinon.SinonSpy => sinon.spy(DI.resolve(Log, ['authn-keys']), 'warn');
 
+    /** One warning per read, each with these fields only: the kid and the column, no key material. */
+    const assertWarned = (warn: sinon.SinonSpy, times: number, kid: string, columns: string): void => {
+      assert.deepStrictEqual(
+        warn.getCalls().map((c): unknown => c.args[0]),
+        Array.from({ length: times }, () => ({ kid, columns })),
+      );
+    };
+
     for (const value of UNREADABLE) {
       it(`treats a key whose revoked_at holds ${JSON.stringify(value)} as revoked, through get and listByOwner`, async () => {
         const store = new OrmKeyStore();
-        const key = await seed(store, 'k-6');
+        await seed(store, 'k-6');
         await write('k-6', 'revoked_at', value);
         const warn = warnings();
 
@@ -120,13 +118,8 @@ describe('OrmKeyStore', () => {
         assert.strictEqual(await store.revoke(OWNER, 'k-6', new Date()), 'already', value);
         assert.strictEqual(await store.revoke(OWNER, 'k-6', new Date()), 'already', `${value}: the stored value was not overwritten`);
 
-        // get, listByOwner and the two reads of revoke: one warning each, naming the kid and no key material
-        const messages = warn.getCalls().map((c) => String(c.lastArg));
-        assert.strictEqual(messages.length, 4, value);
-        assert.ok(
-          messages.every((m) => m.includes('k-6') && m.includes('revoked_at') && !m.includes(key.thumbprint) && !m.includes(key.jwk.x)),
-          value,
-        );
+        // get, listByOwner and the two reads of revoke
+        assertWarned(warn, 4, 'k-6', 'revoked_at');
       });
     }
 
@@ -172,20 +165,59 @@ describe('OrmKeyStore', () => {
 
     it('reads a key whose created_at no converter reads as unusable instead of throwing, and lists it', async () => {
       const store = new OrmKeyStore();
-      const key = await seed(store, 'k-9');
+      await seed(store, 'k-9');
       await write('k-9', 'created_at', 'not a date');
       const warn = warnings();
-      const registry = new DefaultKeyRegistry({ store, secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()), options: keysOptionsFor({ cache: { ttlSeconds: 0, maxEntries: 1 } }) });
+      class Lookup extends HttpSignatureStrategy {
+        public find(kid: string) {
+          return this.usableKey(kid, { now: new Date(), purpose: 'request' });
+        }
+      }
+      const app = await keysApp({ keys: { cache: { ttlSeconds: 0 } } }, { store });
 
       const read = await store.get('k-9');
       assert.ok(read && Number.isNaN(read.createdAt.getTime()));
-      assert.deepStrictEqual(await usableKey(registry, 'k-9', { now: new Date(), purpose: 'request' }), { key: null, reason: 'expired', alg: 'ES256' });
+      assert.deepStrictEqual(await (await app.resolve(Lookup)).find('k-9'), { key: null, reason: 'expired', alg: 'ES256' });
       assert.match(keyLine((await store.listByOwner(OWNER))[0]), /created unreadable/);
 
-      // get, the registry's get and listByOwner: one warning each, naming the kid and no key material
-      const messages = warn.getCalls().map((c) => String(c.lastArg));
-      assert.strictEqual(messages.length, 3);
-      assert.ok(messages.every((m) => m.includes('k-9') && m.includes('created_at') && !m.includes(key.thumbprint) && !m.includes(key.jwk.x)));
+      // get, the registry's get and listByOwner
+      assertWarned(warn, 3, 'k-9', 'created_at');
+    });
+
+    for (const [column, value] of [
+      ['scope', 'not json'],
+      ['scope', 'null'],
+      ['scope', '5'],
+      ['scope', '["r"]'],
+      ['scope', '{"role":["r"]}'],
+      ['scope', '{"expiresAt":null}'],
+      ['scope', '{"expiresAt":"2099-02-30T00:00:00Z"}'],
+      ['jwk', 'not json'],
+    ] as const) {
+      it(`treats a key whose ${column} holds ${value} as expired, never as one without limits`, async () => {
+        const store = new OrmKeyStore();
+        await seed(store, 'k-10');
+        await write('k-10', column, value);
+        const warn = warnings();
+
+        const read = await store.get('k-10');
+        assert.ok(read?.expiresAt instanceof Date && Number.isNaN(read.expiresAt.getTime()));
+        assert.strictEqual(read.scope, undefined);
+        assert.strictEqual(isUsableKey(read, new Date()), false);
+        assertWarned(warn, 1, 'k-10', column);
+        assert.strictEqual(await store.revoke(OWNER, 'k-10', new Date()), 'revoked');
+      });
+    }
+
+    it('reads the scope of a row that came without its flags', async () => {
+      const store = new OrmKeyStore();
+      await seed(store, 'k-11');
+      await write('k-11', 'scope', '{"roles":["r"]}');
+      sinon.stub(SelectQueryBuilder.prototype, 'selectCondition').returnsThis();
+
+      assert.deepStrictEqual((await store.get('k-11'))?.scope, { roles: ['r'] });
+      await write('k-11', 'scope', '5');
+      assert.strictEqual(isUsableKey((await store.get('k-11'))!, new Date()), false);
     });
   });
 });

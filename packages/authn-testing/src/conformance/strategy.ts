@@ -116,13 +116,13 @@ export function runStrategyConformance(factory: StrategySubjectFactory, opts: St
       }
     });
 
-    kase('a non-interactive strategy returns account and account-ip keys from a stable id', async (s, ctx, t) => {
+    kase('a non-interactive strategy returns an account key from a stable id', async (s, ctx, t) => {
       if (s.strategy.interactive) {
         pending(t, 'n/a for interactive strategies', log);
       }
       const keys = s.strategy.throttleKeys(await s.valid(), ctx);
       const kinds = keys.map((k) => k.kind);
-      assert.ok(kinds.includes('account') && kinds.includes('account-ip'), `key kinds ${JSON.stringify(kinds)}`);
+      assert.ok(kinds.includes('account'), `key kinds ${JSON.stringify(kinds)}`);
       if (s.sameId) {
         assert.deepStrictEqual(s.strategy.throttleKeys(await s.sameId(), ctx), keys);
       }

@@ -1,38 +1,38 @@
-import { createHash } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
-import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
-import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
-import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import type { AuthnEventBody } from '@spinajs/authn/audit';
+import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf, principalKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
+import { isValidField, kidField } from '@spinajs/authn/schemas';
+import { _between, _contains, _is_string, _try_check_arg, isPlainObject } from '@spinajs/util';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
-import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
-import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
-import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
-import { keysOptionsOf } from '../options/options.js';
-import type { KeysConfig, KeysOptions } from '../options/options.js';
+import { hookFailure } from '@spinajs/authn/hooks';
+import { KeyChallengeService } from '../challenge/service.js';
+import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
-import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './store.js';
+import type { KeyCacheOptions } from './cache.js';
+import { ceilingOf, isCeiling } from './ceiling.js';
+import { KEY_OWNER_TYPES, KeyStore } from './store.js';
 
-const OWNER_TYPES: readonly string[] = ['user', 'service', 'agent'];
 const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
-const TOUCH_INTERVAL_MS = 60_000;
 const MAX_CREATED_BY = 100;
-const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
+
+type UserOwner = KeyOwner & { readonly type: 'user' };
+
+const isUser = (owner: KeyOwner): owner is UserOwner => owner.type === 'user';
 
 const nonEmpty = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
 function ownerOf(v: unknown): KeyOwner {
   const o: Record<string, unknown> = isPlainObject(v) ? v : {};
-  const [typeOk, type] = _try_check_arg(_is_string(_contains(OWNER_TYPES)))(o.type, 'owner.type');
+  const [typeOk, type] = _try_check_arg(_is_string(_contains(KEY_OWNER_TYPES)))(o.type, 'owner.type');
   const [idOk, id] = _try_check_arg(_is_string(_between(1, MAX_OWNER_ID)))(o.id, 'owner.id');
   if (!typeOk || !idOk) {
     throw new InvalidArgument('a key owner is a user, a service or an agent with an id of 1-64 characters');
@@ -49,52 +49,23 @@ function principalRefOf(v: unknown): PrincipalRef | null {
     return null;
   }
   const ref = Object.freeze({ type: type as string, id: id as string });
-  return encodePrincipalRef(ref).length <= MAX_CREATED_BY ? ref : null;
-}
-
-/** The Ceiling shape (design §5), so a malformed scope never reaches storage. */
-function isCeiling(v: unknown): v is Ceiling {
-  if (!isPlainObject(v) || Object.keys(v).some((k) => !CEILING_KEYS.includes(k))) {
-    return false;
-  }
-  const resources = v.resources;
-  return (v.roles === undefined || isStringArray(v.roles)) && (v.permissions === undefined || isStringArray(v.permissions)) && (resources === undefined || (Array.isArray(resources) && resources.every((r) => isPlainObject(r) && typeof r.type === 'string' && (r.id === undefined || typeof r.id === 'string')))) && (v.expiresAt === undefined || (v.expiresAt instanceof Date && !Number.isNaN(v.expiresAt.getTime()))) && (v.reason === undefined || typeof v.reason === 'string');
+  return principalKey(ref).length <= MAX_CREATED_BY ? ref : null;
 }
 
 /** Usable for verification: neither revoked nor expired at `now`, and created at a readable instant. */
 export const isUsableKey = (key: KeyRecord, now: Date): boolean => !key.revokedAt && !Number.isNaN(key.createdAt.getTime()) && (!key.expiresAt || now.getTime() < key.expiresAt.getTime());
 
 /**
- * A login challenge is stored for the key it names; a name that is not a kid still gets a challenge of the same shape
- * (A02), stored under a digest so anonymous input never becomes a long identity id.
- */
-export const loginChallengeIdentity = (kid: string): IdentityRef => ({ type: 'key', id: isValidKid(kid) ? kid : createHash('sha256').update(kid, 'utf8').digest('hex') });
-
-/** A test seam for building the registry with `new`: each field replaces what DI injects. */
-export interface DefaultKeyRegistryDeps {
-  readonly store?: KeyStore;
-  readonly secrets?: SecretStore;
-  readonly throttle?: AuthnThrottle;
-  /** Published to instead of the container's AuthnAudit. */
-  readonly audit?: AuthnAuditor;
-  /** Complete options that bypass the configuration. */
-  readonly options?: KeysOptions;
-  /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`; default 64. */
-  readonly ipv6Prefix?: number;
-  /** Told about revoked keys, and evicts the key cache; otherwise the injected MessageBus. */
-  readonly bus?: MessageBus;
-  /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
-  readonly hooks?: Hooks;
-}
-
-/**
- * KeyRegistry over a KeyStore, challenges in SecretStore (lane notes D7, D12). The store is wrapped in a
- * {@link CachedKeyStore} unless `authn.keys.cache.ttlSeconds` is 0.
+ * KeyRegistry over a KeyStore. The store is wrapped in a {@link CachedKeyStore} unless
+ * `authn.keys.cache.ttlSeconds` is 0.
  */
 @Injectable(KeyRegistry)
 export class DefaultKeyRegistry extends KeyRegistry {
-  @Config('authn.keys')
-  protected KeysConfig: KeysConfig;
+  @Config('authn.keys.algorithms')
+  protected Algorithms: readonly KeyAlgorithm[];
+
+  @Config('authn.keys.cache')
+  protected CacheOptions: KeyCacheOptions;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: number | undefined;
@@ -108,14 +79,14 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Autoinject(KeyStore)
   protected Store: KeyStore;
 
-  @Autoinject(SecretStore)
-  protected Secrets: SecretStore;
+  @Autoinject(KeyChallengeService)
+  protected Challenges: KeyChallengeService;
 
   @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
 
   @Autoinject(MessageBus)
-  protected Bus: MessageBus | undefined;
+  protected Bus: MessageBus;
 
   @Logger('authn-keys')
   protected Log: Log;
@@ -123,64 +94,20 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
-  private cached: { readonly inner: KeyStore; readonly store: KeyStore } | undefined;
+  private cached: KeyStore | undefined;
 
-  private readonly stamped = new Map<string, number>();
-
-  /** Kids whose last stamp is remembered; past this the least recently stamped is forgotten and costs one extra write. */
-  protected readonly maxStamped: number = 10_000;
-
-  constructor(protected readonly Deps?: DefaultKeyRegistryDeps) {
-    super();
-  }
-
+  /** The injected store, behind a {@link CachedKeyStore} unless the cache is off. */
   protected get store(): KeyStore {
-    const inner = this.Deps?.store ?? this.Store;
-    if (this.cached?.inner !== inner) {
-      const { cache } = this.options;
-      this.cached = { inner, store: cache.ttlSeconds > 0 ? new CachedKeyStore(inner, cache, this.bus) : inner };
-    }
-    return this.cached.store;
-  }
-
-  protected get bus(): MessageBus | undefined {
-    return this.Deps?.bus ?? this.Bus;
-  }
-
-  protected get secrets(): SecretStore {
-    return this.Deps?.secrets ?? this.Secrets;
-  }
-
-  protected get throttle(): AuthnThrottle {
-    return this.Deps?.throttle ?? this.Throttle;
-  }
-
-  protected get options(): KeysOptions {
-    return keysOptionsOf(this.Deps?.options ?? this.KeysConfig);
-  }
-
-  /** Hooks get copies of `input` and of the result. */
-  protected runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
-    // Built with `new` and without deps.hooks, nothing injects Hooks.
-    const hooks = this.Deps?.hooks ?? this.Hooks;
-    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
+    return (this.cached ??= this.CacheOptions.ttlSeconds > 0 ? new CachedKeyStore(this.Store, this.CacheOptions, this.Bus) : this.Store);
   }
 
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
-    return (this.Deps?.audit ?? this.Audit).publishIn(ctx, e);
+    return this.Audit.publishIn(ctx, e);
   }
 
   /** The new key's signature over a 'register' challenge issued to this user; the challenge is redeemed only after the signature holds. */
-  protected async proofHolds(owner: KeyOwner, key: KeyMaterial, proof: unknown): Promise<boolean> {
-    if (!isPlainObject(proof)) {
-      return false;
-    }
-    const parsed = parseChallengeId(proof.challengeId);
-    const audience = this.options.challenge.audience;
-    if (!parsed || audience === null || !verifyChallengeSignature(key, parsed.nonce, 'register', audience, proof.signature)) {
-      return false;
-    }
-    return this.secrets.redeem({ type: 'user', id: owner.id }, challengeSecretPurpose(parsed.rid), parsed.nonce);
+  protected async proofHolds(owner: UserOwner, key: KeyMaterial, proof: unknown): Promise<boolean> {
+    return isPlainObject(proof) && this.Challenges.redeem({ purpose: 'register', owner }, key, proof.challengeId, proof.signature);
   }
 
   async register(reg: KeyRegistration, ctx: AuthnContext): Promise<KeyRegisterResult> {
@@ -191,19 +118,21 @@ export class DefaultKeyRegistry extends KeyRegistry {
       return { ok: false, code };
     };
 
-    const material = checkPublicJwk(r.jwk, this.options.algorithms);
+    const material = checkPublicJwk(r.jwk, this.Algorithms);
     const kid = r.kid === undefined && material ? thumbprint(material.jwk) : r.kid;
     const expiresAt = r.expiresAt;
     const badExpiry = expiresAt !== undefined && (!(expiresAt instanceof Date) || !(expiresAt.getTime() > ctx.now.getTime()));
     // Names reach admin terminals (authn:key-list): no control characters.
     const badName = r.name !== undefined && (!nonEmpty(r.name, MAX_NAME) || /[\u0000-\u001f\u007f-\u009f]/.test(r.name));
-    const badScope = r.scope !== undefined && !isCeiling(r.scope);
-    if (!material || !isValidKid(kid) || badExpiry || badName || badScope) {
+    // A copy through the stored form, so the memory store keeps what the ORM store would return.
+    const scope = isCeiling(r.scope) ? ceilingOf(JSON.parse(JSON.stringify(r.scope))) : undefined;
+    const badScope = r.scope !== undefined && !scope;
+    if (!material || !isValidField(kidField, kid) || badExpiry || badName || badScope) {
       return fail('invalid_key');
     }
 
     let createdBy: PrincipalRef | undefined;
-    if (owner.type === 'user') {
+    if (isUser(owner)) {
       if (!(await this.proofHolds(owner, material, r.proof))) {
         return fail('invalid_proof');
       }
@@ -222,20 +151,18 @@ export class DefaultKeyRegistry extends KeyRegistry {
       owner,
       thumbprint: thumbprint(material.jwk),
       ...(r.name !== undefined ? { name: r.name as string } : {}),
-      // A copy through the stored form, so the memory store keeps what the ORM store would return.
-      ...(r.scope !== undefined ? { scope: decodeCeiling(encodeCeiling(r.scope as Ceiling)) } : {}),
+      ...(scope ? { scope } : {}),
       createdAt: ctx.now,
       ...(createdBy ? { createdBy } : {}),
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt.getTime()) } : {}),
     } as KeyRecord;
-    try {
-      return await this.runHooked('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.key.register');
-      if (!refusal) throw err;
-      await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, reason: refusal.reason });
-      return { ok: false, code: 'refused', refusal: refusal.code };
-    }
+    return this.Hooks.run('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), {
+      mutable: [],
+      onRefused: async (refusal): Promise<KeyRegisterResult> => {
+        await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, ...hookFailure(refusal) });
+        return { ok: false, code: 'refused', refusal: refusal.code };
+      },
+    });
   }
 
   /** Stores the key the checks of register passed. */
@@ -254,18 +181,18 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   async revoke(owner: IdentityRef, kid: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
-    if (!isValidKid(kid)) {
+    if (!isValidField(kidField, kid)) {
       return false;
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
-    try {
-      return await this.runHooked('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.key.revoke');
-      if (!refusal) throw err;
-      await this.publish(ctx, { type: 'key.revoke', outcome: 'failure', identity: owner, ...actor, reason: refusal.reason, data: { kid } });
-      return false;
-    }
+    return this.Hooks.run('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), {
+      mutable: [],
+      onRefused: async (refusal) => {
+        const { reason, data } = hookFailure(refusal);
+        await this.publish(ctx, { type: 'key.revoke', outcome: 'failure', identity: owner, ...actor, reason, data: { kid, ...data } });
+        return false;
+      },
+    });
   }
 
   protected async revokeKey(owner: IdentityRef, kid: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
@@ -285,7 +212,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected changed(kid: string): Promise<void> {
     return this.store.afterCommit(async () => {
       try {
-        await this.bus?.publish([credentialTag('key', kid)]);
+        await this.Bus.publish([credentialTag('key', kid)]);
       } catch (err) {
         this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}; the other processes drop it when their cache TTL ends');
       }
@@ -293,53 +220,32 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   async byId(kid: string): Promise<KeyRecord | null> {
-    return isValidKid(kid) ? this.store.get(kid) : null;
+    return isValidField(kidField, kid) ? this.store.get(kid) : null;
   }
 
-  /** Stamps last_used_at after a successful verification, at most once a minute per key so busy clients write little. */
-  async touch(kid: string, at: Date): Promise<void> {
-    const last = this.stamped.get(kid);
-    if (last !== undefined && at.getTime() - last < TOUCH_INTERVAL_MS && at.getTime() >= last) {
-      return;
-    }
-    this.stamped.delete(kid);
-    if (this.stamped.size >= this.maxStamped) {
-      this.stamped.delete(this.stamped.keys().next().value!);
-    }
-    this.stamped.set(kid, at.getTime());
-    await this.store.touch(kid, at);
+  touch(kid: string, at: Date): Promise<void> {
+    return this.store.touch(kid, at);
   }
 
   async challenge(req: KeyChallengeRequest, ctx: AuthnContext): Promise<KeyChallengeResult> {
     const r = req as unknown as Record<string, unknown>;
-    let identity: IdentityRef;
     if (r.purpose === 'register') {
       const owner = ownerOf(r.owner);
-      if (owner.type !== 'user') {
+      if (!isUser(owner)) {
         throw new InvalidArgument('register challenges are issued to users; services and agents register without a proof');
       }
-      identity = owner;
-    } else if (r.purpose === 'login' && typeof r.kid === 'string') {
-      const ip = ipKey(ctx, this.Deps ? (this.Deps.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
-      if (ip) {
-        const t = await this.throttle.attempt([ip], 'login', ctx);
-        if (!t.allowed) {
-          return { ok: false, retryAfterSeconds: t.retryAfterSeconds };
-        }
-      }
-      identity = loginChallengeIdentity(r.kid);
-    } else {
+      return { ok: true, challenge: await this.Challenges.issue({ purpose: 'register', owner }, ctx.now) };
+    }
+    if (r.purpose !== 'login' || typeof r.kid !== 'string') {
       throw new InvalidArgument('a key challenge is { purpose: register, owner } or { purpose: login, kid }');
     }
-    const { ttlSeconds: ttl, audience } = this.options.challenge;
-    if (audience === null) {
-      throw new InvalidOption('authn.keys.challenge.audience (or authn.keys.assertion.audience) must be set to issue key challenges');
+    const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    if (ip) {
+      const t = await this.Throttle.attempt([ip], 'login', ctx);
+      if (!t.allowed) {
+        return { ok: false, retryAfterSeconds: t.retryAfterSeconds };
+      }
     }
-    const rid = newChallengeRid();
-    const nonce = await this.secrets.issue(identity, challengeSecretPurpose(rid), ttl);
-    if (!isChallengeNonce(nonce)) {
-      throw new UnexpectedServerError('the SecretStore must issue base64url secrets of at least 128 bits for key challenges');
-    }
-    return { ok: true, challenge: Object.freeze({ id: challengeId(rid, nonce), nonce, expiresAt: new Date(ctx.now.getTime() + ttl * 1000) }) };
+    return { ok: true, challenge: await this.Challenges.issue({ purpose: 'login', kid: r.kid }, ctx.now) };
   }
 }
