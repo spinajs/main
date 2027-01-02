@@ -11,9 +11,10 @@ import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
+import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf, onLiveSession } from '../routes.js';
+import { answerFor, contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 /**

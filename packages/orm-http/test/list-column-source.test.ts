@@ -6,7 +6,7 @@ import { SortOrder } from '@spinajs/orm';
 import type { ModelBase, WhereFunction } from '@spinajs/orm';
 import { ListColumns, ListColumnSource } from '../src/list-columns.js';
 import type { IListColumns } from '../src/list-columns.js';
-import { readAggregates, readList } from '../src/list.js';
+import { readAggregates, readList, streamList } from '../src/list.js';
 import { FilterableLogicalOperators, FilterableOperators, IFilterRequest } from '../src/interfaces.js';
 import { filterSchemaFor } from '../src/model.js';
 import { req } from './common.js';
@@ -124,6 +124,14 @@ describe('list column source', function () {
     await readList(Order, { pagination: { limit: 2, offset: 10 } });
     await readList(Order, { pagination: { limit: 0 } });
     expect(BigOrders.Batches).to.deep.equal([2]);
+  });
+
+  it('filters and sorts an export by the added columns, and expands no row', async () => {
+    BigOrders.Batches = [];
+    const ids: unknown[] = [];
+    for await (const row of await streamList(Order, { filter: big(true), sorting: { by: [{ column: 'x.amountDesc' }] } }, { maxRows: 2 })) ids.push(row.Id);
+    expect(ids).to.deep.equal([5, 2]);
+    expect(BigOrders.Batches).to.deep.equal([]);
   });
 
   it('offers no added sort and expands no row under a projection', async () => {

@@ -210,6 +210,54 @@ describe('authn-oidc login', () => {
       return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims }) } };
     };
 
+    it('throws what broke outside the login itself: the provider, its keys, or a store', async () => {
+      const down = await world();
+      const c = await credentialsFor(down, { sub: 'kc-1' });
+      down.idp.fail(down.idp.tokenUrl);
+      await rejects(down.strategy.verify(c, down.ctx()), 'connection refused');
+
+      const secret = await world();
+      const late = await credentialsFor(secret, { sub: 'kc-1' });
+      secret.idp.fail(secret.idp.tokenUrl, { status: 401, json: { error: 'invalid_client' } });
+      await rejects(secret.strategy.verify(late, secret.ctx()), 'HTTP 401');
+
+      const keys = await world();
+      const unread = await credentialsFor(keys, { sub: 'kc-1' });
+      keys.idp.fail(keys.idp.jwksUri);
+      await rejects(keys.strategy.verify(unread, keys.ctx()), 'connection refused');
+
+      const links = await world();
+      const linked = await credentialsFor(links, { sub: 'kc-1' });
+      links.links.find = () => Promise.reject(new Error('links are gone'));
+      await rejects(links.strategy.verify(linked, links.ctx()), 'links are gone');
+    });
+
+    it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
+      const failed = { ok: false, reason: 'invalid_credentials' };
+      for (const answer of [
+        { status: 400, json: { error: 'invalid_grant' } },
+        { status: 200, json: { error: 'bad_verification_code' } },
+      ]) {
+        const w = await world();
+        const c = await credentialsFor(w, { sub: 'kc-1' });
+        w.idp.fail(w.idp.tokenUrl, answer);
+        expect(await w.strategy.verify(c, w.ctx()), answer.json.error).to.deep.eq(failed);
+      }
+      const tokens = {
+        'a changed payload': (t: string) => t.replace(/\.[^.]+\./, `.${Buffer.from('{"sub":"kc-2"}').toString('base64url')}.`),
+        'an unreadable header': (t: string) => t.replace(/^[^.]+/, 'AAAA'),
+        'a cut signature': (t: string) => t.slice(0, -8),
+        'no token at all': () => 'not-a-jwt',
+      };
+      for (const [what, change] of Object.entries(tokens)) {
+        const w = await world();
+        const c = await credentialsFor(w, { sub: 'kc-1' });
+        const mint = w.idp.idToken.bind(w.idp);
+        w.idp.idToken = async (...a) => change(await mint(...a));
+        expect(await w.strategy.verify(c, w.ctx()), what).to.deep.eq(failed);
+      }
+    });
+
     it('answers not_linked for an unlinked subject while the provider switches are off', async () => {
       const w = await world({ linking: { jit: true, byVerifiedEmail: true } });
       w.identities.add({ login: 'a@example.test', email: 'a@example.test' });
@@ -323,6 +371,40 @@ describe('authn-oidc login', () => {
         const providerOnly = await world({ provider: { linking: { jit: true } } });
         expect((await providerOnly.roundTrip({ claims: { sub: 'new-1' } })).done.status).to.eq(401);
       });
+    });
+
+    /** A login of alice from one address and browser; answers the session it leaves. */
+    const loginFrom = async (w: Awaited<ReturnType<typeof world>>) => {
+      const alice = w.identities.add({ login: 'alice@example.test' });
+      await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
+      const begun = await w.login.begin('corp', w.request());
+      const request = w.request(w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } }), { [flowCookieName(ENV)]: w.flowOf(begun) });
+      const done = await w.login.callback('corp', { ...request, ctx: { ...request.ctx, userAgent: 'Firefox' } });
+      expect(done.status).to.eq(303);
+      return (await w.sessions.restore(done.cookies.find((c) => c.Name === SESSION_COOKIE)!.Value))!;
+    };
+
+    it('keeps the address and the browser of the login in the session, also in one that waits for MFA', async () => {
+      const direct = await loginFrom(await world());
+      expect([direct.state, direct.ip, direct.userAgent]).to.deep.eq(['active', '192.0.2.10', 'Firefox']);
+
+      const w = await world();
+      const authenticate = w.service.authenticate.bind(w.service);
+      w.service.authenticate = async (c, ctx) => {
+        const r = await authenticate(c, ctx);
+        if (r.status !== 'success') return r;
+        const facts = (await w.sessions.restore(r.session!.id))!.facts;
+        return { status: 'mfa_required', pending: await w.sessions.issue(r.identity, facts, { pending: { steps: ['totp'] } }), steps: ['totp'] };
+      };
+      const pending = await loginFrom(w);
+      expect([pending.state, pending.ip, pending.userAgent]).to.deep.eq(['pending', '192.0.2.10', 'Firefox']);
+    });
+
+    it('still logs in when the session cannot keep the address, and logs why', async () => {
+      const w = await world();
+      w.sessions.set = () => Promise.reject(new Error('the store is down'));
+      expect((await loginFrom(w)).ip).to.eq(undefined);
+      expect(w.logged.join('\n')).to.contain('could not be kept in the session');
     });
 
     it('a throwing hook fails the login and no session is issued', async () => {

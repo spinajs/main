@@ -1,6 +1,8 @@
+import { attachRowFields, rowFieldsOf } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
-import { Builder, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, LikeLiteral, ModelBase, SelectQueryBuilder, SortOrder, WhereFunction, Wrapper } from '@spinajs/orm';
-import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { Builder, DatetimeValueConverter, IDehydrateOptions, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, LikeLiteral, ModelBase, SelectQueryBuilder, SortOrder, toInstant, WhereFunction, Wrapper } from '@spinajs/orm';
+import { CodedHttpException, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import type { ITabularColumn } from '@spinajs/http';
 import { CanceledException, isThenable } from '@spinajs/util';
 import './builders.js';
 import { readAggregateRows } from './aggregate.js';
@@ -29,9 +31,9 @@ export interface IAggregatesRequest {
 
 export interface IListOptions extends PageOptions {
   /**
-   * Added after the requested sorts unless they name its column, so ties keep one order across pages. Default: the
-   * first primary key column ascending; a model without a primary key needs one. A request may also sort by it, so
-   * under `columns` it must be an answered column.
+   * Added after the requested sorts unless they name its column. Default: the first primary key column ascending; a
+   * model without a primary key needs one, on a unique column. The primary key columns not sorted by yet come last, so
+   * ties keep one order across pages. A request may also sort by it, so under `columns` it must be an answered column.
    */
   fallbackSort?: { column: string; order?: SortOrder };
 
@@ -118,6 +120,11 @@ function answeredColumns(descriptor: IModelDescriptor, columns: readonly string[
     }
   }
   return new Set([...descriptor.PrimaryKey, ...columns]);
+}
+
+/** Omitted rather than picked afterwards: the dehydrator refuses a non-null column the projection did not select. */
+function omitted(descriptor: IModelDescriptor, answered: ReadonlySet<string> | undefined): IDehydrateOptions | undefined {
+  return answered && { omit: descriptor.Columns.map((c) => c.Name).filter((name) => !answered.has(name)) };
 }
 
 function refuseHiddenFilters(entries: IFilterEntry[] | undefined, answered: ReadonlySet<string>): void {
@@ -215,7 +222,8 @@ function sortedQuery(model: typeof ModelBase, query: Query, request: IListReques
   if (request.include && request.include.length > 0) {
     query.populate(request.include);
   }
-  for (const sort of readSorting(request.sorting, sortable, fallback, options)) {
+  const sorts = readSorting(request.sorting, sortable, fallback, options);
+  for (const sort of sorts) {
     const addedSort = added.get(sort.column);
     if (addedSort) {
       addedSort.apply(untyped(query), sort.order);
@@ -223,7 +231,28 @@ function sortedQuery(model: typeof ModelBase, query: Query, request: IListReques
       query.order(sort.column, sort.order);
     }
   }
+  for (const key of descriptor.PrimaryKey.filter((column) => !sorts.some((sort) => sort.column === column))) {
+    query.order(key, SortOrder.ASC);
+  }
   return query;
+}
+
+/** What a list, its export and its aggregates share: the refusals of the request, and the rows it matches. */
+async function matching(model: typeof ModelBase, request: Pick<IListRequest, 'filter' | 'search'>, options: Pick<IListOptions, 'scope' | 'columns'>) {
+  const descriptor = model.getModelDescriptor();
+  const answered = options.columns ? answeredColumns(descriptor, options.columns) : undefined;
+  if (answered) {
+    refuseHiddenFilters(request.filter?.filters, answered);
+  }
+  const extra = await addedColumns(model, answered);
+  const searched = searchOf(descriptor, request.search, answered, extra);
+  return { answered, extra, projection: omitted(descriptor, answered), query: () => filteredQuery(model, request, options, searched, extra) };
+}
+
+/** The field set of a row hangs on the model instance, so the plain copy needs it again for the reply filter to find it. */
+function keepRowFields(model: ModelBase, row: Record<string, unknown>): Record<string, unknown> {
+  const read = rowFieldsOf(model);
+  return read === undefined ? row : attachRowFields(row, read);
 }
 
 /**
@@ -233,23 +262,15 @@ function sortedQuery(model: typeof ModelBase, query: Query, request: IListReques
 export async function readList<M extends typeof ModelBase>(model: M, request: IListRequest = {}, options: IListOptions = {}): Promise<IListAnswer<Record<string, unknown>>> {
   // The names below are checked at run time; typed per model, the builder would take none of them.
   const listed: typeof ModelBase = model;
-  const descriptor = listed.getModelDescriptor();
-  const answered = options.columns ? answeredColumns(descriptor, options.columns) : undefined;
-
-  if (answered) {
-    refuseHiddenFilters(request.filter?.filters, answered);
-    if (request.include && request.include.length > 0) {
-      throw new InvalidArgument('include cannot be combined with a column projection: a relation answers columns the projection does not govern', 'include');
-    }
+  if (options.columns && request.include && request.include.length > 0) {
+    throw new InvalidArgument('include cannot be combined with a column projection: a relation answers columns the projection does not govern', 'include');
   }
-
-  const extra = await addedColumns(listed, answered);
-  const searched = searchOf(descriptor, request.search, answered, extra);
+  const { answered, extra, projection, query } = await matching(listed, request, options);
 
   // Every statement is built before the first one runs, so a refused request runs none.
-  const count = filteredQuery(listed, request, options, searched, extra);
+  const count = query();
   const window = wantsNoRows(request.pagination) ? { limit: 0, offset: 0 } : readPage(request.pagination, options);
-  const page = window.limit > 0 ? sortedQuery(listed, filteredQuery(listed, request, options, searched, extra), request, options, answered, extra).take(window.limit).skip(window.offset) : undefined;
+  const page = window.limit > 0 ? sortedQuery(listed, query(), request, options, answered, extra).take(window.limit).skip(window.offset) : undefined;
 
   checkSignal(options.signal);
   const total = await count.selectCount();
@@ -258,9 +279,7 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
   if (page) {
     checkSignal(options.signal);
     const models: ModelBase[] = await page;
-    // Omitted rather than picked afterwards: the dehydrator refuses a non-null column the projection did not select.
-    const hidden = answered ? descriptor.Columns.map((c) => c.Name).filter((name) => !answered.has(name)) : undefined;
-    rows = models.map((row): Record<string, unknown> => (request.include?.length ? row.dehydrateWithRelations() : row.dehydrate(hidden ? { omit: hidden } : undefined)));
+    rows = models.map((row) => keepRowFields(row, request.include?.length ? row.dehydrateWithRelations() : row.dehydrate(projection)));
   }
   if (rows.length > 0) {
     for (const source of extra) {
@@ -271,19 +290,59 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
   return { rows, total, offset: window.offset, limit: window.limit };
 }
 
+const EXPORT_BATCH = 500;
+
+/**
+ * Every row the filter, the search and the scope keep, in the order of the list; `pagination` is ignored. More than
+ * `maxRows` of them are refused with a 400 before the first row is read. The rows are read in batches while they are iterated.
+ */
+export async function streamList<M extends typeof ModelBase>(model: M, request: IListRequest, options: IListOptions & { maxRows: number }): Promise<AsyncIterable<Record<string, unknown>>> {
+  const listed: typeof ModelBase = model;
+  if (request.include && request.include.length > 0) {
+    throw new InvalidArgument('an export is one table, so it cannot include relations', 'include');
+  }
+  const { answered, extra, projection, query } = await matching(listed, request, options);
+  const count = query();
+  const ordered = sortedQuery(listed, query(), request, options, answered, extra);
+
+  checkSignal(options.signal);
+  const total = await count.selectCount();
+  if (total > options.maxRows) {
+    // Coded, because its reply is JSON for every client: an InvalidArgument becomes a 406 when only the file type is accepted.
+    throw new CodedHttpException(400, 'export.too-many-rows', `The export matches ${total} rows, more than the ${options.maxRows} allowed; narrow the filter or the search`, { total, maxRows: options.maxRows });
+  }
+
+  return (async function* () {
+    // Not query.stream(): it refuses a sort by a nullable column.
+    // spinajs-orm-ignore ORM102: deliberate batching, one query per EXPORT_BATCH rows
+    for (let offset = 0; offset < total; offset += EXPORT_BATCH) {
+      checkSignal(options.signal);
+      const models: ModelBase[] = await ordered.clone().take(Math.min(EXPORT_BATCH, total - offset)).skip(offset);
+      yield* models.map((row) => keepRowFields(row, row.dehydrate(projection)));
+    }
+  })();
+}
+
+/** The columns of an export: those of the table, or of `columns` with the primary key first. A `@Hidden()` column is never one. */
+export function exportColumnsOf(model: typeof ModelBase, options: Pick<IListOptions, 'columns'> = {}): ITabularColumn[] {
+  const descriptor = model.getModelDescriptor();
+  const names = options.columns ? [...answeredColumns(descriptor, options.columns)] : descriptor.Columns.filter((c) => !c.Virtual && !c.Ignore).map((c) => c.Name);
+
+  return names
+    .filter((name) => !descriptor.Hidden.includes(name))
+    .map((name) => {
+      const isDate = descriptor.Columns.find((c) => c.Name === name)?.Converter instanceof DatetimeValueConverter;
+      // A row holds the date as text, which a spreadsheet does not sort or format as a date.
+      return isDate ? { key: name, value: (row) => toInstant(row[name], name) } : { key: name };
+    });
+}
+
 /** The aggregates of the rows the filter, the search and the scope keep, as `readAggregateRows` shapes them. */
 export async function readAggregates<M extends typeof ModelBase>(model: M, request: IAggregatesRequest, options: Pick<IListOptions, 'scope' | 'columns' | 'signal'> = {}): Promise<Record<string, unknown>[]> {
   const listed: typeof ModelBase = model;
-  const descriptor = listed.getModelDescriptor();
-  const answered = options.columns ? answeredColumns(descriptor, options.columns) : undefined;
-  if (answered) {
-    refuseHiddenFilters(request.filter?.filters, answered);
-  }
-
-  const extra = await addedColumns(listed, answered);
-  const searched = searchOf(descriptor, request.search, answered, extra);
-  const query = filteredQuery(listed, request, options, searched, extra).aggregate(request.aggregate, answered ? visibleAggregateColumns(listed.aggregateColumns(), answered) : undefined);
+  const { answered, query } = await matching(listed, request, options);
+  const aggregates = query().aggregate(request.aggregate, answered ? visibleAggregateColumns(listed.aggregateColumns(), answered) : undefined);
 
   checkSignal(options.signal);
-  return readAggregateRows(await query.asRaw<Record<string, unknown>[]>(), request.aggregate);
+  return readAggregateRows(await aggregates.asRaw<Record<string, unknown>[]>(), request.aggregate);
 }

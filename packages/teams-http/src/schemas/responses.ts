@@ -10,10 +10,6 @@ function obj(required: readonly string[], properties: Record<string, JsonSchema>
   return { type: 'object', description, required: [...required], properties };
 }
 
-function page(item: JsonSchema, description: string): JsonSchema {
-  return obj(['items', 'total'], { items: { type: 'array', items: item }, total: { type: 'integer', minimum: 0 } }, description);
-}
-
 function withRoles(view: JsonSchema, description: string): JsonSchema {
   return obj([...(view.required as string[]), 'roles'], { ...(view.properties as Record<string, JsonSchema>), roles }, description);
 }
@@ -33,8 +29,6 @@ const TEAM_PROPERTIES: Record<string, JsonSchema> = {
 
 export const TeamsTeam = obj(Object.keys(TEAM_PROPERTIES), TEAM_PROPERTIES, 'A team');
 
-export const TeamsTeamPage = page(TeamsTeam, 'One page of teams; total counts all of them');
-
 const GROUP_PROPERTIES: Record<string, JsonSchema> = {
   id: text,
   teamId: text,
@@ -49,15 +43,11 @@ const GROUP_PROPERTIES: Record<string, JsonSchema> = {
 
 export const TeamsGroup = obj(Object.keys(GROUP_PROPERTIES), GROUP_PROPERTIES, 'A group of a team');
 
-export const TeamsGroupPage = page(TeamsGroup, 'One page of groups; total counts all of them');
-
 export const TeamsMember = obj(
   ['subject', 'role', 'assignmentId', 'expiresAt'],
   { subject: { ...text, description: '`group:<id>`, `team:<id>` or `<type>:<id>` of a principal' }, role: text, assignmentId: text, expiresAt: nullableStamp },
   'One assignment at a team or group',
 );
-
-export const TeamsMemberPage = page(TeamsMember, 'One page of members; total counts all of them');
 
 const INVITATION_PROPERTIES: Record<string, JsonSchema> = {
   id: text,
@@ -75,8 +65,6 @@ const INVITATION_PROPERTIES: Record<string, JsonSchema> = {
 };
 
 export const TeamsInvitation = obj(Object.keys(INVITATION_PROPERTIES), INVITATION_PROPERTIES, 'An invitation; never carries its token or the token hash');
-
-export const TeamsInvitationPage = page(TeamsInvitation, 'One page of invitations; total counts all of them');
 
 export const TeamsInvitationCreated = obj(['invitation', 'token'], { invitation: TeamsInvitation, token: { ...text, description: 'shown once, here; the client keeps it for POST /invitations/accept' } }, 'A new invitation and its token');
 

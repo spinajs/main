@@ -2,7 +2,7 @@ import { mockIssue, type MockSchema } from '../mocks/index.js';
 import { companionHeader, manifestHashCheck } from './companion.js';
 import { isJson } from './json.js';
 import type { ClientModel } from './model.js';
-import type { RouteModel } from './routes.js';
+import { headerPageSchema, type RouteModel } from './routes.js';
 import { literal, objectKey, type TypeContext } from './ts-type.js';
 import { compare, type GeneratorDiagnostic } from './zod/diagnostics.js';
 
@@ -106,7 +106,7 @@ function replySchema(route: RouteModel, embedder: Embedder, replies: Set<string>
   if (route.returnSchema !== undefined && embedder.has(route.returnSchema)) {
     const name = embedder.add(route.returnSchema);
     replies.add(name);
-    return { $ref: name };
+    return route.headerPage ? headerPageSchema(route.headerPage, { $ref: name }) : { $ref: name };
   }
   if (Object.hasOwn(REPLY_TYPES, route.returns)) return REPLY_TYPES[route.returns];
   const label = `${route.controllerKey}.${route.name}`;

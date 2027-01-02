@@ -197,7 +197,7 @@ export function accountInputSuite(): void {
 
     it('a pending session: a body the schema refuses answers the uniform failure and the session stays pending', async () => {
       const c = await pendingClient();
-      for (const body of [{}, { code: 123456 }, { code: OVER }, { code: '1', extra: 1 }, { code: '1', step: 's'.repeat(65) }]) {
+      for (const body of [{}, { code: 123456 }, { code: 'x'.repeat(65537) }, { code: '1', extra: 1 }, { code: '1', step: 's'.repeat(65) }]) {
         expectUniformFailure(await c.post('/auth/mfa/verify', body), JSON.stringify(body).slice(0, 30));
       }
       for (const body of [{}, { code: 123456 }, { code: OVER }, { code: '1', step: 'totp' }]) {

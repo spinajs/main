@@ -28,7 +28,7 @@ Scope attributes:
 1. The path `:type/:id` is the scope node.
 2. `PATCH` deep-merges the body into the node's attributes; `null` at a path deletes it. `PUT` replaces all attributes with the body.
 3. `AuthzAdmin` checks `authz:scope.manage` at the node and validates the result against the attribute schema of the scope type (`400 invalid_attributes`).
-4. `GET` checks `authz:attributes.read` at the node and answers `{ items: [attributes], total: 1 }`.
+4. `GET` checks `authz:attributes.read` at the node and answers `[attributes]`, an array of one entry with `X-Total-Count: 1`.
 
 ## Request bodies
 

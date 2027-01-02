@@ -15,7 +15,7 @@ import { AuthnKeyChallengeBody, AuthnKeyLoginBody, AuthnKeyRegisterBody } from '
 import { AuthnLoginBody } from '../../src/dto/login.js';
 import { AuthnMfaChallengeBody, AuthnMfaCodeBody, AuthnMfaStepUpBody, AuthnMfaVerifyBody } from '../../src/dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../src/dto/mfa-enrolment.js';
-import { AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody } from '../../src/dto/passkeys.js';
+import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody } from '../../src/dto/passkeys.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../src/dto/password.js';
 import { AuthnReauthBody, AuthnReauthPasswordBody } from '../../src/dto/reauth.js';
 import { AuthnRegistrationBody } from '../../src/dto/registration.js';
@@ -107,6 +107,7 @@ const BODIES: Record<string, abstract new (...args: never[]) => object> = {
   AuthnKeysController_register: AuthnKeyRegisterBody,
   AuthnKeysController_challenge: AuthnKeyChallengeBody,
   AuthnKeysController_login: AuthnKeyLoginBody,
+  AuthnPasskeyController_challenge: AuthnPasskeyChallengeBody,
   AuthnPasskeyController_login: AuthnPasskeyLoginBody,
   AuthnPasskeyController_options: AuthnReauthPasswordBody,
   AuthnPasskeyController_register: AuthnPasskeyRegisterBody,

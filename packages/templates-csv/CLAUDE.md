@@ -16,5 +16,7 @@ From `packages/templates-csv`:
   it, so `escapeFormulas` covers them there. A pass over the rows or the output would quote or prefix twice.
 - **`escapeFormulas` prefixes first, then calls the `string` formatter of the application.** The other order puts the `'`
   outside the quotes.
+- **`CsvTabularRenderer` and `Csv` get their json2csv options from `parserOptions()`**, so they escape the same characters.
+  An export has escaping forced on.
 - **`renderToFile()` writes after the render ended**, so a failed export keeps the file that was there.
 - **`renderToFile()` calls `this.render()`.** Documented subclasses override `render()` only.

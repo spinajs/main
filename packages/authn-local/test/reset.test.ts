@@ -138,6 +138,7 @@ describe('LocalPasswordService reset and invite', function () {
       expect(m.purpose).to.equal('reset');
       expect(m.to).to.deep.equal({ email: LOGIN, name: 'Alice' });
       expect(m.url).to.equal('https://app.example.com/password-reset');
+      expect(m.link).to.equal(`${m.url}?token=${m.secret}&email=alice%40example.com`);
       expect(m.ttlSeconds).to.equal(3600);
       expect(await x.secrets.redeem(x.alice, 'reset', m.secret)).to.equal(true);
     });
@@ -268,7 +269,7 @@ describe('LocalPasswordService reset and invite', function () {
       expect(secret).to.be.a('string');
 
       await x.service.redeemReset(LOGIN, secret, NEW, later(1));
-      const { secret: _secret, ...rest } = x.mailer.mails[0];
+      const { secret: _secret, link: _link, ...rest } = x.mailer.mails[0];
       const text = JSON.stringify([rest, x.events.all(), x.warnings]);
       expect(text).to.not.contain(secret);
       expect(text).to.not.contain(sha256hex(secret));

@@ -32,18 +32,7 @@ Task-first guides: a shared store for production, idle and absolute timeouts, si
 
 ## Quick start
 
-Importing the package registers `DefaultSessionIssuer`, `MemorySessionStore` and the three expiration strategies. The package ships this configuration, which the configuration loader merges like every package config file:
-
-```ts
-authn: {
-  session: {
-    service: 'MemorySessionStore',
-    expiration: { service: 'SlidingCappedExpiration' },
-  },
-},
-```
-
-Every other `authn.session` value comes from the defaults of the `authn` config schema: `expiration.ttl` 30 and `expiration.maxLifetime` 480 (minutes), `pendingTtlSeconds` 300, `touchThresholdSeconds` 60, and the cookie `{ name: 'ssid', hostPrefix: 'auto', secure: 'auto', sameSite: 'strict' }`.
+Importing the package registers `DefaultSessionIssuer`, `MemorySessionStore` and the three expiration strategies. The package ships no config file; the `authn.session` schema holds the defaults: `service` `'MemorySessionStore'`, `expiration.service` `'SlidingCappedExpiration'`, `expiration.ttl` 30 and `expiration.maxLifetime` 480 (minutes), `pendingTtlSeconds` 300, `touchThresholdSeconds` 60, and the cookie `{ name: 'ssid', hostPrefix: 'auto', secure: 'auto', sameSite: 'strict' }`.
 
 Logins issue sessions through `AuthnService`. Your code mostly lists and ends them:
 

@@ -11,6 +11,7 @@ export * from './progress.js';
 export * from './io.js';
 export * from './CompiledTemplateRenderer.js';
 export * from './renderHelpers.js';
+export * from './tabular.js';
 export * from './schemas/templates.configuration.js';
 
 /** Redacts inside the span: Perf hands a failed span's error to every sink, and the log sink prints it. */

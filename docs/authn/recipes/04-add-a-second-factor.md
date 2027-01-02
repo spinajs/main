@@ -16,7 +16,7 @@ Implement `MfaStep` for a factor the shipped steps do not cover, list it in `aut
 
 1. Extend `MfaStep`, register it with `@Injectable(MfaStep)` and give it a `name`. `recovery` is reserved.
 2. Keep the enrolment in `MfaEnrolmentMarks`. The policy's stored-enrolment check then sees it: a user enrolled in `sms` never logs in with the password alone, even when the step drops out of the list.
-3. Implement `challenge(id, ctx)` to send the code. `POST /auth/mfa/challenge` of `@spinajs/authn-http` calls it for a pending login.
+3. Implement `challenge(id, ctx)` to send the code. `POST /auth/mfa/challenge` of `@spinajs/authn-http` calls it for a pending login and for a step-up.
 4. Make `verify` accept each code once.
 5. List the step.
 
@@ -134,12 +134,12 @@ See [MFA policy and steps](../04-mfa-policy-and-steps.md#the-mfastep-contract) f
 ## Variations
 
 - **Recovery codes.** Implement `verifyRecovery(id, code)` and `regenerateRecoveryCodes(id)` and return the codes once from `confirmEnrolment`. `completeMfa(pending, 'recovery', code, ctx)` asks the first enrolled step that has `verifyRecovery`.
-- **A step that stores secrets** (a seed, a device key). Set `storesSecrets = true`: outside development and test the boot then requires `authn.mfa.encryptionKey.secret`.
-- **Step-up with SMS.** `AuthnService.stepUp(session, 'sms', code, ctx)` raises an active `aal1` session with any enrolled step; send the code first from your own route.
+- **A step that stores secrets** (a seed, a device key). Set `storesSecrets = true`: outside development and test the boot then requires `authn.mfa.encryptionKey.secret`. Encrypt with that key and bind each cipher text to its identity and step, as in [The stored secret](../../authn-orm/05-mfa-store.md#the-stored-secret).
+- **Step-up with SMS.** `AuthnService.stepUp(session, 'sms', code, ctx)` raises an active session with any enrolled step. Over HTTP the client calls `POST /auth/mfa/challenge`, then `POST /auth/mfa/step-up`.
 
 ## Pitfalls
 
-- **Enrolment over the `/user/mfa` routes.** Those routes of `@spinajs/authn-http` enrol TOTP only, through `MfaEnrolmentService`. Call `beginEnrolment` and `confirmEnrolment` from your own route, and check fresh authentication with `FreshAuthCheck` first.
+- **Enrolment over the `/user/mfa` routes.** Those routes of `@spinajs/authn-http` enrol TOTP only, through `MfaEnrolmentService`. Call `beginEnrolment` and `confirmEnrolment` from your own route, and check fresh authentication with `FreshAuthCheck` first, for an enrolled user `lacksRecentMfa` too ([Another second factor for an enrolled identity](../09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
 - **A reusable code.** `verify` must accept a code once, or a code read over a shoulder works twice.
 - **Checking a recovery code in `verify`.** `verify` takes step codes only; recovery codes go through `verifyRecovery`.
 - **An entry name that differs from `name`.** The boot fails.

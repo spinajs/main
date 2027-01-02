@@ -66,8 +66,8 @@ export class AppPrincipalFactory extends PrincipalFactory {
 ```ts sample
 import { generateKeyPairSync } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { thumbprint } from '@spinajs/authn-keys';
-import type { PrivateJwk } from '@spinajs/authn-keys';
+import { thumbprint } from '@spinajs/authn-keys/signer';
+import type { PrivateJwk } from '@spinajs/authn-keys/signer';
 
 /** Writes the private JWK (with its kid) for the bot and returns the public PEM to register. */
 export function createDeployBotKey(privateJwkPath: string): { kid: string; publicPem: string } {
@@ -89,13 +89,13 @@ export function createDeployBotKey(privateJwkPath: string): { kid: string; publi
 npx spinajs authn:key-add service deploy-bot --file deploy-bot.pub.pem --name "deploy-bot eu-1" --expires 2027-06-01T00:00:00Z
 ```
 
-5. Sign every request on the client. `LocalJwsSigner` writes exactly the header the server accepts; `assertionIssuer` builds `iss` as `service:deploy-bot`. A new `jti` per request is required: the server accepts each one once.
+5. Sign every request on the client. `LocalJwsSigner` writes exactly the header the server accepts; `assertionIssuer` builds `iss` as `service:deploy-bot`. Both come from `@spinajs/authn-keys/signer`, which loads no ORM. A new `jti` per request is required: the server accepts each one once.
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { LocalJwsSigner, assertionIssuer } from '@spinajs/authn-keys';
-import type { PrivateJwk } from '@spinajs/authn-keys';
+import { LocalJwsSigner, assertionIssuer } from '@spinajs/authn-keys/signer';
+import type { PrivateJwk } from '@spinajs/authn-keys/signer';
 
 const API = 'https://api.example.com';
 

@@ -115,6 +115,14 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
       expect(y.secrets.rows()).to.have.length(0);
     });
 
+    it('hands a mailer of the application a url that is not absolute as it is, without a link', async () => {
+      const x = await setup({ resetUrl: '/password-reset' });
+      expect(await x.service.deliver({ identity: x.alice, purpose: 'reset', ttlSeconds: 3600, requestedAt: new Date() })).to.equal(true);
+      const [mail] = x.mailer.mails;
+      expect(mail).to.include({ url: '/password-reset', link: '' });
+      expect(await x.service.redeemReset(LOGIN, mail.secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+    });
+
     it('passes the request language to the mailer', async () => {
       const x = await setup();
       await x.service.deliver({ identity: x.alice, purpose: 'reset', ttlSeconds: 3600, requestedAt: new Date(), lang: 'pl' });

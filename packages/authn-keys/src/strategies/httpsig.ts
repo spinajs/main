@@ -98,7 +98,7 @@ export class HttpSignatureStrategy extends KeyStrategy<HttpSignatureStrategyDeps
     }
 
     const h = this.options.httpSignature;
-    const nowS = Math.floor(ctx.now.getTime() / 1000);
+    const nowS = Math.floor((ctx.acceptedAt ?? ctx.now).getTime() / 1000);
     if (created > nowS + h.skewSeconds || expires <= created || expires - created > h.maxAgeSeconds || nowS >= expires) {
       return null;
     }
@@ -129,7 +129,7 @@ export class HttpSignatureStrategy extends KeyStrategy<HttpSignatureStrategyDeps
       return failure('invalid_credentials');
     }
     const expiresAt = new Date((checked.expires + this.options.httpSignature.skewSeconds) * 1000);
-    if (!(await this.nonces.claim(nonceKey('sig', key.kid, checked.nonce), expiresAt, ctx.now))) {
+    if (!ctx.acceptedAt && !(await this.nonces.claim(nonceKey('sig', key.kid, checked.nonce), expiresAt, ctx.now))) {
       return failure('invalid_credentials');
     }
     return this.success(key, 'http-signature', ctx);

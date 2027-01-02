@@ -250,7 +250,7 @@ A new type keeps the stored values when it can read them: `string` and `text` in
 
 ## Definitions
 
-The migration creates the table `custom_field_definitions` on the default connection. `Entity` and `Key` are unique together.
+The migration creates the table `custom_field_definitions` on the default connection. `Entity` and `Key` are unique together, or per tenant with [`@spinajs/tenancy-orm/custom-fields`](../tenancy-orm/12-custom-fields.md).
 
 | Column | Type | Meaning |
 | --- | --- | --- |

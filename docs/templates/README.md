@@ -28,6 +28,7 @@ The sample below renders with `@spinajs/templates-handlebars`.
 | Feature | What it does |
 | --- | --- |
 | [Custom renderers](06-custom-renderers.md) | Write a `TemplateRenderer` subclass to add an engine or an output format |
+| [Tabular renderers](10-tabular-renderers.md) | Write a `TabularRenderer` subclass to stream rows as a table, one per media type |
 | [Compiled template renderer](07-compiled-template-renderer.md) | Write an engine that compiles files to functions; cache and language come from the base |
 | [Replacing the `Templates` service](08-replacing-the-templates-service.md) | Write a `Templates` subclass to change how a renderer is chosen or to wrap each render |
 | [Recipes](recipes/README.md) | Step-by-step guides, from rendering with any engine to storage and background jobs |

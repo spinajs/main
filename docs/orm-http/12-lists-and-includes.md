@@ -1,6 +1,49 @@
 # Lists and includes
 
-A list endpoint answers one page of rows and the number of rows the request matches. `readList` does both in SQL from the arguments `@Filter`, `@Query` and `@Include` hand the handler. `readAggregates` answers the totals of the same rows, on a route of its own. `@Includable` decides which relations a request may load with the rows.
+A list endpoint answers one page of rows and the number of rows the request matches. `readList` does both in SQL from the arguments `@Filter`, `@Query` and `@Include` hand the handler, and `listReply` turns its answer into the reply of the route. `readAggregates` answers the totals of the same rows, on a route of its own. `@Includable` decides which relations a request may load with the rows.
+
+## Quick start
+
+Return `listReply(Model, request)` and mark the route `@Paged()`:
+
+```ts sample
+import { BaseController, BasePath, Get, Paged, Query } from '@spinajs/http';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Filter, Filterable, IFilterRequest, listReply, PaginationDTO } from '@spinajs/orm-http';
+
+@Connection('default')
+@Model('orders')
+export class Order extends ModelBase<Order> {
+  @Primary()
+  public Id: number;
+
+  @Filterable(['eq', 'in'])
+  public Status: string;
+}
+
+@BasePath('orders')
+export class OrderController extends BaseController {
+  @Get('/')
+  @Paged()
+  public list(@Query() pagination?: PaginationDTO, @Filter(Order) filter?: IFilterRequest) {
+    return listReply(Order, { pagination, filter });
+  }
+}
+```
+
+```http
+GET /orders?pagination={"limit":2,"page":1}
+
+HTTP/1.1 200 OK
+X-Total-Count: 5
+Content-Range: items 2-3/5
+Link: </orders?pagination=…>; rel="next", …
+Vary: Accept
+
+[{ "Id": 3, "Status": "open" }, { "Id": 4, "Status": "open" }]
+```
+
+With one more argument the same route sends the list as a CSV file: see [Exports](14-exports.md).
 
 ## How it works
 
@@ -24,6 +67,18 @@ A list endpoint answers one page of rows and the number of rows the request matc
 
 The names are compared exactly. `populate()` alone matches a relation name in any case and takes a nested path such as `Customer.Address`; once a model restricts its relations, `customer` and `Customer.Address` are refused with `400` like any other name outside the list.
 
+## listReply
+
+`listReply(model, request, options?)` reads the page with `readList` and answers it as [`PagedOk`](../http/10-responses.md#list-replies): the rows as an array, the paging data in headers. It takes the request and the options of `readList` and adds:
+
+| Argument | Field | Meaning |
+| --- | --- | --- |
+| `request` | `export` | The value of an `@ExportRequest()` argument. When it is set, the reply is every matching row as a file; see [Exports](14-exports.md). |
+| `options` | `links` | Which query parameters the `Link` header writes, an `IPageLinks` such as `offsetLinks()`. Default `jsonPageLinks()`, the `pagination` value that `PaginationDTO` reads. `null` sends no `Link`. |
+| | `filename` | Name of the exported file, without extension. Default: the name of the model. |
+
+Call `readList` yourself when the reply needs more than the rows, or when no HTTP reply is made.
+
 ## readList
 
 | Argument | Field | Meaning |
@@ -34,7 +89,7 @@ The names are compared exactly. `populate()` alone matches a relation name in an
 | | `sorting` | `{ by }`, as `SortingDTO` carries it, read with `readSorting`. |
 | | `include` | Relation names already checked, as `@Include` hands them. |
 | `options` | `defaultLimit`, `maxLimit`, `invalid` | As for `readPage`. |
-| | `fallbackSort` | The sort added after the requested ones unless they name its column; default the first primary key column, ascending. A model without a primary key needs one: without it, a request for rows throws `InvalidOption`. |
+| | `fallbackSort` | The sort added after the requested ones unless they name its column; default the first primary key column, ascending. The primary key columns not sorted by yet come after it. A model without a primary key needs one, on a unique column: without it, a request for rows throws `InvalidOption`. |
 | | `scope`, `columns`, `signal` | See [Scope, projection and cancellation](#scope-projection-and-cancellation). |
 
 ## readAggregates
@@ -88,6 +143,8 @@ With `@spinajs/authz-orm`, the scope can carry row security. `.accessible()` mar
 await readList(Order, request, { scope: (query) => query.accessible('order.read') });
 ```
 
+The rows keep the field set that `.withFields()`, or `.accessible()` on a route with `fields: 'filter-rows'`, gives each of them. The field filter of `@Access` then limits every row of the page, or of an [export](14-exports.md), to its own fields.
+
 ### Limits
 
 - The ORM cannot cancel a statement or give it a timeout, so after an abort the statement in flight runs to its end and the next one does not start. On PostgreSQL a connection-wide `statement_timeout` can be set through `PGOPTIONS` (for example `-c statement_timeout=5000`), which the driver passes on with its connection options; on MSSQL the connection option `RequestTimeout` (milliseconds) bounds every request. There is no timeout per query.
@@ -101,10 +158,10 @@ await readList(Order, request, { scope: (query) => query.accessible('order.read'
 
 ## Typed responses
 
-`listRowsSchema(id, row)` is the JSON schema of a reply that is an array of rows. Declare a class per model with it and name the class in `@returns`, so the OpenAPI document types the rows. The route below answers the rows alone and sends the total in a header.
+`listRowsSchema(id, row)` is the JSON schema of a reply that is an array of rows. Declare a class per model with it and name the class in `@returns`, so the OpenAPI document types the rows. `listReply` answers such an array.
 
 ```ts sample
-import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
+import { BaseController, BasePath, Get, Paged, Query } from '@spinajs/http';
 import { BelongsTo, Connection, Model, ModelBase, Primary, SingleRelation, Sortable } from '@spinajs/orm';
 import { Schema } from '@spinajs/validation';
 import {
@@ -115,8 +172,8 @@ import {
   Includable,
   PaginationDTO,
   SortingDTO,
+  listReply,
   listRowsSchema,
-  readList,
 } from '@spinajs/orm-http';
 
 @Connection('default')
@@ -160,17 +217,17 @@ export class OrderListDto {}
 export class OrderController extends BaseController {
   /**
    * List orders
-   * @returns {OrderListDto} One page of rows; `X-Total-Count` holds the number of matching rows
+   * @returns {OrderListDto} One page of rows
    */
   @Get()
-  public async list(
+  @Paged()
+  public list(
     @Filter(Order) filter: IFilterRequest,
     @Query() pagination: PaginationDTO,
     @Query() sorting: SortingDTO,
     @Include(Order) include: string[],
   ) {
-    const page = await readList(Order, { filter, pagination, sorting, include }, { maxLimit: 200 });
-    return new Ok(page.rows, { Headers: [{ Name: 'X-Total-Count', Value: `${page.total}` }] });
+    return listReply(Order, { filter, pagination, sorting, include }, { maxLimit: 200 });
   }
 }
 ```
@@ -183,7 +240,7 @@ X-Total-Count: 5
 
 ## Important behaviour
 
-- The fallback sort (default: the first primary key column, ascending) comes after the requested sorts unless they name its column. On a unique column it keeps rows that tie on the requested columns in one order across pages; a composite key sorts on its first column only. For a model without a primary key, a request for rows without `fallbackSort` throws `InvalidOption` before any statement runs.
+- The fallback sort (default: the first primary key column, ascending) comes after the requested sorts unless they name its column, and the primary key columns not sorted by yet come last. So rows that tie on the other columns keep one order across pages. For a model without a primary key, a request for rows without `fallbackSort` throws `InvalidOption` before any statement runs.
 - A request may sort by the fallback column even when it is not `@Sortable()`.
 - `total` counts every row the filter and the search match, before paging.
 
@@ -191,4 +248,5 @@ X-Total-Count: 5
 
 - [Filtering](03-filtering.md), [Pagination and ordering](05-pagination-and-order.md), [Aggregates](11-aggregates.md): the parts `readList` combines.
 - [Search](13-search.md): one text over several columns of the list.
+- [Exports](14-exports.md): every matching row of the list as a file.
 - [Route arguments](02-route-args.md): `@FromModel` and its `include`.
