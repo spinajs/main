@@ -83,15 +83,13 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `attributed` | `AttributedPort` | Credentials of strategies that return `KIT_ATTRIBUTES` |
 | `principals` | `PrincipalsPort` | Calls made to the `PrincipalFactory` |
 | `lifecycle` | `LifecyclePort` | Ban or deactivate an identity |
-| `metadata` | `MetadataPort` | Read and write identity metadata as owner or admin; plant raw rows |
-| `identityMeta` | `IdentityMetaPort` | The users package's public metadata write action |
 | `boot` | `BootPort` | Boot an app with the given strategies |
 | `actors` | `ActorsPort` | Create an admin with or without the `users:credentials` right |
 | `http` | `HttpPort` | Send HTTP requests to the app; see [HTTP port](06-http-port.md) |
 
 ### Facets, claims and pending cases
 
-Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `api`, `identity`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
+Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.

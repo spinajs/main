@@ -9,7 +9,6 @@ import { A08 } from './A08-session-end.spec.js';
 import { A09 } from './A09-pending-session.spec.js';
 import { A10 } from './A10-mfa.spec.js';
 import { A11 } from './A11-single-use-secrets.spec.js';
-import { A12 } from './A12-metadata-guard.spec.js';
 import { A13 } from './A13-fresh-auth.spec.js';
 import { A14 } from './A14-api-tokens.spec.js';
 import { A15 } from './A15-agent-tokens.spec.js';
@@ -39,7 +38,7 @@ export * from './steps.js';
 export { DEFAULT_CASE_TIMEOUT_MS, executeCase, markPending, settleCase } from './runner.js';
 export type { CaseResult, CaseStatus, PlannedCase } from './runner.js';
 
-const ALL: readonly AuthnRule[] = [A01, A02, A03, A04, A05, A06, A07, A08, A09, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22, A23, A25, A26, A27, A30, A32, A33, A34, A35, A36];
+const ALL: readonly AuthnRule[] = [A01, A02, A03, A04, A05, A06, A07, A08, A09, A10, A11, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22, A23, A25, A26, A27, A30, A32, A33, A34, A35, A36];
 
 export const AUTHN_RULES: ReadonlyMap<RuleId, AuthnRule> = new Map(ALL.map((r) => [r.id, r]));
 

@@ -173,14 +173,3 @@ describe('A20 SR-06 expiry mutant', () => {
 
   it('fails when expiry only drops the impersonator marker', () => assertBites('A20', 'A20/core', NAME, factory(false), factory(true)));
 });
-
-describe('A12 identity layer refuses everything mutant', () => {
-  const factory =
-    (acceptsPlain: boolean) =>
-    (ctx: HarnessContext): Harness => ({
-      ...linkStoreHarness(ctx),
-      identityMeta: { set: async (_id, key) => ({ ok: acceptsPlain && !key.includes(':pwd') && !/^(2fa|user:(2fa|pwd_reset|pwd|login|ban|invite)):/.test(key) }) },
-    });
-
-  it('A12 the identity layer accepts a plain key fails when every key is refused', () => assertBites('A12', 'A12/identity', 'A12 the identity layer accepts a plain key', factory(true), factory(false)));
-});

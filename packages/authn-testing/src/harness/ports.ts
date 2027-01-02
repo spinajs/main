@@ -43,8 +43,6 @@ export interface Harness {
   readonly attributed?: AttributedPort;
   readonly principals?: PrincipalsPort;
   readonly lifecycle?: LifecyclePort;
-  readonly metadata?: MetadataPort;
-  readonly identityMeta?: IdentityMetaPort;
   readonly boot?: BootPort;
   readonly actors?: ActorsPort;
   readonly webauthn?: WebAuthnPort;
@@ -202,29 +200,6 @@ export interface PrincipalsPort {
 export interface LifecyclePort {
   ban(id: IdentityRef): Promise<void>;
   deactivate(id: IdentityRef): Promise<void>;
-}
-
-export type MetadataActor = 'owner' | 'admin';
-
-export interface MetadataPort {
-  /** Writes through the lane's guard-free internal path; returns the row id. */
-  seedRaw(id: IdentityRef, key: string, value: unknown): Promise<string>;
-  rawKeys(id: IdentityRef): Promise<readonly string[]>;
-  /** The stored value of the raw row with that key (the one seedRaw wrote). */
-  rawValue(id: IdentityRef, key: string): Promise<unknown>;
-  write(as: MetadataActor, id: IdentityRef, key: string, value: unknown): Promise<{ ok: boolean }>;
-  read(as: MetadataActor, id: IdentityRef, key: string): Promise<{ found: boolean; value?: unknown }>;
-  list(as: MetadataActor, id: IdentityRef): Promise<readonly string[]>;
-  updateById(as: MetadataActor, id: IdentityRef, rowId: string, value: unknown): Promise<{ ok: boolean }>;
-  deleteById(as: MetadataActor, id: IdentityRef, rowId: string): Promise<{ ok: boolean }>;
-}
-
-/**
- * users' public metadata write action, the one apps call (today the exported `setUserMeta`), not the internal
- * writer users' own lifecycle code uses for `user:ban:` and `user:invite:` keys.
- */
-export interface IdentityMetaPort {
-  set(id: IdentityRef, key: string, value: unknown): Promise<{ ok: boolean }>;
 }
 
 export interface BootSpec {
