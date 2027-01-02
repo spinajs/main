@@ -13,15 +13,21 @@ import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
 import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import type { FreshAuthCode } from '../freshauth/fresh-auth-check.js';
-import { hookRefusalOf, runHookedAction } from '../hooks.js';
+import { hookRefusalOf } from '../hooks.js';
 
 export interface HeldRole {
   readonly role: string;
   readonly requirePassword: boolean;
 }
 
+interface Switched {
+  readonly ok: true;
+  readonly session: SessionHandle;
+  readonly principal: Principal;
+}
+
 /** `hook` is the code of the `authn.role.switch` hook that refused. */
-export type RoleSwitchResult = { readonly ok: true; readonly session: SessionHandle; readonly principal: Principal } | { readonly ok: false; readonly code: FreshAuthCode | 'impersonating' | 'role_not_held' } | { readonly ok: false; readonly code: 'action_refused'; readonly hook: string };
+export type RoleSwitchResult = Switched | { readonly ok: false; readonly code: FreshAuthCode | 'impersonating' | 'role_not_held' } | { readonly ok: false; readonly code: 'action_refused'; readonly hook: string };
 
 /** The role switch (A26, D14): a session narrows its principal to one role its identity holds. */
 @PerChildInstance()
@@ -65,8 +71,7 @@ export class AuthnRoleSwitchService extends AsyncService {
       if (!fresh.ok) return fresh;
     }
     try {
-      const switched = await runHookedAction(this.Hooks, 'authn.role.switch', { session, role, ctx }, () => this.rotate(session, role), { mutable: [], output: (r) => r.principal });
-      return { ok: true, ...switched };
+      return await this.Hooks.run('authn.role.switch', { session: { ...session }, role, ctx }, () => this.rotate(session, role), { mutable: [], output: (r: Switched) => r.principal });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.role.switch');
       if (!refusal) throw err;
@@ -76,11 +81,11 @@ export class AuthnRoleSwitchService extends AsyncService {
     }
   }
 
-  private async rotate(session: Session, role: string): Promise<{ session: SessionHandle; principal: Principal }> {
+  private async rotate(session: Session, role: string): Promise<Switched> {
     const next = await this.Sessions.rotate(session.handle);
     await this.Sessions.set(next, SessionKeys.ActiveRole.name, role);
     const now = await this.Sessions.restore(next.id);
     if (!now) throw new InvalidOperation('authn: the session ended during a role switch');
-    return { session: next, principal: await this.Principals.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } }) };
+    return { ok: true, session: next, principal: await this.Principals.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } }) };
   }
 }

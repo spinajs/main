@@ -7,7 +7,7 @@ import '@spinajs/authn-session/register-schema';
 import { Log, Logger } from '@spinajs/log';
 import { CodedHttpException, Forbidden } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, normalizeHeaders, repeatedHeader, withProblemFields } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
 import { CredentialExtractor, SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
@@ -138,7 +138,7 @@ export class AuthnMiddleware extends ServerMiddleware {
     const ip = req.storage.ClientIp;
     const input = { principal, method: req.method, path: typeof target === 'string' ? target.split('?')[0] : '', ...(typeof ip === 'string' ? { ip } : {}) };
     try {
-      await runHookedAction(this.Hooks, 'authn.request', input, async () => undefined, { mutable: [] });
+      await this.Hooks.run('authn.request', input, async () => undefined, { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.request');
       if (!refusal) throw err;

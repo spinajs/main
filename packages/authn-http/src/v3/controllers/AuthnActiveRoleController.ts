@@ -4,7 +4,7 @@ import { BadRequestResponse, BaseController, BasePath, Body, Get, Ok, Policy, Po
 import { PrincipalFactory, RoleSource, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
@@ -91,10 +91,9 @@ export class AuthnActiveRoleController extends BaseController {
     let rotated: SessionHandle | undefined;
     let principal: Principal;
     try {
-      principal = await runHookedAction(
-        this.Hooks,
+      principal = await this.Hooks.run(
         'authn.role.switch',
-        { session, role, ctx: contextOf(client, 'request', session.handle) },
+        { session: { ...session }, role, ctx: contextOf(client, 'request', session.handle) },
         async () => {
           const next = await onLiveSession(() => sessions.rotate(session.handle));
           rotated = next;

@@ -20,7 +20,7 @@ import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
-import { hookRefusalOf, hookView } from '../hooks.js';
+import { hookFailure } from '../hooks.js';
 
 export type ImpersonationStart = { readonly ok: true; readonly session: SessionHandle } | { readonly ok: false };
 
@@ -142,10 +142,15 @@ export class AuthnImpersonationService extends AsyncService {
       };
       if (!this.Hooks.has('authn.impersonation.start')) return await swap();
       const actorPrincipal = await this.Principals.principalOf(stored.identity, actingFacts(stored.facts), ceiling ? { ceiling } : {});
-      return await this.Hooks.run('authn.impersonation.start', { session: hookView(session), target: hookView(targetRef), actor: hookView(actorPrincipal), ctx: hookView(ctx) }, swap, { mutable: [] });
+      return await this.Hooks.run('authn.impersonation.start', { session, target: targetRef, actor: actorPrincipal, ctx }, swap, {
+        mutable: [],
+        onRefused: async (refusal) => {
+          const { reason, data } = hookFailure(refusal);
+          return startOf(await this.refuse(attempt, reason, data));
+        },
+      });
     } catch (err) {
-      const stopped = hookRefusalOf(err, 'authn.impersonation.start');
-      return startOf(stopped ? await this.refuse(attempt, stopped.reason, stopped.data) : await this.failed(attempt, err));
+      return startOf(await this.failed(attempt, err));
     }
   }
 
@@ -167,9 +172,8 @@ export class AuthnImpersonationService extends AsyncService {
       const { actorCeiling } = live.block;
       // No role is stored as '', which narrows to no role as it did the actor's malformed value.
       const swap = (): Promise<SessionHandle | null> => this.swap(attempt, stored, refOf(impersonator), ownFacts(stored.facts), actorCeiling && [SessionKeys.ActiveRole.name, actorCeiling.roles?.[0] ?? '']);
-      if (!this.Hooks.has('authn.impersonation.stop')) return await swap();
       // Not refusable: going back to one's own session ends a privilege, which a hook must not keep.
-      return await this.Hooks.run('authn.impersonation.stop', { session: hookView(session), ctx: hookView(ctx) }, swap, { mutable: [], refusable: false });
+      return await this.Hooks.run('authn.impersonation.stop', { session, ctx }, swap, { mutable: [], refusable: false });
     } catch (err) {
       return this.failed(attempt, err);
     }

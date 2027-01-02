@@ -30,8 +30,8 @@ From `packages/authn`, one file or one test:
   refused (`same_factor`). A recovery code is exempt. `authn.freshAuth.requireMfa: true` needs a step in
   `authn.mfa.steps`. Test: `test/flow/step-up.test.ts`.
 - **Read the status again after the second factor**, before `elevate` or `reissue`. Test: "banned between the two ...".
-- **Hooks get copies (`hookView`, `hookCopy`), the action reads its own values.** A changed `pending.id` must not choose
-  the session that is elevated. Without a hook nothing is copied (`Hooks.has`). Test: `test/hooks/refs.test.ts`.
+- **The runner gives hooks copies, the action reads its own values.** A changed `pending.id` must not choose the session
+  that is elevated. It passes a class instance as it is, so give it plain data. Test: `test/hooks/refs.test.ts`.
 - **A state change that hands out a session publishes last, and revokes it when a blocking listener stops the event.**
   Let `AuthnListenerFailed` through a `catch`. Test: `test/audit/blocking-listener.test.ts`.
 - **Log and audit the class of a strategy, hook, store or audit listener error, never its message, a login, a code or a
