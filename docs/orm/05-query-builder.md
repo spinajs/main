@@ -63,7 +63,7 @@ sequenceDiagram
 | `driver.update<T>()` | `UpdateQueryBuilder<T>` | no | driver result |
 | `driver.del<T>()` | `DeleteQueryBuilder<T>` | no | driver result |
 
-After `Model.where()` or `Model.select()`, any `select(column | RawQuery)`, `selectCondition()`, `min()` / `max()` / `sum()` / `avg()` or a join callback's `select()` yields only those columns, and the awaited models lack every other column. To add a column to the full row, select `*` first: `AccessToken.where(byHash(hash)).select('*').select(ownerUuid)`. `Model.all()` starts with `*`, so `Model.all().select('Id')` compiles to ``SELECT *,`Id` ``.
+After `Model.where()` or `Model.select()`, any `select(column | RawQuery)`, `selectCondition()`, `min()` / `max()` / `sum()` / `avg()` or a join callback's `select()` yields only those columns, and the awaited models lack every other column. To add a column to the full row, select `*` first: `AccessToken.query().byHash(hash).select('*').select(ownerUuid)`. `Model.all()` starts with `*`, so `Model.all().select('Id')` compiles to ``SELECT *,`Id` ``.
 
 Update and delete builders resolve with `{ RowsAffected }`. An insert builder adds `LastInsertId`, and `Returning` where the dialect echoes the inserted rows. The declared type of all three is `IUpdateResult`, so do not read `LastInsertId` from an update or a delete: it is `undefined`.
 

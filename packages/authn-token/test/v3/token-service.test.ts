@@ -73,7 +73,7 @@ class StoppingTokenSink extends AuthnEventListener {
 }
 
 class UnrevokableTokens extends DbTokenService {
-  protected override revokeRow(): Promise<AccessToken | null> {
+  protected override revokeRow(): Promise<boolean> {
     return Promise.reject(new Error('database down'));
   }
 }

@@ -1,9 +1,47 @@
 import { randomUUID } from 'node:crypto';
 import { Connection, CreatedAt, DateTime as DT, Hidden, Json, Model, ModelBase, Primary, Set } from '@spinajs/orm';
+import type { IWhereBuilder, QueryScope } from '@spinajs/orm';
 import type { TokenKind, TokenScope } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
 
 export const TOKEN_KINDS: readonly string[] = ['pat', 'service', 'agent'] satisfies readonly TokenKind[];
+
+/** The conditions of the queries on `rbac_access_tokens`. */
+export class AccessTokenScopes implements QueryScope {
+  /** Not revoked; an expired token is included. */
+  public live<B extends IWhereBuilder<AccessToken> & AccessTokenScopes>(this: B): B {
+    return this.whereNull('RevokedAt');
+  }
+
+  public ofOwner<B extends IWhereBuilder<AccessToken> & AccessTokenScopes>(this: B, rowId: number): B {
+    return this.where('user_id', rowId);
+  }
+
+  /** Created in this tenant scope; without one, a token of any. */
+  public inTenant<B extends IWhereBuilder<AccessToken> & AccessTokenScopes>(this: B, tenant: string | undefined): B {
+    return tenant === undefined ? this : this.where('Tenant', tenant);
+  }
+
+  /** The current or the previous secret has this hash; each side has an index, so the database can use both. */
+  public byHash<B extends IWhereBuilder<AccessToken> & AccessTokenScopes>(this: B, hash: string): B {
+    return this.where(function () {
+      this.where('Token', hash).orWhere('PreviousToken', hash);
+    });
+  }
+
+  /** Can never validate again at `now`: expired, without an expiry, or revoked. */
+  public dueForDeletion<B extends IWhereBuilder<AccessToken> & AccessTokenScopes>(this: B, now: Date): B {
+    return this.where(function () {
+      this.where('ExpiresAt', '<=', now)
+        .orWhere(function () {
+          this.whereNull('ExpiresAt');
+        })
+        .orWhere(function () {
+          this.whereNotNull('RevokedAt');
+        });
+    });
+  }
+}
 
 /**
  * Personal access token. Only the SHA-256 hash of the token is stored;
@@ -12,6 +50,8 @@ export const TOKEN_KINDS: readonly string[] = ['pat', 'service', 'agent'] satisf
 @Connection('default')
 @Model('rbac_access_tokens')
 export class AccessToken extends ModelBase<AccessToken> {
+  public static readonly _queryScopes: AccessTokenScopes = new AccessTokenScopes();
+
   public constructor(data?: Partial<AccessToken>) {
     super(data);
     this.Uuid ??= randomUUID();

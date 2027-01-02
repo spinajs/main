@@ -36,8 +36,6 @@ const DAY_MS = 86_400_000;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 /** The longest grace a rotation may leave the old secret: seven days. */
 const MAX_GRACE_SECONDS = 604_800;
-/** Ids per DELETE, well under the bound-parameter limits of the drivers. */
-const DELETE_BATCH = 500;
 
 type Refusal = Extract<TokenCreateResult, { ok: false }>;
 type Failure = Extract<TokenValidation, { ok: false }>;
@@ -369,12 +367,7 @@ export class DbTokenService extends TokenService {
       return [];
     }
 
-    const query = AccessToken.where('user_id', rowId).whereNull('RevokedAt');
-    const tenant = ambientTenant();
-    if (tenant !== undefined) {
-      query.where('Tenant', tenant);
-    }
-    const rows = await query;
+    const rows = await AccessToken.query().live().ofOwner(rowId).inTenant(ambientTenant());
     return rows.map((t) => this.recordOf(t, owner));
   }
 
@@ -394,13 +387,8 @@ export class DbTokenService extends TokenService {
 
   protected async revokeOwn(owner: IdentityRef, id: string, ctx: AuthnContext, actor?: PrincipalRef): Promise<boolean> {
     const now = this.nowOf(ctx);
-    const rowId = await this.Owners.rowIdOf(owner);
-    if (rowId === null) {
-      return false;
-    }
-
-    const token = await this.revokeRow(id, now, rowId, ambientTenant());
-    if (!token) {
+    const token = await this.liveToken(owner, id);
+    if (!token || !(await this.revokeRow(token.Uuid, now))) {
       return false;
     }
 
@@ -444,9 +432,9 @@ export class DbTokenService extends TokenService {
     };
     // Conditional on the stored hash, so of two racing rotations only one wins and no caller holds a secret that is already dead.
     const result = await AccessToken.update(values)
+      .live()
       .where('Id', token.Id)
-      .where('Token', token.Token)
-      .whereNull('RevokedAt');
+      .where('Token', token.Token);
     if (this.affected(result) === 0) {
       return NOT_FOUND;
     }
@@ -487,7 +475,7 @@ export class DbTokenService extends TokenService {
     if (fields.length === 0) {
       return { ok: true, token: this.recordOf(token, owner) };
     }
-    const result = await AccessToken.update(values).where('Id', token.Id).whereNull('RevokedAt');
+    const result = await AccessToken.update(values).live().where('Id', token.Id);
     if (this.affected(result) === 0) {
       return NOT_FOUND;
     }
@@ -505,8 +493,8 @@ export class DbTokenService extends TokenService {
       return false;
     }
 
-    const token = await this.revokeRow(id, now);
-    if (!token) {
+    const token = await AccessToken.query().live().where('Uuid', id).first();
+    if (!token || !(await this.revokeRow(token.Uuid, now))) {
       return false;
     }
     await this.changed(credentialTag('token', token.Uuid));
@@ -529,42 +517,7 @@ export class DbTokenService extends TokenService {
     if (!Number.isFinite(at)) {
       throw new InvalidOperation('now must be a valid Date');
     }
-    const cutoff = new Date(at);
-
-    // Selected through the model, so the cutoff is written in the column's stored format; a bare DELETE on the
-    // connection would convert it by value type only. A selected row cannot become live again, so deleting by id is
-    // safe against concurrent writes. Only ids are read: a row that no longer hydrates must not stop the sweep.
-    const due = () =>
-      AccessToken.where(function () {
-        this.whereNull('ExpiresAt');
-        this.orWhere(function () {
-          this.where('ExpiresAt', '<=', cutoff);
-        });
-        this.orWhere(function () {
-          this.whereNotNull('RevokedAt');
-        });
-      })
-        .select('Id')
-        // MSSQL pages with OFFSET ... FETCH, which needs an ORDER BY.
-        .orderBy('Id')
-        .take(DELETE_BATCH)
-        .asRaw<Array<{ Id: number }>>();
-
-    let count = 0;
-    for (;;) {
-      const doomed = await due();
-      if (doomed.length === 0) {
-        break;
-      }
-
-      const deleted = this.affected(await AccessToken.destroy(doomed.map((t) => t.Id)));
-      count += deleted;
-      if (doomed.length < DELETE_BATCH || deleted === 0) {
-        break;
-      }
-    }
-
-    return count;
+    return this.affected(await AccessToken.destroy().dueForDeletion(new Date(at)));
   }
 
   public async revokeAllFor(owner: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
@@ -575,10 +528,7 @@ export class DbTokenService extends TokenService {
     }
 
     // Agent tokens acting for the owner carry the owner's user_id, so they are included.
-    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) })
-      .where('user_id', rowId)
-      .whereNull('RevokedAt');
-    const count = this.affected(result);
+    const count = this.affected(await this.revocation(now).ofOwner(rowId));
     if (count > 0) {
       await this.changed(identityTag(owner));
     }
@@ -592,10 +542,8 @@ export class DbTokenService extends TokenService {
       throw new InvalidArgument(`authn-token: ${JSON.stringify(tenant)} is not a tenant id; the tokens bound across all tenants are not revoked by tenant`);
     }
     const now = this.nowOf(ctx);
-    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) })
-      .where('Tenant', tenant)
-      .whereNull('RevokedAt');
-    const count = this.affected(result);
+    // Not inTenant(), which adds no condition for an absent tenant.
+    const count = this.affected(await this.revocation(now).where('Tenant', tenant));
     if (count > 0) {
       // The cache evicts by token id or owner, and a tenant's tokens span owners.
       await this.changed(ALL_CREDENTIALS_TAG);
@@ -631,12 +579,11 @@ export class DbTokenService extends TokenService {
       }
     }
 
-    const revoked = await this.revokeRow(token.Uuid, now);
-    if (!revoked) {
+    if (!(await this.revokeRow(token.Uuid, now))) {
       return false;
     }
-    await this.changed(credentialTag('token', revoked.Uuid));
-    await this.publish(ctx, now, 'token.revoke', owner, { token: revoked.Uuid, kind: revoked.Kind }, undefined, 'self');
+    await this.changed(credentialTag('token', token.Uuid));
+    await this.publish(ctx, now, 'token.revoke', owner, { token: token.Uuid, kind: token.Kind }, undefined, 'self');
     return true;
   }
 
@@ -883,33 +830,17 @@ export class DbTokenService extends TokenService {
     if (rowId === null) {
       return null;
     }
-    const query = AccessToken.where('Uuid', id).where('user_id', rowId).whereNull('RevokedAt');
-    const tenant = ambientTenant();
-    if (tenant !== undefined) {
-      query.where('Tenant', tenant);
-    }
-    return (await query.first()) ?? null;
+    return (await AccessToken.query().live().ofOwner(rowId).inTenant(ambientTenant()).where('Uuid', id).first()) ?? null;
   }
 
-  /** Revokes the live token `id`, of the owner's row when `rowId` is given and of tenant `tenant` when given; null when this call revoked nothing. */
-  protected async revokeRow(id: string, now: number, rowId?: number, tenant?: string): Promise<AccessToken | null> {
-    const query = AccessToken.where('Uuid', id).whereNull('RevokedAt');
-    if (rowId !== undefined) {
-      query.where('user_id', rowId);
-    }
-    if (tenant !== undefined) {
-      query.where('Tenant', tenant);
-    }
-    const token = await query.first();
-    if (!token) {
-      return null;
-    }
+  /** An update that revokes the live tokens it is narrowed to, so of two concurrent revocations only one counts a token. */
+  private revocation(now: number) {
+    return AccessToken.update({ RevokedAt: DateTime.fromMillis(now) }).live();
+  }
 
-    // Conditional on RevokedAt, so of two concurrent revokes only one answers true.
-    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) })
-      .where('Id', token.Id)
-      .whereNull('RevokedAt');
-    return this.affected(result) === 0 ? null : token;
+  /** False when token `id` was not live. */
+  protected async revokeRow(id: string, now: number): Promise<boolean> {
+    return this.affected(await this.revocation(now).where('Uuid', id)) > 0;
   }
 
   private nowOf(ctx: AuthnContext): number {
