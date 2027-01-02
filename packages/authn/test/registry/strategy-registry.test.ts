@@ -104,7 +104,7 @@ describe('StrategyRegistry', function () {
         assert.match(e.message, /^authn\.strategies entry "ghost": no AuthenticationStrategy is registered as service "NoSuchStrategy" \(registered: .*"LocalPassword".*\)$/);
         return true;
       });
-      assert.ok(!app.container.has(StrategyRegistry));
+      assert.ok(!app.container.Cache.has(StrategyRegistry));
     });
 
     const broken: [string, unknown[], RegExp][] = [
