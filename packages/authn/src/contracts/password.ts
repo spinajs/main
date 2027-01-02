@@ -131,14 +131,6 @@ export abstract class PasswordService extends Service {
   /** Makes the current password unusable; the rest depends on the cause. */
   abstract expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void>;
   /**
-   * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once
-   * with the same result whether or not the account exists; the code is issued when the mail is sent (SR-09). An identity that is
-   * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
-   */
-  requestCode?(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
-  /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
-  challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult>;
-  /**
    * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
    * secret and points at the reset page. Dispatched, not awaited to delivery; the registration route calls it for an address
    * that is taken. Optional: without it that mail is not sent.

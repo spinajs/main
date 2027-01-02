@@ -1,7 +1,7 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, MountWhen, Post, Public } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { EmailCodeService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
@@ -12,6 +12,7 @@ import { codeRequestThrottled, invalidLogin } from '../../password/index.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
+import { registered } from '../../route-groups.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
@@ -21,19 +22,19 @@ import '../../hooks.js';
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
 /**
- * Login with a code mailed to the account's address, over the optional `requestCode` of the PasswordService and the
- * `email-code` strategy (FEAT-3, A36). Off (404) while the registered PasswordService sends no codes. A code login is a
- * single factor like a password: the session is aal1 and the MFA policy treats the method `email-code` as it lists it.
+ * Login with a code mailed to the account's address, over the EmailCodeService contract and the `email-code` strategy.
+ * Off (404) while no EmailCodeService is registered. A code login is a single factor like a password: the session is aal1
+ * and the MFA policy treats the method `email-code` as it lists it.
  * @tags Authentication
  */
 @BasePath('/')
-@MountWhen(async (container) => container.hasRegistered(PasswordService) && typeof (await container.resolve(PasswordService)).requestCode === 'function')
+@MountWhen(registered(EmailCodeService))
 export class AuthnCodeLoginController extends BaseController {
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
-  @LazyInject(PasswordService)
-  protected Passwords!: Promise<PasswordService>;
+  @Autoinject(EmailCodeService)
+  protected Codes!: EmailCodeService;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
@@ -59,7 +60,7 @@ export class AuthnCodeLoginController extends BaseController {
   public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const login = body.login;
     try {
-      const result = await this.Hooks.run('authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
+      const result = await this.Hooks.run('authn.code.request', { login, ctx }, () => this.Codes.requestCode(login, ctx), { mutable: [] });
       if (result.status === 'throttled') return codeRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.code.request');

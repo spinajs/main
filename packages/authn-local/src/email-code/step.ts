@@ -1,7 +1,7 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, MailRequestResult } from '@spinajs/authn/contracts';
+import { EmailCodeService, IdentityStore, MfaEnrolmentMarks, MfaStep } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 
 import { EmailCodes } from './codes.js';
 import { EmailCodeAddressUnverified, EmailCodeAlreadyEnrolled, EmailCodeInvalid, EmailCodeThrottled } from './errors.js';
@@ -31,8 +31,8 @@ export class EmailCodeMfaStep extends MfaStep {
   @Autoinject(MfaEnrolmentMarks, { optional: true })
   protected Marks: MfaEnrolmentMarks | undefined;
 
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @Autoinject(EmailCodeService, { optional: true })
+  protected CodeMails: EmailCodeService | undefined;
 
   @Autoinject(EmailCodes)
   protected Codes: EmailCodes;
@@ -52,7 +52,7 @@ export class EmailCodeMfaStep extends MfaStep {
     if (!email || (await identities.status(id)).addressVerified !== true) {
       throw new EmailCodeAddressUnverified('The email code needs a verified email address');
     }
-    const sent = await this.request(id, { now: new Date(), purpose: 'request' });
+    const sent = await this.codeMails().challengeCode(id, { now: new Date(), purpose: 'request' });
     if (sent.status === 'throttled') {
       throw new EmailCodeThrottled('Too many codes were requested; try again later', sent.retryAfterSeconds);
     }
@@ -80,7 +80,7 @@ export class EmailCodeMfaStep extends MfaStep {
   /** Mails a code to an enrolled identity; a throttled or unenrolled request sends nothing and says nothing. */
   public async challenge(id: IdentityRef, ctx: AuthnContext): Promise<void> {
     if (await this.enrolled(id)) {
-      await this.request(id, ctx);
+      await this.codeMails().challengeCode(id, ctx);
     }
   }
 
@@ -88,11 +88,8 @@ export class EmailCodeMfaStep extends MfaStep {
     await this.marks().unmark(id, this.name);
   }
 
-  private async request(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
-    if (typeof this.Passwords?.challengeCode !== 'function') {
-      throw new InvalidOperation('The email code step needs a PasswordService that sends codes (@spinajs/authn-local)');
-    }
-    return this.Passwords.challengeCode(id, ctx);
+  private codeMails(): EmailCodeService {
+    return this.needed(this.CodeMails, 'EmailCodeService');
   }
 
   private marks(): MfaEnrolmentMarks {

@@ -1,6 +1,6 @@
 // Runs in a fresh node process (ts-node/esm), so importing http-swagger leaks into no other suite: boots the v3 account
 // app of test/v3-app with the service of every route group and prints the OpenAPI document @spinajs/http-swagger builds.
-import { AddressVerificationService, AuthenticationStrategy, IdentityRegistrar, JwsSigner, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthenticationStrategy, EmailCodeService, IdentityRegistrar, JwsSigner, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { FakeStrategy } from '@spinajs/authn-testing';
@@ -17,10 +17,8 @@ class ProbeCredentialAdminRule extends CredentialAdminRule {
 }
 
 await bootApp();
-const accepted = async () => ({ status: 'accepted' });
-bind(PasswordService, 'ProbePasswordService', () => ({ requestCode: accepted }));
 bind(MfaEnrolmentService, 'ProbeMfaEnrolmentService', () => ({ enabled: () => true }));
-for (const service of [AddressVerificationService, IdentityRegistrar, JwsSigner, KeyRegistry, PasskeyService, TokenService]) bind(service, `Probe${service.name}`, () => ({}));
+for (const service of [AddressVerificationService, EmailCodeService, IdentityRegistrar, JwsSigner, KeyRegistry, PasskeyService, PasswordService, TokenService]) bind(service, `Probe${service.name}`, () => ({}));
 bind(AuthenticationStrategy, 'ProbePasskeyStrategy', () => new FakeStrategy({ name: 'passkey', kinds: ['webauthn'], interactive: true, keys: () => [], verify: async () => ({ ok: false, reason: 'invalid_credentials' }) }));
 config().set('authn.strategies', [...config().get<object[]>('authn.strategies'), { name: 'passkey', service: 'ProbePasskeyStrategy' }]);
 config().set('authn.keys.assertion.audience', 'https://openapi-probe.example.test');

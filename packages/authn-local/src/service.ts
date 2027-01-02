@@ -12,7 +12,6 @@ import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService,
 import type {
   AuthnContext,
   IdentityRef,
-  IdentityStatus,
   InviteLink,
   MailRequestResult,
   PasswordChangeResult,
@@ -39,9 +38,6 @@ import { resetIpKey } from './throttle-keys.js';
 
 const INVALID = { status: 'invalid' } as const;
 
-/** A code goes to an active identity whose address the store does not report unverified: whoever owns the mailbox can use it. */
-const codeRefusal = (s: IdentityStatus): string | null => (!s.exists || s.deleted || s.banned || !s.active ? 'status' : s.addressVerified === false ? 'unverified_address' : null);
-
 @Injectable(PasswordService)
 export class LocalPasswordService extends PasswordService {
   @Config('authn.throttle.ipv6Prefix')
@@ -65,9 +61,6 @@ export class LocalPasswordService extends PasswordService {
 
   @Config('authn.local.invite.ttlSeconds')
   protected InviteTtlSeconds: number;
-
-  @Config('authn.local.emailCode.ttlSeconds')
-  protected EmailCodeTtlSeconds: number;
 
   @Logger('authn-local')
   protected Log: Log;
@@ -401,39 +394,6 @@ export class LocalPasswordService extends PasswordService {
     return { url: issued.link, expiresAt, mailed };
   }
 
-  /**
-   * Counts first; then the lookup, issue, mail and audit run as deferred work, so the answer and its timing are the same for
-   * known and unknown logins (SR-04).
-   */
-  public async requestCode(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
-    if (!isValidField(loginField, login)) {
-      return { status: 'accepted' };
-    }
-    const keys: ThrottleKey[] = [{ kind: 'account', value: `code:${normalizeLogin(login)}` }, resetIpKey(ctx, this.ipv6Prefix)];
-    const gate = await this.Throttle.attempt(keys, 'reset', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'code' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-
-    this.Mails.defer(() => this.sendLoginCode(login, ctx));
-    return { status: 'accepted' };
-  }
-
-  /**
-   * Counts first, with the wrong codes, on the account alone: a request nobody answers must not slow down the others behind
-   * its address. An identity that cannot get a code gets no mail and the same answer.
-   */
-  public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
-    const gate = await this.Throttle.attempt([{ kind: 'account', value: id.id }], 'mfa', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-    await this.sendCode(id, ctx, 'mfa');
-    return { status: 'accepted' };
-  }
-
   /** Dispatched without a secret: the mail points at the reset page. An identity that cannot sign in gets none. */
   public async notifyAccountExists(id: IdentityRef, _ctx: AuthnContext): Promise<void> {
     if (eligible(await this.Identities.status(id))) {
@@ -504,25 +464,6 @@ export class LocalPasswordService extends PasswordService {
     }
     const sent = await this.Mails.request(id, 'reset', this.ResetTtlSeconds);
     await this.audit(ctx, { type: 'password.reset.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
-  }
-
-  protected async sendLoginCode(login: string, ctx: AuthnContext): Promise<void> {
-    const id = await this.Identities.findByLogin(login);
-    if (!id) {
-      await this.audit(ctx, { type: 'code.request', outcome: 'failure', reason: 'unknown_login', data: { via: 'login' } });
-      return;
-    }
-    await this.sendCode(id, ctx, 'login');
-  }
-
-  protected async sendCode(id: IdentityRef, ctx: AuthnContext, via: 'login' | 'mfa'): Promise<void> {
-    const refused = codeRefusal(await this.Identities.status(id));
-    if (refused) {
-      await this.audit(ctx, { type: 'code.request', outcome: 'failure', identity: id, reason: refused, data: { via } });
-      return;
-    }
-    const sent = await this.Mails.request(id, 'code', this.EmailCodeTtlSeconds);
-    await this.audit(ctx, { type: 'code.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data: { via } });
   }
 
   /**

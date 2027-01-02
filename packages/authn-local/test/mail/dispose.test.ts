@@ -2,10 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import { mock } from 'node:test';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle, EmailCodeService, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
+import { LocalEmailCodeService } from '../../src/email-code/service.js';
 import { PasswordMailer } from '../../src/mailer.js';
 import type { PasswordMail } from '../../src/mailer.js';
 import { AuthnMailRequests } from '../../src/mail/requests.js';
@@ -66,11 +67,12 @@ describe('authn mails on their way at a shutdown', function () {
     child.register(() => secrets).as(SecretStore);
     child.register(() => mailer).as(PasswordMailer);
     child.register(LocalPasswordService).as(PasswordService);
+    child.register(LocalEmailCodeService).as(EmailCodeService);
     const id = identities.add({ login: 'tenant@example.com', email: 'tenant@example.com' });
 
     const service = await child.resolve(PasswordService);
     await service.requestReset('tenant@example.com', ctx());
-    await service.requestCode!('tenant@example.com', ctx({ ip: '203.0.113.77' }));
+    await (await child.resolve(EmailCodeService)).requestCode('tenant@example.com', ctx({ ip: '203.0.113.77' }));
     expect(await child.resolve(AuthnMailRequests)).to.not.equal(root.mails);
     await child.dispose();
 

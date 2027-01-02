@@ -266,6 +266,25 @@ export type StrategyOutcome = {
 };
 ```
 
+## src/contracts/email-code.ts
+
+```ts
+import { Service } from "@spinajs/di";
+import type { AuthnContext, IdentityRef } from "./credentials.js";
+import type { MailRequestResult } from "./mail-request.js";
+/** Mails single-use codes, for a login and for the email code step. Implemented by @spinajs/authn-local. */
+export declare abstract class EmailCodeService extends Service {
+    /**
+     * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once
+     * with the same result whether or not the account exists; the code is issued when the mail is sent. An identity that is
+     * not active, or whose address the store reports unverified, gets none.
+     */
+    abstract requestCode(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
+    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
+    abstract challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult>;
+}
+```
+
 ## src/contracts/extractor.ts
 
 ```ts
@@ -472,6 +491,7 @@ export * from "./impersonation.js";
 export * from "./password.js";
 export * from "./mail-request.js";
 export * from "./address-verification.js";
+export * from "./email-code.js";
 export * from "./token.js";
 export * from "./keys.js";
 export * from "./jws.js";
@@ -1070,14 +1090,6 @@ export declare abstract class PasswordService extends Service {
     }): Promise<PasswordSetResult>;
     /** Makes the current password unusable; the rest depends on the cause. */
     abstract expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void>;
-    /**
-     * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once
-     * with the same result whether or not the account exists; the code is issued when the mail is sent (SR-09). An identity that is
-     * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
-     */
-    requestCode?(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
-    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
-    challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult>;
     /**
      * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
      * secret and points at the reset page. Dispatched, not awaited to delivery; the registration route calls it for an address

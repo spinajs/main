@@ -39,8 +39,9 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   or differs per route, uses the policy `RouteOn`, first in the only group of its scope. A route left without a policy
   carries `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
 - **A controller takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot
-  of an app that does not have them. Two stay `@Autoinject`, so that a wrong setting stops the start: `PasswordService`
-  in the password and `MfaEnrolmentService` in the MFA enrolment controller. http never builds an unmounted controller.
+  of an app that does not have them. Four stay `@Autoinject`, so that a wrong setting stops the start, each in the
+  controller that mounts only with it: `PasswordService`, `AddressVerificationService`, `EmailCodeService` and
+  `MfaEnrolmentService`. http never builds an unmounted controller.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the

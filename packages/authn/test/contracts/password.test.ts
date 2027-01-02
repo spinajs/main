@@ -168,8 +168,6 @@ describe('password service contract', () => {
             { name: 'check', modifiers: ['abstract'], optional: false, params: ['password', 'ctx'] },
             { name: 'set', modifiers: ['abstract'], optional: false, params: ['id', 'newPassword', 'ctx', 'opts'] },
             { name: 'expire', modifiers: ['abstract'], optional: false, params: ['id', 'opts', 'ctx'] },
-            { name: 'requestCode', modifiers: [], optional: true, params: ['login', 'ctx'] },
-            { name: 'challengeCode', modifiers: [], optional: true, params: ['id', 'ctx'] },
             { name: 'notifyAccountExists', modifiers: [], optional: true, params: ['id', 'ctx'] },
           ],
         },
