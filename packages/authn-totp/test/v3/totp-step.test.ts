@@ -12,7 +12,7 @@ import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
 import type { MfaRecord } from '../../src/store/index.js';
-import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpMfaStep } from '../../src/step/index.js';
+import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpMfaStep, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
 import type { TotpOptions } from '../../src/step/index.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
@@ -347,7 +347,7 @@ describe('v3 step: TotpMfaStep', () => {
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     const { secret } = parseOtpauth(provisioning);
-    const serverFault = (e: Error) => e instanceof UnexpectedServerError && !e.message.includes(secret);
+    const serverFault = (e: Error) => e instanceof UnexpectedServerError && e.cause instanceof InvalidArgument && !`${e.message} ${e.cause.message}`.includes(secret);
     await assert.rejects(step.verify(ALICE, code), serverFault);
 
     await store.remove(ALICE, 'totp');
@@ -474,6 +474,7 @@ describe('v3 step: TotpMfaStep', () => {
     clock.tick(30 * SECOND);
     await assert.rejects(step.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now())), TotpAlreadyEnrolled);
     assert.ok(new TotpEnrolmentChanged() instanceof InvalidOperation);
+    assert.ok(!(new TotpRecoveryCodesNotIssued() instanceof TotpAlreadyEnrolled), 'an enrolment that lacks its codes is not a refused one');
   });
 
   it('refuses to work when no store is registered', async () => {

@@ -9,7 +9,7 @@ import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnService, AuthnThrottle, MfaEnrolmentService, MfaStep, SessionIssuer, identityThrottleKeys, ipv6PrefixOf, isFresh } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, Credentials, IdentityRef, MfaBeginResult, MfaConfirmResult, MfaDisableResult, MfaRegenerateResult, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnEventListener, Credentials, IdentityRef, MfaBeginResult, MfaConfirmResult, MfaDisableResult, MfaRegenerateResult, PrincipalRef, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpNotEnrolled, TotpRecoveryCodesNotIssued } from '../step/errors.js';
 import { TotpMfaStep } from '../step/totp-step.js';
 import '../hooks.js';
@@ -35,13 +35,6 @@ export interface TotpServiceDeps {
   readonly ipv6Prefix?: number;
   /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
   readonly hooks?: Hooks;
-}
-
-
-interface Current {
-  readonly handle: SessionHandle;
-  readonly identity: IdentityRef;
-  readonly facts: AuthnFacts;
 }
 
 /**
@@ -124,7 +117,7 @@ export class TotpService extends MfaEnrolmentService {
     return result!;
   }
 
-  protected async beginNow(step: TotpMfaStep, c: Current): Promise<TotpBeginResult> {
+  protected async beginNow(step: TotpMfaStep, c: Session): Promise<TotpBeginResult> {
     try {
       const { provisioning } = await step.beginEnrolment(c.identity);
       return { ok: true, provisioning };
@@ -169,7 +162,7 @@ export class TotpService extends MfaEnrolmentService {
     return result!;
   }
 
-  protected async confirmNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Current, code: string, ctx: AuthnContext): Promise<TotpConfirmResult> {
+  protected async confirmNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Session, code: string, ctx: AuthnContext): Promise<TotpConfirmResult> {
     const keys = identityThrottleKeys(c.identity, ctx, this.ipv6Prefix());
     const gate = await throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
@@ -221,7 +214,7 @@ export class TotpService extends MfaEnrolmentService {
     return this.refusable('authn.mfa.disable', { session, ctx }, () => this.disableNow(step, throttle, c, code, ctx), ctx, c, 'mfa.disable');
   }
 
-  protected async disableNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Current, code: string, ctx: AuthnContext): Promise<TotpDisableResult> {
+  protected async disableNow(step: TotpMfaStep, throttle: AuthnThrottle, c: Session, code: string, ctx: AuthnContext): Promise<TotpDisableResult> {
     const keys = identityThrottleKeys(c.identity, ctx, this.ipv6Prefix());
     const gate = await throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
@@ -267,7 +260,7 @@ export class TotpService extends MfaEnrolmentService {
     return result!;
   }
 
-  protected async regenerateNow(step: TotpMfaStep, c: Current, ctx: AuthnContext): Promise<TotpRegenerateResult> {
+  protected async regenerateNow(step: TotpMfaStep, c: Session, ctx: AuthnContext): Promise<TotpRegenerateResult> {
     const data = { recoveryCodes: 'regenerated' };
     let recoveryCodes: readonly string[];
     try {
@@ -313,7 +306,7 @@ export class TotpService extends MfaEnrolmentService {
    * Runs an owner action through its hooks. A refusal is audited as `type` and thrown: the contract's results have no member
    * for it, so the caller maps ActionRefused and ActionHookFailed.
    */
-  private async refusable<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, ctx: AuthnContext, c: Current, type: 'mfa.enrol' | 'mfa.disable', data?: Record<string, unknown>): Promise<OutputOf<A>> {
+  private async refusable<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, ctx: AuthnContext, c: Session, type: 'mfa.enrol' | 'mfa.disable', data?: Record<string, unknown>): Promise<OutputOf<A>> {
     try {
       return await this.runHooked(action, input, impl, { mutable: [] });
     } catch (err) {
@@ -324,7 +317,7 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   /** The restored session, active or pending, unless it is gone or impersonated. */
-  private async restored(session: SessionHandle): Promise<Current | null> {
+  private async restored(session: SessionHandle): Promise<Session | null> {
     const sessions = this.sessions();
     const [ok, id] = _try_check_arg(_is_string(_non_empty()))((session as Partial<SessionHandle> | null | undefined)?.id, 'session.id');
     if (!ok) {
@@ -338,7 +331,7 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   /** As `restored`; a pending session only where allowed and only while the identity is enrolled in no MFA step. */
-  private async current(session: SessionHandle, allowPending: boolean): Promise<Current | null> {
+  private async current(session: SessionHandle, allowPending: boolean): Promise<Session | null> {
     const step = this.step();
     const s = await this.restored(session);
     if (s && (s.handle.state === 'active' || (allowPending && !(await step.enrolled(s.identity)) && !(await this.enrolledElsewhere(s.identity))))) {
@@ -358,14 +351,14 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   /** `reauth` is checked only when the session is not fresh, and never for a pending one (reauthenticate refuses it). */
-  private async fresh(c: Current, ctx: AuthnContext, reauth?: Credentials): Promise<boolean> {
+  private async fresh(c: Session, ctx: AuthnContext, reauth?: Credentials): Promise<boolean> {
     if (isFresh(c.facts, ctx.now, this.maxAgeSeconds())) {
       return true;
     }
     return c.handle.state === 'active' && reauth !== undefined && (await this.authn().reauthenticate(c.handle, reauth, ctx));
   }
 
-  private async audit(ctx: AuthnContext, c: Current, e: Pick<AuthnEvent, 'type' | 'outcome' | 'reason' | 'data'>): Promise<void> {
+  private async audit(ctx: AuthnContext, c: Session, e: Pick<AuthnEvent, 'type' | 'outcome' | 'reason' | 'data'>): Promise<void> {
     await this.publish(ctx, { ...e, identity: c.identity, ...(c.facts.sessionHandle ? { session: c.facts.sessionHandle } : {}) });
   }
 

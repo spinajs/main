@@ -4,7 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 export class TotpAlreadyEnrolled extends InvalidOperation {}
 
 /** The enrolment is confirmed, but its recovery codes could not be stored; the owner regenerates them. */
-export class TotpRecoveryCodesNotIssued extends TotpAlreadyEnrolled {}
+export class TotpRecoveryCodesNotIssued extends InvalidOperation {}
 
 /** No pending enrolment to confirm. */
 export class TotpNotBegun extends InvalidOperation {}

@@ -6,7 +6,7 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { DbAuthnThrottle } from '@spinajs/authn-orm';
-import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
@@ -40,7 +40,7 @@ describe('v3 cli: authn:mfa-reset', () => {
     const cmd = new MfaReset();
     Object.defineProperty(cmd, 'Log', { value: { success: (m: unknown, t?: string) => out.success.push(text(m, t)), info: (m: unknown, t?: string) => out.info.push(text(m, t)), warn: (m: unknown, t?: string) => out.warn.push(text(m, t)) } });
     Object.defineProperty(cmd, 'Identities', { value: identities });
-    Object.defineProperty(cmd, 'Totp', { value: service });
+    Object.defineProperty(cmd, 'Enrolments', { value: service });
     return { cmd, out };
   }
 
@@ -157,7 +157,7 @@ describe('v3 cli: authn:mfa-reset', () => {
       DI.unregister(DbAuthnThrottle);
       DI.register(KitSink).as(AuthnEventListener);
       DI.register(KitIdentities).as(IdentityStore);
-      DI.register(KitTotp).as(TotpService);
+      DI.register(KitTotp).as(MfaEnrolmentService);
       // DI.clearCache() dropped the schema registered at import; AuthnAudit reads authn.audit when MfaReset resolves.
       DI.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
       await DI.resolve(Configuration);
@@ -185,7 +185,7 @@ describe('v3 cli: authn:mfa-reset', () => {
       );
     });
 
-    it('resolves MfaReset with its injected IdentityStore and TotpService and runs it', async () => {
+    it('resolves MfaReset with its injected IdentityStore and the registered MfaEnrolmentService and runs it', async () => {
       await enrol();
       seen.length = 0;
       const cmd = await DI.resolve(MfaReset);

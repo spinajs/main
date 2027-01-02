@@ -27,8 +27,7 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
   before it only refuses early ("a begin whose put lands after a confirmation ...").
 - **A secret that does not decrypt is a server fault, never a wrong code** (`UnexpectedServerError`). Answered as a
   wrong code, a lost key looks like users who mistype.
-- **Catch `TotpRecoveryCodesNotIssued` before `TotpAlreadyEnrolled`**, its base class. It means that this call did enrol
-  the user, so it is audited as a success.
+- **`TotpRecoveryCodesNotIssued` means that this call did enrol the user**, so it is audited as a success.
 - **The identity comes from the restored session**, never from an argument. Only `adminReset` takes a target, and its
   caller has checked the right to touch it.
 - **A pending session may only begin and confirm, and only while the user has no second factor.** The login accepts any
