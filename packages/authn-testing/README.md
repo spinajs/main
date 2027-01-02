@@ -109,7 +109,7 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 | N5 | A10/step, A10/totp |
 | N6 | A14/token, A15/token, A16/jwt |
 | N7 | A17/keys, A17/jws, A17/core, A18/core |
-| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http, A31/http, A31/config |
+| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http |
 | N8b | A10/core, A10/http, A11/local, A11/http, A13/local, A13/http, A14/http, A17/core, A17/http, A25/http, A30/local, A30/http |
 | N10 | A02/external, A19/oidc, A27/oidc |
 | C1 | A08/lifecycle, A12/identity, A12/flow |
@@ -142,7 +142,6 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 | A25 ports | needs `actors.admin`, `targetGuard`, `tokens` and `outbox` in the harness; who enforces the target rule is design §12 #5 | N8b |
 | B5 http paths | A27 and A30 http rows need route builders `passwordChange`, `passwordReset`, `login`, and an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
 | A27 JIT default | "unlinked subject fails with JIT off" sets no config (§22.5 default is off); a lane whose default is on fails it | N10 |
-| A31/config | `checkConfig` topic `cors`, level `warning`; the reference boot has no `checkConfig`, so A31/config first runs in N8a | N8a |
 
 Per lane, today:
 
@@ -155,7 +154,7 @@ Per lane, today:
 | N5 | A10/step, A10/totp | none |
 | N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |
 | N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
-| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26, A31 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
+| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
 | N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
 | SEC1 | A12/api | the "red on the 2.x code" run stays in the lane; prefix list to confirm |

@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
@@ -8,10 +7,9 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthnImpersonationService, MemoryAuthnThrottle } from '@spinajs/authn';
 import { AuthenticationStrategy, AuthnService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
-import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionProvider } from '@spinajs/authn-session';
+import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
-import { configurationOf, createTestApp } from '@spinajs/testing';
+import type { ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { getOwnPath } from '@spinajs/util';
 
 import { resetAuthnProbeHits } from '../../v3/probe.js';
@@ -38,14 +36,12 @@ const SUPPORTED_CONFIG: readonly string[] = [
   'authn.http.trustProxy',
   'authn.token.maxTtlDays',
   'authn.token.agentMaxTtlMinutes',
-  'http.cors',
   'http.csrf',
 ];
 
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.
 const TOKEN_LIB = new URL('../../../../authn-token/lib/', import.meta.url);
 const TOKEN_MODULES = ['generator.js', 'models/AccessToken.js', 'service/index.js', 'strategy/TokenStrategy.js', 'migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js', 'migrations/AuthnTokenRotation_2026_10_21_00_00_00.js'];
-const tokenModule = async () => (await import(new URL('service/index.js', TOKEN_LIB).href)) as Record<'TokenLimits' | 'TokenOwnerResolver' | 'TokenValidator' | 'UsersTableTokenOwnerResolver', Class<unknown>>;
 const DB_CONNECTION = 'sqlite';
 
 export const ROUTES: Partial<HttpRoutes> = {
@@ -191,50 +187,6 @@ async function migrateDb(): Promise<void> {
     });
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [k, v] of Object.entries(over)) out[k] = isObject(v) && isObject(out[k]) ? deepMerge(out[k] as Record<string, unknown>, v) : v;
-  return out;
-}
-
-const BOOT_SUPPORTED: readonly string[] = ['env', 'authn.http', 'http.cors', 'http.trustProxy'];
-const strong = (): string => randomBytes(32).toString('hex');
-
-/**
- * checkConfig: authn's checkAuthnConfig (what authn:check-config prints) over an isolated configuration built from the
- * spec, in a child container. Secrets the spec leaves out are strong; the pepper is off. No app boot: A24 is N1's.
- */
-function bootPort(): BootPort {
-  return {
-    async start(): Promise<never> {
-      throw new Error('the N8a http harness boots no app (A24 runs in N1)');
-    },
-    async checkConfig(spec: BootSpec) {
-      if ((spec.strategies?.length ?? 0) > 0) throw new UnsupportedConfig(['boot.strategies']);
-      if (spec.mfaStep === 'secret-storing') throw new UnsupportedConfig(['boot.mfaStep']);
-      const given = spec.config ?? {};
-      checkSupported(given, BOOT_SUPPORTED);
-      const s = spec.secrets ?? {};
-      const values = deepMerge(
-        {
-          http: { cookie: { secret: s.cookie === 'public' ? PUBLIC_DEFAULT_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
-          authn: { strategies: [], local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } }, mfa: { steps: [], encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } } },
-        },
-        { ...(given.http ? { http: given.http } : {}), ...(given.authn ? { authn: given.authn } : {}) } as Record<string, unknown>,
-      );
-      const app = await createTestApp({ scope: 'child', bootstrap: false, configuration: configurationOf(values, spec.env ?? given.env) });
-      try {
-        const { checkAuthnConfig } = await import('@spinajs/authn/boot');
-        return await checkAuthnConfig(app.container);
-      } finally {
-        await app.dispose();
-      }
-    },
-  };
-}
-
 /** What an extension adds to one case. */
 export interface CaseExtension<P extends object> {
   /** Over the registrations of harness.ts. */
@@ -350,7 +302,6 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
         },
       },
       tokens,
-      boot: bootPort(),
       http,
       dispose: release,
       ...(await added.ports()),
