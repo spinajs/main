@@ -1,5 +1,4 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 
 import { AuthnAudit } from '../audit/authn-audit.js';
@@ -7,7 +6,7 @@ import type { AuthnContext } from '../contracts/credentials.js';
 import { RoleSource } from '../contracts/hooks.js';
 import type { Principal } from '../contracts/principal.js';
 import { PrincipalFactory } from '../contracts/service.js';
-import { SessionIssuer } from '../contracts/session.js';
+import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
@@ -27,10 +26,7 @@ interface Switched {
 }
 
 /** `hook` is the code of the `authn.role.switch` hook that refused. */
-export type RoleSwitchResult = Switched | { readonly ok: false; readonly code: FreshAuthCode | 'impersonating' | 'role_not_held' | 'session_ended' } | { readonly ok: false; readonly code: 'action_refused'; readonly hook: string };
-
-/** Only the session issuer says that a session ended; an InvalidOperation of an application's service is a fault. */
-class SessionEnded extends InvalidOperation {}
+export type RoleSwitchResult = Switched | { readonly ok: false; readonly code: FreshAuthCode | 'impersonating' | 'role_not_held' } | { readonly ok: false; readonly code: 'action_refused'; readonly hook: string };
 
 /** The role switch (A26, D14): a session narrows its principal to one role its identity holds. */
 @PerChildInstance()
@@ -61,7 +57,7 @@ export class AuthnRoleSwitchService extends AsyncService {
 
   /**
    * Narrows `session` to `role` under a new session id; the old id is gone. `password` is what the user sent, looked at
-   * only for a held role that needs a recent login. `session_ended`: the session ended meanwhile.
+   * only for a held role that needs a recent login. Throws `SessionEnded` when the session ended meanwhile.
    */
   public async switchTo(session: Session, role: string, password: unknown, ctx: AuthnContext): Promise<RoleSwitchResult> {
     if (session.handle.state !== 'active') return { ok: false, code: 'session_required' };
@@ -76,7 +72,6 @@ export class AuthnRoleSwitchService extends AsyncService {
     try {
       return await this.Hooks.run('authn.role.switch', { session: { ...session }, role, ctx }, () => this.rotate(session, role), { mutable: [], output: (r: Switched) => r.principal });
     } catch (err) {
-      if (err instanceof SessionEnded) return { ok: false, code: 'session_ended' };
       const refusal = hookRefusalOf(err, 'authn.role.switch');
       if (!refusal) throw err;
       await this.Auditor.publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, session: session.facts.sessionHandle });
@@ -85,15 +80,10 @@ export class AuthnRoleSwitchService extends AsyncService {
   }
 
   private async rotate(session: Session, role: string): Promise<Switched> {
-    let next: SessionHandle;
-    try {
-      next = await this.Sessions.rotate(session.handle);
-      await this.Sessions.set(next, SessionKeys.ActiveRole.name, role);
-    } catch (err) {
-      throw err instanceof InvalidOperation ? new SessionEnded(err.message) : err;
-    }
+    const next = await this.Sessions.rotate(session.handle);
+    await this.Sessions.set(next, SessionKeys.ActiveRole.name, role);
     const now = await this.Sessions.restore(next.id);
-    if (!now) throw new SessionEnded('authn: the session ended during a role switch');
+    if (!now) throw new SessionEnded();
     return { ok: true, session: next, principal: await this.Principals.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } }) };
   }
 }

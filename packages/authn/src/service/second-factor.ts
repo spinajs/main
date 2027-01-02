@@ -1,6 +1,6 @@
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 
@@ -8,7 +8,7 @@ import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthenticationResult, AuthnContext, IdentityRef } from '../contracts/credentials.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import type { AuthnFacts } from '../contracts/principal.js';
-import { SessionIssuer } from '../contracts/session.js';
+import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
@@ -123,7 +123,7 @@ export class AuthnSecondFactor extends AsyncService {
       const raised = { assurance: 'aal2' as const, mfa: [step], mfaAt: ctx.now };
       session = login ? await this.Sessions.elevate(handle, raised) : await this.Sessions.reissue(handle, raised);
       const restored = await this.Start.successOf(session);
-      if (!restored) throw new InvalidOperation('the session raised to aal2 is gone');
+      if (!restored) throw new SessionEnded();
       success = restored;
       await this.Throttle.succeed(keys, 'mfa');
     } catch (err) {

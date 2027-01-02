@@ -14,7 +14,7 @@ Use this page to see what runs, in which order, and what each step can refuse. T
 | `completeMfa(pending, step, response, ctx)` | The MFA route, with the pending session | `success` with an `aal2` session, or `failure` |
 | `stepUp(session, step, response, ctx)` | The step-up route, with an active session | `success` with an `aal2` session under a new id, or `failure` |
 | `reauthenticate(session, credentials, ctx)` | `FreshAuthCheck`, for the current request only | `true` or `false` |
-| `reauthenticateSession(session, credentials, ctx)` | The re-authentication routes, with an active session | `success` with the session under a new id, `failure` or `session_ended` |
+| `reauthenticateSession(session, credentials, ctx)` | The re-authentication routes, with an active session | `success` with the session under a new id, or `failure`; throws `SessionEnded` when the session ended meanwhile |
 | `principalOf(result)` | Whoever got a `success` | The `Principal` that authorization uses |
 
 `strategies()` returns the listed strategies in list order.
@@ -136,7 +136,7 @@ An `aal1` session meets a route behind `MfaSatisfied`: its login method needed n
 
 A success changes no session fact and does not rotate the session id. It counts for the current request only. [Fresh authentication](09-fresh-authentication.md) wraps it.
 
-`reauthenticateSession` makes it last: after the steps above, `SessionIssuer.reissue(session, { authenticatedAt: ctx.now })` moves the session to a new id, and the result goes to `principalOf` like that of a login. Every failure answers `invalid_credentials`; a throttled one names no wait. `status: 'session_ended'` means that the session ended meanwhile. An error of a store or the throttle is thrown.
+`reauthenticateSession` makes it last: after the steps above, `SessionIssuer.reissue(session, { authenticatedAt: ctx.now })` moves the session to a new id, and the result goes to `principalOf` like that of a login. Every failure answers `invalid_credentials`; a throttled one names no wait. When the session ended meanwhile it throws `SessionEnded`, which a route answers with 401. An error of a store or the throttle is thrown too.
 
 ### Principal: `principalOf`
 

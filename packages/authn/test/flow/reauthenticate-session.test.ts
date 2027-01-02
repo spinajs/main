@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 
 import type { AuthnContext, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog } from '../behaviour/harness.js';
@@ -12,6 +12,9 @@ const STALE_MS = 3_600_000;
 
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: '192.0.2.10', purpose: 'reauth', ...over });
 const password = (value: string) => ({ kind: 'password', login: ALICE.login, password: value }) as const;
+
+// By name: the kit's fakes throw the class of the compiled package, the service under test the one of src.
+const sessionEnded = (err: unknown): boolean => errorClassOf(err) === 'SessionEnded';
 
 describe('AuthnService.reauthenticateSession', function () {
   this.timeout(30000);
@@ -65,14 +68,14 @@ describe('AuthnService.reauthenticateSession', function () {
     assert.deepStrictEqual((await parts.sessions.restore(session.id))?.facts, before?.facts);
   });
 
-  it('answers session_ended when the session ends before it is issued again, or right after', async () => {
+  it('throws SessionEnded when the session ends before it is issued again, or right after', async () => {
     const { a, session } = await staleSession();
     const succeed = parts.throttle.succeed.bind(parts.throttle);
     parts.throttle.succeed = async (keys, flow) => {
       await succeed(keys, flow);
       await parts.sessions.revoke(session);
     };
-    assert.deepStrictEqual(await parts.service.reauthenticateSession(session, password(ALICE.password), ctx()), { status: 'session_ended' });
+    await assert.rejects(parts.service.reauthenticateSession(session, password(ALICE.password), ctx()), sessionEnded);
     parts.throttle.succeed = succeed;
 
     const other = await parts.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
@@ -82,7 +85,7 @@ describe('AuthnService.reauthenticateSession', function () {
       await parts.sessions.revoke(next);
       return next;
     };
-    assert.deepStrictEqual(await parts.service.reauthenticateSession(other, password(ALICE.password), ctx()), { status: 'session_ended' });
+    await assert.rejects(parts.service.reauthenticateSession(other, password(ALICE.password), ctx()), sessionEnded);
   });
 
   it('rejects with the InvalidOperation of the session store or the throttle, which says nothing about the session', async () => {

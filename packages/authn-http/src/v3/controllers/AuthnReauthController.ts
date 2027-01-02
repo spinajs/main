@@ -7,7 +7,6 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
-import { unauthenticated } from '../../policies/v3/errors.js';
 import { NoImpersonationPolicy } from '../../policies/v3/principal.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
@@ -56,8 +55,7 @@ export class AuthnReauthController extends BaseController {
 
     const authn = await this.Authn;
     const result = await authn.reauthenticateSession(session.handle, credentials, ctx);
-    if (result.status === 'session_ended') throw unauthenticated('the session has ended');
-    if (result.status === 'failure') return authnFailureResponse();
+    if (result.status !== 'success' || !result.session) return authnFailureResponse();
     const principal = await authn.principalOf(result);
     return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [this.Cookies.set(result.session)] });
   }

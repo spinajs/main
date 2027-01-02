@@ -1,7 +1,7 @@
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
 import { Log, Logger, Perf } from '@spinajs/log-common';
-import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
@@ -9,14 +9,14 @@ import { isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
-import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, SessionReauthentication, StrategyOutcome } from '../contracts/credentials.js';
+import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
 import { isRef } from '../support/guards.js';
 import { throttleIp } from '../support/ip-key.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Principal } from '../contracts/principal.js';
 import { AuthnService } from '../contracts/service.js';
-import { SessionIssuer } from '../contracts/session.js';
+import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
@@ -300,17 +300,11 @@ export class DefaultAuthnService extends AuthnService {
     });
   }
 
-  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
+  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
     if (!(await this.reauthenticate(session, c, ctx))) return fail('invalid_credentials');
-    let next: SessionHandle;
-    try {
-      next = await this.Sessions.reissue(session, { authenticatedAt: ctx.now });
-    } catch (err) {
-      // Only here the class means an ended session; from a store or the throttle it is a fault.
-      if (err instanceof InvalidOperation) return { status: 'session_ended' };
-      throw err;
-    }
-    return (await this.Start.successOf(next)) ?? { status: 'session_ended' };
+    const done = await this.Start.successOf(await this.Sessions.reissue(session, { authenticatedAt: ctx.now }));
+    if (!done) throw new SessionEnded();
+    return done;
   }
 
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */
