@@ -12,6 +12,7 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
+import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
 import { LocalPasswordService } from '../src/service.js';
@@ -109,6 +110,10 @@ describe('authn-local cli commands', function () {
     DI.uncache(LocalPasswordPolicy);
     DI.uncache(PasswordService);
     DI.uncache(LocalPasswordService);
+    DI.uncache(AuthnMailDelivery);
+    DI.uncache(AuthnMailRequests);
+    DI.uncache(AuthnMailDispatcher);
+    DI.uncache(InlineAuthnMailDispatcher);
     DI.uncache(PasswordExpirationJob);
     DI.uncache(ExpirePasswords);
   });

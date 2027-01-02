@@ -5,8 +5,6 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import type { AuthnMailDelivery } from '../src/mail/contracts.js';
-import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
@@ -18,11 +16,9 @@ class RecordingVerifier extends IdentityAddressVerifier {
   }
 }
 
-const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined }));
-
 async function verifying() {
   const verifier = new RecordingVerifier();
-  const x = await setup({ verifier, local: { verify: { url: VERIFY_URL } } }, recording);
+  const x = await setup({ verifier, local: { verify: { url: VERIFY_URL } } }, RecordingDispatcher);
   x.identities.setStatus(x.alice, { addressVerified: false });
   return { ...x, verifier };
 }
@@ -66,7 +62,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
   });
 
   it('authn.local.verify.ttlSeconds sets the lifetime of the request and of the secret', async () => {
-    const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } }, recording);
+    const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } }, RecordingDispatcher);
     await x.service.requestVerification(x.alice, ctx());
     await x.service.drain();
     expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(600);

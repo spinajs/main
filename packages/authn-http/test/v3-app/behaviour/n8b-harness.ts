@@ -150,7 +150,20 @@ export const passwordPart: LanePart = {
   ports: ['password', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
   async open(c) {
     const l = loaded(local, 'authn-local');
-    for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy, l.EmailCodeMfaStep]) DI.uncache(type as unknown as Class<unknown>);
+    const types = [
+      PasswordService,
+      l.LocalPasswordService,
+      l.PasswordHasher,
+      l.Argon2PasswordHasher,
+      l.LocalPasswordPolicy,
+      l.EmailCodeMfaStep,
+      l.EmailCodes,
+      l.AuthnMailDelivery,
+      l.AuthnMailRequests,
+      l.AuthnMailDispatcher,
+      l.InlineAuthnMailDispatcher,
+    ];
+    for (const type of types) DI.uncache(type as unknown as Class<unknown>);
     const db = tokenDb();
     for (const table of ['authn_secret', 'users']) await db.del().from(table).where(true);
     // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.

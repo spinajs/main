@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
 import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
-import { LocalPasswordService, LocalPasswordStrategy, PasswordAgeSource, PasswordHasher, PasswordMailer } from '@spinajs/authn-local';
+import { AuthnMailRequests, LocalPasswordService, LocalPasswordStrategy, PasswordAgeSource, PasswordHasher, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { createTestApp } from '@spinajs/testing';
 
@@ -68,6 +68,7 @@ export async function startAuthnLocal({ local, register }: AuthnLocalOptions = {
     events,
     hasher: await app.resolve<PasswordHasher>(PasswordHasher),
     service: (await app.resolve<PasswordService>(PasswordService)) as LocalPasswordService,
+    mails: await app.resolve(AuthnMailRequests),
     strategy: await app.resolve(LocalPasswordStrategy),
   };
 }

@@ -5,8 +5,6 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySecretStore } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import type { AuthnMailDelivery } from '../src/mail/contracts.js';
-import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { LOGIN, PendingAddress, RecordingDispatcher, ctx, setup } from './mail/support.js';
 import type { LocalAppOptions } from './support/local-app.js';
 
@@ -29,13 +27,11 @@ class CountingSecretStore extends MemorySecretStore {
   }
 }
 
-const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined }));
-
 async function changing(address: string | null = NEW, over: LocalAppOptions = {}) {
   const change = new PendingAddress(address);
   const verifier = new RecordingVerifier();
   const secrets = new CountingSecretStore();
-  const x = await setup({ addressChange: change, verifier, secrets, local: { verify: { url: VERIFY_URL } }, ...over }, recording);
+  const x = await setup({ addressChange: change, verifier, secrets, local: { verify: { url: VERIFY_URL } }, ...over }, RecordingDispatcher);
   return { ...x, change, verifier, secrets };
 }
 
@@ -56,7 +52,7 @@ async function mailed(x: Parts) {
 /** A second request of the same account, past the backoff. */
 async function mailedAgain(x: Parts) {
   const before = changeMails(x).length;
-  expect(await x.service.deliver({ identity: x.alice, purpose: 'email-change', ttlSeconds: 600, requestedAt: new Date() })).to.equal(true);
+  expect(await x.delivery.deliver({ identity: x.alice, purpose: 'email-change', ttlSeconds: 600, requestedAt: new Date() })).to.equal(true);
   return changeMails(x)[before];
 }
 
@@ -112,11 +108,11 @@ describe('LocalPasswordService email change', function () {
       const x = await changing();
       const request = { identity: x.alice, purpose: 'email-change', ttlSeconds: 600, requestedAt: new Date() } as const;
       x.change.address = OTHER;
-      expect(await x.service.deliver(request)).to.equal(true);
+      expect(await x.delivery.deliver(request)).to.equal(true);
       expect(changeMails(x).map((m) => m.to.email)).to.deep.equal([OTHER]);
 
       x.change.address = null;
-      expect(await x.service.deliver(request)).to.equal(false);
+      expect(await x.delivery.deliver(request)).to.equal(false);
       expect(changeMails(x)).to.have.length(1);
     });
 
@@ -128,7 +124,7 @@ describe('LocalPasswordService email change', function () {
         x.change.address = OTHER;
         return raw;
       };
-      expect(await x.service.deliver({ identity: x.alice, purpose: 'email-change', ttlSeconds: 600, requestedAt: new Date() })).to.equal(false);
+      expect(await x.delivery.deliver({ identity: x.alice, purpose: 'email-change', ttlSeconds: 600, requestedAt: new Date() })).to.equal(false);
       expect(changeMails(x)).to.have.length(0);
       expect(x.secrets.rows().every((r) => r.usedAt !== null)).to.equal(true);
     });
