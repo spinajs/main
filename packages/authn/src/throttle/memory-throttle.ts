@@ -6,9 +6,10 @@ import { KeyedBackoff, MemoryThrottleStore } from '@spinajs/throttle';
 import type { KeyedBackoffOptions, ThrottleOptions } from '@spinajs/throttle';
 import { deepFreeze } from '@spinajs/util';
 
-import { AuthnThrottle, backoffDelayMs } from '../contracts/throttle.js';
+import { backoffDelayMs } from '../contracts/throttle.js';
 import type { BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '../contracts/throttle.js';
 import { checkThrottleMaxRows, checkThrottleParams } from '../service/boot/env.js';
+import { AuthnThrottle } from './authn-throttle.js';
 import { DEFAULT_THROTTLE_MAX_ROWS } from './params.js';
 import type { ThrottleConfig } from './params.js';
 import { StoreAuthnThrottle } from './store-throttle.js';

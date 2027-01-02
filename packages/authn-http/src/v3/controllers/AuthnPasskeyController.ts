@@ -2,8 +2,8 @@ import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, NotFound, Ok, Param, Policy, Post, ServiceUnavailable } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import { Config } from '@spinajs/configuration';
-import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, SessionIssuer, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnService, PasskeyChallengesFull, PasskeyService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
@@ -71,9 +71,6 @@ export class AuthnPasskeyController extends BaseController {
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
-
   private storeFullLogged = false;
 
   /**
@@ -101,9 +98,10 @@ export class AuthnPasskeyController extends BaseController {
     const session = mfa ? ownSession(client.session) : undefined;
     if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
     const ctx = contextOf(client, 'login', session?.handle);
-    const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix));
+    const throttle = await this.Container.resolve(AuthnThrottle);
+    const ip = session ? null : throttle.ipKey(ctx);
     if (ip) {
-      const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
+      const gate = await throttle.attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);
     }
     try {

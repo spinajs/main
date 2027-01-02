@@ -31,7 +31,7 @@ function laneHarness(ctx: HarnessContext): Harness {
   const passwords = new MemoryPasswordCredentialStore();
   const sessions = new MemorySessionIssuer();
   const params = throttleParams(ctx.config);
-  const throttle = new FakeBackoffThrottle(params);
+  const throttle = new FakeBackoffThrottle(params, httpThrottle?.ipv6Prefix);
   const events = new RecordingEventListener();
   const step = new FakeMfaStep();
   const local = FakeStrategy.password({ identities, passwords });
@@ -47,7 +47,6 @@ function laneHarness(ctx: HarnessContext): Harness {
     sessions,
     listeners: [events],
     principals: new RecordingPrincipalFactory(),
-    ipv6Prefix: httpThrottle?.ipv6Prefix,
   });
   return {
     service,

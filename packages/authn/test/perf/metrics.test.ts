@@ -69,9 +69,8 @@ describe('DefaultAuthnService perf metrics', function () {
 
       const timings = named(THROTTLE);
       assert.strictEqual(timings.length, 1);
-      assert.strictEqual(timings[0].kind, 'value');
-      assert.strictEqual(typeof timings[0].value, 'number');
-      assert.ok((timings[0].value as number) >= 0);
+      assert.strictEqual(timings[0].kind, 'span');
+      assert.strictEqual(typeof timings[0].durationMs, 'number');
     });
   }
 

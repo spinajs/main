@@ -44,9 +44,9 @@
       "types": "./lib/audit/authn-audit.d.ts",
       "import": "./lib/audit/authn-audit.js"
     },
-    "./ip-key": {
-      "types": "./lib/support/ip-key.d.ts",
-      "import": "./lib/support/ip-key.js"
+    "./throttle": {
+      "types": "./lib/throttle/authn-throttle.d.ts",
+      "import": "./lib/throttle/authn-throttle.js"
     },
     "./hooks": {
       "types": "./lib/hooks.d.ts",
@@ -82,8 +82,8 @@
       "audit": [
         "lib/audit/authn-audit.d.ts"
       ],
-      "ip-key": [
-        "lib/support/ip-key.d.ts"
+      "throttle": [
+        "lib/throttle/authn-throttle.d.ts"
       ],
       "hooks": [
         "lib/hooks.d.ts"

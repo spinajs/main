@@ -496,7 +496,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       expect(ctx.ip).to.eq(res.body.clientIp);
       expect(ctx.userAgent).to.eq('probe-agent');
       expect(ctx.now).to.be.instanceOf(Date);
-      expect(s.throttle.attempts.at(-1)?.ctx.ip).to.eq(res.body.clientIp);
+      expect(s.throttle.peeks.at(-1)?.ctx.ip).to.eq(res.body.clientIp);
     });
 
     it('A15 an agent token gives an agent principal acting for its owner', async () => {

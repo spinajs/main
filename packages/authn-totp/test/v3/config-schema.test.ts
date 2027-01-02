@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
-import { AuthnService, AuthnThrottle, MfaEnrolmentService, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService, MfaEnrolmentService, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import shipped from '../../src/config/authn-totp.js';

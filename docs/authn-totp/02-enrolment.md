@@ -21,7 +21,7 @@ The owner of an account adds TOTP in two calls: `TotpService.begin` creates a se
 1. `TotpService` restores the session: any active or pending session that is not impersonated. Confirm needs no fresh auth.
 2. It reads the enrolment state with `TotpMfaStep.enrolment(identity)`. A pending session whose identity is enrolled in another MFA step answers `no_session`. `'confirmed'` answers `enrolled` and `'none'` answers `not_begun`; neither counts into the throttle.
 3. The `authn.mfa.enrol.confirm` [action hooks](10-action-hooks.md) run; a refusal throws and counts nothing.
-4. It counts the attempt into the `mfa` throttle under `identityThrottleKeys(identity, ctx)` of `@spinajs/authn/contracts`: `account` (`id`), `account-ip` (`id|ip`) and, with `ctx.ip`, `ip`, the keys `AuthnService.completeMfa` uses. A refusal answers `{ ok: false, code: 'throttled', retryAfterSeconds }`.
+4. It counts the attempt into the `mfa` throttle under `AuthnThrottle.identityKeys(identity, ctx)`: `account` (`id`), `account-ip` (`id|ip`) and, with `ctx.ip`, `ip`, the keys `AuthnService.completeMfa` uses. A refusal answers `{ ok: false, code: 'throttled', retryAfterSeconds }`.
 5. `TotpMfaStep.confirmEnrolment(identity, code)` decrypts the pending secret and checks the code inside `window`. A wrong code throws `TotpInvalidCode`.
 6. `MfaSecretStore.acceptStep` spends the code's time step, so the same code cannot log in afterwards.
 7. `MfaSecretStore.confirm(id, 'totp', undefined, secretEnc)` confirms only the cipher text the code was checked against. A `begin` that replaced it in between throws `TotpEnrolmentChanged`; another confirmation that won throws `TotpAlreadyEnrolled`.

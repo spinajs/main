@@ -7,6 +7,7 @@ import type { Class, IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { AuthnThrottleRows, DbAuthnThrottle } from '../src/index.js';
+import { checkAuthnConfig } from '@spinajs/authn/boot';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
@@ -74,11 +75,16 @@ describe('DbAuthnThrottle when the authn service boots on it', () => {
     child.register(factory).as(base);
   }
 
-  async function bootError(env: string, throttle: Record<string, unknown>): Promise<unknown> {
+  async function app(env: string, throttle: Record<string, unknown>): Promise<IContainer> {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { throttle, authn: { strategies: [], throttle: { service: 'DbAuthnThrottle' } }, http: { cookie: { secret: COOKIE_SECRET } } }, env });
     bind(child, IdentityStore, 'HashKeyIdentityStore', new FakeIdentityStore());
     bind(child, PrincipalFactory, 'HashKeyPrincipalFactory', new RecordingPrincipalFactory());
     bind(child, SessionIssuer, 'HashKeySessionIssuer', new MemorySessionIssuer());
+    return child;
+  }
+
+  async function bootError(env: string, throttle: Record<string, unknown>): Promise<unknown> {
+    const child = await app(env, throttle);
     try {
       await child.resolve(AuthnService);
     } catch (e) {
@@ -91,6 +97,11 @@ describe('DbAuthnThrottle when the authn service boots on it', () => {
     const error = await bootError('production', {});
     expect(error).to.be.instanceOf(InvalidOption);
     expect((error as Error).message).to.contain('throttle.secret');
+  });
+
+  it('reports the missing secret in authn:check-config', async () => {
+    const findings = await checkAuthnConfig(await app('production', {}));
+    expect(findings.filter((f) => f.topic === 'throttle')).to.have.length(1).and.to.have.nested.property('[0].message').that.contains('throttle.secret');
   });
 
   it('boots in production with it, and in test without', async () => {

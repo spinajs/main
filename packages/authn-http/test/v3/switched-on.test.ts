@@ -37,10 +37,10 @@ const V3_CONTROLLERS = ['AuthnLoginController', 'AuthnMfaController', 'AuthnReau
 const BODY = `
   const ROUTE_ARGS = ${JSON.stringify(ROUTE_ARG_NAMES)};
   const names = (di, t) => (di.DI.getRegisteredTypes(t) ?? []).map((x) => x.name);
-  const snap = (di, http, contracts, pkg) => ({
+  const snap = (di, http, contracts, throttle, pkg) => ({
     AuthnService: names(di, contracts.AuthnService),
     MfaPolicy: names(di, contracts.MfaPolicy),
-    AuthnThrottle: names(di, contracts.AuthnThrottle),
+    AuthnThrottle: names(di, throttle.AuthnThrottle),
     CredentialExtractor: names(di, contracts.CredentialExtractor),
     AuthnPrincipalResolver: names(di, pkg.AuthnPrincipalResolver),
     ServerMiddleware: names(di, http.ServerMiddleware),
@@ -48,20 +48,21 @@ const BODY = `
     Controllers: names(di, http.BaseController),
     registry: [...di.DI.RootContainer.Registry.registry].map(([k, v]) => [k, v.map((x) => x.name)]),
   });
-  const loaded = snap(di, http, contracts, pkg);
+  const loaded = snap(di, http, contracts, throttle, pkg);
   const n10 = {
     body: pkg.AUTHN_FAILURE_BODY,
     functions: ['authnFailureResponse', 'authnSessionCookie', 'authnClearedSessionCookie'].filter((n) => typeof pkg[n] === 'function'),
   };
   const orders = { AuthnMiddleware: new pkg.AuthnMiddleware().Order };
   await pkg.registerAuthnHttpV3();
-  console.log(JSON.stringify({ loaded, afterExplicitCall: snap(di, http, contracts, pkg), n10, orders, cliFiles }));
+  console.log(JSON.stringify({ loaded, afterExplicitCall: snap(di, http, contracts, throttle, pkg), n10, orders, cliFiles }));
 `;
 
 const ESM = `
   const di = await import('@spinajs/di');
   const http = await import('@spinajs/http');
   const contracts = await import('@spinajs/authn/contracts');
+  const throttle = await import('@spinajs/authn/throttle');
   const pkg = await import('@spinajs/authn-http');
   const { readdirSync } = await import('node:fs');
   const { join } = await import('node:path');

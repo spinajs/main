@@ -21,7 +21,7 @@ From `packages/authn`, one file or one test:
   count failures only. `succeed` waits until the MFA policy has answered. Tests: "... count failures only (K5)".
 - **`keysFor` builds `account-ip` itself and prefixes `login:` or `request:`.** A strategy's own `account-ip` could
   clear the failures of another address; without the prefix a login name could name a token's key. Tests: `D8b`, `K6`.
-- **Put addresses in throttle keys through `ipKey` or `throttleIp`**: an IPv6 client owns a whole prefix.
+- **Put addresses in throttle keys through `AuthnThrottle.ipKey` or `identityKeys`**: an IPv6 client owns a whole prefix.
 - **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
   new field needs its place there, or it is lost when an impersonation ends.
 - **Only `service` and `agent` skip the status check**; an unknown type is refused (`VOUCHED_TYPES`). Test: `D4b`.
@@ -66,6 +66,5 @@ From `packages/authn`, one file or one test:
 
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
 the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `restoreHandle`, `statusRefusal`,
-`ipv6PrefixOf`, `identityThrottleKeys`, `canPeek`, `linkingSwitchesOf`, `isCredentialSelector`, `timedThrottle`,
-`unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle constants, `AuthnAudit.over`,
-`errorClass` (use `errorClassOf` of `@spinajs/exceptions`).
+`linkingSwitchesOf`, `isCredentialSelector`, `unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle
+constants, `AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).

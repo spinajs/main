@@ -56,6 +56,6 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 
 They break the rules of `using-di` and "Use what the framework has". Do not copy or extend them:
 `TotpServiceDeps`, `TotpMfaStepDeps` and the `deps.x ?? this.X ?? missing()` getters, the `let result` around
-`refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
+`refusable`, `fresh()`, the recovery code methods of `MfaSecretStore`.
 
 Only `TotpService` and `TotpMfaStep` are documented for use with `new`.

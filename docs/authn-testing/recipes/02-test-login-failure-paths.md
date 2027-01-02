@@ -151,7 +151,7 @@ See [Fake authentication service](../02-fake-authn-service.md#how-it-works) for 
 - **Reusing one context.** `clock.ctx()` copies the time when you call it. A context built before `clock.tick()` still carries the old time, and the throttle keeps refusing.
 - **Sending `result.reason` to the client.** It tells an attacker which accounts exist. Assert that the replies are equal, as the first test does.
 - **Mixing up the two throttles.** `RecordingThrottle` refuses only what you script and never backs off by itself; use it for "what does my code do with a refusal". Use `FakeBackoffThrottle` for "when does the user get in again".
-- **Asserting a throttle on a per-request strategy the same way.** For a non-interactive strategy over a throttle with `peek` (`FakeBackoffThrottle`), the fake peeks before `verify` and counts only failures. See [Fake authentication service](../02-fake-authn-service.md#how-it-works).
+- **Asserting a throttle on a per-request strategy the same way.** For a non-interactive strategy the fake peeks before `verify` and counts only failures. See [Fake authentication service](../02-fake-authn-service.md#how-it-works).
 
 ## See also
 

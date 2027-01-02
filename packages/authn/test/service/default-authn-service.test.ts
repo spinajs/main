@@ -9,7 +9,6 @@ import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, DefaultAuthnService, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
 import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog, violationPaths } from '../behaviour/harness.js';
-import { TestLog } from '../audit/test-log.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -476,27 +475,6 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
       assert.strictEqual(all.filter((r) => r.status === 'failure' && r.reason === 'throttled').length, 3);
       assert.strictEqual(s.verifyCalls.length, free);
-    });
-
-    it('counts before verify, and warns at boot, when the throttle cannot peek', async () => {
-      class NoPeek extends AuthnThrottle {
-        constructor(private readonly inner: MemoryAuthnThrottle) {
-          super();
-        }
-        attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, c: AuthnContext) {
-          return this.inner.attempt(keys, flow, c);
-        }
-        succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow) {
-          return this.inner.succeed(keys, flow);
-        }
-      }
-      parts = await buildCore({}, { strategies: [spec(keyLike())], throttle: (_c, k) => new NoPeek(pinConfiguration(new MemoryAuthnThrottle(), k)) });
-      const p = parts;
-      p.identities.add({ id: OWNER.id, login: 'owner@example.test' });
-      const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
-      const all = await Promise.all(Array.from({ length: free + 3 }, () => p.service.authenticate(bearer('a:good'), at(0))));
-      assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
-      assert.ok(TestLog.of('authn-boot').some((e) => e.level === 'warn' && e.message.includes('the throttle has no peek()')), TestLog.lines.join('\n'));
     });
   });
 
@@ -1690,7 +1668,7 @@ describe('DefaultAuthnService', function () {
 
     it('uses the throttle named by authn.throttle.service', async () => {
       const other = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS);
-      const p = await boot([failing()], { raw: { authn: { throttle: { service: 'OtherThrottle' } } }, register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', other) });
+      const p = await boot([failing()], { raw: { authn: { throttle: { service: 'OtherThrottle' } } }, register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', pinConfiguration(other, c)) });
       let called = 0;
       const attempt = other.attempt.bind(other);
       other.attempt = async (...a) => {
@@ -1710,6 +1688,10 @@ describe('DefaultAuthnService', function () {
     it('fails boot on a registered throttle or MFA policy factory that returns nothing, naming it as no throttle or policy', async () => {
       const voidThrottle = { raw: { authn: { throttle: { service: 'VoidThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'VoidThrottle', undefined) };
       await bootFails([failing()], voidThrottle, 'authn.throttle.service "VoidThrottle" is not an AuthnThrottle');
+      // It counts, but builds no keys: every login would fail on it.
+      const keyless = { attempt: async () => ({ allowed: true }), peek: async () => ({ allowed: true, clean: false }), succeed: async () => {} };
+      const plainThrottle = { raw: { authn: { throttle: { service: 'PlainThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'PlainThrottle', keyless) };
+      await bootFails([failing()], plainThrottle, 'authn.throttle.service "PlainThrottle" is not an AuthnThrottle');
       const interactive = strategy('i', { kinds: ['password'], interactive: true, verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
       const voidPolicy = { raw: { authn: { mfa: { policy: { service: 'VoidPolicy' } } } }, register: (c: IContainer) => bind(c, MfaPolicy, 'VoidPolicy', undefined) };
       await bootFails([interactive], voidPolicy, 'authn.mfa.policy.service "VoidPolicy" is not an MfaPolicy');
@@ -1717,7 +1699,7 @@ describe('DefaultAuthnService', function () {
 
     it('takes the only throttle besides MemoryAuthnThrottle when authn.throttle.service is unset (K6)', async () => {
       const other = new RecordingThrottle(DEFAULT_THROTTLE_PARAMS);
-      const p = await boot([failing()], { register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', other) });
+      const p = await boot([failing()], { register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', pinConfiguration(other, c)) });
       await p.service.authenticate(bearer('x'), ctx());
       assert.strictEqual(other.attempts.length, 1);
       assert.strictEqual(throttle!.attempts.length, 0);

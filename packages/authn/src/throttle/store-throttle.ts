@@ -2,10 +2,10 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { Throttle } from '@spinajs/throttle';
 import type { ThrottleFlowRules, ThrottleOptions } from '@spinajs/throttle';
 
-import { AuthnThrottle, THROTTLE_FLOWS } from '../contracts/throttle.js';
+import { THROTTLE_FLOWS } from '../contracts/throttle.js';
 import type { BackoffParams, PeekVerdict, ThrottleFlow, ThrottleKey, ThrottleParams } from '../contracts/throttle.js';
 import type { AuthnContext } from '../contracts/credentials.js';
-import type { PeekableThrottle } from './peek.js';
+import { AuthnThrottle } from './authn-throttle.js';
 
 type Verdict = Awaited<ReturnType<AuthnThrottle['attempt']>>;
 
@@ -16,7 +16,7 @@ type Verdict = Awaited<ReturnType<AuthnThrottle['attempt']>>;
  *
  * `ctx.now` and the flow are checked before the params are read or the store is built.
  */
-export abstract class StoreAuthnThrottle extends AuthnThrottle implements PeekableThrottle {
+export abstract class StoreAuthnThrottle extends AuthnThrottle {
   /** Read once by the first attempt, peek or succeed, after `store()`. */
   protected abstract readonly params: ThrottleParams;
 

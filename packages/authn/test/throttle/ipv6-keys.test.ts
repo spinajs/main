@@ -3,10 +3,10 @@ import 'mocha';
 import { FakeStrategy } from '@spinajs/authn-testing';
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
+import { throttleIp } from '@spinajs/util';
 
 import { MemoryAuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, Credentials, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { throttleIp } from '../../src/support/ip-key.js';
 import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 

@@ -11,9 +11,7 @@ Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AU
 5. When `DefaultAuthnService` resolves, it:
    1. logs a warning when no app env was set (see [App env](#app-env));
    2. runs `checkAuthnSecrets` and fails the boot on its errors;
-   3. calls the throttle's `checkConfiguration` (a throw fails the boot);
-   4. calls the session issuer's `checkConfiguration`, which asks the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`;
-   5. warns when the throttle has no `peek` and a per-request strategy is listed.
+   3. calls the session issuer's `checkConfiguration`, which asks the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`.
 6. `checkAuthnConfig(container)` (from `@spinajs/authn/boot`) returns `AuthnConfigFinding[]` (`topic`, `level`, `message`). It validates against the authn schema and every `authn.*` schema registered in the container lineage. `@spinajs/authn-http` serves it as the CLI command `authn:check-config`.
 
 ## Configuration

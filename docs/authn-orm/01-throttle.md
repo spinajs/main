@@ -139,7 +139,7 @@ The rows live in `throttle`, which the migration `Throttle_2027_01_01_00_00_00` 
 
 | Member | Visibility | Meaning |
 | --- | --- | --- |
-| `attempt(keys, flow, ctx)`, `peek(keys, flow, ctx)`, `succeed(keys, flow)` | public | The `AuthnThrottle` contract and `peek`, from `StoreAuthnThrottle`. |
+| `attempt(keys, flow, ctx)`, `peek(keys, flow, ctx)`, `succeed(keys, flow)` | public | The `AuthnThrottle` contract, from `StoreAuthnThrottle`. |
 | `params` | public getter | The constructor's `params`, else the value of `authn.throttle`. |
 | `store()`, `keyId()`, `checkKeys()`, `nowMs()`, `throttleName` | protected | `StoreAuthnThrottle` seams; see [`packages/authn/src/throttle/README.md`](../../packages/authn/src/throttle/README.md). |
 | `Rows`, `ConfiguredParams` | protected | `@Autoinject(AuthnThrottleRows)`, `@Config('authn.throttle')`. |
@@ -150,7 +150,7 @@ Subclass `DbAuthnThrottle` to keep the configuration, the flow rules and the row
 
 ```ts sample
 import { DbAuthnThrottle } from '@spinajs/authn-orm';
-import { AuthnThrottle } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { Injectable, PerChildInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';

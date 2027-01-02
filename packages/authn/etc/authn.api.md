@@ -1336,8 +1336,7 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
 
 ```ts
 import type { BackoffParams } from "@spinajs/util";
-import type { AuthnContext, IdentityRef } from "./credentials.js";
-export { DEFAULT_IPV6_PREFIX, backoffDelayMs } from "@spinajs/util";
+export { backoffDelayMs } from "@spinajs/util";
 export type { BackoffParams } from "@spinajs/util";
 export interface ThrottleKey {
     readonly kind: "ip" | "account" | "account-ip" | "global" | (string & {});
@@ -1353,26 +1352,6 @@ export type PeekVerdict = {
     readonly allowed: false;
     readonly retryAfterSeconds: number;
 };
-/** Backoff, never a lock (H31). MemoryAuthnThrottle (core), DbAuthnThrottle (authn-orm). */
-export declare abstract class AuthnThrottle {
-    /**
-     * Counts the attempt and claims its slot atomically: before verification for interactive strategies, after a failure for
-     * per-request ones (K5); a refused attempt is not counted (A05, A06).
-     * A refusal means: verify nothing, answer as A02 with Retry-After = retryAfterSeconds.
-     */
-    abstract attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<{
-        allowed: true;
-    } | {
-        allowed: false;
-        retryAfterSeconds: number;
-    }>;
-    /** Resets the account key and removes that account's attempts from the IP key (A06). For 'reset' nothing is cleared; only time clears those keys (§22.13). Nor for 'register'. */
-    abstract succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void>;
-    /** Optional; the authn service calls it at boot with its configuration, so a throttle that cannot run on it fails the boot. */
-    checkConfiguration?(configuration: {
-        get<T>(path: string | string[]): T;
-    }): void | Promise<void>;
-}
 /** A key kind without params does not gate in that flow. */
 export interface ThrottleFlowParams {
     readonly account?: BackoffParams;
@@ -1391,18 +1370,6 @@ export interface ThrottleParams {
 export declare const THROTTLE_FLOWS: readonly ThrottleFlow[];
 /** Design §22.5 `authn.throttle`; the schema defaults equal it (test/boot/config-defaults.test.ts). */
 export declare const DEFAULT_THROTTLE_PARAMS: ThrottleParams;
-/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64. Without `@spinajs/http` no schema checks it. */
-export declare const ipv6PrefixOf: (configured: unknown) => number;
-/**
- * The `ip` key of the client, or null without an address. An IPv6 client holds a whole prefix of `v6Prefix` bits
- * ({@link ipv6PrefixOf}), so its addresses share one row (L3).
- */
-export declare function ipKey(ctx: AuthnContext, v6Prefix: number): ThrottleKey | null;
-/**
- * The keys of the `mfa` and `reauth` flows: AuthnService, PasswordService.change and MFA enrolment share one budget (D14).
- * Without `v6Prefix` the address is keyed whole.
- */
-export declare function identityThrottleKeys(id: IdentityRef, ctx: AuthnContext, v6Prefix?: number): ThrottleKey[];
 
 // values
 const THROTTLE_FLOWS = Object.freeze([
@@ -1653,11 +1620,6 @@ export interface Ceiling {
     /** Deny code when the ceiling fails; default 'ceiling'. */
     readonly reason?: string;
 }
-
-// DEFAULT_IPV6_PREFIX (@spinajs/util)
-export declare const DEFAULT_IPV6_PREFIX = 64;
-// value
-const DEFAULT_IPV6_PREFIX = 64;
 
 // IAuthnPrincipalStorage (@spinajs/principal)
 /** req.storage keys written by AuthnMiddleware (D26). */

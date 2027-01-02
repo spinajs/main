@@ -13,7 +13,6 @@ import {
   AuthnEventListener,
   AuthnResponseExtension,
   AuthnService,
-  AuthnThrottle,
   CredentialExtractor,
   IdentityStore,
   ImpersonationGuard,
@@ -25,6 +24,7 @@ import {
   SessionIssuer,
   TokenService,
 } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';

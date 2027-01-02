@@ -105,6 +105,7 @@ async function main() {
   await load('@spinajs/log');
   const { fsService } = await load('@spinajs/fs');
   const contracts = await load('@spinajs/authn/contracts');
+  const { AuthnThrottle } = await load('@spinajs/authn/throttle');
   const authnHooks = await load('@spinajs/authn/hooks');
   const kit = await load('@spinajs/authn-testing');
   const express = (await load('express')).default ?? (await load('express'));
@@ -158,7 +159,7 @@ async function main() {
   bind(contracts.IdentityStore, 'RouteGroupsIdentityStore', identities);
   bind(contracts.PasswordCredentialStore, 'RouteGroupsPasswordStore', passwords);
   bind(contracts.PrincipalFactory, 'RouteGroupsPrincipalFactory', principals);
-  bind(contracts.AuthnThrottle, 'RouteGroupsThrottle', throttle);
+  bind(AuthnThrottle, 'RouteGroupsThrottle', throttle);
   bind(contracts.AuthnEventListener, 'RouteGroupsEventSink', events);
   bind(contracts.AuthenticationStrategy, 'RouteGroupsPasswordStrategy', strategy);
   await (await loadFile(join(PKG_ROOT, 'lib', 'v3', 'register.js'))).registerAuthnHttpV3();

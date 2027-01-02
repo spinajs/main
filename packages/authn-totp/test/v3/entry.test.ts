@@ -37,7 +37,7 @@ function packagesImportedFrom(entry: string): Set<string> {
 async function registrationsAfterImport(withDb: boolean): Promise<Record<string, string[]>> {
   const script = `
     import { DI } from '@spinajs/di';
-    import { AuthnThrottle } from '@spinajs/authn/contracts';
+    import { AuthnThrottle } from '@spinajs/authn/throttle';
     const root = await import('@spinajs/authn-totp');
     if (process.argv[1] === 'db') await import('@spinajs/authn-totp/db');
     const names = (t) => (DI.getRegisteredTypes(t) ?? []).map((x) => x.name);

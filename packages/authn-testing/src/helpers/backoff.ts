@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import type { AuthnContext, AuthnThrottle, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { backoffDelayMs } from '@spinajs/util';
 import type { FakeClock } from '../fakes/clock.js';
-import type { BackoffParams } from '../harness/index.js';
+import type { BackoffParams, ThrottleUnderTest } from '../harness/index.js';
 
 /** Earliest offsets (ms from the first attempt) of attempts 1..count made as early as allowed. */
 export function backoffSchedule(p: BackoffParams, count: number): readonly number[] {
@@ -19,7 +19,7 @@ export function retryAfterSeconds(remainingMs: number): number {
 }
 
 export interface WalkOptions {
-  readonly throttle: AuthnThrottle;
+  readonly throttle: ThrottleUnderTest;
   readonly flow: ThrottleFlow;
   readonly params: BackoffParams;
   readonly clock: FakeClock;

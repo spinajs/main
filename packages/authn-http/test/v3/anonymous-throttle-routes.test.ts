@@ -2,7 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import type { IContainer } from '@spinajs/di';
 import type { Request } from '@spinajs/http';
-import { AuthnThrottle, PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
+import { PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
+import { FakeThrottle } from '@spinajs/authn-testing';
 import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
@@ -14,13 +16,17 @@ import { bindConfigurationContainer } from '@spinajs/configuration';
 const IP = '192.0.2.7';
 const RETRY_AFTER = 29;
 
-class RefusingThrottle extends AuthnThrottle {
+class RefusingThrottle extends FakeThrottle {
   public readonly attempts: { keys: readonly ThrottleKey[]; flow: ThrottleFlow }[] = [];
   public refuse = false;
 
   public async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
     this.attempts.push({ keys, flow });
     return this.refuse ? { allowed: false, retryAfterSeconds: RETRY_AFTER } : { allowed: true };
+  }
+
+  public async peek(): Promise<{ allowed: true; clean: false }> {
+    return { allowed: true, clean: false };
   }
 
   public async succeed(): Promise<void> {

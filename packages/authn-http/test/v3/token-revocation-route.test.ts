@@ -5,7 +5,9 @@ import { CONFIGURATION_CONTAINER_KEY, bindConfigurationContainer } from '@spinaj
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
-import { AuthnThrottle, TokenService } from '@spinajs/authn/contracts';
+import { TokenService } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
+import { FakeThrottle } from '@spinajs/authn-testing';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { CsrfOriginGuard } from '../../src/middleware/csrf.js';
@@ -67,7 +69,7 @@ class StubTokenService extends TokenService {
 }
 
 /** Allows `FREE` attempts per flow and key, then refuses; the backoff itself is the throttle's own business. */
-class CountingThrottle extends AuthnThrottle {
+class CountingThrottle extends FakeThrottle {
   public readonly attempts: { keys: readonly ThrottleKey[]; flow: ThrottleFlow }[] = [];
   private readonly counts = new Map<string, number>();
 
@@ -79,6 +81,10 @@ class CountingThrottle extends AuthnThrottle {
     }
     ids.forEach((id) => this.counts.set(id, (this.counts.get(id) ?? 0) + 1));
     return { allowed: true };
+  }
+
+  public async peek(): Promise<{ allowed: true; clean: false }> {
+    return { allowed: true, clean: false };
   }
 
   public async succeed(): Promise<void> {
