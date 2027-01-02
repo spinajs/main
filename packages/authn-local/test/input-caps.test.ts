@@ -79,7 +79,7 @@ describe('authn-local input caps (VAL V9)', function () {
       const x = await setup({}, recording);
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
       x.identities.setStatus(long, { addressVerified: true });
-      const code = await new EmailCodes(x.secrets).issue(long, 600);
+      const code = await (await x.app.resolve(EmailCodes)).issue(long, 600);
       const strategy = await x.app.resolve(EmailCodeStrategy);
 
       expect(await strategy.verify({ kind: 'email-code', login: LONG_LOGIN, code }, ctx())).to.deep.equal(INVALID);
