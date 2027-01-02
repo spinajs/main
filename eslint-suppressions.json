@@ -734,9 +734,6 @@
   "packages/authn/test/service/default-authn-service.test.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
-    },
-    "prefer-const": {
-      "count": 1
     }
   },
   "packages/authn/test/throttle/memory-throttle.test.ts": {

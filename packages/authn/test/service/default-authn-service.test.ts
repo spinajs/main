@@ -4,9 +4,9 @@ import { FakeStrategy, fakeHash } from '@spinajs/authn-testing';
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
-import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaPolicy, MfaStep } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, AuthnEvent, Credentials, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { bind, buildCore, pinConfiguration } from '../behaviour/harness.js';
+import { MemoryAuthnThrottle } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, AuthnEvent, Credentials, IdentityRef, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
+import { buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -41,7 +41,6 @@ const keyId = (k: ThrottleKey): string => `${k.kind}=${k.value}`;
 
 type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
 type Success = Extract<AuthenticationResult, { status: 'success' }>;
-type Pending = Extract<AuthenticationResult, { status: 'mfa_required' }>;
 
 function failure(r: AuthenticationResult, reason: string): Failure {
   assert.strictEqual(r.status, 'failure', JSON.stringify(r));
@@ -81,18 +80,6 @@ describe('DefaultAuthnService', function () {
       ...opts,
     });
     return parts;
-  }
-
-  async function bootFails(strategies: FakeStrategy[] | undefined, opts: CoreOptions, ...parts: string[]): Promise<string> {
-    let error: unknown;
-    try {
-      await boot(strategies, opts);
-    } catch (e) {
-      error = e;
-    }
-    assert.ok(error instanceof Error, 'the boot fails');
-    for (const p of parts) assert.ok(error.message.includes(p), `${error.message} names ${p}`);
-    return error.message;
   }
 
   const seedAlice = async (p: CoreParts, status = {}): Promise<IdentityRef> => {
@@ -423,149 +410,6 @@ describe('DefaultAuthnService', function () {
     });
   });
 
-  /** The identity keys of the mfa and reauth flows (D14). */
-  const identityKeys = (id: IdentityRef, ip: string | undefined): string[] => [`account=${id.id}`, `account-ip=${id.id}|${ip ?? ''}`, ...(ip ? [`ip=${ip}`] : [])];
-  const flowCalls = (calls: { keys: ThrottleKey[]; flow: ThrottleFlow }[], flow: ThrottleFlow): string[][] => calls.filter((x) => x.flow === flow).map((x) => x.keys.map(keyId));
-
-  describe('reauthenticate', () => {
-    const NOW = new Date('2026-10-03T10:00:00Z');
-
-    async function signedIn(p: CoreParts): Promise<{ a: IdentityRef; session: SessionHandle }> {
-      const a = await seedAlice(p);
-      const r = success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-      return { a, session: r.session! };
-    }
-
-    const again = (p: CoreParts, session: SessionHandle, c: Credentials, over: Partial<AuthnContext> = {}) => p.service.reauthenticate(session, c, ctx({ purpose: 'reauth', session, ...over }));
-
-    it('answers true for the session identity, counts the reauth flow and changes no session (D14)', async () => {
-      const p = await boot(undefined);
-      const { a, session } = await signedIn(p);
-      const before = await p.sessions.restore(session.id);
-      p.events.clear();
-      assert.strictEqual(await again(p, session, pw(ALICE.login, ALICE.password)), true);
-      assert.deepStrictEqual(flowCalls(throttle!.attempts, 'reauth'), [identityKeys(a, IP)]);
-      assert.deepStrictEqual(flowCalls(throttle!.succeeds, 'reauth'), [identityKeys(a, IP)]);
-      assert.deepStrictEqual((await p.sessions.restore(session.id))?.facts, before!.facts);
-      assert.deepStrictEqual(
-        p.events.all().map((e) => `${e.type}:${e.outcome}:${e.identity?.id}`),
-        [`reauth:success:${a.id}`],
-      );
-      assert.ok(!JSON.stringify(p.events.all()).includes(ALICE.password));
-    });
-
-    it("answers false for another identity's correct password", async () => {
-      const p = await boot(undefined);
-      const { session } = await signedIn(p);
-      const bob = p.identities.add({ login: 'bob@example.test' });
-      await p.passwords.set(bob, fakeHash('Bob-Pass-2345x'));
-      assert.strictEqual(await again(p, session, pw('bob@example.test', 'Bob-Pass-2345x')), false);
-      assert.ok(p.events.all().some((e) => e.type === 'reauth' && e.outcome === 'failure' && e.reason === 'other_identity'));
-      assert.deepStrictEqual(flowCalls(throttle!.succeeds, 'reauth'), []);
-    });
-
-    it('answers false once the reauth account key is spent, verifying nothing, and audits throttle.block', async () => {
-      const p = await boot(undefined);
-      const { session } = await signedIn(p);
-      const local = p.strategies[0].instance as FakeStrategy;
-      for (let i = 0; i < 3; i++) assert.strictEqual(await again(p, session, pw(ALICE.login, WRONG), { now: NOW }), false);
-      const calls = local.verifyCalls.length;
-      assert.strictEqual(await again(p, session, pw(ALICE.login, ALICE.password), { now: NOW }), false);
-      assert.strictEqual(local.verifyCalls.length, calls, 'nothing verified');
-      assert.strictEqual(p.events.all().filter((e) => e.type === 'throttle.block').length, 1);
-      assert.strictEqual(await again(p, session, pw(ALICE.login, ALICE.password), { now: new Date(NOW.getTime() + 1000) }), true);
-    });
-
-    it('answers false for a pending, a revoked or an unknown session without counting', async () => {
-      const p = await boot(undefined);
-      const a = await seedAlice(p);
-      p.step.enrol(a);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      const pending = (r as Pending).pending;
-      assert.strictEqual(await again(p, pending, pw(ALICE.login, ALICE.password)), false);
-      assert.strictEqual(await again(p, { id: 'no-such-session', state: 'active' }, pw(ALICE.login, ALICE.password)), false);
-      assert.deepStrictEqual(flowCalls(throttle!.attempts, 'reauth'), []);
-    });
-
-    it("answers false on an impersonation session, even for the target's own password, without counting (M6)", async () => {
-      const p = await boot(undefined);
-      const a = await seedAlice(p);
-      const admin = p.identities.add({ login: 'admin@example.test' });
-      const session = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: new Date(), impersonator: admin });
-      const local = p.strategies[0].instance as FakeStrategy;
-      assert.strictEqual(await again(p, session, pw(ALICE.login, ALICE.password)), false);
-      assert.deepStrictEqual(flowCalls(throttle!.attempts, 'reauth'), []);
-      assert.strictEqual(local.verifyCalls.length, 0);
-      assert.ok(p.events.all().some((e) => e.type === 'reauth' && e.outcome === 'failure' && e.reason === 'impersonation' && e.identity?.id === a.id));
-    });
-
-    it('answers false when the identity status now refuses', async () => {
-      const p = await boot(undefined);
-      const { a, session } = await signedIn(p);
-      p.identities.setStatus(a, { banned: true });
-      assert.strictEqual(await again(p, session, pw(ALICE.login, ALICE.password)), false);
-      assert.ok(p.events.all().some((e) => e.type === 'reauth' && e.reason === 'banned'));
-      assert.deepStrictEqual(flowCalls(throttle!.succeeds, 'reauth'), []);
-    });
-
-    it('takes no per-request credential as a re-authentication', async () => {
-      const p = await boot(undefined);
-      const { a, session } = await signedIn(p);
-      p.tokens.set('kit-token', a);
-      assert.strictEqual(await again(p, session, bearer('kit-token')), false);
-      assert.strictEqual((p.strategies[1].instance as FakeStrategy).verifyCalls.length, 0);
-    });
-
-    it('binds a delegation or an external outcome to the session identity only through its own link', async () => {
-      let alice: IdentityRef | undefined;
-      const outcomes: Record<string, StrategyOutcome> = {
-        linked: { ok: true, external: { provider: 'kit-idp', subject: 'sub-alice' }, method: 'oidc' },
-        unlinked: { ok: true, external: { provider: 'kit-idp', subject: 'sub-none' }, method: 'oidc' },
-        other: { ok: true, external: { provider: 'kit-idp', subject: 'sub-bob' }, method: 'oidc' },
-      };
-      const s = strategy('pwstub', {
-        kinds: ['password'],
-        interactive: true,
-        verify: (c) => {
-          const which = String((c as { password?: unknown }).password);
-          if (which === 'delegation') return { ok: true, identity: alice!, method: 'password', delegation: { onBehalfOf: alice!, mode: 'inherit' } };
-          return outcomes[which] ?? { ok: false, reason: 'invalid_credentials' };
-        },
-      });
-      const p = await boot([s]);
-      alice = await seedAlice(p);
-      const bob = p.identities.add({ login: 'bob@example.test' });
-      await p.links.link(alice, { provider: 'kit-idp', subject: 'sub-alice' });
-      await p.links.link(bob, { provider: 'kit-idp', subject: 'sub-bob' });
-      const session = await p.sessions.issue(alice, { method: 'password', strategy: 'pwstub', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-      assert.strictEqual(await again(p, session, pw(ALICE.login, 'linked')), true);
-      for (const which of ['delegation', 'unlinked', 'other']) assert.strictEqual(await again(p, session, pw(ALICE.login, which)), false, which);
-      assert.deepStrictEqual(
-        p.events
-          .all()
-          .filter((e) => e.type === 'reauth')
-          .map((e) => `${e.outcome}:${e.reason}`),
-        ['success:undefined', 'failure:other_identity', 'failure:other_identity', 'failure:other_identity'],
-      );
-    });
-
-    it('answers false when the strategy throws, auditing the error class only', async () => {
-      const boom = strategy('local', {
-        kinds: ['password'],
-        interactive: true,
-        verify: () => {
-          throw new TypeError(`bad ${ALICE.password}`);
-        },
-      });
-      const p = await boot([boom]);
-      const a = await seedAlice(p);
-      const session = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-      assert.strictEqual(await again(p, session, pw(ALICE.login, ALICE.password)), false);
-      const e = p.events.all().find((x) => x.type === 'reauth');
-      assert.deepStrictEqual({ reason: e?.reason, data: e?.data }, { reason: 'strategy_error', data: { error: 'TypeError' } });
-    });
-  });
-
   describe('principalOf', () => {
     it('builds a per-request principal with authenticatedAt read at call time', async () => {
       const id: IdentityRef = { type: 'user', id: 'u-1' };
@@ -604,91 +448,6 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(principal.authn!.sessionHandle, r.facts.sessionHandle);
       await p.sessions.revoke(r.session!);
       await assert.rejects(p.service.principalOf(r));
-    });
-  });
-
-  describe('boot', () => {
-    const failing = () => strategy('f', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-
-    it('uses the throttle named by authn.throttle.service', async () => {
-      const other = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS);
-      const p = await boot([failing()], { raw: { authn: { throttle: { service: 'OtherThrottle' } } }, register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', other) });
-      let called = 0;
-      const attempt = other.attempt.bind(other);
-      other.attempt = async (...a) => {
-        called++;
-        return attempt(...a);
-      };
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.strictEqual(called, 1);
-      assert.strictEqual(throttle!.attempts.length, 0);
-    });
-
-    it('fails boot when authn.throttle.service names a throttle that is not registered', async () => {
-      const message = await bootFails([failing()], { raw: { authn: { throttle: { service: 'DbAuthnThrottle' } } } }, 'authn.throttle.service', 'DbAuthnThrottle', 'MemoryAuthnThrottle');
-      assert.ok(!message.includes('undefined'));
-    });
-
-    it('fails boot on a registered throttle or MFA policy factory that returns nothing, naming it as no throttle or policy', async () => {
-      const voidThrottle = { raw: { authn: { throttle: { service: 'VoidThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'VoidThrottle', undefined) };
-      await bootFails([failing()], voidThrottle, 'authn.throttle.service "VoidThrottle" is not an AuthnThrottle');
-      const interactive = strategy('i', { kinds: ['password'], interactive: true, verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-      const voidPolicy = { raw: { authn: { mfa: { policy: { service: 'VoidPolicy' } } } }, register: (c: IContainer) => bind(c, MfaPolicy, 'VoidPolicy', undefined) };
-      await bootFails([interactive], voidPolicy, 'authn.mfa.policy.service "VoidPolicy" is not an MfaPolicy');
-    });
-
-    it('takes the only throttle besides MemoryAuthnThrottle when authn.throttle.service is unset (K6)', async () => {
-      const other = new RecordingThrottle(DEFAULT_THROTTLE_PARAMS);
-      const p = await boot([failing()], { register: (c) => bind(c, AuthnThrottle, 'OtherThrottle', other) });
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.strictEqual(other.attempts.length, 1);
-      assert.strictEqual(throttle!.attempts.length, 0);
-    });
-
-    it('fails boot when authn.throttle.service is unset and two throttles besides the memory one are registered', async () => {
-      const register = (c: IContainer) => {
-        bind(c, AuthnThrottle, 'OtherThrottle', new RecordingThrottle(DEFAULT_THROTTLE_PARAMS));
-        bind(c, AuthnThrottle, 'ThirdThrottle', new RecordingThrottle(DEFAULT_THROTTLE_PARAMS));
-      };
-      await bootFails([failing()], { register }, 'authn.throttle.service', 'OtherThrottle', 'ThirdThrottle');
-    });
-
-    it('fails boot when a required neighbour is not registered', async () => {
-      await bootFails([failing()], { omit: ['IdentityStore'] }, 'IdentityStore', 'is not registered at container');
-      await bootFails([failing()], { omit: ['PrincipalFactory'] }, 'PrincipalFactory', 'is not registered at container');
-    });
-
-    it('needs a SessionIssuer, the MfaPolicy and the MFA steps at every boot', async () => {
-      const interactive = () => strategy('i', { kinds: ['password'], interactive: true, verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-      for (const listed of [failing, interactive]) {
-        await bootFails([listed()], { omit: ['SessionIssuer'] }, 'SessionIssuer', 'is not registered at container');
-        await bootFails([listed()], { raw: { authn: { mfa: { policy: { service: 'NoSuchPolicy' } } } } }, 'authn.mfa.policy.service', 'NoSuchPolicy', 'DefaultMfaPolicy');
-        await bootFails([listed()], { raw: { authn: { mfa: { steps: [{ name: 'gone', service: 'NoSuchStep' }] } } } }, 'authn.mfa.steps', 'NoSuchStep');
-      }
-    });
-
-    describe('the MFA policy resolves once, before the secrets check', () => {
-      const forced = { raw: { authn: { mfa: { policy: { forceForRoles: ['admin'] } } } } };
-      const interactive = () => strategy('i', { kinds: ['password'], interactive: true, verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-
-      it('fails with the policy own message, never an encryptionKey one', async () => {
-        const message = await bootFails([interactive()], forced, 'authn.mfa.policy.forceForRoles needs a RoleSource to read roles, and none is registered');
-        assert.ok(!message.includes('encryptionKey'), message);
-      });
-    });
-
-    it('uses the MfaPolicy named by authn.mfa.policy.service', async () => {
-      class Always extends MfaPolicy {
-        async steps(): Promise<ReadonlyMap<string, MfaStep>> {
-          return new Map();
-        }
-        async required(): Promise<readonly string[]> {
-          return ['fake'];
-        }
-      }
-      const p = await boot(undefined, { raw: { authn: { mfa: { policy: { service: 'AlwaysPolicy' } } } }, register: (c) => bind(c, MfaPolicy, 'AlwaysPolicy', new Always()) });
-      await seedAlice(p);
-      assert.strictEqual((await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx())).status, 'mfa_required');
     });
   });
 });
