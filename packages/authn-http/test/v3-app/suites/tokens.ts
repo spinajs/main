@@ -30,7 +30,6 @@ export const endOfTomorrow = (): string => `${isoIn(DAY).slice(0, 10)}T24:00:00Z
 type Entry = Record<string, unknown> & { Uuid: string };
 
 const isEntry = (v: unknown): v is Entry => isPlainObject(v) && isNonEmptyString(v.Uuid);
-const isEntries = (v: unknown): v is Entry[] => Array.isArray(v) && v.every(isEntry);
 
 /** The entry in an answer that holds one. */
 const entryOf = (res: HttpResponse) => read(res.body, isEntry, 'Token');
@@ -133,7 +132,7 @@ export function tokenRoutesSuite(): void {
       const res = await list(c);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const entries = read(res.body, isEntries);
+      const entries = rowsOf(res);
       expect(entries).to.have.length(2);
       for (const e of entries) expectEntry(e);
       const byId = new Map(entries.map((e) => [e.Uuid, e]));
@@ -287,12 +286,12 @@ export function tokenRoutesSuite(): void {
       const c = await loggedIn(u);
       expectBadRequest(await create(c, valid({ expiresAt: isoIn(7 * DAY + MINUTE) })), 'invalid_expiry');
       expect(await stored(u.ref)).to.eq(0);
-      // The database keeps whole seconds.
-      const asked = new Date(new Date(Date.now() + 7 * DAY - MINUTE).setMilliseconds(0)).toISOString();
+      const asked = isoIn(7 * DAY - MINUTE);
+      const kept = `${asked.slice(0, 19)}.000Z`;
       const res = await create(c, valid({ expiresAt: asked }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(entryOf(res).ExpiresAt).to.eq(asked);
-      expect(rowsOf(await list(c)).map((e) => e.ExpiresAt)).to.deep.eq([asked]);
+      expect(entryOf(res).ExpiresAt).to.eq(kept);
+      expect(rowsOf(await list(c)).map((e) => e.ExpiresAt)).to.deep.eq([kept]);
     });
   });
 
