@@ -270,7 +270,6 @@ export const httpHarness: HarnessFactory = harnessWith({ strategies: STRATEGIES,
 async function buildHarness<P extends object>(ctx: HarnessContext, extension: HarnessExtension<P>, over: Readonly<Record<string, unknown>> = {}): Promise<Harness & P> {
   const leaves = checkSupported(ctx.config, [...SUPPORTED_CONFIG, ...(extension.supportedConfig ?? [])]);
   const fakes = freshFakes();
-  // The hooks runner reads its hooks once, so a case adds its own through this one.
   await loadTokenModules();
   const added = await extension.open(ctx, fakes);
   const savedAppEnv = process.env.APP_ENV;

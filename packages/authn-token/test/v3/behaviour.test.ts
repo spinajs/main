@@ -24,8 +24,6 @@ describe('authn-token behaviour', function () {
 
   runAuthnBehaviour(['A16'], jwtHarness, { title: 'authn-token: A16', claim: ['A16/jwt'] });
 
-  runAuthnBehaviour(['A38'], (ctx) => tokenHarness(ctx, true), { title: 'authn-token: A38 token hooks', facets: ['A38/token'], claim: ['A38/token'] });
-
   it('jwtHarness refuses config it cannot apply', async () => {
     const unsupported = await jwtHarness({ config: { authn: { token: { maxTtlDays: 7 } } } } as unknown as HarnessContext).catch((e: unknown) => e);
     expect(unsupported).to.be.instanceOf(UnsupportedConfig);

@@ -48,7 +48,7 @@ From this directory, no server needed (in-memory sqlite):
 ## Where a change reaches further
 
 - **`TokenService` is declared in `authn/src/contracts/token.ts`.** `authn-testing` has a fake, a conformance suite and
-  the behaviour cases A14, A15 and A38 for it; `authn-http` has its routes.
+  the behaviour cases A14 and A15 for it; `authn-http` has its routes.
 - **`users-http` finds `TokenProfilePolicy` by its name.** A rename compiles and breaks it.
 - **`authn.method` `'token'` is read by `authz-rbac`** to cut roles; a strategy that answers another method is not cut.
 - **`authn-http` reads `authn.token.prefix` and `headerName`** to pick the header, before any strategy runs.

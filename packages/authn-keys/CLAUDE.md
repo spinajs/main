@@ -53,7 +53,7 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   request that was accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in
   `authn_secret`.
 - **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
-  `KeyStore` as `KeyStorePort` and holds the behaviour cases A17, A18 and A38.
+  `KeyStore` as `KeyStorePort` and holds the behaviour cases A17 and A18.
 - **`authn-http` repeats rules of this package:** the audience fallback (`@MountWhen` of
   `AuthnKeysController.ts`), and the `typ` that marks an assertion (`extractors/bearer.ts`). `JwtBearerStrategy` of
   `authn-token` reads that `typ` too. For these readers `assertion.typ` is in the schema of `authn`, not in this one.

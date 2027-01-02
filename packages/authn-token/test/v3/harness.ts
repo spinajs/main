@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, kitHooks } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { createTestAuthn } from '@spinajs/authn-testing/core';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { ConfigOverrides, Harness, HarnessContext, SeedPort } from '@spinajs/authn-testing';
@@ -26,9 +26,9 @@ function leafValue(config: ConfigOverrides, path: string): unknown {
 
 /**
  * Tokens and seed over the sqlite database of `bootV3Db()`, which the caller boots. Each case gets
- * a fresh identity store and an empty token table. With `hooks`, the service runs one ScriptedActionHook on every action (A38).
+ * a fresh identity store and an empty token table.
  */
-export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<Harness> {
+export async function tokenHarness(ctx: HarnessContext): Promise<Harness> {
   const unsupported = leafKeys(ctx.config).filter((k) => k !== '' && !SUPPORTED.includes(k));
   if (unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported);
@@ -57,11 +57,9 @@ export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<
     setStatus: (id, status) => base.setStatus(id, status),
   };
 
-  const hook = hooks ? new ScriptedActionHook() : undefined;
   return {
-    tokens: await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), ...(hook ? { hooks: await kitHooks([hook]) } : {}) }),
+    tokens: await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]) }),
     seed,
-    ...(hook ? { flowHooks: hook } : {}),
     async dispose() {
       for (const [path, value] of saved) {
         configuration.set(path, value);

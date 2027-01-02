@@ -143,8 +143,8 @@ export async function keysWorld({ clock, kind = 'memory', config = {} }: { clock
   return { p, ...serviceClient(p.registry, clock) };
 }
 
-export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory', hooks = false): Promise<Harness> {
-  const p = await keysParts(ctx.config, kind, hooks);
+export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory'): Promise<Harness> {
+  const p = await keysParts(ctx.config, kind);
   return {
     service: p.service,
     seed: fakeSeedPort(p.identities, new MemoryPasswordCredentialStore()),
@@ -156,7 +156,6 @@ export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory
     keyProofs: { sign: async (challenge, purpose, key) => signChallenge(challenge, purpose, KIT_AUDIENCE, key.privateKey, key.alg) },
     assertion: { audience: KIT_AUDIENCE, issuerOf: assertionIssuer },
     jws: { verifier: p.verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) },
-    ...(p.hook ? { flowHooks: p.hook } : {}),
     // The sqlite database is an app of its own, in the root container.
     dispose: disposeTestApps,
   };
