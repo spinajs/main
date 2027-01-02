@@ -34,7 +34,7 @@ export const oldBreaks = {
   'packages/authn-http/src/v3/controllers/AuthnCodeLoginController.ts': 1,
   'packages/authn-http/src/v3/controllers/AuthnImpersonationController.ts': 3,
   'packages/authn-http/src/v3/controllers/AuthnKeysController.ts': 5,
-  'packages/authn-http/src/v3/controllers/AuthnLoginController.ts': 2,
+  'packages/authn-http/src/v3/controllers/AuthnLoginController.ts': 1,
   'packages/authn-http/src/v3/controllers/AuthnMfaEnrolmentController.ts': 6,
   'packages/authn-http/src/v3/controllers/AuthnPasskeyController.ts': 5,
   'packages/authn-http/src/v3/controllers/AuthnPasswordController.ts': 3,

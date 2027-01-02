@@ -42,5 +42,5 @@ export const oldBreaks = {
   'packages/authn/src/service/default-authn-service.ts': 1,
   'packages/http/src/server.ts': 1,
   'packages/orm-http/src/index.ts': 1,
-  'packages/validation/src/validator.ts': 7,
+  'packages/validation/src/validator.ts': 1,
 };
