@@ -28,7 +28,7 @@ sequenceDiagram
   participant I as AuthnImpersonationService
   participant G as ImpersonationGuard (through a hook on authn.impersonation.start)
   B->>C: POST /auth/impersonate { target, password? }
-  C->>C: Authenticated, MfaSatisfied, assertFreshAuth
+  C->>C: Authenticated, MfaSatisfied, body, fresh authentication
   C->>I: start(handle, target, ctx, reauth)
   I->>G: may this admin impersonate target?
   G-->>I: yes

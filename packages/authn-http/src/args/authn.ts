@@ -121,7 +121,7 @@ interface CredentialsOptions {
  * password comes from the body DTO and the context from `@RequestContext()` of the same action: one request has one time.
  */
 export class AuthnReauthCredentialsArg extends RouteArgs {
-  // After every other argument: no refused body, id or session costs a password attempt.
+  // After every other argument: no session, and no body or id that its schema refuses, costs a password attempt.
   public Priority = AFTER_INPUT - 10;
 
   @Autoinject(Container)

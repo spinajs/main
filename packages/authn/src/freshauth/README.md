@@ -108,6 +108,6 @@ never reaches a model copy or a request log. Answers:
 - 403 `fresh_auth_required` for a stale session with no password.
 
 The policy verifies the password through `reauthenticate`, not through `check`:
-`check` applies the configured window, not the one of the route. Routes that take the
-password in their own body (role switch, impersonation) call
-`assertFreshAuth(container, req, maxAgeSeconds, password)` directly.
+`check` applies the configured window, not the one of the route. An action of an application that
+checks the password itself calls
+`assertFreshAuth(container, req, maxAgeSeconds, password)`.

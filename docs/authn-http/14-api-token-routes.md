@@ -19,7 +19,7 @@ sequenceDiagram
   participant K as CI job
   participant API as Any API route
   B->>C: POST /user/tokens { name, expiresAt, roles, reauthPassword? }
-  C->>C: assertFreshAuth, field checks
+  C->>C: body, fresh authentication
   C->>T: create(identity, options, ctx)
   T-->>C: record + plaintext
   C-->>B: 200 { Token, Plaintext: "spt_..." }
