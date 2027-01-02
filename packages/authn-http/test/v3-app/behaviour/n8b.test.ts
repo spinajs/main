@@ -18,7 +18,11 @@ import type { LaneHarness } from './n8b-harness.js';
 
 const RULES = ['A09', 'A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
 
-/** Facets that need what other packages have (the TOTP storage, an external login, a JWS verifier); every other one is claimed. */
+/**
+ * Facets with a case that needs what other packages have (the TOTP storage, an external login, a JWS verifier); every
+ * other one is claimed. The other cases of A10/totp and A10/flow run here too, but go pending without a failure when a
+ * need or a configuration key of theirs is gone: authn-totp and authn claim these two.
+ */
 const PENDING: readonly Facet[] = ['A10/totp', 'A10/flow', 'A13/oidc', 'A17/jws'];
 const CLAIM = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => !PENDING.includes(f));
 
