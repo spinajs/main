@@ -104,7 +104,7 @@ import {
   MemorySessionIssuer,
   RecordingEventListener,
   RecordingPrincipalFactory,
-  DEFAULT_THROTTLE,
+  throttleParams,
 } from '@spinajs/authn-testing';
 
 class InviteAwareAuthnService extends FakeAuthnService {
@@ -117,7 +117,7 @@ const identities = new FakeIdentityStore();
 const passwords = new MemoryPasswordCredentialStore();
 export const service = new InviteAwareAuthnService({
   strategies: [FakeStrategy.password({ identities, passwords })],
-  throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+  throttle: new FakeBackoffThrottle(throttleParams()),
   identities,
   links: new MemoryLinkStore(),
   linking: { jit: false, byVerifiedEmail: false },
@@ -163,7 +163,6 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import {
   ALICE,
-  DEFAULT_THROTTLE,
   EnrolledMfaPolicy,
   FakeAuthnService,
   FakeBackoffThrottle,
@@ -180,6 +179,7 @@ import {
   expectSuccess,
   fakeSeedPort,
   pw,
+  throttleParams,
 } from '@spinajs/authn-testing';
 
 describe('admin console', () => {
@@ -191,7 +191,7 @@ describe('admin console', () => {
     const events = new RecordingEventListener();
     const service = new FakeAuthnService({
       strategies: [FakeStrategy.password({ identities, passwords })],
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       identities,
       links: new MemoryLinkStore(),
       linking: { jit: false, byVerifiedEmail: false },

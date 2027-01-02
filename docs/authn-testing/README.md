@@ -49,7 +49,6 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import {
   ALICE,
-  DEFAULT_THROTTLE,
   EnrolledMfaPolicy,
   FakeAuthnService,
   FakeBackoffThrottle,
@@ -65,6 +64,7 @@ import {
   expectSuccess,
   fakeSeedPort,
   pw,
+  throttleParams,
 } from '@spinajs/authn-testing';
 
 describe('order history', () => {
@@ -75,7 +75,7 @@ describe('order history', () => {
     const step = new FakeMfaStep();
     const service = new FakeAuthnService({
       strategies: [FakeStrategy.password({ identities, passwords })],
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       identities,
       links: new MemoryLinkStore(),
       linking: { jit: false, byVerifiedEmail: false },

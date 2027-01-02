@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -41,7 +41,7 @@ async function setup() {
       c.register(() => identities).as(IdentityStore);
       c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
       c.register(MemorySessionIssuer).as(SessionIssuer);
-      c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+      c.register(() => new FakeBackoffThrottle(throttleParams())).as(AuthnThrottle);
       c.register(MemorySecretStore).as(SecretStore);
       c.register(() => new EmailPasswordMailer({ email: email.service, options: { connection: 'test' } })).as(PasswordMailer);
       c.register(() => events).as(AuthnEventListener);

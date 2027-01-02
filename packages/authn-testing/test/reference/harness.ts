@@ -1,11 +1,11 @@
 import { MfaPolicy } from '@spinajs/authn/contracts';
-import type { AuthenticationStrategy, AuthnEventListener, Credentials, AuthnFacts, AuthnService, AuthnThrottle, ExternalSubject, IdentityRef, MfaStep } from '@spinajs/authn/contracts';
+import type { AuthenticationStrategy, AuthnEventListener, Credentials, AuthnFacts, AuthnService, AuthnThrottle, ExternalSubject, IdentityRef, MfaStep, ThrottleParams } from '@spinajs/authn/contracts';
 import { KIT_ATTRIBUTES, throttleParams } from '../../src/behaviour/index.js';
 import type { HarnessContext } from '../../src/behaviour/index.js';
 import { EnrolledMfaPolicy, FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, fakeSeedPort } from '../../src/fakes/index.js';
 import type { MemorySessionOptions } from '../../src/fakes/index.js';
 import { UnsupportedConfig } from '../../src/harness/index.js';
-import type { ConfigOverrides, Harness, ThrottleParams } from '../../src/harness/index.js';
+import type { ConfigOverrides, Harness } from '../../src/harness/index.js';
 import { referenceBoot } from './boot.js';
 import { ReferenceAuthnService } from './service.js';
 import type { ReferenceDeps } from './service.js';

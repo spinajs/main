@@ -4,7 +4,7 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
@@ -285,7 +285,7 @@ describe('LocalPasswordStrategy', function () {
         passwords,
         sessions,
         secrets,
-        throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+        throttle: new FakeBackoffThrottle(throttleParams()),
         register: (c) => c.register(GatedHasher).as(PasswordHasher),
       });
       const hasher = built.hasher as GatedHasher;

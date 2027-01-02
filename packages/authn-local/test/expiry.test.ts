@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PasswordExpiry } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
@@ -45,7 +45,7 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
     identities,
     passwords,
     sessions,
-    throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+    throttle: new FakeBackoffThrottle(throttleParams()),
     tokens,
     secrets,
     mailer,

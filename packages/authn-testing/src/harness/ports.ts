@@ -1,12 +1,12 @@
 import type { KeyObject } from 'node:crypto';
-import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
 import type { ActionHook } from '@spinajs/hooks';
 import type { RecordingActionHook } from '@spinajs/hooks/testing';
 import type { PrincipalOfCall } from '../fakes/principals.js';
 import type { ConfigOverrides, AppEnv } from './config.js';
 import type { HttpPort, HttpRoutes } from './http.js';
 
-type StatusFlags = Partial<Omit<IdentityStatus, 'exists'>>;
+export type StatusFlags = Partial<Omit<IdentityStatus, 'exists'>>;
 
 export interface Harness {
   readonly service?: AuthnService;
@@ -102,28 +102,7 @@ export interface SessionStoragePort {
   storedKeys(): Promise<readonly string[]>;
 }
 
-export interface BackoffParams {
-  readonly free: number;
-  readonly baseDelayMs: number;
-  readonly maxDelayMs: number;
-}
-
-export interface FlowParams {
-  readonly account?: BackoffParams;
-  readonly ip?: BackoffParams;
-}
-
-export interface ThrottleParams {
-  readonly login: FlowParams;
-  readonly mfa: FlowParams;
-  readonly reset: FlowParams;
-  readonly reauth: FlowParams;
-  readonly register: FlowParams;
-  readonly resetAfterSeconds: number;
-  readonly global?: BackoffParams | null;
-}
-
-/** params: what the lane configured after applying HarnessContext.config (equal to DEFAULT_THROTTLE without overrides). */
+/** params: what the lane configured after applying HarnessContext.config (equal to DEFAULT_THROTTLE_PARAMS without overrides). */
 export interface ThrottlePort {
   readonly throttle: AuthnThrottle;
   readonly params: ThrottleParams;

@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { AsyncService, Autoinject, DI } from '@spinajs/di';
 import { AuthnEventListener, IdentityStore, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, SessionHandle, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
@@ -49,7 +49,7 @@ class FailingSink extends AuthnEventListener {
 async function setup({ passwords = new MemoryPasswordCredentialStore(), local, ...over }: LocalAppOptions & { readonly passwords?: MemoryPasswordCredentialStore } = {}) {
   const identities = new FakeIdentityStore();
   const sessions = new MemorySessionIssuer();
-  const throttle = new CountingThrottle(DEFAULT_THROTTLE);
+  const throttle = new CountingThrottle(throttleParams());
   const events = new RecordingEventListener();
   const tokens = new RecordingTokenService();
   const started = await startLocal({
@@ -566,7 +566,7 @@ describe('LocalPasswordService', function () {
         return super.display(id);
       }
     }
-    const { service } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), sessions: new MemorySessionIssuer(), throttle: new CountingThrottle(DEFAULT_THROTTLE), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
+    const { service } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), sessions: new MemorySessionIssuer(), throttle: new CountingThrottle(throttleParams()), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
     await service.set({ type: 'user', id: 'u-1' }, NEW, ctx());
     expect(seen).to.deep.equal([true]);
   });

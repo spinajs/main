@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import type { AuthenticationResult, AuthnEventType, AuthnFacts, Credentials, IdentityRef, IdentityStatus, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE } from '../harness/config.js';
+import { DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnEventType, AuthnFacts, BackoffParams, Credentials, IdentityRef, ThrottleFlowParams, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import type { ConfigOverrides } from '../harness/config.js';
 import type { HttpPort, HttpRequest, HttpResponse, HttpRoutes } from '../harness/http.js';
-import type { BackoffParams, EventsPort, FlowParams, Harness, ThrottleParams } from '../harness/ports.js';
+import type { EventsPort, Harness, StatusFlags } from '../harness/ports.js';
 import { CookieJar, parseSetCookie } from '../helpers/cookies.js';
 import type { SetCookie } from '../helpers/cookies.js';
 import type { CaseKit } from './types.js';
@@ -29,7 +29,6 @@ export const ORIGIN_EVIL = 'https://evil.example.net';
 export const ORIGIN_PARTNER = 'https://partner.example.org';
 export const KIT_ATTRIBUTES: Readonly<Record<string, unknown>> = Object.freeze({ profile: 'kit-p' });
 
-type StatusFlags = Partial<Omit<IdentityStatus, 'exists'>>;
 type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
 
 export const pw = (login: string, password: string): Credentials => ({ kind: 'password', login, password });
@@ -103,7 +102,7 @@ export const hasEvent = (events: EventsPort, type: AuthnEventType, outcome?: 'su
 
 const mergeBackoff = (base: BackoffParams | undefined, over: Partial<BackoffParams> | undefined): BackoffParams | undefined => (over ? ({ ...base, ...over } as BackoffParams) : base);
 
-const mergeFlow = (base: FlowParams, over: { account?: Partial<BackoffParams>; ip?: Partial<BackoffParams> } | undefined): FlowParams => {
+const mergeFlow = (base: ThrottleFlowParams, over: { account?: Partial<BackoffParams>; ip?: Partial<BackoffParams> } | undefined): ThrottleFlowParams => {
   if (!over) {
     return base;
   }
@@ -115,20 +114,20 @@ const mergeFlow = (base: FlowParams, over: { account?: Partial<BackoffParams>; i
   return out;
 };
 
-/** `authn.throttle` overrides merged over DEFAULT_THROTTLE, per flow and key (what ThrottlePort.params reports). */
+/** `authn.throttle` overrides merged over DEFAULT_THROTTLE_PARAMS, per flow and key (what ThrottlePort.params reports). */
 export function throttleParams(config: ConfigOverrides = {}): ThrottleParams {
   const o = config.authn?.throttle;
   if (!o) {
-    return DEFAULT_THROTTLE;
+    return DEFAULT_THROTTLE_PARAMS;
   }
   return {
-    login: mergeFlow(DEFAULT_THROTTLE.login, o.login),
-    mfa: mergeFlow(DEFAULT_THROTTLE.mfa, o.mfa),
-    reset: mergeFlow(DEFAULT_THROTTLE.reset, o.reset),
-    reauth: mergeFlow(DEFAULT_THROTTLE.reauth, o.reauth),
-    register: mergeFlow(DEFAULT_THROTTLE.register, o.register),
-    resetAfterSeconds: o.resetAfterSeconds ?? DEFAULT_THROTTLE.resetAfterSeconds,
-    global: o.global === undefined ? DEFAULT_THROTTLE.global : (o.global as BackoffParams | null),
+    login: mergeFlow(DEFAULT_THROTTLE_PARAMS.login, o.login),
+    mfa: mergeFlow(DEFAULT_THROTTLE_PARAMS.mfa, o.mfa),
+    reset: mergeFlow(DEFAULT_THROTTLE_PARAMS.reset, o.reset),
+    reauth: mergeFlow(DEFAULT_THROTTLE_PARAMS.reauth, o.reauth),
+    register: mergeFlow(DEFAULT_THROTTLE_PARAMS.register, o.register),
+    resetAfterSeconds: o.resetAfterSeconds ?? DEFAULT_THROTTLE_PARAMS.resetAfterSeconds,
+    global: o.global === undefined ? DEFAULT_THROTTLE_PARAMS.global : (o.global as BackoffParams | null),
   };
 }
 

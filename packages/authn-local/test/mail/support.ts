@@ -1,6 +1,6 @@
 import { IdentityAddressChange } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 
 import { PasswordMail, PasswordMailer } from '../../src/mailer.js';
 import { AuthnMailDispatcher } from '../../src/mail/contracts.js';
@@ -64,7 +64,7 @@ export async function setup<D extends AuthnMailDispatcher = AuthnMailDispatcher>
     identities,
     passwords,
     sessions: new MemorySessionIssuer(),
-    throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+    throttle: new FakeBackoffThrottle(throttleParams()),
     secrets,
     mailer,
     events,

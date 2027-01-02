@@ -1,4 +1,4 @@
-import { DEFAULT_THROTTLE, FakeClock, pwKeys } from '@spinajs/authn-testing';
+import { FakeClock, pwKeys, throttleParams } from '@spinajs/authn-testing';
 import type { AuthnContext, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
@@ -92,7 +92,7 @@ class AlwaysMissThrottle extends DbAuthnThrottle {
 }
 
 describe('DbAuthnThrottle arguments', () => {
-  const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+  const throttle = new DbAuthnThrottle(throttleParams());
 
   it('throws InvalidArgument when ctx.now is not a valid Date', async () => {
     for (const now of [new Date(NaN), '2026-06-01T10:00:00Z', undefined]) {
@@ -134,7 +134,7 @@ describe('DbAuthnThrottle arguments', () => {
       }
     }
     // A peek checks only the keys that gate.
-    expect(await new DbAuthnThrottle(DEFAULT_THROTTLE).peek([{ kind: 'device', value: 42 }] as unknown as ThrottleKey[], 'login', ctxAt(T0))).to.deep.eq({ allowed: true, clean: true });
+    expect(await new DbAuthnThrottle(throttleParams()).peek([{ kind: 'device', value: 42 }] as unknown as ThrottleKey[], 'login', ctxAt(T0))).to.deep.eq({ allowed: true, clean: true });
   });
 
   it('rejects ctx.now first, then the flow, before it loads anything', async () => {
@@ -158,7 +158,7 @@ describe('DbAuthnThrottle arguments', () => {
 
   it('keeps k stable for the same input and apart per flow, kind and hash key', () => {
     const key: ThrottleKey = { kind: 'account', value: 'alice@example.test' };
-    const keyed = new DbAuthnThrottle(DEFAULT_THROTTLE, { hashKey: 'a-configured-audit-hash-key-0123456789' });
+    const keyed = new DbAuthnThrottle(throttleParams(), { hashKey: 'a-configured-audit-hash-key-0123456789' });
     expect(throttle.rowKey('login', key)).to.eq(throttle.rowKey('login', { ...key }));
     expect(throttle.rowKey('login', key)).to.match(/^[A-Za-z0-9_-]{43}$/);
     expect(throttle.rowKey('login', key)).to.not.eq(throttle.rowKey('mfa', key));
@@ -195,7 +195,7 @@ for (const kind of DB_KINDS) {
     it('SR-19: stores no raw login or IP, only keyed hashes', async () => {
       const login = 'secret-login@example.test';
       const ip = '203.0.113.7';
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       expect(await throttle.attempt(pwKeys(login, ip), 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
 
       const all = await rows(db);
@@ -228,15 +228,15 @@ for (const kind of DB_KINDS) {
       await fromConfig.init();
       const expected = createHmac('sha256', HASH_KEY).update('login|account|keyed@example.test', 'utf8').digest('base64url');
       expect(fromConfig.rowKey('login', key)).to.eq(expected);
-      expect(fromConfig.rowKey('login', key)).to.eq(new DbAuthnThrottle(DEFAULT_THROTTLE, { hashKey: HASH_KEY }).rowKey('login', key));
-      expect(fromConfig.rowKey('login', key)).to.not.eq(new DbAuthnThrottle(DEFAULT_THROTTLE).rowKey('login', key));
+      expect(fromConfig.rowKey('login', key)).to.eq(new DbAuthnThrottle(throttleParams(), { hashKey: HASH_KEY }).rowKey('login', key));
+      expect(fromConfig.rowKey('login', key)).to.not.eq(new DbAuthnThrottle(throttleParams()).rowKey('login', key));
 
       expect(await fromConfig.attempt([key], 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
       expect((await rows(db)).map((r) => r.k)).to.deep.eq([expected]);
     });
 
     it('peek refuses while a delay holds and writes nothing (K5)', async () => {
-      const params: ThrottleParams = { ...DEFAULT_THROTTLE, login: { account: { free: 1, baseDelayMs: 2000, maxDelayMs: 2000 } } };
+      const params: ThrottleParams = { ...throttleParams(), login: { account: { free: 1, baseDelayMs: 2000, maxDelayMs: 2000 } } };
       const throttle = new DbAuthnThrottle(params);
       const keys = pwKeys('peek@example.test', IP);
       expect(await throttle.peek(keys, 'login', ctxAt(T0))).to.deep.eq({ allowed: true, clean: true });
@@ -252,7 +252,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('lets one of 20 parallel attempts take over a stale row', async () => {
-      const params: ThrottleParams = { ...DEFAULT_THROTTLE, login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } };
+      const params: ThrottleParams = { ...throttleParams(), login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } };
       const throttle = new DbAuthnThrottle(params);
       const key: ThrottleKey = { kind: 'account', value: 'stale-race@example.test' };
       const k = throttle.rowKey('login', key);
@@ -268,7 +268,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('undoes the first claim when the second gating key refuses', async () => {
-      const throttle = new InterleavingThrottle(DEFAULT_THROTTLE);
+      const throttle = new InterleavingThrottle(throttleParams());
       const keys: ThrottleKey[] = [
         { kind: 'account', value: 'undo@example.test' },
         { kind: 'ip', value: IP },
@@ -291,7 +291,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('deletes a row it inserted when a later key refuses', async () => {
-      const throttle = new InterleavingThrottle(DEFAULT_THROTTLE);
+      const throttle = new InterleavingThrottle(throttleParams());
       const keys: ThrottleKey[] = [
         { kind: 'account', value: 'undo-insert@example.test' },
         { kind: 'ip', value: OTHER_IP },
@@ -304,14 +304,14 @@ for (const kind of DB_KINDS) {
     });
 
     it('fails closed when every write misses, after a bounded number of tries', async () => {
-      const throttle = new AlwaysMissThrottle(DEFAULT_THROTTLE);
+      const throttle = new AlwaysMissThrottle(throttleParams());
       expect(await throttle.attempt(pwKeys('miss@example.test', IP), 'login', ctxAt(T0))).to.deep.eq({ allowed: false, retryAfterSeconds: 1 });
       expect(throttle.writes).to.be.greaterThan(1).and.lessThan(1000);
       expect(await rows(db)).to.deep.eq([]);
     });
 
     it('subtracts the account-ip count from the ip key once when succeed runs twice in parallel', async () => {
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       const alice = pwKeys('alice@example.test', IP);
       const bob = pwKeys('bob@example.test', IP);
       for (let i = 0; i < 3; i++) await throttle.attempt(bob, 'login', ctxAt(T0));
@@ -328,7 +328,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('succeed keeps the ip schedule running from its last attempt', async () => {
-      const params: ThrottleParams = { ...DEFAULT_THROTTLE, login: { account: DEFAULT_THROTTLE.login.account, ip: { free: 1, baseDelayMs: 4000, maxDelayMs: 60000 } } };
+      const params: ThrottleParams = { ...throttleParams(), login: { account: throttleParams().login.account, ip: { free: 1, baseDelayMs: 4000, maxDelayMs: 60000 } } };
       const throttle = new DbAuthnThrottle(params);
       const ipK = throttle.rowKey('login', { kind: 'ip', value: IP });
       await throttle.attempt(pwKeys('carol@example.test', IP), 'login', ctxAt(T0));
@@ -345,7 +345,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('purge throws InvalidArgument on an invalid date', async () => {
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       let err: unknown;
       try {
         await throttle.purge(new Date(NaN));
@@ -356,7 +356,7 @@ for (const kind of DB_KINDS) {
     });
 
     it('purges stale rows only', async () => {
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       const now = new Date('2026-06-03T10:00:00.000Z');
       await plant(db, 'stale', 3, '2026-06-01T09:00:00.000Z', '2026-06-01T09:00:01.000Z');
       await plant(db, 'live', 3, '2026-06-02T11:00:00.000Z', '2026-06-02T11:00:01.000Z');

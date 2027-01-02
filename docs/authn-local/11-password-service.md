@@ -146,7 +146,7 @@ Take the service from a container of its own and register a fake for each contra
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, LocalPasswordService } from '@spinajs/authn-local';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { createTestApp } from '@spinajs/testing';
 
 export async function startPasswords(identities: FakeIdentityStore) {
@@ -159,7 +159,7 @@ export async function startPasswords(identities: FakeIdentityStore) {
       c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
       c.register(MemorySecretStore).as(SecretStore);
       c.register(MemorySessionIssuer).as(SessionIssuer);
-      c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+      c.register(() => new FakeBackoffThrottle(throttleParams())).as(AuthnThrottle);
     },
   });
   return { app, service: await app.resolve(LocalPasswordService) };

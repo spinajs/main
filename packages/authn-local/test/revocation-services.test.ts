@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
@@ -26,7 +26,7 @@ const TOKEN_PACKAGE = { token: { generation: { service: 'SecureRandomTokenProvid
 
 class TestThrottle extends FakeBackoffThrottle {
   constructor() {
-    super(DEFAULT_THROTTLE);
+    super(throttleParams());
   }
 }
 

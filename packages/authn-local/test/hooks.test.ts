@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { ActionRefused } from '@spinajs/hooks';
 import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook, throttleParams } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
@@ -77,7 +77,7 @@ async function setup() {
   const mailer = new RecordingMailer();
   const verifier = new RecordingVerifier();
   const hook = new ScriptedActionHook();
-  const throttle = new KeyThrottle(DEFAULT_THROTTLE);
+  const throttle = new KeyThrottle(throttleParams());
   const started = await startLocal({
     identities,
     passwords,
