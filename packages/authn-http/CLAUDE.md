@@ -58,6 +58,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   exported. The `AuthnContext` comes from `@RequestContext(purpose)`, with `session: false` on a public route, not from
   `contextOf(client, ...)`. A password check in an action gets that context: one request has one time in the audit and
   the throttle.
+- **A refusal by the hooks of a service is answered with `@OnHookRefusal('<action>')`**, not with a `catch`. It names the
+  action, so a refusal of an action inside it stays an error.
 - **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
   last where 404 wins. Session and principal come after them (-10), so a refused body answers first, and the password
   check last of all (-20), so none of them costs an attempt. It reads the password from the body DTO and the context from
@@ -77,5 +79,4 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
 the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`,
-`v3/logout-extension.ts`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
-429 response class.
+`v3/logout-extension.ts`), `pendingSessionKey`, the own 429 response class.
