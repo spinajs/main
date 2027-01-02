@@ -34,9 +34,6 @@ export class CustomFieldDefinitions {
   @Autoinject(DataValidator)
   protected Validator: DataValidator;
 
-  /** By its JSON text: the validator keeps every schema object it compiled, so an equal one is reused. */
-  protected readonly Schemas = new Map<string, Record<string, unknown>>();
-
   /** The fields defined for `entity`, read from the database on each call. */
   public async of(entity: string): Promise<CustomFieldDefinitionSet> {
     return new CustomFieldDefinitionSet(entity, await CustomFieldDefinition.where({ Entity: entity }).orderBy('Position').orderBy('Key'));
@@ -99,13 +96,10 @@ export class CustomFieldDefinitions {
    * @throws ValidationFailed with the path `/<key>` of each refused value
    */
   public validateValues(definitions: CustomFieldDefinitionSet, values: Record<string, unknown>, mode: CustomFieldsMode): void {
-    const built = definitions.valuesSchema(mode);
-    const text = JSON.stringify(built);
-    const schema = this.Schemas.get(text) ?? built;
-    this.Schemas.set(text, schema);
+    const schema = definitions.valuesSchema(mode);
     // Left out, not allowed by the schema: an `anyOf` with null would answer three errors for one refused value.
     const present = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== null || definitions.get(key)?.Required !== false));
-    const [valid, errors] = this.Validator.tryValidate(schema, present, { coerceTypes: false });
+    const [valid, errors] = this.Validator.tryValidateRuntimeSchema(schema, present);
     if (!valid) throw new ValidationFailed(`custom fields of ${definitions.entity} are invalid`, errors ?? [], schema);
   }
 
@@ -218,7 +212,7 @@ export class CustomFieldDefinitions {
       throw new InvalidArgument(`custom field ${key}: no ${type} value can match its options`, 'options');
     }
     if (value === undefined || value === null) return;
-    const [valid] = this.Validator.tryValidate({ type: 'object', properties: { value: schema } }, { value }, { coerceTypes: false });
+    const [valid] = this.Validator.tryValidateRuntimeSchema({ type: 'object', properties: { value: schema } }, { value });
     if (!valid) throw new InvalidArgument(`custom field ${key}: the default is not a valid ${type} value`, 'default');
   }
 }
