@@ -596,7 +596,7 @@ class ServiceTestConfiguration extends FrameworkConfiguration {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-      authn: { local: { hasher: { maxConcurrent: 2 }, reset: { revokeTokens: false, url: 'https://di.example.com/reset' }, invite: { ttlSeconds: 120 } } },
+      authn: { local: { hasher: { maxConcurrent: 2 }, reset: { revokeTokens: false, url: 'https://di.example.com/reset', ttlSeconds: 1800 }, invite: { ttlSeconds: 120 }, verify: { url: 'https://di.example.com/verify', ttlSeconds: 240 }, emailCode: { ttlSeconds: 60 } } },
     };
   }
 }
@@ -677,7 +677,7 @@ describe('LocalPasswordService DI wiring', function () {
     expect(sink.ofType('password.change').map((e) => e.outcome)).to.deep.equal(['success', 'success']);
   });
 
-  it('takes the SecretStore, the PasswordMailer and the reset and invite settings from the container', async () => {
+  it('takes the SecretStore and the PasswordMailer from the container, and the lifetime of each mail from the configuration', async () => {
     const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
     const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
     const mailer = DI.resolve(PasswordMailer) as DiRecordingMailer;
@@ -688,10 +688,18 @@ describe('LocalPasswordService DI wiring', function () {
     await service.drain();
     await service.invite(erin, ctx({ purpose: 'request' }));
     await service.drain();
+    const frank = identities.add({ login: 'frank@example.com', email: 'frank@example.com' });
+    await service.requestVerification(frank, ctx({ purpose: 'request' }));
+    await service.drain();
+    identities.setStatus(frank, { addressVerified: true });
+    await service.requestCode('frank@example.com', ctx({ purpose: 'request' }));
+    await service.drain();
 
     expect(mailer.mails.map((m) => [m.purpose, m.url, m.ttlSeconds])).to.deep.equal([
-      ['reset', 'https://di.example.com/reset', 3600],
+      ['reset', 'https://di.example.com/reset', 1800],
       ['invite', 'https://di.example.com/reset', 120],
+      ['verify', 'https://di.example.com/verify', 240],
+      ['code', '', 60],
     ]);
     expect(await secrets.redeem(erin, 'invite', mailer.mails[1].secret)).to.equal(true);
   });
