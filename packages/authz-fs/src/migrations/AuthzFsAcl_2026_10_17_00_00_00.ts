@@ -1,10 +1,10 @@
-import { Migration, OrmMigration, extractMigrationDescriptor } from '@spinajs/orm';
+import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { fsAclConfig } from '../access-config/acl-config.js';
+import { FS_ACL_CONNECTION } from '../access-config/acl-config.js';
 
 /** fs_acl of the fs middleware design §3.1 (OrmFileAclStore). */
-@Migration('default')
+@Migration(FS_ACL_CONNECTION)
 export class AuthzFsAcl_2026_10_17_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schema().createTable('fs_acl', (table) => {
@@ -32,6 +32,3 @@ export class AuthzFsAcl_2026_10_17_00_00_00 extends OrmMigration {
     await connection.schema().dropTable('fs_acl');
   }
 }
-
-// Read when the migrations run, so the table lands on the connection OrmFileAclStore uses.
-Object.defineProperty(extractMigrationDescriptor(AuthzFsAcl_2026_10_17_00_00_00)!, 'Connection', { get: () => fsAclConfig().connection, enumerable: true, configurable: true });

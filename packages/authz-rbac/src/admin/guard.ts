@@ -377,28 +377,31 @@ export class DefaultAdminGuard extends AdminGuard {
       throw refuse('last_holder', `no principal would keep ${quote(cfg.privilegedPermission)} at GLOBAL`, idField(c));
   }
 
-  /** The denies of `permission` a command gives: a grant of a deny role, a later expiry of a deny row, joining a set that holds one. */
+  /** The denies of `permission` a command gives: by the role it grants or prolongs, and by the sets that role makes the subject a member of. */
   private async denials(call: Call, c: AuthzCommand, permission: Permission): Promise<Denial[]> {
-    const denies = (role: string) => deniesPermission(call.roles, role, permission);
+    const given = await this.rowGiven(call, c);
+    if (!given) return [];
+    const { subject, role, scope } = given;
+    const until = 'expiresAt' in c ? readExpiry(c.expiresAt) ?? null : null;
+    const held = (await this.joinsSets(call, subject)) ? await this.setRows(call, role, scope) : [];
+    return [{ role, scope, expiresAt: until }, ...held].filter((r) => deniesPermission(call.roles, r.role, permission)).map((r) => ({ subject, scope: r.scope, expiresAt: earliest(r.expiresAt ?? null, until) }));
+  }
+
+  /** The row a command writes or prolongs. */
+  private async rowGiven(call: Call, c: AuthzCommand): Promise<Pick<Assignment, 'subject' | 'role' | 'scope'> | undefined> {
     switch (c.kind) {
-      case 'assignment.grant': {
-        const role = readId(c.role, 'role');
-        return denies(role) ? [{ subject: c.subject as AssignmentSubject, scope: readScope(c.scope, 'scope'), expiresAt: readExpiry(c.expiresAt) ?? null }] : [];
-      }
+      case 'assignment.grant':
+        return { subject: c.subject as AssignmentSubject, role: readId(c.role, 'role'), scope: readScope(c.scope, 'scope') };
       case 'assignment.setExpiry': {
         const row = await (await assignmentStore(call.ctx)).byId(readId(c.id));
-        if (!row || !denies(row.role) || !extendsExpiry(row.expiresAt, c.expiresAt)) return [];
-        return [{ subject: row.subject, scope: row.scope, expiresAt: readExpiry(c.expiresAt) ?? null }];
+        return row && extendsExpiry(row.expiresAt, c.expiresAt) ? row : undefined;
       }
       case 'set.addMember': {
         const set = c.set as { role?: unknown; scope?: unknown };
-        const member = readPrincipal(c.member, 'member');
-        const joined = readExpiry(c.expiresAt) ?? null;
-        const rows = await this.setRows(call, readId(set.role, 'set.role'), readScope(set.scope, 'set.scope'));
-        return rows.filter((r) => denies(r.role)).map((r) => ({ subject: member, scope: r.scope, expiresAt: earliest(r.expiresAt ?? null, joined) }));
+        return { subject: readPrincipal(c.member, 'member'), role: readId(set.role, 'set.role'), scope: readScope(set.scope, 'set.scope') };
       }
       default:
-        return [];
+        return undefined;
     }
   }
 
@@ -576,7 +579,7 @@ export class DefaultAdminGuard extends AdminGuard {
 
   /** The deny reaches `who`: it names it, its wildcard, or a set `who` is a member of. */
   private async deniedTo(call: Call, who: PrincipalRef, d: Denial): Promise<boolean> {
-    if (isSetSubject(d.subject)) return (await this.setMembers(call, d.subject.set, who)).length > 0;
+    if (isSetSubject(d.subject)) return (await this.setsOf(call, who)).has(subjectKeyOf(d.subject));
     return sameSubject(d.subject, who);
   }
 

@@ -2,8 +2,9 @@ import ts from 'typescript';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { RequestHandler } from 'msw';
+import type { HttpResponse, RequestHandler } from 'msw';
 import type { GeneratedFile } from '../../src/index.js';
+import type { MocksModule } from './mocks.js';
 
 // Under the package's node_modules, so `msw` and `@spinajs/client/*` resolve through the workspace.
 const cacheDir = fileURLToPath(new URL('../../node_modules/.msw-test/', import.meta.url));
@@ -14,8 +15,11 @@ export interface HandlerOverrides {
 }
 
 export interface LoadedFiles {
-  createAppClient(options: { baseUrl: string; fetch?: typeof fetch }): Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+  createAppClient(options: { baseUrl: string; fetch?: typeof fetch; parseReply?: unknown }): Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
   createAppHandlers(baseUrl: string, overrides?: HandlerOverrides): RequestHandler[];
+  /** Only with a `@Paged()` list. */
+  pageReply(page: { items: unknown; total?: number; next?: string | null }, param?: string): HttpResponse<never>;
+  createMockAppClient: MocksModule['createMockAppClient'];
 }
 
 /** Imports the generated files side by side, transpiled, so their relative `.js` imports resolve to each other. */
@@ -28,8 +32,9 @@ export async function loadGenerated(files: GeneratedFile[]): Promise<LoadedFiles
     writeFileSync(join(dir, file.path.replace(/\.ts$/, '.js')), outputText);
   }
   const client = (await import(pathToFileURL(join(dir, 'client.js')).href)) as Pick<LoadedFiles, 'createAppClient'>;
-  const msw = (await import(pathToFileURL(join(dir, 'client.msw.js')).href)) as Pick<LoadedFiles, 'createAppHandlers'>;
-  return { ...client, ...msw };
+  const msw = (await import(pathToFileURL(join(dir, 'client.msw.js')).href)) as Pick<LoadedFiles, 'createAppHandlers' | 'pageReply'>;
+  const mocks = (await import(pathToFileURL(join(dir, 'client.mocks.js')).href)) as Pick<LoadedFiles, 'createMockAppClient'>;
+  return { ...client, ...msw, ...mocks };
 }
 
 export function clearGenerated(): void {

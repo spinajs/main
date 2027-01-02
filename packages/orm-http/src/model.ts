@@ -42,18 +42,18 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     });
   },
 
-  filterSchema() {
+  filterSchema(open = false) {
     const modelDescriptor = (this as any).getModelDescriptor() as IModelDescriptor;
 
     if (!modelDescriptor) {
       throw new OrmException(`Model ${(this as any).name} has no descriptor`);
     }
 
-    if (modelDescriptor.FilterableColumns === undefined){
+    if (modelDescriptor.FilterableColumns === undefined && !open) {
       return {};
     }
 
-    return modelFilterSchema(modelDescriptor);
+    return modelFilterSchema(modelDescriptor, open);
   },
 
   sortableColumns(): string[] {
@@ -232,8 +232,10 @@ function valueRules(filter: FilterColumn, model?: IModelDescriptor): object[] {
  *
  * Each value is checked against its operator and column: see {@link FILTER_OPERATOR_GROUPS}. With `model`, a column
  * without an explicit `value` schema takes its type from the model's column.
+ *
+ * `open` also admits conditions on other columns, for those a list column source adds. Only `filter()` checks them.
  */
-export function filterSchemaFor(columns: FilterColumn[], model?: IModelDescriptor, maxDepth = 1) {
+export function filterSchemaFor(columns: FilterColumn[], model?: IModelDescriptor, maxDepth = 1, open = false) {
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 1 || maxDepth > MAX_FILTER_GROUP_DEPTH) {
     throw new InvalidOption(`Filter groups nest 1 to ${MAX_FILTER_GROUP_DEPTH} levels, got ${maxDepth}`);
   }
@@ -243,7 +245,7 @@ export function filterSchemaFor(columns: FilterColumn[], model?: IModelDescripto
     enum: [FilterableLogicalOperators.And, FilterableLogicalOperators.Or],
   };
 
-  const leaf = columns.map(({ column, operators }) => ({
+  const leaf: object[] = columns.map(({ column, operators }) => ({
     type: 'object',
     required: ['Column', 'Operator'],
     properties: {
@@ -251,6 +253,20 @@ export function filterSchemaFor(columns: FilterColumn[], model?: IModelDescripto
       Operator: { type: 'string', enum: operators },
     },
   }));
+
+  if (open) {
+    const names = columns.map(({ column }) => column);
+    leaf.push({
+      type: 'object',
+      required: ['Column', 'Operator'],
+      properties: {
+        Column: { type: 'string', ...(names.length > 0 && { not: { enum: names } }) },
+        Operator: { type: 'string' },
+        // An entry with `filters` is a group, and only the group schema bounds its depth.
+        filters: false,
+      },
+    });
+  }
 
   const rules = columns.flatMap((c) => valueRules(c, model));
   const withRules = rules.length > 0 ? { allOf: rules } : {};
@@ -293,24 +309,25 @@ export function filterSchemaFor(columns: FilterColumn[], model?: IModelDescripto
 
 /**
  * The validator compiles a schema once per object identity, so a schema rebuilt per request is compiled per request
- * ( and kept in its cache for good ). Rebuilt only when the orm has read the model's columns again.
+ * ( and kept in its cache for good ). Rebuilt only when the orm has read the model's columns again. The columns that
+ * list column sources add are not in it, only the open form: they differ per tenant, and each set would stay compiled.
  */
-const MODEL_FILTER_SCHEMAS = new WeakMap<IModelDescriptor, { columns: unknown[]; schema: object }>();
+const MODEL_FILTER_SCHEMAS = new WeakMap<IModelDescriptor, { columns: unknown[]; open?: object; closed?: object }>();
 
-function modelFilterSchema(model: IModelDescriptor): object {
-  const keys = [...model.FilterableColumns!.keys()];
-  const columns = [model.Columns, ...keys.map((k) => owningDescriptor(model, k)[0]?.Columns)];
+function modelFilterSchema(model: IModelDescriptor, open: boolean): object {
+  const own = [...(model.FilterableColumns?.entries() ?? [])];
+  const columns = [model.Columns, ...own.map(([name]) => owningDescriptor(model, name)[0]?.Columns)];
 
-  const cached = MODEL_FILTER_SCHEMAS.get(model);
-  if (cached && cached.columns.length === columns.length && cached.columns.every((c, i) => c === columns[i])) {
-    return cached.schema;
+  let cached = MODEL_FILTER_SCHEMAS.get(model);
+  if (!cached || cached.columns.length !== columns.length || cached.columns.some((c, i) => c !== columns[i])) {
+    cached = { columns };
+    MODEL_FILTER_SCHEMAS.set(model, cached);
   }
 
-  const schema = filterSchemaFor(
-    [...model.FilterableColumns!.entries()].map(([column, val]) => ({ column, operators: val.operators, query: val.query, value: val.value })),
+  return (cached[open ? 'open' : 'closed'] ??= filterSchemaFor(
+    own.map(([column, val]) => ({ column, operators: val.operators, query: val.query, value: val.value })),
     model,
     model.FilterGroupDepth ?? 1,
-  );
-  MODEL_FILTER_SCHEMAS.set(model, { columns, schema });
-  return schema;
+    open,
+  ));
 }

@@ -3,44 +3,15 @@ import { expect } from 'chai';
 import { resourceKey } from '@spinajs/authz';
 import type { ChangeKind, DecisionRecord, Principal, ReplayReport, ResourceRef } from '@spinajs/authz';
 
-import { MemoryChangeLog, ReplayBudgetExceeded, canonicalize, changeLogKeyState, changeLogReplay, coverageGap, policyHash, replayBudgetStop, replayDecision, replayWindow, sameImage, stateAt } from '../../src/index.js';
+import { canonicalize, policyHash, replayBudgetStop, replayDecision, replayWindow } from '../../src/index.js';
 import type { AttributeHistoryContributor, KeyState, PolicyIR, ReplayChange, ReplayDeps, ReplayHistoryLimits, ReplayHistoryView, ReplayWindow } from '../../src/index.js';
+import { changeLogKeyState, changeLogReplay } from '../fixtures/changelog-ports.js';
+import { ReplayBudgetExceeded } from '../fixtures/history-scan.js';
 import { TupleStore } from '../fixtures/history-store.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 import { tapped } from '../fixtures/tap.js';
 
-const T = new Date('2026-11-17T12:00:00.000Z');
-const ms = (offset: number): Date => new Date(T.getTime() + offset);
-const MIN = 60_000;
-const limits = { maxChanges: 1000, maxKeys: 1000, window: { beforeMs: 6_000, afterMs: 1_000 }, now: () => T.getTime() + 60 * MIN };
-
-describe('replay ports: the changelog implementation', () => {
-  it('loads a history view over the log', async () => {
-    const log = new MemoryChangeLog().cover('tuple', ms(-60 * MIN));
-    await log.append([
-      { kind: 'tuple', op: 'add', key: 'k1', payload: { v: 1 }, at: ms(-30 * MIN) },
-      { kind: 'tuple', op: 'remove', key: 'k1', payload: { v: 1 }, at: ms(10 * MIN) },
-    ]);
-    const view: ReplayHistoryView = await changeLogReplay(log).history(T, ['tuple'], limits);
-    expect(view.at).to.equal(T);
-    expect(view.kinds).to.deep.equal(['tuple']);
-    expect(view.window).to.deep.equal(limits.window);
-    expect(view.precisionMs).to.equal(1);
-    expect(view.changes).to.equal(1);
-    expect(view.afterFor('tuple', 'k1').map((c) => c.seq)).to.deep.equal([2]);
-    expect([...view.changesOf('tuple')].map((c) => c.op)).to.deep.equal(['remove']);
-    expect((await view.beforeOf('tuple', ['k1'])).get('k1')).to.include({ seq: 1, op: 'add' });
-    expect((await view.headOf('tuple', ['k1'])).get('k1')).to.include({ seq: 2 });
-    expect(view.keys).to.equal(1);
-    expect(await view.since('tuple')).to.deep.equal(ms(-60 * MIN));
-  });
-
-  it('hands out the key-state rules of the changelog', () => {
-    expect(changeLogKeyState.stateAt).to.equal(stateAt);
-    expect(changeLogKeyState.coverageGap).to.equal(coverageGap);
-    expect(changeLogKeyState.sameImage).to.equal(sameImage);
-    expect(changeLogReplay(new MemoryChangeLog()).keyState).to.equal(changeLogKeyState);
-  });
-
+describe('replayBudgetStop', () => {
   it('reads a budget stop by its shape, whatever class threw it', () => {
     expect(replayBudgetStop(new ReplayBudgetExceeded('maxKeys', 3))).to.deep.equal({ limit: 'maxKeys', count: 3 });
     expect(replayBudgetStop(Object.assign(new Error('scan stopped'), { limit: 'maxChanges', count: 7 }))).to.deep.equal({ limit: 'maxChanges', count: 7 });
@@ -164,7 +135,7 @@ async function world(): Promise<World> {
   const deps: ReplayDeps = {
     history: async (at, kinds, l, signal) => {
       loads.push({ at, kinds, limits: l, signal });
-      return new ArrayHistory(at, kinds, l.window, await written.since(0), new Date(t.getTime() - 2 * HOUR));
+      return new ArrayHistory(at, kinds, l.window, await written.afterInstant(new Date(0)), new Date(t.getTime() - 2 * HOUR));
     },
     keyState: changeLogKeyState,
     loadPolicy: (h) => Promise.resolve(h === policyHash(IR) ? canonicalize(IR) : undefined),

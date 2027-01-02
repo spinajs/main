@@ -66,7 +66,7 @@ export function checkOptions<T extends object>(type: Class<unknown>, options: T,
 
   const refused = schemas.flatMap(({ name, schema }) => {
     const validator = validatorOf(schema);
-    return validator.validate(schema, checked) ? [] : toViolations(at, name, validator.errors ?? []);
+    return validator.validate(schema, checked) ? [] : toViolations(at, name, validator.errors ?? [], schema);
   });
   // Ajv coerces '1e999' to Infinity; it refuses a number given as one by itself.
   const violations = refused.length !== 0 ? _.uniqBy(refused, (v) => `${v.path} ${v.message}`) : toViolations(at, type.name, findNonFinite(checked, true).map(nonFiniteError));

@@ -101,7 +101,7 @@ describe('ending the watch timer through dispose', function () {
       poll,
       set,
       changed,
-      configuration: { get: () => current, set },
+      configuration: { get: (path: string, defaultValue?: unknown) => (path === ROW.Slug ? current : defaultValue), set },
       release: () => {
         failures.shift();
         releases.shift()?.([ROW]);

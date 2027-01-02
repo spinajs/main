@@ -17,7 +17,7 @@ import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spin
 import type { Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnService, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnService, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStatusCheck, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -106,9 +106,10 @@ interface Suite {
   ctxs: AuthnContext[];
 }
 
+const sixty = () => DateTime.now().plus({ minutes: 60 });
+
 function sessionStore(): MemorySessionStore {
   const store = new MemorySessionStore();
-  const sixty = () => DateTime.now().plus({ minutes: 60 });
   Object.defineProperty(store, 'Expiration', { value: { initial: sixty, renew: sixty } });
   return store;
 }
@@ -122,6 +123,7 @@ async function buildSuite(): Promise<Suite> {
   const issuer = new DefaultSessionIssuer();
   // Built by hand around this suite's own store (fixed 60-minute expiry), not the configured one.
   Object.defineProperty(issuer, 'Store', { value: store });
+  Object.defineProperty(issuer, 'Expiration', { value: { initial: sixty, renew: sixty } });
   Object.defineProperty(issuer, 'PendingTtlSeconds', { value: 300 });
   Object.defineProperty(issuer, 'Container', { value: child });
   const throttle = new RecordingThrottle();
@@ -985,7 +987,7 @@ describe('AuthnMiddleware units', () => {
       const ended: IdentityRef[] = [];
       const asked: IdentityRef[] = [];
       const parts = new Map<unknown, unknown>([
-        [IdentityStore, { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) }],
+        [IdentityStatusCheck, Object.assign(new IdentityStatusCheck(), { Identities: { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) } })],
       ]);
       const res = new SessionPrincipalResolver();
       Object.defineProperty(res, 'Container', {

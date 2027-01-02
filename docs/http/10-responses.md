@@ -25,7 +25,9 @@ An action returns a `Response` object; the framework turns it into the HTTP answ
    - a [problem document](11-error-handling.md#problem-bodies) gets `Content-Type: application/problem+json`, unless the reply has a `Content-Type` already.
 5. **XML**: serializes with `fast-xml-parser`'s `XMLBuilder`; arrays and scalars are wrapped in `<response>`.
 6. None of those, but the client accepts `text/plain`: sends `JSON.stringify(data)` labelled `application/json`, so the content type matches the body.
-7. Otherwise: 406 with `{ error: { message: 'Not Acceptable', code: 406 } }` in JSON.
+7. Otherwise: 406 with `{ error: { message: 'Not Acceptable', code: 406 } }` in JSON. An error reply goes through the same steps, so a client that accepts none of these formats gets 406 in place of a 400 or 403.
+
+CSV, XLSX and other table formats are offered only by a route with `@ExportRequest()`; see [Exports through `Accept`](#exports-through-accept).
 
 Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-cookies.md)) before writing the body.
 
@@ -34,6 +36,9 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | Class | Status | Template | Mapped exceptions (thrown → this response) | Notes |
 | --- | --- | --- | --- | --- |
 | `Ok` | 200 | `ok.pug` | | |
+| `PagedOk` | 200 | `ok.pug` | | Extends `Ok`: `new PagedOk(rows, page, options?)`. The rows as an array, the paging data in headers. See [List replies](#list-replies). |
+| `CursorOk` | 200 | `ok.pug` | | Extends `Ok`: `new CursorOk(rows, cursor, options?)`. The same for a cursor-paged list. |
+| `ExportResponse` | 200 or `options.StatusCode` | none | | `new ExportResponse(rows, columns, exported, filename, options?)`. Every row as a CSV, XLSX or other table file. See [Exports through `Accept`](#exports-through-accept). |
 | `Created` | 201 | `created.pug` | | |
 | `NoContent` | 204 | `noContent.pug` | | Pass `null`: `new NoContent(null)`. |
 | `BadRequestResponse` | 400 | `badRequest.pug` | `InvalidArgument`, `BadRequest`, `JsonValidationFailed` | |
@@ -185,7 +190,164 @@ export class CatalogController extends BaseController {
 }
 ```
 
+## List replies
+
+A list route answers its rows as a plain JSON array and its paging data in response headers. Return `PagedOk` for a list paged by offset or page number, `CursorOk` for one paged by a cursor. Both answer 200, and the page is always asked for in the query, never with a `Range` header.
+
+| Header | `PagedOk` | `CursorOk` |
+| --- | --- | --- |
+| `X-Total-Count` | `total`: the rows the list matches before paging | only when `total` is given |
+| `Content-Range` | `items <first>-<last>/<total>`, counted from 0, such as `items 50-99/1234`. A page without rows, past the end or of an empty list: `items */1234`, `items */0` | not sent |
+| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1; only `next` when they are longer than 2048 characters together. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing when the route passes `next: null`. A route that passes a cursor for every full page links a last page that is exactly full to an empty one |
+| `Vary` | `Accept` joins the fields already there | the same |
+
+```ts sample
+import { BaseController, BasePath, CursorOk, Get, offsetLinks, Paged, PagedOk, Query } from '@spinajs/http';
+
+interface OrderRow { id: number; status: string }
+
+const ORDERS: OrderRow[] = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, status: 'open' }));
+
+@BasePath('orders')
+export class OrdersController extends BaseController {
+  /** GET /orders?offset=50&limit=50 */
+  @Get('/')
+  @Paged()
+  public list(@Query({ type: 'integer', minimum: 0 }) offset = 0, @Query({ type: 'integer', minimum: 1, maximum: 100 }) limit = 50): PagedOk<OrderRow[]> {
+    return new PagedOk(ORDERS.slice(offset, offset + limit), { total: ORDERS.length, offset, limit, links: offsetLinks() });
+  }
+
+  /** GET /orders/feed?after=50 */
+  @Get('feed')
+  @Paged({ by: 'cursor' })
+  public feed(@Query({ type: 'integer', minimum: 0 }) after = 0): CursorOk<OrderRow[]> {
+    const rows = ORDERS.filter((o) => o.id > after).slice(0, 50);
+    const lastId = rows.at(-1)?.id;
+    return new CursorOk(rows, { next: lastId !== undefined && lastId < ORDERS.length ? String(lastId) : null });
+  }
+}
+```
+
+```http
+GET /orders?offset=50&limit=50
+
+HTTP/1.1 200 OK
+X-Total-Count: 120
+Content-Range: items 50-99/120
+Link: </orders?offset=0&limit=50>; rel="first", </orders?offset=0&limit=50>; rel="prev", </orders?offset=100&limit=50>; rel="next", </orders?offset=100&limit=50>; rel="last"
+Vary: Accept
+```
+
+`links` says which query parameters address a page:
+
+| `links` | Query it writes | For a route that reads |
+| --- | --- | --- |
+| `offsetLinks(offset = 'offset', limit = 'limit')` | `offset=50&limit=50` | an offset and a limit |
+| `pageIndexLinks(page = 'page', size = 'pageSize', firstPage = 1)` | `page=2&pageSize=50` | a page number; pass `0` as `firstPage` when pages count from 0 |
+| `jsonPageLinks(param = 'pagination')` | `pagination={"limit":50,"page":1}`, URL-encoded | the `PaginationDTO` of `@spinajs/orm-http` |
+| an `IPageLinks` of your own | what its `query(offset, limit)` returns | anything else |
+
+`CursorOk` writes the cursor into the parameter `after`. Pass `param` for another name, such as `cursor`, the name in `CursorQuery`.
+
+- **Link targets.** A link is the path and query of the request with the page changed: `</orders?...>`. It has no host, so no `Host` or `X-Forwarded-*` value reaches it, and a client resolves it against the URL it called. Behind a proxy that strips a path prefix, the link lacks that prefix.
+- **A long query gets `next` alone.** The links of `PagedOk` repeat the query up to four times, and with a long filter the response headers would pass the 4 KB that nginx reads by default, which it answers with a 502. So when the links are longer than 2048 characters together, the reply leaves out `first`, `prev` and `last`. `next` is always sent when more rows follow, in both replies, so a client can follow it to the end of the list. It finds the other pages from `X-Total-Count`.
+- **Links repeat the filter values,** an e-mail address included. A proxy that logs response headers needs the same care as one that logs request addresses.
+- **Credentials stay out of links.** Proxies log response headers, so a query key that contains `token`, `secret`, `password`, `signature`, `apikey` or `api_key`, in any case, is left out. A filter named like that, such as `tokenId`, is left out too, and a client that follows the link gets rows that filter no longer limits: give it another name. Only query keys are checked. The path is repeated as it is, so keep secrets out of the path of a list route.
+- **`Link` of `@Deprecated`.** The deprecation link and the page links go out together.
+- **Own `Vary` and `Link`.** The reply sets both, so a `Vary` or `Link` in its `IResponseOptions.Headers` is lost. Add `Vary` fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.
+- **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
+- **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
+- **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the documents of `@spinajs/http-swagger` and `@spinajs/openapi`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
+- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). The generated client [makes a page object](../client/calling-the-api.md#list-replies) from it. Without `@Paged()` the route is recorded as one that answers a plain array.
+
+## Exports through `Accept`
+
+A list route can send the same list as a file: the client asks for it with `Accept: text/csv`, on the same URL with the same filters. Add an `@ExportRequest()` argument, and return an `ExportResponse` when it has a value.
+
+Each format is a [`TabularRenderer`](../templates/10-tabular-renderers.md) registered in the app. Without one the argument is always `undefined`.
+
+```ts sample
+import { BadRequest } from '@spinajs/exceptions';
+import { BaseController, BasePath, ExportRequest, ExportResponse, Get, IExportRequest, ITabularColumn, offsetLinks, Paged, PagedOk, Query } from '@spinajs/http';
+
+interface OrderRow { id: number; status: string }
+
+const ORDERS: OrderRow[] = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, status: 'open' }));
+const COLUMNS: ITabularColumn[] = [{ key: 'id', label: 'Order' }, { key: 'status', label: 'Status' }];
+
+/** Stands for a query read in batches. */
+async function* readOrders(): AsyncGenerator<Record<string, unknown>> {
+  for (const order of ORDERS) yield { ...order };
+}
+
+@BasePath('orders')
+export class OrdersController extends BaseController {
+  /** GET /orders?offset=50, or every order as a file with `Accept: text/csv` */
+  @Get('/')
+  @Paged()
+  public list(@Query({ type: 'integer', minimum: 0 }) offset = 0, @ExportRequest() exported?: IExportRequest): PagedOk<OrderRow[]> | ExportResponse {
+    const total = ORDERS.length;
+    if (!exported) {
+      return new PagedOk(ORDERS.slice(offset, offset + 50), { total, offset, limit: 50, links: offsetLinks() });
+    }
+    if (total > exported.maxRows) {
+      throw new BadRequest(`The export has ${total} rows, more than the ${exported.maxRows} allowed. Narrow the filter.`);
+    }
+    return new ExportResponse(readOrders(), COLUMNS, exported, 'orders');
+  }
+}
+```
+
+```http
+GET /orders
+Accept: text/csv, application/json;q=0.5
+
+HTTP/1.1 200 OK
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment; filename="orders.csv"
+Vary: Accept
+```
+
+`@ExportRequest(options?)` takes `IExportRequestOptions`:
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `types` | `string[]` | every registered renderer | Media types the route exports |
+| `maxRows` | `number` | `http.export.maxRows` | Row cap of this route |
+
+The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` when the client wants the plain reply.
+
+- **Which type wins.** The formats of `http.AcceptHeaders` come first, then `text/plain`, then the export types, and the client's order and `q` values count. `*/*` and a missing `Accept` never export. A type that nothing offers leaves the argument `undefined`, so the plain reply answers 406.
+- **The cap is yours to check.** For a list of a model, [`listReply`](../orm-http/14-exports.md) of `@spinajs/orm-http` does it. `ExportResponse` does not count rows. Count them in the handler and refuse more than `exported.maxRows`, as above, before you return the reply.
+- **Accept JSON too.** An error is JSON, so a client that accepts only `text/csv` gets 406 in place of the 400, 401 or 403. Send `Accept: text/csv, application/json;q=0.5`.
+- **Rows are read after the handler returned,** in the async context in which the `ExportResponse` was built: the principal and the tenant of the handler, also inside `runAs()` or `runInTenant()`. Build the reply inside the handler. One built later, outside that context, reads with the rights of that later code.
+- **Field filters apply.** `@Access(..., { fields: 'filter' })` of `@spinajs/authz-http` removes the fields the caller may not read from each row before a column reads it. The column stays in the file with its heading, and its cells are empty. A `value` function gets the filtered row, as JSON has it: a hidden field is `undefined`, a date is an ISO string.
+- **A middleware of your own** that changes `ctx.response.data` does not change a file: `data` of an `ExportResponse` is `null`. Call `ctx.response.mapRows((row) => ...)` when the reply is an `ExportResponse`.
+- **Not inside a transaction.** A transaction that the handler opened has ended when the rows are read. Rows that change during an export can be missing or appear twice.
+- **Failures.** When the first row cannot be read, the client gets the ordinary error reply. After that the connection is closed, so the client sees a failed download and not a short file.
+- **A cancelled download** stops the reading and closes the iterator of `rows`, so a generator runs its `finally` block. It is not logged as an error.
+- **A slow client** slows the reading down, and no timeout ends it. Read in batches and hold no connection or cursor between two rows.
+- **`@Deadline`** sends no 504 once `ExportResponse` reads the first row; it only aborts the signal.
+- **`HEAD`** reads every row and sends only the headers.
+- **No `@ResponseCache`** of `@spinajs/cache-http` on a route that exports. A reply from that cache can lack `Vary: Accept`, and the scopes `tenant` and `shared` refuse the route at start.
+- **API documents.** `@spinajs/http-swagger` documents the export types, the 406 and the 400 [by itself](../http-swagger/02-documenting-routes.md#paged-lists-and-exports); with a return type such as the union above, name the rows for it with `@returns {OrderRow[]}`. `generate:openapi` reads the rows from the union, and documents [only the types the route names](../openapi/02-how-the-manifest-maps.md#paged-lists-and-exports).
+- **The file name.** `filename` has no extension; the renderer adds it. Quotes, slashes and control characters become `_`. A name with other than Latin-1 letters is also sent as `filename*`.
+- **`Vary: Accept`** is on every reply from the moment the arguments are read, so a cache does not hand the JSON to a client that asked for a file. A 401 or 403 of a policy comes earlier and lacks it.
+
+A link in a page (`<a href>`) cannot set `Accept`, so a browser downloads with `fetch()`:
+
+```ts
+const res = await fetch('/orders', { headers: { Accept: 'text/csv, application/json;q=0.5' }, credentials: 'include' });
+if (!res.ok) throw new Error((await res.json()).detail);
+
+const url = URL.createObjectURL(await res.blob());
+Object.assign(document.createElement('a'), { href: url, download: 'orders.csv' }).click();
+URL.revokeObjectURL(url);
+```
+
 ## Paginated replies
+
+**Deprecated for new routes: use [list replies](#list-replies).** The generated client pages through both. The types stay supported.
 
 `@spinajs/http` exports four type-only shapes for list routes. They exist for the compiler, not for the runtime: a route that returns `Page<T>` or `CursorPage<T>` gets a `pagination` field in `app.manifest.json`, which the generated client reads.
 
@@ -221,7 +383,7 @@ export class UsersController extends BaseController {
 How the compiler reads a route:
 
 - **The reply.** Only the `Page` and `CursorPage` declared in `@spinajs/http` count, after the wrappers (`Promise`, `Ok`, ...) are unwrapped. The compiler matches the declaration the type was instantiated from, so an alias of your own (`type UserPage = Page<UserDto>`), an interface that extends one (`interface FacetedPage<T> extends Page<T> { facets: string[] }`), `Readonly<Page<T>>` and `Page<T> & { facets: string[] }` count too, and the item type is read from `items`. A type of the same shape or name declared anywhere else, such as `teams`' `Paged<T>` or `scheduler`'s `Page<T>`, is not marked, so a reply that happens to have `items` and `total` is never taken for a page.
-- **A union reply is not marked.** `Promise<Ok<Page<UserDto>> | NotFound>` describes several answers, and one reply schema cannot. The build warns with `HTTP007` (repeated by `spinajs doctor`) instead of staying silent, at each controller that serves the route: an abstract base that declares it gets no warning of its own. Return the page type itself and answer the other cases by throwing (`ResourceNotFound` becomes a 404). An optional page, `Promise<Page<UserDto> | undefined>`, is one answer and is marked; `Promise<Ok<Page<UserDto>> | undefined>` is not, because its reply schema is not derived through the wrapper.
+- **A union reply is not marked.** `Promise<Ok<Page<UserDto>> | NotFound>` describes several answers, and one reply schema cannot. The build warns with `HTTP007` (repeated by `spinajs doctor`) instead of staying silent, at each controller that serves the route: an abstract base that declares it gets no warning of its own. Return the page type itself and answer the other cases by throwing (`ResourceNotFound` becomes a 404). An optional page, `Promise<Page<UserDto> | undefined>`, is one answer and is marked; `Promise<Ok<Page<UserDto>> | undefined>` is not, because its reply schema is not derived through the wrapper. `ExportResponse` does not count as an answer: `PagedOk<OrderRow[]> | ExportResponse` is read as `PagedOk<OrderRow[]>`.
 - **The page parameter.** `page` for `Page<T>`, then `cursor` and `after` for `CursorPage<T>`, looked up among the route's query arguments: a `@Query()` value argument of that name, or a property of a `@Query()` JSON object or of `@QueryField()`. The first hit is recorded.
 - **The page size.** `pageSize`, then `perPage` and `limit`, looked up the same way.
 - **The first page.** `page` counts from 1. When its schema starts at 0, it counts from 0: `minimum: 0` (a JSDoc `@minimum 0` on the property, or an explicit `@Query({ type: 'integer', minimum: 0 })`), or `exclusiveMinimum: -1`, which counts as the integer above it. A `$ref` on the page property is followed to the schema it names.
@@ -237,7 +399,7 @@ import type { Page as HttpPage } from '@spinajs/http';
 import type { Page } from '@spinajs/orm-http';
 ```
 
-**Adopting it on an existing route.** Turning an array reply into `{ items, total }` changes the reply, and `manifest:diff` reports it as breaking. Within 4.x, add a paginated sibling route instead, and keep the old one. A new route uses `Page<T>` from the start. A route that sends its total in an `X-Total-Count` header, as `users-http`'s admin user list does, moves the total into the body by adopting `Page<T>`: the generated client returns only the body, so a header total never reaches it.
+**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, and `manifest:diff` reports it. A client generated from the new manifest still returns `{ items, total }` or `{ items, next }`, [made from the headers](../client/calling-the-api.md#list-replies), so its callers stay as they are; one generated before the change reads the array as the page.
 
 ## Configuration
 
@@ -246,6 +408,7 @@ import type { Page } from '@spinajs/orm-http';
 | `http.AcceptHeaders` | `HttpAcceptHeaders` | `1 \| 2` | bit flags: `JSON` 1, `HTML` 2, `XML` 4 | Formats negotiation may pick. Add 4 to answer `Accept: application/xml` with XML. |
 | `http.FatalTemplate` | `string` | built-in page | HTML with `{ticket}` | Last-resort HTML when the error page itself fails. |
 | `http.etag` | `'express' \| 'weak' \| 'strong' \| false` | `'express'` | | See [ETag and 304](#etag-and-304). |
+| `http.export.maxRows` | `number` | `10000` | integer, at least 1 | Most rows one export of a route with `@ExportRequest()` may hold, unless the route sets its own. The handler gets it and refuses a larger export; see [Exports through `Accept`](#exports-through-accept). |
 | `fs.providers` `__fs_http_response_templates__` | provider | `<package>/lib/views/responses` | any provider | Templates for the negotiated HTML answers. Point it at your own directory to restyle them; keep every file name. |
 | `fs.providers` `__fs_http_templates__` | provider | not set | any provider | Templates for `TemplateResponse`. |
 | `fs.providers` `local` | provider | from `@spinajs/fs` | | Default provider of `FileResponse` and `ZipResponse`. |
@@ -317,7 +480,7 @@ export class ExportsController extends BaseController {
 }
 ```
 
-Override `execute()` when the body is not a model, for example a CSV export streamed by the response itself:
+Override `execute()` when the body is not a model, for example a CSV text built by the response itself. For a list a client can also read as JSON, use [`ExportResponse`](#exports-through-accept):
 
 ```ts sample
 import { BaseController, BasePath, Get, Response } from '@spinajs/http';

@@ -7,7 +7,7 @@ import { Orm, QueryContext, extractMigrationDescriptor } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
-import { AuthzFsAclPathIndex_2026_10_21_00_00_00, AuthzFsAcl_2026_10_17_00_00_00 } from '../src/index.js';
+import { AuthzFsAclPathIndex_2026_10_21_00_00_00, AuthzFsAcl_2026_10_17_00_00_00, FS_ACL_CONNECTION } from '../src/index.js';
 import { FakeConfiguration } from './helpers.js';
 import { installQuietLog } from './support/log.js';
 
@@ -32,14 +32,13 @@ describe('fs_acl (fs, path) index', function () {
 
   let orm: Orm | undefined;
   let db: OrmDriver;
-  let config: Configuration;
   let undoLog: (() => void) | undefined;
 
   before(async () => {
     undoLog = installQuietLog();
     DI.register(FakeConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    config = await DI.resolve(Configuration);
+    const config = await DI.resolve(Configuration);
     // MigrationCheck off: the boot would otherwise refuse the pending migrations this suite applies by hand
     config.set(['db'], { DefaultConnection: 'sqlite', MigrationCheck: 'off', Connections: [sqlite('sqlite'), sqlite('other')] });
     orm = await DI.resolve(Orm);
@@ -55,10 +54,6 @@ describe('fs_acl (fs, path) index', function () {
     DI.unregister(FakeConfiguration);
     DI.unregister(SqliteOrmDriver);
     undoLog?.();
-  });
-
-  beforeEach(() => {
-    config.set(['authz', 'fsAcl'], undefined);
   });
 
   it('indexes fs_acl on (fs, path), for the prefix reads of tree()', async () => {
@@ -82,11 +77,9 @@ describe('fs_acl (fs, path) index', function () {
     expect(index!.unique).to.equal(0);
   });
 
-  it('registers through @Migration on the connection authz.fsAcl.connection names', () => {
+  it('registers through @Migration on the alias authz-fs-acl', () => {
     expect(orm!.Migrations.map((m) => m.name)).to.include(AuthzFsAclPathIndex_2026_10_21_00_00_00.name);
-    expect(extractMigrationDescriptor(AuthzFsAclPathIndex_2026_10_21_00_00_00)?.Connection).to.equal('default');
-    config.set(['authz', 'fsAcl', 'connection'], 'other');
-    expect(extractMigrationDescriptor(AuthzFsAclPathIndex_2026_10_21_00_00_00)?.Connection).to.equal('other');
+    expect(extractMigrationDescriptor(AuthzFsAclPathIndex_2026_10_21_00_00_00)?.Connection).to.equal(FS_ACL_CONNECTION);
   });
 
   it('down drops only its own index', async () => {

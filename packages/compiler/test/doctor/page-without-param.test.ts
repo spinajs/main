@@ -31,6 +31,12 @@ describe('HTTP007 page-without-param', () => {
     ]);
   });
 
+  it('does not report a @Paged() list without a page parameter, which offset may page, but reports a cursor list', () => {
+    const routes = [route({ handler: 'runs', pagination: { ...offset(), wire: 'headers' } }), route({ handler: 'feed', pagination: { kind: 'cursor', wire: 'headers', item } })];
+    const reported = pageWithoutParam.run(fixture({ controllers: [controller({ className: 'Jobs', routes })] }), ctx);
+    expect(reported.map((d) => d.message)).to.deep.equal(['Jobs.feed returns a page but has no page parameter (cursor or after): the generated client gets no infinite query for it.']);
+  });
+
   it('repeats the HTTP007 the build reported for a page it could not mark, and no other build diagnostic', () => {
     const unmarked = { code: 'HTTP007', severity: 'warning' as const, message: 'Users.maybe returns a page inside a union', source: src('src/users.ts', 4) };
     const other = { code: 'SCH001', severity: 'warning' as const, message: 'unsupported type' };

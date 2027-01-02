@@ -41,8 +41,8 @@ export type PasskeyRegisterResult = { readonly ok: true; readonly passkey: Passk
  */
 export abstract class PasskeyService {
   /**
-   * Assertion options for a login. With `identity` (a pending session's), a challenge for the WebAuthn MFA step that
-   * allows only that identity's credentials.
+   * Assertion options for a login. With `identity` (that of the caller's own session), a challenge for the WebAuthn MFA
+   * step that allows only that identity's credentials.
    */
   abstract challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony>;
   /** Creation options for a discoverable credential bound to `id`. */

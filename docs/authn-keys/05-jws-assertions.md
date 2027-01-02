@@ -25,9 +25,10 @@ The server side:
    - a key lookup that returns only a usable key (`usableKey()`: not revoked, not expired at `ctx.now`);
    - a claims rule that requires the `jti`;
    - an issuer rule: `iss` must equal `assertionIssuer(key.owner)`;
-   - `audience`, `skewSeconds` and `maxLifetimeSeconds` from `authn.keys.assertion`.
+   - `audience`, `skewSeconds` and `maxLifetimeSeconds` from `authn.keys.assertion`;
+   - the time to judge `iat` and `exp` at: `ctx.now`, or `ctx.acceptedAt` when a socket [checks its principal again](../http-socket/09-revalidation.md#credentials-that-work-once).
 5. On `unknown_key` the strategy runs one dummy verification (`unknownKeyWork`) and returns `invalid_credentials`, `revoked` or `expired`. Every other code returns `invalid_credentials`.
-6. `NonceStore.claim(nonceKey('jti', kid, jti), exp + skewSeconds, ctx.now)` accepts the `jti` once. A replay returns `invalid_credentials`.
+6. `NonceStore.claim(nonceKey('jti', kid, jti), exp + skewSeconds, ctx.now)` accepts the `jti` once. A replay returns `invalid_credentials`. With `ctx.acceptedAt` set the `jti` was claimed at the handshake, and this step is skipped.
 7. The protected `success()` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it, and returns the key owner as the identity, method `jws`, and the key's `scope` as the ceiling. A failed stamp is logged and never fails the login.
 
 ```mermaid
@@ -117,10 +118,12 @@ for (const job of jobs) {
 
 ### Call an API as a CI runner
 
+The client needs only `@spinajs/authn-keys/signer`, which loads neither the ORM nor the configuration; see [Sign without the key server](08-jws-and-key-material.md#sign-without-the-key-server).
+
 ```ts sample
 import { randomUUID } from 'node:crypto';
-import { LocalJwsSigner, assertionIssuer } from '@spinajs/authn-keys';
-import type { PrivateJwk } from '@spinajs/authn-keys';
+import { LocalJwsSigner, assertionIssuer } from '@spinajs/authn-keys/signer';
+import type { PrivateJwk } from '@spinajs/authn-keys/signer';
 
 const API = 'https://api.example.com';
 
@@ -133,20 +136,30 @@ function runnerSigner(): LocalJwsSigner {
   return new LocalJwsSigner([jwk]);
 }
 
-export async function reportBuild(buildId: string, status: 'passed' | 'failed'): Promise<number> {
+/** A new assertion for each request or socket handshake. */
+export async function runnerAssertion(): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const jws = await runnerSigner().sign(
+  return runnerSigner().sign(
     { iss: assertionIssuer({ type: 'service', id: 'runner-1' }), aud: API, iat: now, exp: now + 60, jti: randomUUID() },
     { typ: 'spinajs-client+jwt' },
   );
+}
+
+export async function reportBuild(buildId: string, status: 'passed' | 'failed'): Promise<number> {
   const res = await fetch(`${API}/builds/${buildId}`, {
     method: 'PUT',
-    headers: { authorization: `Bearer ${jws}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${await runnerAssertion()}`, 'content-type': 'application/json' },
     body: JSON.stringify({ status }),
   });
   return res.status;
 }
 ```
+
+For a socket handshake, pass the assertion as `token`: `new SocketClient({ url: API, auth: async () => ({ token: await runnerAssertion() }) })`.
+
+The connection outlives the assertion: `exp` limits when the handshake may start, not how long the socket stays open. Every `http.socket.auth.revalidateMs` (60 seconds by default) the server [checks the principal again](../http-socket/09-revalidation.md#credentials-that-work-once). A revoked or expired key, or a disabled or deleted user, closes the connection at that check: `SocketClient` goes `offline`, emits `auth_required` with the code `unauthenticated`, and does not reconnect by itself. A key of a `service` or an `agent` has no status to ask for, so revoke the key to end its connections. The same holds for a handshake with an [HTTP signature](06-http-signatures.md).
+
+Each handshake needs a new assertion, also after a short network drop, so pass `auth` as a function.
 
 Any JWS library works as a client when it writes exactly the three header members and a raw 64-byte signature.
 

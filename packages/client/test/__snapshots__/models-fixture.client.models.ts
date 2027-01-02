@@ -99,6 +99,7 @@ export interface ArticlesClient {
 export interface EventsClient {
   get(id: number): Promise<EventDto>;
   list(): Promise<EventDto[]>;
+  paged(): Promise<{ items: EventDto[]; total: number }>;
   since(from: string): Promise<EventDto[]>;
   save(body: EventDto): Promise<void>;
   shape(): Promise<Shape>;
@@ -228,6 +229,7 @@ export interface ArticlesModelClient<F extends $FormatSlots = PlainFormats, M = 
 export interface EventsModelClient<F extends $FormatSlots = PlainFormats, M = $NoEntries> {
   get(id: number): Promise<ModelOf<M, 'EventDto', EventDtoModel<F, M>>>;
   list(): Promise<ModelOf<M, 'EventDto', EventDtoModel<F, M>>[]>;
+  paged(): Promise<{ items: ModelOf<M, 'EventDto', EventDtoModel<F, M>>[]; total: number }>;
   since(from: F['date-time']): Promise<ModelOf<M, 'EventDto', EventDtoModel<F, M>>[]>;
   save(body: ModelOf<M, 'EventDto', EventDtoModel<F, M>>): Promise<void>;
   shape(): Promise<ModelOf<M, 'Shape', ShapeModel<F, M>>>;
@@ -259,6 +261,7 @@ const definition: ClientDefinition = {
   events: {
     get: { method: 'get', path: '/events/{id}', args: [{ in: 'path', name: 'id', shape: 'value' }] },
     list: { method: 'get', path: '/events/list', args: [] },
+    paged: { method: 'get', path: '/events/paged', args: [], headerPage: { kind: 'offset' } },
     since: { method: 'get', path: '/events/since', args: [{ in: 'query', name: 'from', shape: 'value' }] },
     save: { method: 'post', path: '/events/save', args: [{ in: 'body', shape: 'whole' }], void: true },
     shape: { method: 'get', path: '/events/shape', args: [] },
@@ -304,6 +307,7 @@ const routePlans: RoutePlans = {
   events: {
     get: { reply: { kind: 'ref', name: 'EventDto' }, args: [null] },
     list: { reply: { kind: 'array', items: { kind: 'ref', name: 'EventDto' } }, args: [] },
+    paged: { reply: { kind: 'object', closed: false, props: { items: { kind: 'array', items: { kind: 'ref', name: 'EventDto' } }, total: null } } satisfies ObjectPlanOf<$Defined<$ReplyOf<AppClient['events']['paged']>>>, args: [] },
     since: { reply: { kind: 'array', items: { kind: 'ref', name: 'EventDto' } }, args: [{ kind: 'format', format: 'date-time' }] },
     save: { args: [{ kind: 'ref', name: 'EventDto' }] },
     shape: { reply: { kind: 'ref', name: 'Shape' }, args: [] },

@@ -33,6 +33,11 @@ const votes = (req: DecisionRequest): ScriptedVote => {
   return {};
 };
 
+// The wrapper as a second copy of the package would build it.
+class UnloadedModel {
+  constructor(public readonly instance: ModelBase) {}
+}
+
 const ok = (req: Request) => new Ok({ allowed: req.storage.AuthzDecision?.allowed ?? null, residual: req.storage.AuthzDecision?.residual.op ?? null });
 
 @Model('policy_docs')
@@ -75,6 +80,18 @@ class PolicyRoutes extends BaseController {
   @Get('docs/:doc')
   @Access('doc:read', { domain: D, resource: fromModel(Doc, 'doc'), conditional: 'action' })
   public doc(@Req() req: Request) {
+    return ok(req);
+  }
+
+  @Get('wrapped/:doc')
+  @Access('doc:read', { domain: D, resource: (req: Request) => fromModel(Doc, 'doc')(req), conditional: 'action' })
+  public wrapped(@Req() req: Request) {
+    return ok(req);
+  }
+
+  @Get('foreign')
+  @Access('doc:read', { domain: D, resource: () => new UnloadedModel(new Doc()), conditional: 'action' })
+  public foreign(@Req() req: Request) {
     return ok(req);
   }
 
@@ -166,15 +183,27 @@ describe('AccessPolicy', function () {
     expect((await app.request().get('/pol/loaded/missing').set('x-user', 'alice')).status).to.eq(403);
   });
 
-  it('fromModel checks the ref the domain adapter gives, never the unloaded instance', async () => {
-    domain.model.calls.length = 0;
-    const res = await app.request().get('/pol/docs/d1').set('x-user', 'alice');
+  for (const [name, path] of [
+    ['fromModel', 'docs'],
+    ['an own extractor that calls fromModel', 'wrapped'],
+  ]) {
+    it(`${name} checks the ref the domain adapter gives, never the unloaded instance`, async () => {
+      domain.model.calls.length = 0;
+      const res = await app.request().get(`/pol/${path}/d1`).set('x-user', 'alice');
 
-    expect(res.status).to.eq(200);
-    expect(res.body.residual).to.eq('cmp');
-    const req = domain.model.requests.find((r) => r.permission === 'doc:read')!;
-    expect(req.resource).to.deep.eq({ type: 'doc', id: 'd1' });
-    expect(req.subject).to.eq(undefined);
+      expect(res.status).to.eq(200);
+      expect(res.body.residual).to.eq('cmp');
+      const req = domain.model.requests.find((r) => r.permission === 'doc:read')!;
+      expect(req.resource).to.deep.eq({ type: 'doc', id: 'd1' });
+      expect(req.subject).to.eq(undefined);
+    });
+  }
+
+  it('refuses an UnloadedModel that the policy does not know', async () => {
+    domain.model.calls.length = 0;
+
+    expect((await app.request().get('/pol/foreign').set('x-user', 'alice')).status).to.eq(500);
+    expect(domain.model.requests).to.deep.eq([]);
   });
 
   it("runs the resource extractor in the request's store, where a route middleware's scope is", async () => {

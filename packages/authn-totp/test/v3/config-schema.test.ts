@@ -71,6 +71,7 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
         [{ recoveryCodes: -1 }, 'authn.mfa.totp.recoveryCodes'],
         [{ recoveryCodes: 101 }, 'authn.mfa.totp.recoveryCodes'],
         [{ period: 30.5 }, 'authn.mfa.totp.period'],
+        [{ perod: 60 }, 'authn.mfa.totp.perod'],
       ];
       for (const [totp, path] of cases) {
         it(`${JSON.stringify(totp)} at ${path}`, async () => {

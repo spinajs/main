@@ -52,8 +52,7 @@ function pending(secretEnc: string, keyId: string, createdAt: DateTime): Partial
  * the step name. The store keeps cipher text and its key id only (SR-09); recovery codes are stored as hex SHA-256,
  * never raw, and callers normalise a code before passing it. Replay and single use are decided in SQL (SR-15, D10).
  *
- * Without transactions (the sqlite driver shares one handle) `replaceRecoveryCodes` deletes and then inserts: two
- * parallel calls for one identity may leave both sets.
+ * Two parallel `replaceRecoveryCodes` calls for one identity may leave both sets.
  */
 @PerChildInstance()
 @Injectable()
@@ -156,16 +155,17 @@ export class DbMfaStore {
     return [...new Set(rows.filter(confirmed).map((r) => r.step))];
   }
 
-  /** Deletes the identity's codes, then stores the SHA-256 of each new one. Empty or repeated codes throw. */
+  /** Replaces the identity's codes with the SHA-256 of each new one, in one transaction. Empty or repeated codes throw. */
   public async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
     const identity = identityKey(id);
     _check_arg(_is_array())(rawCodes, 'rawCodes');
     const hashes = rawCodes.map((code) => sha256(checkedText(code, Number.MAX_SAFE_INTEGER, 'DbMfaStore: a recovery code')));
     if (new Set(hashes).size !== hashes.length) throw new InvalidArgument('DbMfaStore.replaceRecoveryCodes: the codes repeat');
 
-    await AuthnRecoveryCode.destroy().where('identity', identity);
-    if (hashes.length === 0) return;
-    await AuthnRecoveryCode.insert(hashes.map((code_hash) => columnValues<AuthnRecoveryCode>({ id: randomUUID(), identity, code_hash, used_at: null })));
+    await AuthnRecoveryCode.transaction(async () => {
+      await AuthnRecoveryCode.destroy().where('identity', identity);
+      if (hashes.length > 0) await AuthnRecoveryCode.insert(hashes.map((code_hash) => columnValues<AuthnRecoveryCode>({ id: randomUUID(), identity, code_hash, used_at: null })));
+    });
   }
 
   /** Spends the code in one conditional update; true for exactly one caller. */

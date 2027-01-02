@@ -46,7 +46,7 @@ export class FakeStrategy extends AuthenticationStrategy {
     return this.opts.verify(c, ctx);
   }
 
-  /** @spinajs/authn's ExternalLinkingStrategy: the core needs these and authn.linking for JIT and linking by email. */
+  /** The core needs these and authn.linking for JIT and linking by email. */
   linkingFor(_external: ExternalSubject): { jit: boolean; byVerifiedEmail: boolean } {
     return { jit: this.opts.linking?.jit === true, byVerifiedEmail: this.opts.linking?.byVerifiedEmail === true };
   }

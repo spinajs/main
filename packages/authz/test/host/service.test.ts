@@ -388,7 +388,7 @@ describe('DefaultAuthzService', function () {
         expect(svc.current()).to.equal(alice);
         const a = await svc.check({ permission: 'doc:read', resource: doc1 } as never);
         const b = await svc.check({ permission: 'doc:read', resource: doc1 } as never);
-        expect(requestScope().cache!.size).to.be.greaterThan(0);
+        expect(requestScope().cache.size).to.be.greaterThan(0);
         return [a.allowed, b.allowed];
       });
       expect(out).to.deep.equal([true, true]);

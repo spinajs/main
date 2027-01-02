@@ -6,6 +6,7 @@ import { GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzService, Permission } from '@spinajs/authz';
 import { BEHAVIOUR_FIXTURES, fixtureDsl, modelSteps, runBehaviour, userPrincipal } from '@spinajs/authz-testing';
 import type { DecisionExpectation, HostSetup, Step, World } from '@spinajs/authz-testing';
+import { DI } from '@spinajs/di';
 import { renderTemplate } from '@spinajs/log-common';
 
 import { AssignCommand, RevokeCommand } from '../../src/cli/index.js';
@@ -121,6 +122,7 @@ const cliFixture = extension('B43', [
               const assign = async (): Promise<string> => {
                 const cmd = new AssignCommand();
                 cmd.Authz = service;
+                cmd.Container = DI.RootContainer;
                 const run = await cli(() => cmd.execute('user:carol', 'editor', { scope: 'project:p1', tags: 'b,a' }));
                 expect(run.err).to.deep.eq([]);
                 expect(run.exitCode).to.eq(undefined);
@@ -140,6 +142,7 @@ const cliFixture = extension('B43', [
 
               const revoke = new RevokeCommand();
               revoke.Authz = service;
+              revoke.Container = DI.RootContainer;
               const byWhere = await cli(() => revoke.execute('user:carol', 'editor', { scope: 'project:p1' }));
               expect(byWhere).to.deep.eq({ out: ['1 assignment(s) revoked'], err: [], exitCode: undefined });
               expect(await stores().assignments.byId(id)).to.eq(null);

@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { convert } from './convert.js';
 import { readDbFacts, scanSources } from './facts.js';
@@ -24,49 +25,40 @@ Options:
 Exit codes: 0 converted; 2 converted, with keys left to convert by hand (see authz-warnings.md);
 1 refused or failed (nothing written).`;
 
-interface Args {
-  dirs: string[];
-  out: string;
-  db?: string;
-  src?: string;
-  selfResources?: string[];
-  force: boolean;
-}
-
-function parse(argv: readonly string[]): Args | 'help' {
-  const args: Args = { dirs: [], out: 'authz-convert-output', force: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    const value = () => {
-      const v = argv[++i];
-      if (v === undefined || v.startsWith('--')) throw new ConversionError([`${a} needs a value`]);
-      return v;
-    };
-    if (a === '--help' || a === '-h') return 'help';
-    else if (a === '--out') args.out = value();
-    else if (a === '--db') args.db = value();
-    else if (a === '--src') args.src = value();
-    else if (a === '--self-resources') args.selfResources = value().split(',').map((s) => s.trim()).filter(Boolean);
-    else if (a === '--force') args.force = true;
-    else if (a.startsWith('--')) throw new ConversionError([`unknown option ${a}`]);
-    else args.dirs.push(a);
+function parse(argv: readonly string[]) {
+  try {
+    return parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: {
+        out: { type: 'string', default: 'authz-convert-output' },
+        db: { type: 'string' },
+        src: { type: 'string' },
+        'self-resources': { type: 'string' },
+        force: { type: 'boolean', default: false },
+        help: { type: 'boolean', short: 'h', default: false },
+      },
+    });
+  } catch (err) {
+    throw new ConversionError([(err as Error).message]);
   }
-  if (args.dirs.length === 0) throw new ConversionError(['no config dir given']);
-  return args;
 }
 
 export async function main(argv: readonly string[], log: (line: string) => void = console.log, error: (line: string) => void = console.error): Promise<number> {
   try {
-    const args = parse(argv);
-    if (args === 'help') {
+    const { values: args, positionals: dirs } = parse(argv);
+    if (args.help) {
       log(USAGE);
       return 0;
     }
+    if (dirs.length === 0) throw new ConversionError(['no config dir given']);
+    if (args.out === '') throw new ConversionError(['--out needs a value']);
+    const selfResources = args['self-resources'];
     const result = await convert({
-      dirs: args.dirs,
-      ...(args.db ? { db: readDbFacts(args.db) } : {}),
-      ...(args.src ? { src: scanSources(args.src) } : {}),
-      ...(args.selfResources ? { selfResources: args.selfResources } : {}),
+      dirs,
+      ...(args.db === undefined ? {} : { db: readDbFacts(args.db) }),
+      ...(args.src === undefined ? {} : { src: scanSources(args.src) }),
+      ...(selfResources === undefined ? {} : { selfResources: selfResources.split(',').map((s) => s.trim()).filter(Boolean) }),
     });
     const out = path.resolve(args.out);
     const existing = result.files.map((f) => path.join(out, f.name)).filter((f) => fs.existsSync(f));

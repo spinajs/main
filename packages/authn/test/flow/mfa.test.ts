@@ -5,6 +5,7 @@ import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 
 import { ConfiguredMfaPolicy, DefaultMfaPolicy, MfaEnrolmentMismatch, MfaEnrolments, MfaStep, MfaStepNotListed, RoleSource } from '../../src/index.js';
 import type { IdentityRef, Principal } from '../../src/index.js';
+import { TestLog } from '../audit/test-log.js';
 import { KIT_MFA_STEP, bind, buildCore, invalidOf, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 import { setPastSchema } from '../support/set-past-schema.js';
@@ -270,6 +271,18 @@ describe('MFA steps and DefaultMfaPolicy', function () {
     it('requires the first step when the RoleSource fails', async () => {
       const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', new Roles(new Error('down'))) });
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), ['fake']);
+    });
+
+    it('warns when the roles cannot be read, naming the error class only', async () => {
+      const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', new Roles(new RangeError('no domain "tenat"'))) });
+      await (await policyOf(p)).required(ALICE, PASSWORD);
+      const lines = TestLog.of('authn-mfa');
+      assert.deepStrictEqual(
+        lines.map((l) => [l.level, l.fields]),
+        [['warn', { errorClass: 'RangeError' }]],
+      );
+      assert.ok(lines[0].message.includes('authn.mfa.policy.forceForRoles') && lines[0].message.includes('RangeError'), lines[0].message);
+      assert.ok(!lines[0].message.includes('tenat'), lines[0].message);
     });
 
     describe('enrolments in steps authn.mfa.steps does not list', () => {

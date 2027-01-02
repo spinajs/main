@@ -79,7 +79,7 @@ export function instantiate(resourceType: TypeName, edges: readonly Edge[], obje
 export function tupleSource(ir: PolicyIR, tuples: readonly WitnessTuple[]): MemoryTupleSource {
   const source = new MemoryTupleSource(ir);
   for (const t of tuples) {
-    const rel = Object.prototype.hasOwnProperty.call(ir.types, t.object.type) ? ir.types[t.object.type].relations[t.relation] : undefined;
+    const rel = Object.hasOwn(ir.types, t.object.type) ? ir.types[t.object.type].relations[t.relation] : undefined;
     if (rel?.source.kind === 'column') source.setColumn(rel.source.model, rel.source.column, t.object, { type: t.subject.type, id: t.subject.id });
     else source.add(t.object, t.relation, t.subject);
   }

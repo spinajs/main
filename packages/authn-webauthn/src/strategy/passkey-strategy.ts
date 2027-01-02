@@ -76,6 +76,6 @@ export class PasskeyStrategy extends AuthenticationStrategy {
     const stored = await credentials.get(p.assertion.id);
     const ok = await verifiedAssertion(options, challenge, p.assertion, stored, this.given.verifier);
     if (!ok || !stored || !(await credentials.advance(stored.credentialId, stored.counter, ok.counter, ctx.now))) return FAILED;
-    return { ok: true, identity: { type: stored.identity.type, id: stored.identity.id }, method: 'webauthn', assurance: ok.userVerified ? 'aal2' : 'aal1' };
+    return { ok: true, identity: { type: stored.identity.type, id: stored.identity.id }, method: 'webauthn', ...(ok.userVerified ? { assurance: 'aal2', mfaAt: ctx.now } : { assurance: 'aal1' }) };
   }
 }

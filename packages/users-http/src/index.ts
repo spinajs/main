@@ -7,6 +7,7 @@ export * from './services/AccountGuard.js';
 export * from './services/account-disable-hook.js';
 export * from './dto/metadata-dto.js';
 import './dto/metadata-entry-schema.js';
+import './dto/invite-link-schema.js';
 
 export * from './admin/index.js';
 export * from './rate-limits.js';

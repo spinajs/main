@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
-import { mfaKeyRingFrom } from '../../src/cipher/index.js';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpOpts } from './support/totp-defaults.js';
@@ -95,7 +95,7 @@ describe('v3 service: TotpService', () => {
     throttle = new CountingThrottle(throttleParams());
     events = new RecordingEventListener();
     store = new HookStore();
-    step = new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(), identities: null });
+    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
     authn = new CountingAuthn({
       strategies: [FakeStrategy.password({ identities, passwords })],
       throttle,

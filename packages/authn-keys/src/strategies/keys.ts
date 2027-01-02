@@ -3,7 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log';
 import '../register-schema.js';
 import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnFailure, KeyAlgorithm, IdentityRef, KeyOwner, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidOption } from '@spinajs/exceptions';
 import { isValidKid } from '../jwk/keys.js';
 import { dummyVerify } from '../jwk/signature.js';
@@ -13,9 +13,6 @@ import { isUsableKey } from '../registry/registry.js';
 
 /** Credentials longer than this are refused before any parsing (a header is parsed before its signature is checked). */
 export const MAX_CREDENTIAL_LENGTH = 8192;
-
-/** An assertion's `iss`: the key owner as `<type>:<id>` (lane notes D8), e.g. `user:<uuid>` or `service:runner-1`. */
-export const assertionIssuer = (owner: KeyOwner | IdentityRef): string => `${owner.type}:${owner.id}`;
 
 /** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
 export function keyThrottleKeys(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {

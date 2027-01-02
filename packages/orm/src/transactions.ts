@@ -399,6 +399,15 @@ export class Transactions<D extends OrmDriver = OrmDriver> {
     throw new NotSupported(`driver ${this.driver.Options.Driver} cannot lock table ${table}`);
   }
 
+  /**
+   * Until the outermost transaction ends, a statement that waits longer than `seconds` for one lock fails with `LockTimeout`.
+   * `seconds` must be above 0; 0 means no limit on PostgreSQL.
+   * Does nothing on an engine that cannot limit the wait for one transaction only: the limit of its session stays.
+   */
+  public async limitLockWait(_seconds: number): Promise<void> {
+    this.assertInTransaction('limitLockWait');
+  }
+
   /** A transaction in which a schema change may rebuild a table other tables reference; a plain transaction unless an engine's subclass says otherwise. */
   public schemaChange<R>(run: () => Promise<R>): Promise<R> {
     return this.driver.transaction(() => run());

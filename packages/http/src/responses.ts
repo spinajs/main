@@ -17,6 +17,7 @@ import * as cs from 'cookie-signature';
 import { loadedFastXmlParser, loadXmlBuilder } from './lazy-modules.js';
 import { FIELD_NAME_PATTERN, strictHeader } from './headers.js';
 import { mergeVary } from './caching.js';
+import { offeredReplyTypes } from './accept-headers.js';
 import { isProblem, PROBLEM_CONTENT_TYPE } from './problem.js';
 import { DeferredCapture, capturedJsonReply, responseCaptureOf } from './response-capture.js';
 import type { CapturedJsonReply } from './response-capture.js';
@@ -352,14 +353,7 @@ export function httpResponse(model: any, template: string, options?: IResponseOp
   };
 
   return (req: express.Request, res: express.Response) => {
-    // Offer the types the server is configured to produce, JSON first so a
-    // wildcard / absent Accept (*/*) defaults to JSON rather than HTML. Explicit
-    // client preferences (order / q-values) are still honored by req.accepts.
-    const offered: string[] = [];
-    if ((acceptedHeaders & HttpAcceptHeaders.JSON) === HttpAcceptHeaders.JSON) offered.push('json');
-    if ((acceptedHeaders & HttpAcceptHeaders.HTML) === HttpAcceptHeaders.HTML) offered.push('html');
-    if ((acceptedHeaders & HttpAcceptHeaders.XML) === HttpAcceptHeaders.XML) offered.push('xml');
-
+    const offered = offeredReplyTypes(acceptedHeaders);
     const best = offered.length ? req.accepts(offered) : false;
 
     if (best === 'html') {

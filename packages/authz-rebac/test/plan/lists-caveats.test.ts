@@ -25,6 +25,7 @@ const CAVEATS: CaveatConfig = {
   c_lvl: { params: { 'env.lvl': 'int', 'env.min': 'int' }, expr: { attr: 'env.lvl', gte: { ref: 'env.min' } } },
   // A tuple context naming principal.id must not change who is asking.
   c_who: { params: { 'principal.id': 'string' }, expr: { attr: 'principal.id', eq: 'u1' } },
+  c_until: { params: { 'env.now': 'timestamp', 'env.until': 'timestamp' }, expr: { attr: 'env.now', lt: { ref: 'env.until' } } },
 };
 /** Each env decides some caveats and leaves others unknown. */
 const ENVS = [{}, { ip: 'a' }, { ip: 'b' }, { lvl: 1 }, { lvl: 3, ip: 'a' }];
@@ -33,7 +34,7 @@ const NAMESPACES: NamespaceConfig = {
   group: { relations: { member: ['user', 'user with c_ip', 'user with c_who', 'group#member with c_lvl'] } },
   folder: { relations: { viewer: ['user', 'group#member', 'user with c_lvl'] }, permissions: { view: 'viewer' } },
   doc: {
-    relations: { owner: ['user'], viewer: ['user', 'user with c_ip', 'user with c_who', 'group#member', 'group#member with c_lvl'], parent: ['folder', 'folder with c_ip'] },
+    relations: { owner: ['user'], viewer: ['user', 'user with c_ip', 'user with c_who', 'user with c_until', 'group#member', 'group#member with c_lvl'], parent: ['folder', 'folder with c_ip'] },
     permissions: { read: { union: ['owner', 'viewer', 'parent->view'] }, shared: { intersection: ['viewer', 'parent->view'] } },
   },
 };
@@ -75,7 +76,7 @@ for (const engine of ['sqlite', 'postgres'] as const) {
     let db: TestDb;
     let model: RebacModel;
     const compilers = new Map<string, PlanTermCompiler>([['rebac.tuples', new RebacTuplesTerm()]]);
-    const ctx = () => fakeEvaluationContext({ permissions: INPUTS, conditions: new DefaultConditionCompiler() });
+    const ctx = (now?: Date) => fakeEvaluationContext({ permissions: INPUTS, conditions: new DefaultConditionCompiler(), now });
 
     before(async function () {
       db = await bootDb('lists_caveats', engine === 'postgres' ? this : undefined);
@@ -94,10 +95,10 @@ for (const engine of ['sqlite', 'postgres'] as const) {
       await db?.dispose();
     });
 
-    async function accessible(who: string, permission: string, env: Readonly<Record<string, unknown>>): Promise<string[]> {
-      const plan = await model.listPlan({ principal: userPrincipal(who), permission: { name: permission } as PermissionDef, type: 'doc', env }, ctx());
+    async function accessible(who: string, permission: string, env: Readonly<Record<string, unknown>>, now?: Date): Promise<string[]> {
+      const plan = await model.listPlan({ principal: userPrincipal(who), permission: { name: permission } as PermissionDef, type: 'doc', env }, ctx(now));
       if (plan.kind !== 'terms') return [];
-      const filter = planFilter({ kind: 'filter', permit: plan.permit, deny: plan.deny }, { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
+      const filter = planFilter({ kind: 'filter', permit: plan.permit, deny: plan.deny }, { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias), idIn: (where, column, ids) => void where.whereIn(Wrapper.Text(column), [...ids]) }, compilers);
       if (filter.kind !== 'where') return filter.kind === 'all' ? [...DOC_IDS] : [];
       const rows = await db.driver
         .select()
@@ -110,11 +111,21 @@ for (const engine of ['sqlite', 'postgres'] as const) {
       return rows.map((r) => String(r.id)).sort();
     }
 
-    async function permitted(who: string, permission: string, env: Readonly<Record<string, unknown>>): Promise<string[]> {
+    async function permitted(who: string, permission: string, env: Readonly<Record<string, unknown>>, now?: Date): Promise<string[]> {
       const out: string[] = [];
-      for (const id of DOC_IDS) if ((await model.evaluate({ principal: userPrincipal(who), permission, resource: ref('doc', id), env }, ctx())).permitWhen === TRUE) out.push(id);
+      for (const id of DOC_IDS) if ((await model.evaluate({ principal: userPrincipal(who), permission, resource: ref('doc', id), env }, ctx(now))).permitWhen === TRUE) out.push(id);
       return out;
     }
+
+    it('ends a time-bound tuple at its instant, whatever offset its date is written with', async () => {
+      const until = (id: string, date: string): Tuple => ({ ...tuple(ref('doc', id), 'viewer', user('u1')), caveat: { name: 'c_until', context: { 'env.until': date } } });
+      await rawQuery(db.driver, `DELETE FROM ${AUTHZ_REBAC_TUPLE_TABLE}`);
+      await new DbTupleStore().write([until('d1', '2026-10-01T13:59:59+02:00'), until('d2', '2026-10-01T14:00:01+02:00'), until('d3', '2026-10-01T12:00:00Z'), until('d4', '2026-10-01T07:00:01-05:00')], [], user('admin'));
+      model.invalidate(['rebac']);
+      const now = new Date('2026-10-01T12:00:00.000Z');
+      expect(await permitted('u1', 'doc:read', {}, now)).to.deep.equal(['d2', 'd4']);
+      expect(await accessible('u1', 'doc:read', {}, now)).to.deep.equal(['d2', 'd4']);
+    });
 
     it('returns the rows the check permits, on random conditional tuples and envs', async () => {
       await fc.assert(

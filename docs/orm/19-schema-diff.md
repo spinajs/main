@@ -82,6 +82,8 @@ const changes = diffSchema(target, columns, extras, { dialect: sqlDialectOf(Sqli
 | `columnSpecOf(column)` | The spec of a manifest column, inferred from its TypeScript type when it has none |
 | `autoIncrementOf(column)` | Whether a column is created with auto-increment: as its spec says, else when it is an inferred integer primary key |
 | `nullsNotDistinctOf(index)` | Whether an index is unique and treats `NULL`s as equal |
+| `sqlMigrationSource({ header, className, connection, up, down })` | The source of a `@Migration` class that runs finished SQL statements, for DDL the change list does not cover, such as row level security. `header` is the comment on its first line |
+| `statementSql(builder)` | The SQL of a builder for such a file; `InvalidOperation` when the statement keeps a bound value |
 | `foldTargetTables(tables, fold, diagnostics?)` | Merges tables and columns whose names are equal under `fold`. `diffSchema` calls it for a dialect with `caseInsensitiveIdentifiers` |
 
 ### Diagnostics

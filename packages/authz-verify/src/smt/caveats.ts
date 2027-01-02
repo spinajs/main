@@ -1,6 +1,6 @@
 import type { Condition } from '@spinajs/authz';
 import type { CaveatContext, CaveatParamType, OpaqueRef, PolicyIR, TypeName } from '@spinajs/authz-ir';
-import { isPlainObject } from '@spinajs/util';
+import { UNSAFE_KEYS, isPlainObject } from '@spinajs/util';
 
 import { Unsupported, and, not, or } from './formula.js';
 import type { Formula, Term } from './formula.js';
@@ -12,7 +12,6 @@ export interface ContextModel {
 }
 
 const ROOTS = new Set(['principal', 'actor', 'resource', 'env', 'scope']);
-const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPARISONS = new Set(['eq', 'ne', 'in', 'nin', 'lt', 'lte', 'gt', 'gte', 'null']);
 
 /** Two constants compare at encode time: a type the universe fixes leaves no comparison behind. */
@@ -70,7 +69,7 @@ export class CaveatEncoder {
     const key = tuple && this.actorType !== undefined ? `tuple:${name}` : `caveat:${name}`;
     let f = this.memo.get(key);
     if (f === undefined) {
-      const def = Object.prototype.hasOwnProperty.call(this.ir.caveats, name) ? this.ir.caveats[name] : undefined;
+      const def = Object.hasOwn(this.ir.caveats, name) ? this.ir.caveats[name] : undefined;
       if (def === undefined) throw new Unsupported(`caveat ${name} is not defined`);
       this.acts = tuple ? undefined : this.actorType;
       f = and(this.targets(def.principalTypes), this.condition(def.expr, def.params));
@@ -201,7 +200,7 @@ export class CaveatEncoder {
   /** Registers a context variable; only `principal.*`, `actor.*`, `resource.*`, `env.*` and `scope.*` reach a request. */
   private declare(path: string, type: CaveatParamType): string {
     const root = path.split('.')[0];
-    if (!ROOTS.has(root) || path.split('.').some((s) => UNSAFE.has(s))) throw new Unsupported(`attribute ${path} is not a context path`);
+    if (!ROOTS.has(root) || path.split('.').some((s) => UNSAFE_KEYS.has(s))) throw new Unsupported(`attribute ${path} is not a context path`);
     const name = `c:${path}`;
     this.params.set(name, type);
     return name;

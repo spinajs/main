@@ -1,8 +1,7 @@
-import AjvModule from 'ajv';
-import type { Options, ValidateFunction } from 'ajv';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import { PERMISSION_MAX_LENGTH, PERMISSION_PATTERN } from '../contracts/permission.js';
+import { validatorOf } from './compile.js';
 
 /**
  * Field schemas shared by the authz packages: DTOs embed them under `properties`, services and middlewares check a single
@@ -86,21 +85,7 @@ export const AUTHZ_FIELD_SCHEMAS = Object.freeze({
 /** What a value that passed `isValidField(schema)` is, as far as the type system can tell. */
 export type FieldValue<S> = S extends { readonly type: 'string' } ? string : S extends { readonly type: 'array' } ? readonly unknown[] : S extends { readonly type: 'object' } ? Readonly<Record<string, unknown>> : unknown;
 
-interface AjvLike {
-  compile(schema: object): ValidateFunction;
-}
-
-const Ajv = ((AjvModule as unknown as { default?: unknown }).default ?? AjvModule) as unknown as new (opts: Options) => AjvLike;
-let ajv: AjvLike | undefined;
-const compiled = new WeakMap<object, ValidateFunction>();
-
 /** Whether `value` matches `schema`, without coercion, defaults or a container. */
 export function isValidField<S extends object>(schema: S, value: unknown): value is FieldValue<S> {
-  let fn = compiled.get(schema);
-  if (!fn) {
-    ajv ??= new Ajv({ logger: false, allErrors: false, addUsedSchema: false });
-    fn = ajv.compile(schema);
-    compiled.set(schema, fn);
-  }
-  return fn(value) === true;
+  return validatorOf(schema)(value) === true;
 }

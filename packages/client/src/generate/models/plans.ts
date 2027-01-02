@@ -1,7 +1,7 @@
 import type { RouteEntry, TypeRef } from '@spinajs/manifest';
 import { isJson, list } from '../json.js';
 import type { ClientModel, ControllerModel } from '../model.js';
-import type { RouteModel } from '../routes.js';
+import { headerPageSchema, type HeaderPage, type RouteModel } from '../routes.js';
 import { lastSegment, literal, objectKey, type TypeContext } from '../ts-type.js';
 
 type Schema = Record<string, unknown>;
@@ -177,7 +177,7 @@ class Planner {
 
   public method(entry: RouteEntry, route: RouteModel): MethodPlan {
     const base = `AppClient[${literal(route.controllerKey)}][${literal(route.name)}]`;
-    const reply = route.returns === 'void' ? undefined : this.typed(entry.returnType, { from: 'reply', root: `$ReplyOf<${base}>`, steps: [] });
+    const reply = route.returns === 'void' ? undefined : this.typed(entry.returnType, { from: 'reply', root: `$ReplyOf<${base}>`, steps: [] }, route.headerPage);
     const args = route.args.map((arg, i) => {
       const param = arg.schema === undefined ? undefined : entry.params.find((p) => p.name === arg.name);
       return param && arg.type === this.ctx.typeOf(param.runtimeType) ? this.typed(param.runtimeType, { from: 'arg', root: `$ArgOf<${base}, ${i}>`, steps: [] }) : undefined;
@@ -196,10 +196,11 @@ class Planner {
   }
 
   // Mirrors `TypeContext.typeOf`: a schema named like the TS type is referenced, any other is inlined.
-  private typed(ref: TypeRef, path: TypePath): Planned | undefined {
+  private typed(ref: TypeRef, path: TypePath, headerPage?: HeaderPage): Planned | undefined {
     const schema = ref.schema !== undefined ? this.ctx.schemaOf(ref.schema) : undefined;
     if (ref.schema === undefined || !schema) return undefined;
-    return this.node(lastSegment(ref.schema) === ref.text ? { $ref: ref.schema } : schema, path);
+    const body = lastSegment(ref.schema) === ref.text ? { $ref: ref.schema } : schema;
+    return this.node(headerPage ? headerPageSchema(headerPage, body) : body, path);
   }
 
   /** `named`: a DTO's own schema, which gets an object plan even when nothing converts, so a model can be registered. */

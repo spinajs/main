@@ -243,7 +243,7 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
   const child = DI.RootContainer.child();
   try {
     useAuthnSchema(child);
-    child.register(configurationOf(values, opts.unsetEnv ? undefined : (config.env ?? 'test'))).as(Configuration);
+    child.register(configurationOf(values, opts.unsetEnv ? undefined : (config.env ?? 'test'), true)).as(Configuration);
     const configuration = await child.resolve(Configuration);
     const throttle = (opts.throttle ?? ((_c, k) => pinConfiguration(new MemoryAuthnThrottle(), k)))(configuration, child);
     bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
@@ -280,7 +280,7 @@ const strong = (): string => randomBytes(32).toString('hex');
 
 /**
  * The spec as buildCore input. Secrets left out of the spec are strong, except the pepper, which is off. 'missing' and
- * 'off' are null: the http package config ships the public cookie secret, and a merge never removes a key.
+ * 'off' are null.
  */
 function bootInput(spec: BootSpec): { config: ConfigOverrides; opts: CoreOptions } {
   const given = spec.config ?? {};

@@ -1,8 +1,9 @@
 import { expect } from 'chai';
 import 'mocha';
-import { GLOBAL } from '@spinajs/authz';
+import { GLOBAL, principalKey } from '@spinajs/authz';
 
 import { subjectKeyOf } from '../../src/index.js';
+import { subjectKeyTag } from '../../src/model/sets/keys.js';
 
 describe('subjectKeyOf', () => {
   it('is the core principal key for a principal, `type:*` for a wildcard', () => {
@@ -29,5 +30,13 @@ describe('subjectKeyOf', () => {
     expect(subjectKeyOf({ set: { role: 'member', scope: { type: 'team', id: 'a#b' } } })).to.eq('team:a%23b#member');
     expect(subjectKeyOf({ set: { role: 'member', scope: { type: 'team', id: '*' } } })).to.eq('team:%2A#member');
     expect(subjectKeyOf({ set: { role: 'm#x', scope: { type: 'team', id: '1%' } } })).to.eq('team:1%25#m#x');
+  });
+});
+
+describe('subjectKeyTag', () => {
+  it('is the tag the admin publishes for a principal, and the key as it is for a wildcard or a set', () => {
+    expect(subjectKeyTag('user:a%23b')).to.eq(`subject:${principalKey({ type: 'user', id: 'a#b' })}`);
+    expect(subjectKeyTag('user:*')).to.eq('subject:user:*');
+    expect(subjectKeyTag('org:o1#org.member')).to.eq('subject:org:o1#org.member');
   });
 });

@@ -77,7 +77,7 @@ describe('2.x role tests on the admin routes', function () {
   const rolesOf = async (who: string): Promise<string[]> => {
     const res = await send({ method: 'GET', path: `/authz/assignments?subject=user:${who}`, as: root });
     expect(res.status, JSON.stringify(res.body)).to.equal(200);
-    return res.body.items.map((a: { role: string }) => a.role).sort();
+    return res.body.map((a: { role: string }) => a.role).sort();
   };
 
   const events = (): readonly AuthzEvent[] => (session!.lane as unknown as { adminEvents: { events: readonly AuthzEvent[] } }).adminEvents.events;

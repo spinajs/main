@@ -34,7 +34,7 @@ describe('emailVerification schema', () => {
   });
 
   it('refuses a connection of the ORM store', async () => {
-    await expect(config({ orm: { connection: 'main' } })).to.be.rejectedWith(/emailVerification\.orm\.connection must NOT be valid/);
+    await expect(config({ orm: { connection: 'main' } })).to.be.rejectedWith(/emailVerification\.orm\.connection Removed in 4\.0: name the connection in db\.Aliases/);
   });
 
   it('refuses a list source over http', async () => {

@@ -130,7 +130,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | `fullPath` | The path the route answers at, without the global `http.controllers.route.prefix` |
 | `params` | `ParamEntry[]`, see below |
 | `returnType` | The reply, unwrapped from `Promise` and the response wrappers |
-| `pagination?` | `RoutePagination` ([Route pagination](07-recorded-facts.md#route-pagination)) |
+| `pagination?` | `RoutePagination`, `wire: 'headers'` on a `@Paged()` list ([Route pagination](07-recorded-facts.md#route-pagination)) |
 | `policies`, `middlewares` | The route's own. Those of the class are on the controller |
 | `access?`, `allowAnonymous?`, `public?` | `@Access` permissions, `@AllowAnonymous`, and the reason of `@Public` |
 | `idempotency?` | `{ required }` of `@Idempotent` |

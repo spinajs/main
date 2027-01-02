@@ -15,6 +15,7 @@ import { scopeMigrationCases } from './support/scope-migration.js';
 
 class EntriesOf extends ConfiguratioDbSource {
   public async read(driver: OrmDriver): Promise<Record<string, unknown>> {
+    this.Configuration = testHost.config();
     this.Connection = driver;
     this.Options = { connection: 'default', table: 'configuration' } satisfies IConfiguratioDbSourceConfig;
     return await this.LoadEntries();

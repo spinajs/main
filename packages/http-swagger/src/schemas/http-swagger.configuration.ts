@@ -11,6 +11,15 @@ export const HTTP_SWAGGER_CONFIGURATION_SCHEMA = {
   type: 'object',
   properties: {
     enabled: { type: 'boolean', default: true, description: 'false mounts neither the routes nor the static folders' },
+    access: {
+      default: 'public',
+      description: "Who may read the docs: 'public', 'authenticated' (401 without a signed-in principal) or { policy: '<class name of a registered BasePolicy>' }",
+      oneOf: [
+        { type: 'string', enum: ['public', 'authenticated'] },
+        // propertyNames refuses an unknown key; additionalProperties: false would delete it in silence
+        { type: 'object', required: ['policy'], propertyNames: { enum: ['policy'] }, properties: { policy: { type: 'string', minLength: 1 } } },
+      ],
+    },
     title: { type: 'string', default: 'API Documentation' },
     version: { type: 'string', default: '1.0.0' },
     description: { type: 'string', default: '' },

@@ -3,102 +3,47 @@ import { AuthzConfigError, GLOBAL, resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import type { RuleDef } from '../contracts.js';
 import { Config } from '@spinajs/configuration';
-import type { Configuration } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
-import { deepFreeze, isNonEmptyString, isStrictPlainObject, toEpochMs } from '@spinajs/util';
+import { deepFreeze, isValidDate } from '@spinajs/util';
 
 import { RuleStore } from '../contracts.js';
-import { refuse } from './config-role-store.js';
 
-type Raw = Record<string, unknown>;
+/** One `authz.rbac.rules` entry as configured; AUTHZ_RBAC_CONFIGURATION_SCHEMA checks it. */
+type RuleEntry = Omit<RuleDef, 'scope' | 'source' | 'expiresAt'> & { readonly scope?: ResourceRef; readonly source?: string; readonly expiresAt?: Date | string | null };
 
-const COMMON_KEYS = ['id', 'kind', 'scope', 'resourceTypes', 'subjects', 'when', 'expiresAt', 'source'];
-const RULE_KEYS: ReadonlyMap<unknown, readonly string[]> = new Map([
-  ['restrict', [...COMMON_KEYS, 'allow']],
-  ['cap', [...COMMON_KEYS, 'ladder', 'maxRole', 'stripTags', 'assignments']],
-  ['threshold', [...COMMON_KEYS, 'permissions', 'resource', 'minRole', 'ladder', 'at', 'reason']],
-]);
+/** A rule without a scope applies at GLOBAL. */
+function rule(entry: RuleEntry, i: number): RuleDef {
+  const { id, scope = GLOBAL, source = 'config', expiresAt } = entry;
+  return { ...entry, scope, source, expiresAt: expiresAt == null ? expiresAt : expiry(expiresAt, id, i) };
+}
 
-const isNames = (v: unknown): boolean => Array.isArray(v) && v.length > 0 && v.every(isNonEmptyString);
-// The schema's pattern: Date.parse reads a date-time without a timezone as local time.
-const WITH_TIMEZONE = /(?:[zZ]|[+-]\d\d:?\d\d)$/;
-const NO_RULES: readonly unknown[] = Object.freeze([]);
-
-/*
- * Floors for rules the schema never saw (Configuration.set, the constructor seam). Each refuses a rule that would apply
- * to fewer requests than it says, which reads as broader access: a kind no step runs, a misspelt key, a scope on no
- * check path (a bare type, an empty id), a selector that selects nothing, a rank without exactly one bound, a cap that
- * does nothing. The model compile refuses the other malformed values.
- */
-function floor(r: Raw, scope: unknown, at: string): void {
-  const keys = RULE_KEYS.get(r.kind);
-  refuse(keys === undefined, at, `kind must be one of ${[...RULE_KEYS.keys()].join(', ')}`);
-  const unknown = Object.keys(r).find((k) => !keys!.includes(k));
-  refuse(unknown !== undefined, at, `'${unknown}' is not a key of a ${r.kind as string} rule`);
-  const { type, id } = isStrictPlainObject(scope) ? scope : {};
-  refuse(!isNonEmptyString(type) || (type === GLOBAL.type ? id !== undefined : !isNonEmptyString(id)), at, 'scope must be $global or a node with an id');
-  const subjects = isStrictPlainObject(r.subjects) ? r.subjects : {};
-  const assignments = isStrictPlainObject(r.assignments) ? r.assignments : {};
-  const lists = { resourceTypes: r.resourceTypes, permissions: r.permissions, 'subjects.principalTypes': subjects.principalTypes, 'subjects.actorTypes': subjects.actorTypes, 'assignments.scopeTypes': assignments.scopeTypes, 'assignments.subjectTypes': assignments.subjectTypes };
-  for (const [key, v] of Object.entries(lists)) refuse(v !== undefined && !isNames(v), at, `${key} must be a non-empty list of names`);
-  refuse(r.kind === 'threshold' && r.permissions === undefined, at, 'a threshold needs permissions');
-  const refs = subjects.refs;
-  refuse(refs !== undefined && !(Array.isArray(refs) && refs.length > 0 && refs.every((p) => isStrictPlainObject(p) && isNonEmptyString(p.type) && isNonEmptyString(p.id))), at, 'subjects.refs must be a non-empty list of { type, id }');
-  const rank = subjects.rank;
-  refuse(rank !== undefined && (!isStrictPlainObject(rank) || ['lt', 'eq', 'gte'].filter((k) => rank[k] !== undefined).length !== 1), at, 'subjects.rank needs exactly one of lt, eq, gte');
-  refuse(r.kind === 'cap' && r.maxRole === undefined && r.stripTags !== true, at, 'a cap needs maxRole or stripTags: true');
+// The schema takes an invalid Date, and a text such as 2016-12-31T23:59:60Z that Date does not read. Such a rule would
+// count as expired, and a rule that narrows access must not vanish.
+function expiry(value: Date | string, id: string, i: number): Date {
+  const date = new Date(value);
+  if (!isValidDate(date)) throw new AuthzConfigError(`authz.rbac.rules[${i}] (id '${id}'): expiresAt is not a date that can be read`);
+  return date;
 }
 
 /**
- * Rules as frozen RuleDefs: a rule without a scope applies at GLOBAL, `source` is
- * filled and an ISO `expiresAt` becomes a Date. AUTHZ_RBAC_CONFIGURATION_SCHEMA checks the shape of
- * `authz.rbac.rules`; the RBAC model checks ladders, roles, permissions and conditions when it compiles them.
- * @throws AuthzConfigError for a rule the schema would refuse that would read as broader access, or an `expiresAt`
- *   that is not a date (a list given to ConfigRuleStore skips the schema)
- */
-export function readRuleDefs(rules: readonly unknown[], source = 'config'): readonly RuleDef[] {
-  refuse(!Array.isArray(rules), 'authz.rbac.rules', 'must be a list of rules');
-  return Object.freeze(
-    rules.map((given, i) => {
-      const r = given as RuleDef;
-      const at = `authz.rbac.rules[${i}]${typeof r?.id === 'string' ? ` (id '${r.id}')` : ''}`;
-      refuse(!isStrictPlainObject(given), at, 'a rule must be an object');
-      const scope = r.scope === undefined ? GLOBAL : r.scope;
-      floor(given as Raw, scope, at);
-      return deepFreeze({ ...r, scope, source: r.source ?? source, ...expiry(r.expiresAt, at) }, { skipDates: true });
-    }),
-  );
-}
-
-function expiry(value: unknown, at: string): { expiresAt?: Date | null } {
-  if (value === undefined || value === null) return value === null ? { expiresAt: null } : {};
-  const ms = typeof value === 'string' ? (WITH_TIMEZONE.test(value) ? Date.parse(value) : NaN) : (toEpochMs(value) ?? NaN);
-  if (Number.isNaN(ms)) throw new AuthzConfigError(`${at}: expiresAt must be a date or an ISO date-time string with a timezone`);
-  return { expiresAt: new Date(ms) };
-}
-
-/**
- * Rules from config (`authz.rbac.rules`) through @Config, or from a list or a Configuration given to the
- * constructor (tests, a host that builds the model itself). Registered by its class name; `registerRbacStores` binds
- * it to `RuleStore` when `authz.rbac.stores.rules` names it (the default).
+ * Rules from `authz.rbac.rules`; AUTHZ_RBAC_CONFIGURATION_SCHEMA checks their shape at boot and on every
+ * `Configuration.set`, the RBAC model checks ladders, roles, permissions and conditions when it compiles them.
+ * Registered by its class name; `registerRbacStores` binds it to `RuleStore` when `authz.rbac.stores.rules` names it
+ * (the default).
  */
 @Injectable()
 export class ConfigRuleStore extends RuleStore {
   readonly name = 'ConfigRuleStore';
 
   @Config('authz.rbac.rules')
-  protected Rules: readonly unknown[] | undefined;
+  protected Rules: readonly RuleEntry[];
 
-  private loaded?: { readonly raw: readonly unknown[]; readonly rules: readonly RuleDef[]; hash?: string };
-
-  constructor(private readonly source?: Pick<Configuration, 'get'> | readonly RuleDef[]) {
-    super();
-  }
+  private loaded?: { readonly raw: readonly RuleEntry[]; readonly rules: readonly RuleDef[]; hash?: string };
 
   /** Every rule, expired ones included; the model reads them without IO. Parsed again once the configured list is replaced. */
   all(): readonly RuleDef[] {
-    const raw = this.configured();
-    if (this.loaded?.raw !== raw) this.loaded = { raw, rules: readRuleDefs(raw) };
+    const raw = this.Rules;
+    if (this.loaded?.raw !== raw) this.loaded = { raw, rules: deepFreeze(raw.map(rule), { skipDates: true }) };
     return this.loaded.rules;
   }
 
@@ -116,12 +61,5 @@ export class ConfigRuleStore extends RuleStore {
     const rules = this.all();
     this.loaded!.hash ??= createHash('sha256').update(JSON.stringify(rules)).digest('hex');
     return this.loaded!.hash;
-  }
-
-  private configured(): readonly unknown[] {
-    if (Array.isArray(this.source)) return this.source as readonly RuleDef[];
-    const configuration = this.source as Pick<Configuration, 'get'> | undefined;
-    const rules = configuration ? configuration.get<readonly unknown[] | undefined>(['authz', 'rbac', 'rules']) : this.Rules;
-    return rules === undefined ? NO_RULES : rules;
   }
 }

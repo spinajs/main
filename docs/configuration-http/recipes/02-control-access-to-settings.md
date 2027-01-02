@@ -69,7 +69,7 @@ export default {
 ## How it works
 
 - **Route check.** Each route carries `@Access('configuration:read' | 'configuration:update', { fields: 'filter' })`: `401` without a principal, `403` without the permission.
-- **Row check.** The list runs `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM`, then checked with `authz().can(caller, permission, { type: 'configuration', id }, entry)`. `PATCH` checks both `configuration:read` and `configuration:update`, because the response carries the entry. A refused row answers `404`, the same as a missing one, so slugs cannot be probed. A body that still has `Default` or `Watch` after the field filter also needs `configuration:manage` on the row, and answers `403` without it.
+- **Row check.** The list runs `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM`, then checked with `can(caller, permission, { type: 'configuration', id }, entry)` of the root `AuthzService`. `PATCH` checks both `configuration:read` and `configuration:update`, because the response carries the entry. A refused row answers `404`, the same as a missing one, so slugs cannot be probed. A body that still has `Default` or `Watch` after the field filter also needs `configuration:manage` on the row, and answers `403` without it.
 - **Fields.** `fields: 'filter'` keeps only the decision's `fields.read` in the response, and strips body fields outside `fields.write`, or answers `400` when `authz.fields.write.mode` is `reject`.
 - **Resource registration.** `ConfigurationHttpBootstrapper` registers `DbConfig` as the `configuration` access resource at boot, which is what makes `.accessible()` and the row checks work.
 

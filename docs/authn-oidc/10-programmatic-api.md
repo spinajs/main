@@ -59,7 +59,7 @@ const answer = await login.callback('corp', {
   cookies: req.cookies,
   query: req.query,
   navigation: req.get('sec-fetch-mode') === 'navigate',
-  ctx: { now: new Date(), purpose: 'login', ip: req.storage.ClientIp },
+  ctx: { now: new Date(), purpose: 'login', ip: req.storage.ClientIp, userAgent: req.get('user-agent') },
   session: req.storage.AuthnSession?.handle ?? null,
 });
 ```

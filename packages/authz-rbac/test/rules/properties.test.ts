@@ -6,8 +6,9 @@ import * as chai from 'chai';
 import * as fc from 'fast-check';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel, createRbacExtensions } from '../../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, createRbacExtensions } from '../../src/index.js';
 import type { LadderDef, RoleDef } from '../../src/index.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -101,7 +102,7 @@ async function build(w: World, opts: { readonly extra?: readonly Omit<RuleDef, '
   const ladders: LadderDef[] = [{ name: 'project', roles: LADDER }];
   const rows = w.assignments.map((a, i): Assignment => ({ id: `a${i}`, subject: { type: 'user', id: PEOPLE[a.who] }, role: ROLE_NAMES[a.role], scope: SCOPES[a.scope], source: 'test' }));
   const rules = [...w.rules.map((i) => RULES[i]), ...(opts.extra ?? [])].map((x): RuleDef => ({ ...x, source: 'test' }));
-  const base = { roles: new MemoryRoleStore(shuffled(roles, order), ladders), assignments: new MemoryAssignmentStore(shuffled(rows, order)), rules: new ConfigRuleStore(shuffled(rules, order)) };
+  const base = { roles: new MemoryRoleStore(shuffled(roles, order), ladders), assignments: new MemoryAssignmentStore(shuffled(rows, order)), rules: ruleStoreOf(shuffled(rules, order)) };
   const model = new RbacModel({ ...base, extensions: createRbacExtensions(base), log: { warn: () => undefined } });
   await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry() }));
   const scopes = new FakeScopeResolver({

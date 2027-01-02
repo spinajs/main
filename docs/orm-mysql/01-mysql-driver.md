@@ -64,10 +64,11 @@ sequenceDiagram
 | `1451`, `1452` | `ConstraintViolation`, `kind: 'foreign_key'` | `constraint` from `` CONSTRAINT `...` `` |
 | `3819` | `ConstraintViolation`, `kind: 'check'` | `constraint` from `Check constraint '...'` |
 | SQLSTATE class `22` (out of range, too long, not a number), `1525` | `DataException`, an `OrmException` | |
+| `1205` / `ER_LOCK_WAIT_TIMEOUT` | `LockTimeout`, an `OrmException`, after `innodb_lock_wait_timeout` | |
 | no answer from the server to a write outside a transaction | `WriteOutcomeUnknown`, an `OrmException`; thrown by the driver, not by `mapMySqlError()` ([Retries](#retries)) | |
 | anything else | `OrmException('Error executing orm command ', { Host, User, Name }, stmt, params, err)` | |
 
-The `mysql2` error is `inner` on every one of them. `UniqueViolation`, `ConstraintViolation` and `DataException` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
+The `mysql2` error is `inner` on every one of them. `UniqueViolation`, `ConstraintViolation`, `DataException` and `LockTimeout` come from `@spinajs/orm`, so code that catches them runs unchanged on every driver. None of them is retried.
 
 ### Login without TLS
 
