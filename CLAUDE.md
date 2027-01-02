@@ -27,8 +27,9 @@ Take the simplest solution that covers the real case.
   than it adds, or the PR body says why not.
 - Reviewers answer "who hits this today, what can be deleted, is there a simpler way?" before they check correctness. No
   answer to the first: the verdict is drop, also when a plan names the change. Passing tests do not justify the code.
-- One class, one job. One bus, throttle, cache, transport, connection or retry for all packages: a feature package uses
-  it and adds no contract of its own over it. Two packages have their own: propose one shared abstraction with a design.
+- One class, one job. A bus, throttle, cache, transport, connection or retry exists once, in its own package: a feature
+  package uses it and adds no contract of its own over it. Two packages have their own: propose one shared abstraction
+  with a design.
 - Audits and reviews report every break of the main rule or of a skill's rules as a finding, also when nothing fails.
   "A matter of taste" and "the reason is in a comment" do not reject one. The owner decides.
 
@@ -40,13 +41,13 @@ not a target: a small fix stays small.
 
 ## Package guides
 
-To edit a package, read its own `CLAUDE.md`; when it has none, its `docs/<package>/`. To use a feature from another
-package, read the skill first. These are all of them, in `.claude/skills/`:
+To edit a package, read its own `CLAUDE.md`; when it has none, its `docs/<package>/`. To change the docs site, read
+`docs-platform/site/CLAUDE.md`. To use a feature from another package, read the skill first. These are all of them, in
+`.claude/skills/`:
 
 - `using-di`: a replaceable service, plugin list, choice by name, instance per scope, startup or shutdown work, or before
   writing a registry, factory map, module-level state or a function that calls `DI.get()`.
-- `shared-helpers`: a small helper (type guard, string, array, object, date, crypto, async, error), or a local copy to
-  replace with a shared one.
+- `shared-helpers`: a small helper (type guard, string, array, object, date, crypto, async, error) or a local copy of one.
 - `using-configuration`: a class that reads a config value (`@Config`, no wrapper), configuration keys, defaults, a schema,
   secrets, an implementation chosen by config.
 - `using-log`: a class that logs (`@Logger`, no wrapper), a log target or filter, log context, measuring time.
@@ -65,8 +66,8 @@ package, read the skill first. These are all of them, in `.claude/skills/`:
 ## Briefs for other agents
 
 Name the sections, do not copy them: the agent reads them here before it starts. Copy only for a tool that cannot read
-the repository. To write, plan or review code: "Use what the framework has", "Simplicity" and the skills of the topic. To
-write or run tests: also "Tests", with the exact command for one file of that package.
+the repository. To write, plan or review code: "Use what the framework has", "Simplicity", "graphify" and the skills of
+the topic. To write or run tests: also "Tests", with the exact command for one file of that package.
 
 ## Commands
 
@@ -86,19 +87,14 @@ Run the smallest test that covers the change; CI runs the package suites on ever
 - While editing: one test or one file. After a failure: only that test until it passes, then its file.
 - Before the commit: the suite of the changed package, once. A dependent package only when it uses something the change
   altered or removed.
-- Tests load sibling packages from compiled `lib/`: rebuild a changed dependency first.
-- A test that fails only in the whole suite (`http` and `queue` do this) is run alone before you look for the cause.
 - Integration and end-to-end tests: only when the change touches what they cover.
 - Repository-wide build, lint, `deps`, `knip` and `check:packages`: once, on the last branch of a stack. A branch that adds a
   package, changes exports or changes shared config runs the ones that read those files itself.
-- Do not repeat a suite that passed when later edits cannot change its result.
-- Report what passed, what failed and what was not run.
+- Do not repeat a suite whose result later edits cannot change. Report what passed, what failed and what was not run.
 
 ## Always
 
 - Add a changeset when `packages/*/src` changes. All packages share one version.
-- Check DI lifecycle and configuration functions before adding public API.
-- Read `docs-platform/site/CLAUDE.md` before changing the docs site: a page, block or style.
 - A change that makes a line in a `CLAUDE.md`, skill, docs page or unreleased changeset false corrects it in the same PR.
 - No ids of plans, reports or findings in code, comments, test titles, changesets or PR texts. Write the reason itself.
 
@@ -130,7 +126,6 @@ Run the smallest test that covers the change; CI runs the package suites on ever
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
 
-Rules:
 - When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and name this section in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
