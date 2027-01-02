@@ -230,10 +230,13 @@ export function mfaEnrolmentRoutesSuite(): void {
       const begun = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       const { DbMfaStore } = await import('@spinajs/authn-orm');
       const accept = sinon.stub(DbMfaStore.prototype, 'acceptStep').rejects(new Error('the database is down'));
-      const res = await c.confirm(totpFromProvisioning(begun, new Date()));
-      accept.restore();
-      expect(res.status).to.eq(500);
-      expect(JSON.stringify(res.body)).to.not.include(parseOtpauth(begun).secret);
+      try {
+        const res = await c.confirm(totpFromProvisioning(begun, new Date()));
+        expect(res.status).to.eq(500);
+        expect(JSON.stringify(res.body)).to.not.include(parseOtpauth(begun).secret);
+      } finally {
+        accept.restore();
+      }
     });
 
     it('disable takes a TOTP code and needs a valid one: a wrong code changes nothing', async () => {
