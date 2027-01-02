@@ -4,9 +4,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
-import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
-import { AUTHN_JWT_CONFIGURATION_SCHEMA } from '../../src/schema.js';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome } from '@spinajs/authn/contracts';
 import { FakeClock, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
@@ -14,15 +12,13 @@ import { encodeB64url } from '@spinajs/util/crypto';
 import type { JwksServer, KitKeyPair } from '@spinajs/authn-testing';
 
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
-import { bootV3Db, shutdownV3Db } from './db.js';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { useTokenApp } from './app.js';
 
 const ISSUER = 'https://idp.unit.test';
 const AUDIENCE = 'unit-api';
 const SUBJECT = 'unit-sub-1';
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const NOW_S = NOW.getTime() / 1000;
-const ISSUERS_PATH = ['authn', 'jwt', 'issuers'];
 
 const ctx = (now: Date = NOW, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
 const bearer = (token: unknown): Credentials => ({ kind: 'bearer', token } as Credentials);
@@ -86,30 +82,27 @@ describe('JwtBearerStrategy', function () {
   let kp1: KitKeyPair;
   let kp2: KitKeyPair;
   let jwks: JwksServer;
-  let saved: unknown;
 
-  const config = () => DI.get(Configuration)!;
-  const setIssuers = (issuers: unknown) => config().set(ISSUERS_PATH, issuers);
   const remote = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ issuer: ISSUER, audience: AUDIENCE, jwksUri: jwks.url, algorithms: ['EdDSA', 'ES256'], ...over });
 
-  /** Boots the issuers through the schema, as an app does, then the strategy. */
-  async function make(issuers: unknown): Promise<JwtBearerStrategy> {
-    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA], config: { authn: { jwt: { issuers } } } });
-    const s = bindConfigurationContainer(new JwtBearerStrategy(), child);
+  const app = useTokenApp();
+
+  /** A strategy over these issuers, which pass the schema as they do at boot. */
+  async function make(issuers: unknown[]): Promise<JwtBearerStrategy> {
+    app().config.set(['authn', 'jwt', 'issuers'], issuers);
+    const s = new JwtBearerStrategy();
     await s.resolve();
     return s;
   }
 
   async function bootError(issuers: unknown): Promise<unknown> {
-    return make(issuers).then(
+    return make(issuers as unknown[]).then(
       () => null,
       (e: unknown) => e,
     );
   }
 
   before(async () => {
-    await bootV3Db();
-    saved = config().get(ISSUERS_PATH);
     kp1 = generateKeyPair('EdDSA');
     kp2 = generateKeyPair('ES256');
     jwks = await startJwksServer([kp1]);
@@ -117,16 +110,10 @@ describe('JwtBearerStrategy', function () {
 
   after(async () => {
     await jwks.close();
-    await shutdownV3Db();
   });
 
   beforeEach(() => {
     jwks.setKeys([kp1]);
-  });
-
-  afterEach(async () => {
-    setIssuers(saved);
-    await disposeTestApps();
   });
 
   describe('shape and boot', () => {
@@ -140,7 +127,7 @@ describe('JwtBearerStrategy', function () {
     });
 
     it('boots without issuers and then accepts nothing', async () => {
-      const s = await make(undefined);
+      const s = await make([]);
       const token = sign(kp1);
       expect(s.accepts(bearer(token))).to.equal(false);
       expect(s.throttleKeys(bearer(token), ctx())).to.deep.equal([]);
@@ -148,16 +135,11 @@ describe('JwtBearerStrategy', function () {
     });
 
     it('resolves through DI', async () => {
-      // Configuration.set bypasses the schema, so the members it would default are given here.
-      setIssuers([remote({ clockSkewSeconds: 30, subjectClaim: 'sub' })]);
-      try {
-        const s = await DI.resolve(JwtBearerStrategy);
-        expect(s).to.be.instanceOf(JwtBearerStrategy);
-        expect(s.Resolved).to.equal(true);
-        expect((await s.verify(bearer(sign(kp1)), ctx())).ok).to.equal(true);
-      } finally {
-        DI.uncache(JwtBearerStrategy);
-      }
+      app().config.set(['authn', 'jwt', 'issuers'], [remote()]);
+      const s = await DI.resolve(JwtBearerStrategy);
+      expect(s).to.be.instanceOf(JwtBearerStrategy);
+      expect(s.Resolved).to.equal(true);
+      expect((await s.verify(bearer(sign(kp1)), ctx())).ok).to.equal(true);
     });
 
     it('accepts the issuer shapes the rules allow', async () => {

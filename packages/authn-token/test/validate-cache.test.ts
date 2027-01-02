@@ -4,8 +4,6 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
@@ -15,7 +13,7 @@ import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testin
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
 import type { TokenCacheConfig } from '../src/service/index.js';
-import { V3DbConfiguration, bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './v3/db.js';
+import { connection, insertUserRow, useTokenApp } from './v3/app.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const SECOND = 1000;
@@ -27,7 +25,7 @@ type Executor = { executeOnDb(stmt: unknown, params: unknown[], context: unknown
 
 /** Every statement the sqlite connection runs until `restore()`. */
 function recordStatements(): { readonly statements: string[]; reset(): void; restore(): void } {
-  const driver = v3Connection() as unknown as Executor;
+  const driver = connection() as unknown as Executor;
   const run = driver.executeOnDb.bind(driver);
   const statements: string[] = [];
   driver.executeOnDb = (stmt: unknown, params: unknown[], context: unknown) => {
@@ -63,19 +61,11 @@ describe('DbTokenService validation cache', function () {
 
   let clock: FakeClock;
   let recorder: ReturnType<typeof recordStatements>;
-  let savedCache: unknown;
 
-  before(async () => {
-    await bootV3Db();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  const app = useTokenApp();
 
   beforeEach(async () => {
-    await v3Connection().del().from('rbac_access_tokens').where(true);
-    savedCache = DI.get(Configuration)!.get(CACHE_PATH);
+    await connection().del().from('rbac_access_tokens').where(true);
     clock = new FakeClock();
     clock.install();
     recorder = recordStatements();
@@ -84,11 +74,10 @@ describe('DbTokenService validation cache', function () {
   afterEach(() => {
     recorder.restore();
     clock.uninstall();
-    DI.get(Configuration)!.set(CACHE_PATH, savedCache);
   });
 
   async function world(cache: TokenCacheConfig = { ttlSeconds: 10, maxEntries: 10_000 }) {
-    DI.get(Configuration)!.set(CACHE_PATH, cache);
+    app().config.set(CACHE_PATH, cache);
     const identities = new CountingIdentityStore();
     const bus = new ProcessBus(new FakeTransport(new FakeWire()));
     await bus.live();
@@ -269,7 +258,7 @@ describe('DbTokenService validation cache', function () {
     assert.deepStrictEqual(unknown.result, { ok: false, reason: 'invalid_credentials' });
     assert.strictEqual(unknown.statements.length, 1);
 
-    await v3Connection().del().from('users').where({ Uuid: owner.id });
+    await connection().del().from('users').where({ Uuid: owner.id });
     const orphan = await w.validate(t.plaintext);
     assert.deepStrictEqual(orphan.result, { ok: false, reason: 'invalid_credentials' });
     assert.strictEqual(orphan.statements.length, 1);
@@ -434,19 +423,15 @@ describe('DbTokenService revocation inside an application transaction', function
   let dir = '';
   let clock: FakeClock;
 
-  before(async () => {
+  before(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-token-revoke-'));
-    // A file, not :memory:: a read from outside the open transaction runs on a read-only handle and sees only
-    // committed rows, as another process would.
-    V3DbConfiguration.Filename = path.join(dir, 'revoke.sqlite');
-    await bootV3Db();
   });
 
-  after(async () => {
-    await shutdownV3Db();
-    V3DbConfiguration.Filename = ':memory:';
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  // A file, not :memory:: a read from outside the open transaction runs on a read-only handle and sees only
+  // committed rows, as another process would.
+  useTokenApp(() => ({ filename: path.join(dir, 'revoke.sqlite') }));
+
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   beforeEach(() => {
     clock = new FakeClock();
@@ -473,7 +458,7 @@ describe('DbTokenService revocation inside an application transaction', function
     const verdicts = async () => Promise.all([here, there].map(async (s) => s.validate(t.plaintext, ctx()).then((v) => (v.ok ? 'ok' : v.reason))));
     assert.deepStrictEqual(await verdicts(), ['ok', 'ok'], 'cached on both sides');
     const revoke = () => here.revoke(owner, t.token.id, ctx());
-    const revokeIn = (body: () => Promise<void>) => v3Connection().transaction(async () => {
+    const revokeIn = (body: () => Promise<void>) => connection().transaction(async () => {
       assert.strictEqual(await revoke(), true);
       await body();
     });
@@ -512,7 +497,7 @@ describe('DbTokenService revocation inside an application transaction', function
     rollback.open();
     await assert.rejects(tx, /roll back/);
 
-    const nested = v3Connection().transaction(async () => {
+    const nested = connection().transaction(async () => {
       await p.revokeIn(() => Promise.resolve());
       throw new Error('outer rolls back');
     });
@@ -526,7 +511,7 @@ describe('DbTokenService revocation inside an application transaction', function
     const p = await processes();
     const ended = gate();
     let late: Promise<boolean> | undefined;
-    await v3Connection().transaction(async () => {
+    await connection().transaction(async () => {
       late = ended.passed.then(p.revoke);
     });
     ended.open();
@@ -589,7 +574,7 @@ describe('DbTokenService revocation inside an application transaction', function
     const log = (p.here as unknown as { Log: object }).Log;
     Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
 
-    await v3Connection().transaction(async () => {
+    await connection().transaction(async () => {
       await p.here.revokeAllFor(p.owner, p.ctx());
     });
 

@@ -10,7 +10,7 @@ import { FakeIdentityStore, RecordingEventListener } from '@spinajs/authn-testin
 import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService } from '../../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
+import { insertUserRow, useTokenApp } from './app.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
@@ -30,13 +30,7 @@ describe('API tokens bound to a tenant', function () {
   let identities: FakeIdentityStore;
   let tokens: DbTokenService;
 
-  before(async () => {
-    await bootV3Db();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  useTokenApp();
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();

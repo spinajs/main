@@ -10,7 +10,7 @@ import type { FakeClock, KitKeyPair, StrategySubject } from '@spinajs/authn-test
 import '../../src/generator.js';
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
+import { insertUserRow, useTokenApp } from './app.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 const DAY_MS = 86_400_000;
@@ -58,20 +58,13 @@ async function tokenSubject({ clock }: { clock: FakeClock }): Promise<StrategySu
 }
 
 async function jwtSubject({ clock }: { clock: FakeClock }): Promise<StrategySubject> {
-  const configuration = DI.get(Configuration)!;
-  const saved = configuration.get(ISSUERS_PATH);
   const key: KitKeyPair = generateKeyPair('EdDSA');
   // Same kid as the configured key, so the strategy selects that key and only the signature is wrong.
   const wrongKey: KitKeyPair = { ...generateKeyPair('EdDSA'), kid: key.kid };
 
-  // Configuration.set bypasses the schema, so the members it would default are given here.
-  configuration.set(ISSUERS_PATH, [{ issuer: ISSUER, audience: AUDIENCE, keys: [{ ...key.publicJwk, kid: key.kid, alg: 'EdDSA', use: 'sig' }], algorithms: ['EdDSA'], clockSkewSeconds: 30, subjectClaim: 'sub' }]);
+  DI.get(Configuration)!.set(ISSUERS_PATH, [{ issuer: ISSUER, audience: AUDIENCE, keys: [{ ...key.publicJwk, kid: key.kid, alg: 'EdDSA', use: 'sig' }], algorithms: ['EdDSA'] }]);
   const strategy = new JwtBearerStrategy();
-  try {
-    await strategy.resolve();
-  } finally {
-    configuration.set(ISSUERS_PATH, saved);
-  }
+  await strategy.resolve();
 
   const sign = (k: KitKeyPair): Credentials => {
     const now = Math.floor(clock.now().getTime() / 1000);
@@ -89,15 +82,8 @@ async function jwtSubject({ clock }: { clock: FakeClock }): Promise<StrategySubj
   };
 }
 
-describe('authn-token strategy conformance', function () {
-  before(async function () {
-    this.timeout(15000);
-    await bootV3Db();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+describe('authn-token strategy conformance', () => {
+  useTokenApp();
 
   runStrategyConformance(tokenSubject, { title: 'TokenStrategy conformance' });
 

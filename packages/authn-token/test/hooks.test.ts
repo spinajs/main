@@ -9,7 +9,7 @@ import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook, kitHooks
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db } from './v3/db.js';
+import { insertUserRow, useTokenApp } from './v3/app.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const DAY = 86_400_000;
@@ -34,13 +34,7 @@ describe('DbTokenService action hooks', function () {
   let warnings: unknown[][];
   let tokens: DbTokenService;
 
-  before(async () => {
-    await bootV3Db();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  useTokenApp();
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();

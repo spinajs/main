@@ -7,7 +7,7 @@ import type { ConfigOverrides, Harness, HarnessContext, SeedPort } from '@spinaj
 import '../../src/generator.js';
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
-import { insertUserRow, v3Connection } from './db.js';
+import { connection, insertUserRow } from './app.js';
 import { tokenServiceOver } from './services.js';
 
 const SUPPORTED = ['authn.token.maxTtlDays', 'authn.token.agentMaxTtlMinutes'];
@@ -24,8 +24,8 @@ function leafValue(config: ConfigOverrides, path: string): unknown {
 }
 
 /**
- * Tokens and seed over the sqlite database of `bootV3Db()`, which the caller boots. Each case gets
- * a fresh identity store and an empty token table. With `hooks`, the service runs one ScriptedActionHook on every action (A38).
+ * Tokens and seed over the app of `useTokenApp()`, which puts the configuration back after each case. Each case gets a
+ * fresh identity store and an empty token table. With `hooks`, the service runs one ScriptedActionHook on every action (A38).
  */
 export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<Harness> {
   const unsupported = leafKeys(ctx.config).filter((k) => k !== '' && !SUPPORTED.includes(k));
@@ -33,15 +33,12 @@ export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<
     throw new UnsupportedConfig(unsupported);
   }
 
-  // Before the config changes, so a failure here leaves no changed config behind.
-  await v3Connection().del().from('rbac_access_tokens').where(true);
+  await connection().del().from('rbac_access_tokens').where(true);
 
-  const configuration = DI.get(Configuration)!;
-  const saved = SUPPORTED.map((path) => [path, configuration.get(path)] as const);
   for (const path of SUPPORTED) {
     const value = leafValue(ctx.config, path);
     if (value !== undefined) {
-      configuration.set(path, value);
+      DI.get(Configuration)!.set(path, value);
     }
   }
 
@@ -61,11 +58,7 @@ export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<
     tokens: await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), ...(hook ? { hooks: await kitHooks([hook]) } : {}) }),
     seed,
     ...(hook ? { flowHooks: hook } : {}),
-    async dispose() {
-      for (const [path, value] of saved) {
-        configuration.set(path, value);
-      }
-    },
+    dispose: () => Promise.resolve(),
   };
 }
 
