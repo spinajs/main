@@ -1,11 +1,12 @@
 import type { IContainer } from '@spinajs/di';
 import { Conflict, ForbiddenResponse, Unauthorized } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
+import { FreshAuthCheck } from '@spinajs/authn';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { Credentials, Session } from '@spinajs/authn/contracts';
 
-import { reauthCredentials } from '../policies/v3/fresh-auth.js';
 import type { AuthnClientContext } from '../v3/client.js';
+import { contextOf } from '../v3/context.js';
 import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
 
 // The re-authentication and the answers of the 3.0 MFA enrolment routes. No answer but the one that hands it out, no error message
@@ -21,7 +22,7 @@ export async function reauthOf(container: IContainer, client: AuthnClientContext
   if (typeof password !== 'string' || password === '') return {};
   // An over-long password is a failed attempt even for a pending session.
   if (password.length <= PASSWORD_HARD_CAP && session.handle.state !== 'active') return {};
-  const credentials = await reauthCredentials(container, client, session, password);
+  const credentials = await (await container.resolve(FreshAuthCheck)).passwordCredentials(session, password, contextOf(client, 'reauth', session.handle));
   return credentials ? { credentials } : { answer: authnFailureResponse() };
 }
 

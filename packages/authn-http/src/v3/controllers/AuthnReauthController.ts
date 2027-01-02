@@ -2,12 +2,12 @@ import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
+import { FreshAuthCheck } from '@spinajs/authn';
 import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
-import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
@@ -48,13 +48,12 @@ export class AuthnReauthController extends BaseController {
     if (session?.handle.state !== 'active') throw unauthenticated('this route needs a session');
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
-    // Audits an over-long password itself; the core never sees it.
-    const credentials = await reauthCredentials(this.Container, client, session, body.password);
+    const ctx = contextOf(client, 'reauth', session.handle);
+    const credentials = await (await this.Container.resolve(FreshAuthCheck)).passwordCredentials(session, body.password, ctx);
     if (!credentials) return authnFailureResponse();
 
     // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
     const authn = await this.Container.resolve(AuthnService);
-    const ctx = contextOf(client, 'reauth', session.handle);
     if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
 
     const sessions = this.Sessions;

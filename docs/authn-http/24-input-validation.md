@@ -90,7 +90,7 @@ The body schemas are `authn.LoginBody`, `authn.CodeRequestBody`, `authn.CodeLogi
 | `/authn/admin/users/:uuid/...` | `:uuid` (a lower-case uuid), `{ sendReset?, reauthPassword? }` | 404 `not_found` first, then 400 `invalid_send_reset` or `invalid_field` |
 
 A `reauthPassword` (and the `password` of a re-authentication, a role switch or an impersonation) has no length cap in
-its schema: `reauthCredentials` refuses a longer one as a failed re-authentication and audits it as
+its schema: `FreshAuthCheck` refuses a longer one as a failed re-authentication and audits it as
 `password_too_long`. One that is no string answers the login failure body.
 
 ## The caller: `@ClientContext()`
