@@ -53,7 +53,7 @@ export type Claimed = { readonly ok: true; readonly write: ClaimWrite } | { read
  * compare-and-set statements too, where a lost race only throttles more.
  *
  * Every time decision compares in SQL against the `nowMs` passed in, never SQL `now()`, and never against a datetime
- * read back. Flows need no column: the ids already differ per flow.
+ * read back. Flows need no column: the ids already differ per flow. Selects read the primary: a replica may be late.
  */
 @PerChildInstance()
 @Injectable(ThrottleStore)
@@ -105,7 +105,7 @@ export class DbThrottleStore extends ThrottleStore {
       const p = backoff.get(k)!;
       const r = await this.claimKey(k, (n) => backoffDelayMs(p, n), live.get(k), t, order.slice(i + 1));
       if (!r.ok) {
-        await this.undo(claims, t);
+        await this.undo(claims);
         return this.refuse(r.waitMs);
       }
       claims.push(r.write);
@@ -124,7 +124,7 @@ export class DbThrottleStore extends ThrottleStore {
   public async peek(_flow: string, gates: readonly ThrottleGate[], nowMs: number): Promise<ThrottlePeekVerdict> {
     if (gates.length === 0) return { allowed: true, clean: true };
     const t = this.times(nowMs);
-    const live = await ThrottleRow.query()
+    const live = await ThrottleRow.query().onPrimary()
       .columns(['k', 'next_allowed_at'])
       .whereIn(
         'k',
@@ -158,7 +158,8 @@ export class DbThrottleStore extends ThrottleStore {
 
   /**
    * Repeats the increment until a row takes it: who lost the race to open a window finds the winner's row on the next
-   * round. Parallel requests may read a count that includes each other, so a limit is never exceeded.
+   * round. Parallel requests may read a count that includes each other. One that reads just after the next window opened
+   * gets the low count of that window.
    */
   public async increment(key: string, windowSeconds: number): Promise<ThrottleWindow> {
     const nowMs = Date.now();
@@ -182,7 +183,7 @@ export class DbThrottleStore extends ThrottleStore {
   /** Deletes up to one batch of rows idle for `throttle.resetAfterSeconds` that delay nobody; returns how many went. */
   public async purge(nowMs = Date.now()): Promise<number> {
     const t = this.times(nowMs);
-    const stale = await ThrottleRow.query().columns(['k']).where('last_attempt_at', '<=', t.cutoff).where('next_allowed_at', '<=', t.now).orderBy('k').take(PURGE_BATCH);
+    const stale = await ThrottleRow.query().onPrimary().columns(['k']).where('last_attempt_at', '<=', t.cutoff).where('next_allowed_at', '<=', t.now).orderBy('k').take(PURGE_BATCH);
     if (stale.length === 0) return 0;
     const { RowsAffected } = await ThrottleRow.destroy()
       .whereIn(
@@ -215,34 +216,34 @@ export class DbThrottleStore extends ThrottleStore {
 
   /** @internal CAS on a live row that delays nobody now. */
   protected async writeLive(w: ClaimWrite, n: number, t: StoreTimes): Promise<boolean> {
-    const r = await ThrottleRow.update({ attempts: w.attempts, last_attempt_at: w.last, next_allowed_at: w.next, updated_at: t.now }).where('k', w.k).where('attempts', n).where('next_allowed_at', '<=', t.now).where('last_attempt_at', '>', t.cutoff);
+    const r = await ThrottleRow.update({ attempts: w.attempts, last_attempt_at: w.last, next_allowed_at: w.next }).where('k', w.k).where('attempts', n).where('next_allowed_at', '<=', t.now).where('last_attempt_at', '>', t.cutoff);
     return r.RowsAffected === 1;
   }
 
   /** Counts a request in the running window; undefined when none runs. */
   private async countInWindow(k: string, t: StoreTimes): Promise<ThrottleWindow | undefined> {
-    const { RowsAffected } = await ThrottleRow.update({ last_attempt_at: t.now, updated_at: t.now }).increment('attempts').where('k', k).where('next_allowed_at', '>', t.now);
+    const { RowsAffected } = await ThrottleRow.update({ last_attempt_at: t.now }).increment('attempts').where('k', k).where('next_allowed_at', '>', t.now);
     if (RowsAffected !== 1) return undefined;
-    const [row] = await ThrottleRow.query().columns(['attempts', 'next_allowed_at']).where('k', k);
+    const [row] = await ThrottleRow.query().onPrimary().columns(['attempts', 'next_allowed_at']).where('k', k);
     return row && { count: Number(row.attempts), resetAt: t.nowMs + this.waitOf(row, t) };
   }
 
   /** Starts a window with its first request, over an ended one or in a new row; false when another request did. */
   private async openWindow(k: string, resetAt: number, t: StoreTimes): Promise<boolean> {
-    const first = { attempts: 1, last_attempt_at: t.now, next_allowed_at: this.instant(resetAt), updated_at: t.now };
+    const first = { attempts: 1, last_attempt_at: t.now, next_allowed_at: this.instant(resetAt) };
     const { RowsAffected } = await ThrottleRow.update(first).where('k', k).where('next_allowed_at', '<=', t.now);
     return RowsAffected === 1 || this.insertRow({ k, ...first });
   }
 
   /** @internal Inserts the first count; a row already there may be taken over only when stale (it counts as zero). */
   protected async insertOrTakeStale(w: ClaimWrite, t: StoreTimes): Promise<boolean> {
-    if (await this.insertRow({ k: w.k, attempts: w.attempts, last_attempt_at: w.last, next_allowed_at: w.next, updated_at: t.now })) return true;
-    const r = await ThrottleRow.update({ attempts: w.attempts, last_attempt_at: w.last, next_allowed_at: w.next, updated_at: t.now }).where('k', w.k).where('next_allowed_at', '<=', t.now).where('last_attempt_at', '<=', t.cutoff);
+    if (await this.insertRow({ k: w.k, attempts: w.attempts, last_attempt_at: w.last, next_allowed_at: w.next })) return true;
+    const r = await ThrottleRow.update({ attempts: w.attempts, last_attempt_at: w.last, next_allowed_at: w.next }).where('k', w.k).where('next_allowed_at', '<=', t.now).where('last_attempt_at', '<=', t.cutoff);
     return r.RowsAffected === 1;
   }
 
   /** False when the key has a row already. */
-  private async insertRow(row: Pick<ThrottleRow, 'k' | 'attempts' | 'last_attempt_at' | 'next_allowed_at' | 'updated_at'>): Promise<boolean> {
+  private async insertRow(row: Pick<ThrottleRow, 'k' | 'attempts' | 'last_attempt_at' | 'next_allowed_at'>): Promise<boolean> {
     try {
       await ThrottleRow.insert(row);
       return true;
@@ -253,10 +254,10 @@ export class DbThrottleStore extends ThrottleStore {
   }
 
   /** @internal Puts back what each claim replaced, only where the row still holds exactly what it wrote; a miss keeps the count. */
-  protected async undo(claims: readonly ClaimWrite[], t: StoreTimes): Promise<void> {
+  protected async undo(claims: readonly ClaimWrite[]): Promise<void> {
     for (const w of [...claims].reverse()) {
       if (w.prev) {
-        await ThrottleRow.update({ attempts: w.prev.attempts, last_attempt_at: w.prev.last, next_allowed_at: w.prev.next, updated_at: t.now }).where('k', w.k).where('attempts', w.attempts).where('last_attempt_at', w.last).where('next_allowed_at', w.next);
+        await ThrottleRow.update({ attempts: w.prev.attempts, last_attempt_at: w.prev.last, next_allowed_at: w.prev.next }).where('k', w.k).where('attempts', w.attempts).where('last_attempt_at', w.last).where('next_allowed_at', w.next);
       } else {
         await ThrottleRow.destroy().where('k', w.k).where('attempts', w.attempts).where('last_attempt_at', w.last).where('next_allowed_at', w.next);
       }
@@ -295,7 +296,7 @@ export class DbThrottleStore extends ThrottleStore {
         // The schedule runs from the row's last counted attempt.
         const lastMs = state.last?.toMillis() ?? NaN;
         const next = Number.isFinite(lastMs) ? this.instant(lastMs + backoffDelayMs(p, attempts)) : state.next;
-        r = await ThrottleRow.update({ attempts, next_allowed_at: next, updated_at: t.now }).where('k', k).where('attempts', state.attempts).where(this.isLive(t));
+        r = await ThrottleRow.update({ attempts, next_allowed_at: next }).where('k', k).where('attempts', state.attempts).where(this.isLive(t));
       }
       if (r.RowsAffected === 1) return;
     }
@@ -303,7 +304,7 @@ export class DbThrottleStore extends ThrottleStore {
 
   /** The longest wait any of `ks` imposes now, 0 when none delays. */
   private async blockedWait(ks: readonly string[], t: StoreTimes): Promise<number> {
-    const rows = await ThrottleRow.query()
+    const rows = await ThrottleRow.query().onPrimary()
       .columns(['k', 'next_allowed_at'])
       .whereIn('k', [...ks])
       .where('next_allowed_at', '>', t.now);
@@ -321,7 +322,7 @@ export class DbThrottleStore extends ThrottleStore {
   private async readLive(ks: readonly string[], t: StoreTimes): Promise<Map<string, ClaimState>> {
     const out = new Map<string, ClaimState>();
     if (ks.length === 0) return out;
-    const rows = await ThrottleRow.query()
+    const rows = await ThrottleRow.query().onPrimary()
       .columns(['k', 'attempts', 'last_attempt_at', 'next_allowed_at'])
       .whereIn('k', [...ks])
       .where(this.isLive(t));

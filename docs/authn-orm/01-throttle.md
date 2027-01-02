@@ -127,7 +127,6 @@ The rows live in `throttle`, which the migration `Throttle_2027_01_01_00_00_00` 
 | `attempts` | `int` | Counted attempts in the current run. |
 | `last_attempt_at` | `datetime` | Time of the last counted attempt, from the caller's `ctx.now`. |
 | `next_allowed_at` | `datetime` | The key delays every attempt before this time. |
-| `updated_at` | `datetime` | Time of the last write. |
 
 ## Services and extension points
 

@@ -22,13 +22,13 @@ const DIALECTS = [
     duplicate: () => mapMySqlError(Object.assign(new Error("Duplicate entry 'x' for key 'PRIMARY'"), { code: 'ER_DUP_ENTRY', errno: 1062 }), { Name: 'mysql' }, 'INSERT', []),
     blocked: 'SELECT `k`,`next_allowed_at` FROM `throttle` WHERE `k` IN (?) AND `next_allowed_at` > ?',
     live: 'SELECT `k`,`attempts`,`last_attempt_at`,`next_allowed_at` FROM `throttle` WHERE `k` IN (?) AND ( `last_attempt_at` > ? OR `next_allowed_at` > ? )',
-    cas: 'UPDATE `throttle` SET `attempts` = ?,`last_attempt_at` = ?,`next_allowed_at` = ?,`updated_at` = ? WHERE `k` = ? AND `attempts` = ? AND `next_allowed_at` <= ? AND `last_attempt_at` > ?',
-    takeover: 'UPDATE `throttle` SET `attempts` = ?,`last_attempt_at` = ?,`next_allowed_at` = ?,`updated_at` = ? WHERE `k` = ? AND `next_allowed_at` <= ? AND `last_attempt_at` <= ?',
+    cas: 'UPDATE `throttle` SET `attempts` = ?,`last_attempt_at` = ?,`next_allowed_at` = ? WHERE `k` = ? AND `attempts` = ? AND `next_allowed_at` <= ? AND `last_attempt_at` > ?',
+    takeover: 'UPDATE `throttle` SET `attempts` = ?,`last_attempt_at` = ?,`next_allowed_at` = ? WHERE `k` = ? AND `next_allowed_at` <= ? AND `last_attempt_at` <= ?',
     purge: 'SELECT `k` FROM `throttle` WHERE `last_attempt_at` <= ? AND `next_allowed_at` <= ? ORDER BY `k` ASC LIMIT ?',
     take: 'DELETE FROM `throttle` WHERE `k` = ? AND `attempts` = ? AND ( `last_attempt_at` > ? OR `next_allowed_at` > ? )',
-    lower: 'UPDATE `throttle` SET `attempts` = ?,`next_allowed_at` = ?,`updated_at` = ? WHERE `k` = ? AND `attempts` = ? AND ( `last_attempt_at` > ? OR `next_allowed_at` > ? )',
+    lower: 'UPDATE `throttle` SET `attempts` = ?,`next_allowed_at` = ? WHERE `k` = ? AND `attempts` = ? AND ( `last_attempt_at` > ? OR `next_allowed_at` > ? )',
     clear: 'DELETE FROM `throttle` WHERE `k` = ?',
-    window: 'UPDATE `throttle` SET `last_attempt_at` = ?,`updated_at` = ?,`attempts` = `attempts` + ? WHERE `k` = ? AND `next_allowed_at` > ?',
+    window: 'UPDATE `throttle` SET `last_attempt_at` = ?,`attempts` = `attempts` + ? WHERE `k` = ? AND `next_allowed_at` > ?',
   },
   {
     name: 'mssql',
@@ -36,13 +36,13 @@ const DIALECTS = [
     duplicate: () => mapMsSqlError(Object.assign(new Error("Violation of PRIMARY KEY constraint 'PK_throttle'."), { name: 'RequestError', number: 2627 }), { Name: 'mssql' }, 'INSERT', []),
     blocked: 'SELECT [k],[next_allowed_at] FROM [throttle] WHERE [k] IN (?) AND [next_allowed_at] > ?',
     live: 'SELECT [k],[attempts],[last_attempt_at],[next_allowed_at] FROM [throttle] WHERE [k] IN (?) AND ( [last_attempt_at] > ? OR [next_allowed_at] > ? )',
-    cas: 'UPDATE [throttle] SET [attempts] = ?,[last_attempt_at] = ?,[next_allowed_at] = ?,[updated_at] = ? WHERE [k] = ? AND [attempts] = ? AND [next_allowed_at] <= ? AND [last_attempt_at] > ?',
-    takeover: 'UPDATE [throttle] SET [attempts] = ?,[last_attempt_at] = ?,[next_allowed_at] = ?,[updated_at] = ? WHERE [k] = ? AND [next_allowed_at] <= ? AND [last_attempt_at] <= ?',
+    cas: 'UPDATE [throttle] SET [attempts] = ?,[last_attempt_at] = ?,[next_allowed_at] = ? WHERE [k] = ? AND [attempts] = ? AND [next_allowed_at] <= ? AND [last_attempt_at] > ?',
+    takeover: 'UPDATE [throttle] SET [attempts] = ?,[last_attempt_at] = ?,[next_allowed_at] = ? WHERE [k] = ? AND [next_allowed_at] <= ? AND [last_attempt_at] <= ?',
     purge: 'SELECT [k] FROM [throttle] WHERE [last_attempt_at] <= ? AND [next_allowed_at] <= ? ORDER BY [k] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',
     take: 'DELETE FROM [throttle] WHERE [k] = ? AND [attempts] = ? AND ( [last_attempt_at] > ? OR [next_allowed_at] > ? )',
-    lower: 'UPDATE [throttle] SET [attempts] = ?,[next_allowed_at] = ?,[updated_at] = ? WHERE [k] = ? AND [attempts] = ? AND ( [last_attempt_at] > ? OR [next_allowed_at] > ? )',
+    lower: 'UPDATE [throttle] SET [attempts] = ?,[next_allowed_at] = ? WHERE [k] = ? AND [attempts] = ? AND ( [last_attempt_at] > ? OR [next_allowed_at] > ? )',
     clear: 'DELETE FROM [throttle] WHERE [k] = ?',
-    window: 'UPDATE [throttle] SET [last_attempt_at] = ?,[updated_at] = ?,[attempts] = [attempts] + ? WHERE [k] = ? AND [next_allowed_at] > ?',
+    window: 'UPDATE [throttle] SET [last_attempt_at] = ?,[attempts] = [attempts] + ? WHERE [k] = ? AND [next_allowed_at] > ?',
   },
 ] as const;
 
@@ -80,7 +80,7 @@ for (const d of DIALECTS) {
 
       const now = d.time('2026-06-01T10:00:00.000Z');
       expect(driver.executed.map(sql)).to.deep.eq([d.blocked, d.live, d.cas]);
-      expect(driver.executed[2].params).to.deep.eq([3, now, now, now, k, 2, now, d.time('2026-05-31T10:00:00.000Z')]);
+      expect(driver.executed[2].params).to.deep.eq([3, now, now, k, 2, now, d.time('2026-05-31T10:00:00.000Z')]);
     });
 
     it(`treats a duplicate key error as a lost insert and tries the stale takeover`, async () => {
@@ -128,7 +128,7 @@ for (const d of DIALECTS) {
         [QueryContext.Select, d.live, [bookK, ...live]],
         [QueryContext.Delete, d.take, [bookK, 2, ...live]],
         [QueryContext.Select, d.live, [ipK, ...live]],
-        [QueryContext.Update, d.lower, [28, d.time('2026-06-01T10:03:46.000Z'), d.time('2026-06-01T10:00:00.000Z'), ipK, 30, ...live]],
+        [QueryContext.Update, d.lower, [28, d.time('2026-06-01T10:03:46.000Z'), ipK, 30, ...live]],
         [QueryContext.Delete, d.clear, [accountK]],
       ]);
     });

@@ -16,7 +16,7 @@ const TABLES: Record<string, { key: string[]; columns: Col[] }> = {
     key: ['id'],
     columns: [['id', 'varchar'], ['identity_type', 'varchar'], ['identity_id', 'varchar'], ['provider', 'varchar'], ['subject', 'varchar'], ['email', 'varchar', true], ['email_verified', 'tinyint'], ['attributes', 'text', true], ['linked_at', 'datetime'], ['last_used_at', 'datetime', true]],
   },
-  throttle: { key: ['k'], columns: [['k', 'varchar'], ['attempts', 'int'], ['last_attempt_at', 'datetime'], ['next_allowed_at', 'datetime'], ['updated_at', 'datetime']] },
+  throttle: { key: ['k'], columns: [['k', 'varchar'], ['attempts', 'int'], ['last_attempt_at', 'datetime'], ['next_allowed_at', 'datetime']] },
   authn_secret: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['purpose', 'varchar'], ['secret_hash', 'varchar'], ['expires_at', 'datetime'], ['used_at', 'datetime', true], ['created_at', 'datetime']] },
   authn_mfa: { key: ['identity', 'step'], columns: [['identity', 'varchar'], ['step', 'varchar'], ['secret_enc', 'text'], ['secret_hash', 'varchar'], ['key_id', 'varchar'], ['confirmed_at', 'datetime', true], ['last_step', 'bigint', true], ['created_at', 'datetime']] },
   authn_recovery_code: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['code_hash', 'varchar'], ['used_at', 'datetime', true]] },

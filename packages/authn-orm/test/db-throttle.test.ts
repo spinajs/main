@@ -38,7 +38,7 @@ async function row(db: TestDb, k: string): Promise<Row | undefined> {
 
 async function plant(db: TestDb, k: string, attempts: number, last: string, next: string): Promise<void> {
   // The driver writes a bound Date through the connection's datetime converter, as the models do.
-  await rawQuery(db.driver, 'INSERT INTO throttle (k, attempts, last_attempt_at, next_allowed_at, updated_at) VALUES (?, ?, ?, ?, ?)', [k, attempts, new Date(last), new Date(next), new Date(last)], QueryContext.Insert);
+  await rawQuery(db.driver, 'INSERT INTO throttle (k, attempts, last_attempt_at, next_allowed_at) VALUES (?, ?, ?, ?)', [k, attempts, new Date(last), new Date(next)], QueryContext.Insert);
 }
 
 async function rejectsWith(p: Promise<unknown>, message: RegExp): Promise<void> {

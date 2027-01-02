@@ -66,13 +66,14 @@ export default {
 | `attempts` | `int` | Counted attempts, or the requests of the window |
 | `last_attempt_at` | `datetime` | The last counted attempt or request |
 | `next_allowed_at` | `datetime` | End of the running wait, or of the window |
-| `updated_at` | `datetime` | The last write |
+
+The index `throttle_last_attempt` on `last_attempt_at` serves the purge. With `Replicas` on the connection, every count is read on the primary.
 
 - **No transactions.** Each count is one conditional statement, repeated when another process changed the row first, 64 times at most; then the attempt or request is refused for a second.
-- **Parallel requests may read a count that includes each other.** Of 6 at once under a limit of 5, more than one may read 6 and get 429. Never more than the limit pass.
+- **Parallel requests may read a count that includes each other.** Of 6 at once under a limit of 5, more than one may read 6 and get 429. More than the limit pass only at the end of a window: a request still in flight there may read the low count of the next one.
 - **A request costs statements**: three for a new key, two for a known one. A route with much anonymous traffic may be better off with `throttle.service: 'MemoryThrottleStore'`, which then also rules every other rate limit.
 - **Old rows.** Every 64th `attempt` or `increment` of a store deletes up to 500 rows that are idle for `throttle.resetAfterSeconds` and delay nobody. `purge()` does one such batch and returns how many went: call it until it returns 0 in a nightly job when the table must stay small.
-- **When the database is down**, every route with a limit answers an error, as the callers refuse what they cannot count.
+- **When the database is down, or the table is missing** (`db.MigrationCheck` at `'warn'` or `'off'`), every route with a limit answers an error, as the callers refuse what they cannot count.
 - **MySQL and MSSQL** keep whole seconds and about 3 ms, so a window may end that much early, and a `baseDelayMs` below one second is not supported there. They are checked as compiled SQL only; SQLite and PostgreSQL run in the tests.
 - `rowKey(id)` gives the key of a row. A store lives per child container that resolves it (`@PerChildInstance`), and reads that container's configuration.
 

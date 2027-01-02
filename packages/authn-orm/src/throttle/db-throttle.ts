@@ -1,9 +1,9 @@
 import { AuthnThrottle } from '@spinajs/authn/throttle';
-import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { checkThrottleParams } from '@spinajs/authn/env';
-import '@spinajs/authn/register-schema';
 import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
+import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
+import '@spinajs/authn/register-schema';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { ThrottleStore } from '@spinajs/throttle';
@@ -58,13 +58,17 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
 
   // The Throttle checks only the keys a flow uses; here a bad key fails attempt and succeed even when the flow ignores its kind, and in a reset.
   protected override checkKeys(keys: readonly ThrottleKey[]): void {
-    for (const key of keys) {
-      if (typeof key?.value !== 'string') throw new InvalidArgument(`DbAuthnThrottle: the value of a ${JSON.stringify(String(key?.kind))} key must be a string`);
-    }
+    for (const key of keys) checkKey(key);
   }
 
   // checkedMs also bounds the date to what the datetime columns hold.
   protected override nowMs(ctx: AuthnContext, method: string): number {
     return checkedMs(ctx?.now, `DbAuthnThrottle.${method}: ctx.now`);
+  }
+}
+
+function checkKey(key: ThrottleKey): void {
+  if (typeof key?.value !== 'string') {
+    throw new InvalidArgument(`DbAuthnThrottle: the value of a ${JSON.stringify(String(key?.kind))} key must be a string`);
   }
 }
