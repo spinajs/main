@@ -4,8 +4,7 @@ import { ALICE, IP_A, NOBODY, WRONG, pw } from '@spinajs/authn-testing';
 import type { FakeStrategy } from '@spinajs/authn-testing';
 import sinon from 'sinon';
 
-import type { MemoryAuthnThrottle } from '../../src/index.js';
-import type { Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '../../src/index.js';
+import type { Credentials, IdentityRef, MemoryAuthnThrottle, StrategyOutcome, ThrottleKey } from '../../src/index.js';
 import { bearer, callKeys, ctx, failure, failuresOf, listed, login, seed, strategy, success, tokenOf, useCoreApp, verifyCalls } from '../support/core-app.js';
 import type { CoreApp } from '../support/core-app.js';
 
@@ -207,7 +206,7 @@ describe('DefaultAuthnService.authenticate', function () {
     });
 
     it('is not asked of a service identity, which its strategy vouches for (D4b)', async () => {
-      const p = await boot(answering('keys', { identity: SERVICE, method: 'jws' }), delegated(SERVICE, 'intersect'));
+      const p = await boot(answering('keys', { identity: SERVICE, method: 'jws' }));
       assert.deepStrictEqual(success(await request(p)).identity, SERVICE);
       assert.deepStrictEqual(p.identities.calls.status, []);
     });

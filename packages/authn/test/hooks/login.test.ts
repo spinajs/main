@@ -213,8 +213,11 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     it('a thrown error answers the same and audits hook_error', async () => {
       const p = await boot([new ThrowingHook(['authn.login.identified'])]);
       const a = await seed(p);
+      p.step.enrol(a);
       assert.deepStrictEqual(await login(p), INVALID);
-      assert.deepStrictEqual(await p.sessions.storage.storedKeys(), []);
+      assert.strictEqual(p.succeeds.callCount, 0, 'the count is not given back');
+      assert.deepStrictEqual(await p.sessions.storage.storedKeys(), [], 'no session, a pending one neither');
+      assert.ok(!p.events.all().some((e) => e.outcome === 'success'));
       assert.deepStrictEqual(
         failuresOf(p, 'login').map((e) => [e.reason, e.identity, e.data]),
         [['hook_error', a, { hook: 'ThrowingHook', failure: 'error' }]],
