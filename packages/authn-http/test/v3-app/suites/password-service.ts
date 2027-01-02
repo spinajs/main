@@ -8,16 +8,18 @@ type Args<K extends Routed> = Parameters<Flows[K]>;
 
 const noCalls = (): { [K in Routed]: Args<K>[] } => ({ change: [], requestReset: [], redeemReset: [], requestCode: [], requestVerification: [], redeemVerification: [] });
 
+const POLICY: PasswordPolicy = { minLength: 8, maxLength: 128 };
+
 /** Records the calls of the routes. A flow answers what `answer` holds for it, or the happy path. */
 export class RecordingPasswordService extends PasswordService {
   public calls = noCalls();
   public answer: Partial<Flows> = {};
-  public described: PasswordPolicy = { minLength: 8, maxLength: 128 };
+  public described = POLICY;
 
   public reset(): void {
     this.calls = noCalls();
     this.answer = {};
-    this.described = { minLength: 8, maxLength: 128 };
+    this.described = POLICY;
   }
 
   public async change(...args: Args<'change'>): ReturnType<Flows['change']> {

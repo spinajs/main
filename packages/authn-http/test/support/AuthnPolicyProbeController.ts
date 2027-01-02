@@ -37,7 +37,7 @@ export class AuthnPolicyProbeController extends BaseController {
 
   /** The gate a step-up opens (A34). */
   @Get('mfa-satisfied')
-  @Policy([Authenticated, MfaSatisfied])
+  @Policy(MfaSatisfied)
   public mfaSatisfied() {
     return new Ok({ ok: true });
   }
