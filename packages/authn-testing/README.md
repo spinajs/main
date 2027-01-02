@@ -107,11 +107,11 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 | N3 | A02/local |
 | N4 | A05/store, A06/store, A11/store, A19/store |
 | N5 | A10/step, A10/totp |
-| N6 | A14/token, A15/token, A16/jwt |
-| N7 | A17/keys, A17/jws, A17/core, A18/core |
+| N6 | A14/token, A15/token |
+| N7 | A17/keys, A17/jws, A17/core |
 | N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http |
 | N8b | A10/core, A10/http, A11/http, A13/http, A14/http, A17/core, A17/http, A30/http |
-| N10 | A02/external, A19/oidc, A27/oidc |
+| N10 | A02/external, A13/oidc, A19/oidc |
 | audit-authn | A21/log |
 
 Some of these are not yet in the lane's plan list (see below). Ports per
@@ -126,14 +126,11 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 |---|---|---|
 | Plan lists | A08/http has no lane (add to N8a); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a | controller |
 | A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
-| A18 | the kit signs with RFC 9421 label `sig1` and no `alg` parameter | N7 must accept it |
 | Time in stores | `SessionIssuer`, `SecretStore`, `MfaStep` and `AuthnThrottle.succeed` take no `ctx`: compute "now" in Node and pass it to SQL, never SQL `now()` | N2, N4 |
 | A13 inline re-auth | the re-auth field of `POST /user/tokens` is not frozen; supply `routes.tokenCreate({ reauthPassword })` | N8b |
-| A16 JIT | the kit sets only `authn.linking.jit` for JWT subjects; `authn.jwt.issuers` has no per-issuer switch | N6: confirm |
-| Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy, A16 only the JWT one | N1, N6: first-listed-wins or unique kinds |
+| Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy | N1, N6: first-listed-wins or unique kinds |
 | `impersonation.requireMfa` | no defined meaning; every A20 case pins it true and uses an aal2 admin session | N1, N8a |
-| B5 http paths | A27 and A30 http rows need route builders `passwordChange`, `passwordReset`, `login`, and an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
-| A27 JIT default | "unlinked subject fails with JIT off" sets no config (§22.5 default is off); a lane whose default is on fails it | N10 |
+| http paths | A30/http needs the route builders `passwordChange` and `login`; A13/oidc and A19/oidc need an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
 
 Per lane, today:
 
@@ -144,11 +141,11 @@ Per lane, today:
 | N3 | A02/local | none |
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |
 | N5 | A10/step, A10/totp | none |
-| N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |
-| N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
+| N6 | A14/token, A15/token, strategy conformance | two `bearer` strategies |
+| N7 | A17/keys, A17/jws, A17/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats |
 | N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A30/http | none |
-| N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
+| N10 | A02/external (service from `/core`), A13/oidc, A19/oidc | none |
 
 All lanes: follow the time rules above; never `DI.clearCache()`; list
 per-request 401 body keys in `volatileBodyFields`; claim the facets you own.

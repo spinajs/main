@@ -2,7 +2,7 @@ import { MemoryAuthnThrottle, MemoryNonceStore } from '@spinajs/authn';
 import { AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, NonceStore, PasswordCredentialStore, PrincipalFactory } from '@spinajs/authn/contracts';
 import type { Credentials, ExternalSubject } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
 import { encodeFlow } from '../../src/flow/cookie.js';
 import { OidcHttpClient } from '../../src/http/client.js';
@@ -21,9 +21,8 @@ function leafKeys(o: unknown, prefix = ''): string[] {
   return Object.entries(o).flatMap(([k, v]) => leafKeys(v, prefix ? `${prefix}.${k}` : k));
 }
 
-const loginOf = (subject: ExternalSubject, tamper?: IdTokenTamper): FakeLogin => ({
+const loginOf = (subject: ExternalSubject): FakeLogin => ({
   claims: { sub: subject.subject, ...(subject.email !== undefined ? { email: subject.email, email_verified: subject.emailVerified === true } : {}) },
-  ...(tamper ? { tamper } : {}),
 });
 
 /**
@@ -94,7 +93,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     oidc: {
       provider: KIT_PROVIDER,
       linkProvider: KIT_STRATEGY,
-      authorize: async (location, subject, tamper) => idp.authorize(location, loginOf(subject, tamper)),
+      authorize: async (location, subject) => idp.authorize(location, loginOf(subject)),
     },
     http: {
       send,

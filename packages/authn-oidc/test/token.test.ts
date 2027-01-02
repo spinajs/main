@@ -105,7 +105,7 @@ describe('authn-oidc tokens', () => {
 
     const TAMPERS: Exclude<FakeTamper, 'none'>[] = ['wrong-iss', 'wrong-aud', 'azp-mismatch', 'wrong-nonce', 'expired', 'iat-future', 'alg-none', 'hmac-public-key', 'at-hash-mismatch'];
     for (const tamper of TAMPERS) {
-      it(`refuses the kit tamper ${tamper}`, async () => {
+      it(`refuses the tamper ${tamper}`, async () => {
         await rejects(valid(await mint({ tamper })));
       });
     }

@@ -58,8 +58,6 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
 class Probe {
   factory = 0;
   dispose = 0;
-  close = 0;
-  prepare = 0;
   installedInRun: boolean[] = [];
 }
 
@@ -192,7 +190,7 @@ describe('runAuthnBehaviour: execution', () => {
     assert.deepStrictEqual((await run(route))[1], 'A07 route');
   });
 
-  it('every case gets a fresh harness; dispose, close and uninstall run once for passing, failing, pending and factory-throwing cases', async () => {
+  it('every case gets a fresh harness; dispose and uninstall run once for passing, failing, pending and factory-throwing cases', async () => {
     const probes: Record<string, Probe> = {};
     const mk = (name: string, needs: ('events' | 'sessions')[], body: () => Promise<void>) => {
       const p = (probes[name] = new Probe());
@@ -200,7 +198,6 @@ describe('runAuthnBehaviour: execution', () => {
         name,
         facet: 'A01/core',
         needs,
-        prepare: async () => (p.prepare++, { close: async () => void p.close++ }),
         async run(_h, k) {
           p.installedInRun.push(k.clock.installed && Date.now() === k.clock.now().getTime());
           k.clock.advance(5000);
@@ -227,9 +224,9 @@ describe('runAuthnBehaviour: execution', () => {
     );
     assert.match((ran[3].error as Error).message, /factory broke/);
     for (const name of ['A01 passes', 'A01 fails', 'A01 pending']) {
-      assert.deepStrictEqual({ ...probes[name], installedInRun: [] }, { factory: 1, dispose: 1, close: 1, prepare: 1, installedInRun: [] }, name);
+      assert.deepStrictEqual({ ...probes[name], installedInRun: [] }, { factory: 1, dispose: 1, installedInRun: [] }, name);
     }
-    assert.deepStrictEqual([probes['A01 factory throws'].factory, probes['A01 factory throws'].dispose, probes['A01 factory throws'].close], [1, 0, 1]);
+    assert.deepStrictEqual([probes['A01 factory throws'].factory, probes['A01 factory throws'].dispose], [1, 0]);
     assert.deepStrictEqual(probes['A01 passes'].installedInRun, [true, true]);
     assert.deepStrictEqual(
       ran.map((x) => x.dateReal),
@@ -308,7 +305,7 @@ describe('runAuthnBehaviour: execution', () => {
     assert.strictEqual(Date, RealDate);
   });
 
-  it('config and prepared reach the factory and the case', async () => {
+  it('the config reaches the factory and the case', async () => {
     const seen: unknown[] = [];
     const r = rules({
       A01: [
@@ -316,15 +313,14 @@ describe('runAuthnBehaviour: execution', () => {
           name: 'A01 config',
           facet: 'A01/core',
           needs: [],
-          prepare: async () => ({ data: 7 }),
-          config: (p) => ({ env: p?.data === 7 ? 'production' : 'test' }),
-          run: async (_h, k) => void seen.push(k.config, k.prepared?.data),
+          config: { env: 'production' },
+          run: async (_h, k) => void seen.push(k.config),
         }),
       ],
     });
     const f: HarnessFactory = (ctx) => (seen.push(ctx.rule, ctx.facet, ctx.caseName, ctx.config), {});
     await collect((bdd) => runBehaviourIn(r, ['A01'], f, { bdd }));
-    assert.deepStrictEqual(seen, ['A01', 'A01/core', 'A01 config', { env: 'production' }, { env: 'production' }, 7]);
+    assert.deepStrictEqual(seen, ['A01', 'A01/core', 'A01 config', { env: 'production' }, { env: 'production' }]);
   });
 
   it('settleCase reports passed, pending and failed outside mocha', async () => {

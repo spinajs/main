@@ -31,7 +31,6 @@ export const FAKE_ISSUER = 'https://idp.example.test/realms/corp';
 export const FAKE_CLIENT_ID = 'canvas';
 export const FAKE_CLIENT_SECRET = 'fake-client-secret-0123456789';
 
-/** The kit's ID token tampers (IdTokenTamper of @spinajs/authn-testing) plus 'none'. */
 export type FakeTamper = 'none' | 'wrong-iss' | 'wrong-aud' | 'azp-mismatch' | 'wrong-nonce' | 'expired' | 'iat-future' | 'alg-none' | 'hmac-public-key' | 'at-hash-mismatch';
 
 export interface FakeLogin {

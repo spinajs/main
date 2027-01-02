@@ -152,15 +152,13 @@ export interface ExternalPort {
   credentialsFor(subject: ExternalSubject): Promise<Credentials>;
 }
 
-export type IdTokenTamper = 'none' | 'wrong-iss' | 'wrong-aud' | 'azp-mismatch' | 'wrong-nonce' | 'expired' | 'iat-future' | 'alg-none' | 'hmac-public-key' | 'at-hash-mismatch';
-
 export interface OidcPort {
   /** The :provider route segment. */
   readonly provider: string;
   /** The `provider` value the lane stores in IdentityLink rows for this provider (e.g. 'oidc:<name>'). */
   readonly linkProvider: string;
-  /** Plays the fake IdP for the authorization request at `location`: authenticates `subject`, signs the ID token with `tamper`, and returns the callback query (code, state). */
-  authorize(location: string, subject: ExternalSubject, tamper?: IdTokenTamper): Promise<Readonly<Record<string, string>>>;
+  /** Plays the fake IdP for the authorization request at `location`: authenticates `subject` and returns the callback query (code, state). */
+  authorize(location: string, subject: ExternalSubject): Promise<Readonly<Record<string, string>>>;
 }
 
 export interface ImpersonationPort {

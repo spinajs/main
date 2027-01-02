@@ -7,12 +7,11 @@
 1. `runAuthnBehaviour` validates `ids`, `claim` and `facets` synchronously, through `planCases`. An unknown rule id, a duplicate id, or a claim or facet outside the requested rules throws at registration, before mocha runs anything.
 2. It registers one `describe` (title `'authn behaviour'` by default), one nested `describe` per rule (`<id> <rule title>`) and one `it` per case. `facets` limits the cases to those facets.
 3. For each case, `executeCase` sets the case timeout and starts a fresh `FakeClock`, installed on `Date` unless `fakeDate: false`. A kit clock left installed by an abandoned case is uninstalled first.
-4. It runs the case's `prepare` step when it has one (for example starting a JWKS server), then computes the case config.
-5. It calls your factory with a `HarnessContext`: `rule`, `facet`, `caseName`, `clock` and `config`.
-6. It checks the case's `needs` against the harness. A need is missing when the port is absent, the clock is not installed (`fakeDate`), the MFA step lacks recovery methods (`mfa.recovery`) or a route builder is absent (`http.routes.<name>`). A factory that throws `UnsupportedConfig(keys)` counts as missing `config:<key>`.
-7. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
-8. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `prepared`, `jar()`).
-9. On every exit path it calls `harness.dispose()` and the prepared resource's `close()`, each bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
+4. It calls your factory with a `HarnessContext`: `rule`, `facet`, `caseName`, `clock` and `config`.
+5. It checks the case's `needs` against the harness. A need is missing when the port is absent, the clock is not installed (`fakeDate`), the MFA step lacks recovery methods (`mfa.recovery`) or a route builder is absent (`http.routes.<name>`). A factory that throws `UnsupportedConfig(keys)` counts as missing `config:<key>`.
+6. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
+7. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `jar()`).
+8. On every exit path it calls `harness.dispose()`, bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
 
 ```mermaid
 sequenceDiagram
@@ -23,7 +22,7 @@ sequenceDiagram
   participant C as Case
   R->>M: describe / it per case
   M->>R: run case
-  R->>R: start FakeClock, prepare, config
+  R->>R: start FakeClock
   R->>F: factory(HarnessContext)
   F-->>R: Harness (or UnsupportedConfig)
   R->>R: check needs: pending, or fail when claimed
@@ -72,7 +71,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `links` | `IdentityLinkStore` | External identity links |
 | `accountLinks` | `AccountLinkPort` | Link and unlink an external subject from a session |
 | `external` | `ExternalPort` | Credentials for an external subject |
-| `oidc` | `OidcPort` | Play the fake identity provider, with ID token tampering |
+| `oidc` | `OidcPort` | Play the fake identity provider |
 | `impersonation` | `ImpersonationPort` | Start and stop impersonation; the principal of a session |
 | `guard` | `GuardPort` | Allow or deny impersonation. |
 | `attributed` | `AttributedPort` | Credentials of strategies that return `KIT_ATTRIBUTES` |
@@ -82,7 +81,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 
 ### Facets, claims and pending cases
 
-Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
+Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `external`, `step`, `totp`, `token`, `keys`, `jws`, `oidc`, `flow` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.
@@ -118,7 +117,6 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.throttle` | `Partial<ThrottleParams>` | Merged over the defaults per flow and key |
 | `authn.freshAuth.maxAgeSeconds` | `number` | Fresh authentication window |
 | `authn.token` | `{ maxTtlDays, agentMaxTtlMinutes }` | Token lifetimes |
-| `authn.jwt.issuers` | `JwtIssuerOverride[]` | JWT issuers; each has its own `linking.jit` switch, off when left out |
 | `authn.keys.assertion` | `{ maxLifetimeSeconds, skewSeconds }` | Client assertion limits |
 | `authn.linking` | `{ jit, byVerifiedEmail }` | Applies globally and to the provider under test |
 | `authn.impersonation` | `{ requirePassword, requireMfa, maxMinutes, clockSkewSeconds }` | Impersonation limits |

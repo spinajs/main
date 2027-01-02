@@ -508,6 +508,33 @@ describe('JwtBearerStrategy', function () {
         }
       });
 
+      it('asks for the keys of an unknown kid at most once a minute, and takes a rotated key after that', async () => {
+        const clock = new FakeClock();
+        clock.install();
+        const server = await startJwksServer([kp1]);
+        try {
+          const s = await make([remote({ jwksUri: server.url })]);
+          const iatNow = () => Math.floor(clock.now().getTime() / 1000);
+          const accepted = async (key: KitKeyPair) => (await s.verify(bearer(sign(key, { iat: iatNow(), exp: iatNow() + 300 })), ctx(clock.now()))).ok;
+
+          expect(await accepted(kp1)).to.equal(true);
+          const before = server.hits();
+          // +31 s, +62 s and +80 s from the first request
+          for (const seconds of [31, 31, 18]) {
+            clock.advance(seconds * 1000);
+            expect(await accepted(kp2), `kp2, ${seconds} s later`).to.equal(false);
+          }
+          expect(server.hits() - before, 'fetches in 80 s').to.be.at.most(1);
+
+          server.setKeys([kp1, kp2]);
+          clock.advance(43_000);
+          expect(await accepted(kp2), 'the rotated key').to.equal(true);
+        } finally {
+          clock.uninstall();
+          await server.close();
+        }
+      });
+
       it('keeps verifying known keys from the cached set while a refresh for an unknown kid fails', async () => {
         const clock = new FakeClock();
         clock.install();

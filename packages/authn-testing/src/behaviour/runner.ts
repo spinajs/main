@@ -3,10 +3,10 @@ import { errorMessage } from '@spinajs/exceptions';
 import { FakeClock } from '../fakes/clock.js';
 import type { Harness, Need } from '../harness/ports.js';
 import { CookieJar } from '../helpers/cookies.js';
-import type { AuthnCase, AuthnRule, BddApi, CaseKit, Facet, HarnessFactory, Prepared, RuleId, RunOptions, TestThis } from './types.js';
+import type { AuthnCase, AuthnRule, BddApi, CaseKit, Facet, HarnessFactory, RuleId, RunOptions, TestThis } from './types.js';
 
 export const DEFAULT_CASE_TIMEOUT_MS = 10_000;
-/** Bound on each cleanup step (dispose, close) once a case is over. */
+/** Bound on each cleanup step (dispose) once a case is over. */
 export const CLEANUP_TIMEOUT_MS = 5_000;
 /** Mocha's timeout exceeds the kit's own deadline by this much, so the kit's error and cleanup come first. */
 export const MOCHA_SLACK_MS = 2 * CLEANUP_TIMEOUT_MS + 2_000;
@@ -153,23 +153,21 @@ function resolves(h: Harness, need: Need, clock: FakeClock): boolean {
 }
 
 /**
- * Runs one case as the body of a mocha `it` (`t` is mocha's `this`): timeout, clock, prepare, factory, needs, run.
- * Resolves 'passed'; a pending case calls `t.skip()` (mocha throws there); failures reject. Harness, prepared
- * resources and the clock are released once on every exit path.
+ * Runs one case as the body of a mocha `it` (`t` is mocha's `this`): timeout, clock, factory, needs, run.
+ * Resolves 'passed'; a pending case calls `t.skip()` (mocha throws there); failures reject. Harness and clock
+ * are released once on every exit path.
  */
 export async function executeCase(p: PlannedCase, factory: HarnessFactory, opts: RunOptions, t: TestThis): Promise<CaseStatus> {
   const kase = p.kase;
   const timeoutMs = Math.max(kase.timeoutMs ?? 0, opts.timeoutMs ?? 0) || DEFAULT_CASE_TIMEOUT_MS;
   t.timeout(timeoutMs + MOCHA_SLACK_MS);
   const clock = startCaseClock(opts.clockStart, opts.fakeDate);
-  let prepared: Prepared | undefined;
   let h: Harness | undefined;
   let failed = false;
   let skipped = false;
   let primary: unknown;
   const body = async (): Promise<CaseStatus> => {
-    prepared = await kase.prepare?.({ clock });
-    const config = typeof kase.config === 'function' ? kase.config(prepared) : kase.config ?? {};
+    const config = kase.config ?? {};
     let missing: string[];
     try {
       h = await factory({ rule: p.rule.id, facet: kase.facet, caseName: kase.name, clock, config });
@@ -189,7 +187,7 @@ export async function executeCase(p: PlannedCase, factory: HarnessFactory, opts:
       markPending(t, `missing ${missing.join(', ')}`);
       return 'pending';
     }
-    const kit: CaseKit = { clock, ctx: (over) => clock.ctx(over), config, prepared, jar: () => new CookieJar() };
+    const kit: CaseKit = { clock, ctx: (over) => clock.ctx(over), config, jar: () => new CookieJar() };
     await kase.run(h as never, kit);
     return 'passed';
   };
@@ -200,10 +198,7 @@ export async function executeCase(p: PlannedCase, factory: HarnessFactory, opts:
     primary = e;
     throw e;
   } finally {
-    const cleanup = await cleanUp([
-      ['dispose', h?.dispose ? () => h!.dispose!() : undefined],
-      ['prepared.close', prepared?.close ? () => prepared!.close!() : undefined],
-    ]);
+    const cleanup = await cleanUp([['dispose', h?.dispose ? () => h!.dispose!() : undefined]]);
     clock.uninstall();
     if (cleanup.length > 0) {
       // A skip is not a failure: the cleanup error alone fails the case.
