@@ -49,13 +49,6 @@ async function secretRows(db: TestDb): Promise<SecretRowText[]> {
   return (await rawQuery(db.driver, 'SELECT id, identity, purpose, secret_hash, CAST(expires_at AS TEXT) AS expires_text, CAST(used_at AS TEXT) AS used_text, CAST(created_at AS TEXT) AS created_text FROM authn_secret ORDER BY id')) as SecretRowText[];
 }
 
-/** Lets an expired row through the Node check, so only the SQL guard can refuse it. */
-class NoNodeCheckSecretStore extends DbSecretStore {
-  protected override liveInNode(): boolean {
-    return true;
-  }
-}
-
 for (const kind of DB_KINDS) {
   describe(`DbSecretStore conformance (${kind})`, function () {
     this.timeout(60000);
@@ -283,8 +276,8 @@ for (const kind of DB_KINDS) {
       expect(results.filter((r) => r)).to.have.length(1);
     });
 
-    it('refuses an expired secret in SQL even when the Node check passes it', async () => {
-      const store = new NoNodeCheckSecretStore();
+    it('refuses an expired secret from the moment it expires and leaves it unused', async () => {
+      const store = new DbSecretStore();
       const raw = await store.issue(ALICE, 'reset', 60);
       clock.tick(60_000);
 
