@@ -134,10 +134,29 @@ describe('AuthnRoleSwitchService', function () {
     assert.ok(!JSON.stringify(recorder.calls[1]).includes(r.session.id), 'no hook sees the new session id');
   });
 
-  it('rejects with InvalidOperation when the session ended meanwhile', async () => {
+  it('answers session_ended when the session ended meanwhile', async () => {
     const { p, svc, issue } = await boot();
     const session = await issue();
     await p.sessions.revoke(session.handle);
-    await assert.rejects(svc.switchTo(session, 'editor', undefined, ctx()), InvalidOperation);
+    assert.deepStrictEqual(await svc.switchTo(session, 'editor', undefined, ctx()), { ok: false, code: 'session_ended' });
+  });
+
+  it('rejects with the InvalidOperation of a role source or a principal factory, which says nothing about the session', async () => {
+    const { p, roles, svc, issue } = await boot();
+    const fault = new InvalidOperation('not configured');
+    const session = await issue();
+    const principalOf = p.principals.principalOf.bind(p.principals);
+    p.principals.principalOf = async (id, facts, extra) => {
+      if (extra?.ceiling) throw fault;
+      return principalOf(id, facts, extra);
+    };
+    await assert.rejects(svc.switchTo(session, 'editor', undefined, ctx()), (e) => e === fault);
+
+    const other = await issue();
+    roles.rolesOf = async () => {
+      throw fault;
+    };
+    await assert.rejects(svc.switchTo(other, 'editor', undefined, ctx()), (e) => e === fault);
+    assert.ok(await p.sessions.restore(other.handle.id));
   });
 });
