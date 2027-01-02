@@ -6,7 +6,7 @@ import type { OidcAnswer } from './login.js';
 
 /** Maps an OidcAnswer to express; a 401 goes through Unauthorized, as the login route's, so A02's bodies match. */
 export class OidcResponse extends Response {
-  constructor(protected readonly answer: OidcAnswer) {
+  constructor(public readonly answer: OidcAnswer) {
     super(null);
   }
 

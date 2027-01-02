@@ -51,9 +51,9 @@ export interface IRateLimitOptions {
   by?: RateLimitKey;
   /**
    * The throttled answer. Default: the 429 E_TOO_MANY_REQUESTS body. It sets its own headers (e.g. Retry-After). A
-   * closed route (`limit: 0`) passes `windowSeconds`.
+   * closed route (`limit: 0`) passes `windowSeconds`. `ctx` is the request it refuses, with the route's controller.
    */
-  answer?: (retryAfterSeconds: number) => Response;
+  answer?: (retryAfterSeconds: number, ctx: IMiddlewareContext) => Response;
   /**
    * true: send the X-RateLimit-* headers on every counted response, and set Retry-After on the throttled one next to
    * `answer`. Default false: the default 429 carries only its own Retry-After, and an `answer` decides. A configured
@@ -298,7 +298,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
         res.set('X-RateLimit-Limit', '0');
         res.set('X-RateLimit-Remaining', '0');
       }
-      return answer ? answer(settings.windowSeconds) : tooManyRequests();
+      return answer ? answer(settings.windowSeconds, ctx) : tooManyRequests();
     }
 
     // A store failure rejects: the request fails closed through the error answer.
@@ -309,7 +309,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
     const retryAfter = retryAfterSeconds(hit);
     if (headers) res.set('Retry-After', String(retryAfter));
-    return answer(retryAfter);
+    return answer(retryAfter, ctx);
   }
 
   /**

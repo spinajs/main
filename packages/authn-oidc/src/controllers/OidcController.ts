@@ -5,15 +5,15 @@ import '@spinajs/authn-http/register-schema';
 import { AuthnService, IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, SessionHandle } from '@spinajs/authn/contracts';
 import { AuthnSession, SessionCookies, publicOriginOf } from '@spinajs/authn-http';
-import { BaseController, BasePath, Body, CsrfExempt, Del, Get, Header, OnError, Param, Post, RateLimit, isTrustedPeer } from '@spinajs/http';
-import type { ErrorContext, Request } from '@spinajs/http';
+import { BaseController, BasePath, Body, CsrfExempt, Del, Get, Header, OnError, Param, Post, RateLimit, configuredRateLimit, isTrustedPeer } from '@spinajs/http';
+import type { ErrorContext, IMiddlewareContext } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import { ValidationFailed } from '@spinajs/validation';
 
-import { OidcLogin, isNavigation } from '../login.js';
-import { OidcRateLimit, OidcSessionRateLimit } from '../rate-limits.js';
+import { OidcLogin, isNavigation, oidcFailure } from '../login.js';
+import { AUTHN_OIDC_RATE_LIMITS } from '../options/schema.js';
 import { OidcResponse } from '../oidc-response.js';
 import { OIDC_LOGOUT_INVALID, OidcBackchannelLogout } from '../token/logout-token.js';
 import type { OidcRequest } from '../login.js';
@@ -69,7 +69,13 @@ const HOST = oidcHeader(OIDC_ORIGIN_HEADER_MAX);
  * Input that fails validation answers as the login's failure does (303 to the failure page for a navigation, 401
  * otherwise, flow cookie cleared), not with the validator's 400.
  */
-const refuseInput = (_err: Error, ctx: ErrorContext) => (ctx.controller as OidcController).refuseInput(ctx.req);
+const refuseInput = (_err: Error, ctx: ErrorContext) => (ctx.controller as OidcController).refuse(ctx.req);
+
+const routeLimit = configuredRateLimit('authn.oidc.rateLimit', AUTHN_OIDC_RATE_LIMITS, { headers: false });
+
+/** The shipped `@RateLimit` of a route: over the limit it answers as the login's failure does, with `Retry-After`. */
+const OidcRateLimit = (name: keyof typeof AUTHN_OIDC_RATE_LIMITS) =>
+  routeLimit(name, { answer: (retryAfterSeconds: number, ctx: IMiddlewareContext) => (ctx.controller as OidcController).refuse(ctx.req, retryAfterSeconds) });
 
 /**
  * `GET /auth/oidc/:provider`, `GET /auth/oidc/:provider/callback`, the link routes `POST` / `DELETE
@@ -157,7 +163,7 @@ export class OidcController extends BaseController {
   }
 
   @Post(':provider/link')
-  @OidcSessionRateLimit('link')
+  @OidcRateLimit('link')
   public async beginLink(
     @Param(PROVIDER) provider: string,
     @AuthnSession() session: SessionHandle | null,
@@ -177,7 +183,7 @@ export class OidcController extends BaseController {
   }
 
   @Del(':provider/link')
-  @OidcSessionRateLimit('link')
+  @OidcRateLimit('link')
   public async unlink(
     @Param(PROVIDER) provider: string,
     @QueryObject() query: OidcUnlinkQuery,
@@ -223,7 +229,7 @@ export class OidcController extends BaseController {
 
   /** Re-authenticates the current session at the provider; the callback refreshes its authenticatedAt (FreshAuth). */
   @Get(':provider/reauth')
-  @OidcSessionRateLimit('reauth')
+  @OidcRateLimit('reauth')
   public async reauth(
     @Param(PROVIDER) provider: string,
     @QueryObject() query: OidcBeginQuery,
@@ -243,10 +249,9 @@ export class OidcController extends BaseController {
     return new OidcResponse(await login.beginReauth(provider, this.requestOf(facts)));
   }
 
-  /** The answer to input that failed validation; public for the class-level `@OnError`. */
-  public async refuseInput(req: Request): Promise<OidcResponse> {
-    const login = await this.login();
-    return new OidcResponse(login.failure({ navigation: isNavigation(req.get('sec-fetch-mode'), req.get('accept')) }));
+  /** The answer to a request refused before its action; public for the decorators of the routes. */
+  public refuse(req: { get(name: string): string | undefined }, retryAfterSeconds?: number): OidcResponse {
+    return new OidcResponse(oidcFailure(isNavigation(req.get('sec-fetch-mode'), req.get('accept')), this.Providers.options.redirects.failure, this.env, retryAfterSeconds));
   }
 
   protected contextOf(f: Pick<RequestFacts, 'connection' | 'userAgent'>, now: Date): AuthnContext {

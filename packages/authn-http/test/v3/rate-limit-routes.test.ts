@@ -193,9 +193,9 @@ describe('the shipped rate limits of the anonymous authn routes', () => {
     });
 
     it('login answers the uniform 401 failure body; the others their 429 throttled body', async () => {
-      const login = answerOf(rateLimitOf(AuthnLoginController, 'login').answer!(60));
+      const login = answerOf((rateLimitOf(AuthnLoginController, 'login').answer as ThrottledAnswer)(60));
       expect([login.status, login.body]).to.deep.eq([401, AUTHN_FAILURE_BODY]);
-      const register = answerOf(rateLimitOf(AuthnRegistrationController, 'register').answer!(60));
+      const register = answerOf((rateLimitOf(AuthnRegistrationController, 'register').answer as ThrottledAnswer)(60));
       expect([register.status, register.body]).to.deep.eq([429, { error: 'throttled', message: 'too many registrations, try again later' }]);
     });
   });
