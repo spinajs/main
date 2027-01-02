@@ -94,6 +94,7 @@ an exception.
 When two sources contradict each other (one forbids what the other tells to do), or only a habit in the code supports the rule,
 leave the rule out and put it in the report as a question to the owner. After the answer, add the decision to `PROFILE.md`,
 add the rule, and report which source is wrong.
+
 Leave out:
 
 - formatting, naming taste, and "consider" advice;
