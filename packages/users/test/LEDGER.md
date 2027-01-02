@@ -683,7 +683,7 @@ users copies and these test files). Where each N2 row landed, all under
 | session-regenerate.test.ts (1, 4) | `kit-conformance.test.ts` › A07 "rotate gives a new id, keeps the data and kills the old id" |
 | session-regenerate.test.ts (2) | `issuer.test.ts` › "keeps Creation and Expiration …", "keeps the impersonator and the facts" |
 | session-regenerate.test.ts (3) | moot: rotate deletes the old row and copies Data into a new Map |
-| session.test.ts (1–2) | `session.test.ts`, same titles |
+| session.test.ts (1–2) | `memory-store-conformance.test.ts` › "round-trips SessionId, Subject …", "delete removes a single session" |
 | conformance/session-provider-conformance.ts (1–11) | `conformance/session-provider-conformance.ts` (Subject/State; deleteBySubject/listBySubject) |
 
 C1 task 11 deleted only the codec (`session-codec.ts` and its test): legacy authn-http and users-http `src` still
