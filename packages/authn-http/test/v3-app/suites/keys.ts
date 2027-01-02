@@ -6,11 +6,12 @@ import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, sessionSetCookie } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
+import { later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -122,12 +123,6 @@ export function keyRoutesSuite(): void {
     expect(Object.keys(entry as object).sort()).to.deep.eq(ENTRY_KEYS);
   }
 
-  function expectBadRequest(res: HttpResponse, error: string): void {
-    expect(res.status, JSON.stringify(res.body)).to.eq(400);
-    expect(body(res).error).to.eq(error);
-    expect(res.headers['cache-control']).to.eq('no-store');
-  }
-
   /** The session cookie's attributes, without its value. */
   const cookieFlags = (res: HttpResponse) => {
     const set = sessionSetCookie(res);
@@ -203,8 +198,7 @@ export function keyRoutesSuite(): void {
       const kp = generateKeyPair('EdDSA');
       expect((await registerKey(c, kp)).status).to.eq(200);
       const again = await registerKey(c, kp);
-      expect(again.status, JSON.stringify(again.body)).to.eq(409);
-      expect(body(again).error).to.eq('key_taken');
+      expectRefused(again, 409, 'key_taken');
       expect(again.headers['cache-control']).to.eq('no-store');
       const taken = await registerKey(c, generateKeyPair('EdDSA'), { kid: kp.kid });
       expect(taken.status).to.eq(409);
@@ -444,8 +438,7 @@ export function keyRoutesSuite(): void {
       const known = await challenge(c, { purpose: 'login', kid });
       const unknown = await challenge(c, { purpose: 'login', kid: 'no-such-kid' });
       for (const res of [known, unknown]) {
-        expect(res.status).to.eq(429);
-        expect(body(res).error).to.eq('throttled');
+        expectRefused(res, 429, 'throttled');
         expect(Number(res.headers['retry-after'])).to.be.greaterThan(0);
       }
       expect(unknown.body).to.deep.eq(known.body);
@@ -542,7 +535,7 @@ export function keyRoutesSuite(): void {
       };
       const known = await throttled(kid);
       const unknown = await throttled('no-such-kid');
-      for (const res of [known, unknown]) expectFailureBody(res, res.headers['retry-after']);
+      for (const res of [known, unknown]) expectFailureBody(res, { retryAfter: res.headers['retry-after'] });
       expect(Number(known.headers['retry-after'])).to.be.greaterThan(0);
       expect(unknown.headers['retry-after']).to.eq(known.headers['retry-after']);
     });

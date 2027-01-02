@@ -1,15 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
+import { rateLimitHeaders } from './answers.js';
 import { Client, resetRecorders, seedUser, startApp, step, stopApp } from './app.js';
 import type { KitUser } from './app.js';
 
 const KEY = 'authn.http.rateLimit.mfaVerify';
 const WINDOW = 57;
-
-const rateLimitHeaders = (res: HttpResponse): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
 
 async function pending(u: KitUser): Promise<Client> {
   step.enrol(u.ref);

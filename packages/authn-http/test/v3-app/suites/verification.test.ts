@@ -5,6 +5,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { expectRefused } from '../answers.js';
 import { Client, bind, loggedIn, seedUser, startApp, step, stopApp, tokens } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { mountedRoutes } from './route-table.js';
@@ -97,8 +98,7 @@ describe('address verification routes over a recording PasswordService', functio
   describe('POST /auth/verify/request', () => {
     it('without a session answers 401 and never reaches the service', async () => {
       const res = await new Client().post('/auth/verify/request', {});
-      expect(res.status).to.eq(401);
-      expect((res.body as { error?: string }).error).to.eq('unauthenticated');
+      expectRefused(res, 401, 'unauthenticated');
       expect(fake.of('requestVerification')).to.deep.eq([]);
     });
 
@@ -119,8 +119,7 @@ describe('address verification routes over a recording PasswordService', functio
       const c = await loggedIn(await seedUser());
       fake.answer.request = async () => ({ status: 'throttled', retryAfterSeconds: 59.5 });
       const res = await c.post('/auth/verify/request', {});
-      expect(res.status).to.eq(429);
-      expect((res.body as { error?: string }).error).to.eq('throttled');
+      expectRefused(res, 429, 'throttled');
       expect(res.headers['retry-after']).to.eq('60');
     });
 
@@ -135,8 +134,7 @@ describe('address verification routes over a recording PasswordService', functio
       const token = `spt_${randomUUID()}`;
       tokens.set(token, v.ref);
       const byToken = await new Client().post('/auth/verify/request', {}, { Authorization: `Bearer ${token}` });
-      expect(byToken.status).to.eq(403);
-      expect((byToken.body as { error?: string }).error).to.eq('session_required');
+      expectRefused(byToken, 403, 'session_required');
       expect(fake.of('requestVerification')).to.deep.eq([]);
     });
   });
@@ -164,7 +162,7 @@ describe('address verification routes over a recording PasswordService', functio
 
     it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
       const res = await new Client().post('/auth/verify', { secret: 'kit-verify-secret', token: 'x' });
-      expect([res.status, (res.body as { error?: unknown }).error]).to.deep.eq([400, 'invalid_field']);
+      expectRefused(res, 400, 'invalid_field');
       expect(fake.of('redeemVerification')).to.deep.eq([]);
     });
   });

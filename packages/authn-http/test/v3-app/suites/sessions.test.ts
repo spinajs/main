@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { isNonEmptyString } from '@spinajs/util';
 
+import { expectRefused } from '../answers.js';
 import { Client, events, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -51,8 +52,7 @@ describe('sessions', function () {
     const stranger = await loggedIn(await seedUser());
     const foreign = read(rowsOf(await stranger.get('/user/sessions'))[0], isNonEmptyString, 'Handle');
     const res = await b.del(`/user/sessions/${foreign}`);
-    expect(res.status).to.eq(404);
-    expect(res.body).to.have.property('error', 'session_not_found');
+    expectRefused(res, 404, 'session_not_found');
     expect((await stranger.get('/auth')).status, 'the stranger session lives').to.eq(200);
     expect((await b.del(`/user/sessions/${'0'.repeat(64)}`)).status).to.eq(404);
     const revoked = events.ofType('session.revoke');
@@ -99,8 +99,7 @@ describe('sessions', function () {
     const token = `spt_${randomUUID()}`;
     tokens.set(token, u.ref);
     const res = await new Client().get('/user/sessions', { Authorization: `Bearer ${token}` });
-    expect(res.status).to.eq(403);
-    expect(res.body).to.have.property('error', 'session_required');
+    expectRefused(res, 403, 'session_required');
   });
 
   it('N8a decision: refused while impersonating, so the impersonator neither sees the target devices nor ends its sessions; the target sees the impersonation session', async () => {
@@ -110,8 +109,7 @@ describe('sessions', function () {
     const c = await loggedInAal2(admin);
     expect((await c.post('/auth/impersonate', { target: target.ref.id }, { 'User-Agent': 'v3-app-admin' })).status).to.eq(200);
     for (const res of [await c.get('/user/sessions'), await c.del('/user/sessions'), await c.del(`/user/sessions/${'0'.repeat(64)}`)]) {
-      expect(res.status).to.eq(403);
-      expect(res.body).to.have.property('error', 'impersonating');
+      expectRefused(res, 403, 'impersonating');
     }
     expect((await own.get('/auth')).status, 'the target stays logged in').to.eq(200);
     const rows = rowsOf(await own.get('/user/sessions'));

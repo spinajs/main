@@ -3,8 +3,8 @@ import { expect } from 'chai';
 import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Facet, Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
+import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client } from '../app.js';
-import { expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 
 import { ROUTES, httpHarness } from './harness.js';
 import { LANE_RP, passkeyHarness } from './webauthn-harness.js';

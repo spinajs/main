@@ -6,11 +6,12 @@ import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
+import { expectFailureBody, expectRefused } from '../answers.js';
 import { read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { MFA_STEPS, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { MfaClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { MfaClient, later } from './mfa-enrolment.js';
 
 const STEP = 'email-code';
 /** Past the wait between two code requests for one login. */

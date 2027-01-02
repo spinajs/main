@@ -6,8 +6,9 @@ import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-te
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
@@ -44,26 +45,6 @@ export async function later<T>(seconds: number, fn: () => Promise<T>): Promise<T
     clock.restore();
   }
 }
-
-export function expectFailureBody(res: HttpResponse, retryAfter?: string): void {
-  expect(res.status, JSON.stringify(res.body)).to.eq(401);
-  expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-  expect(res.headers['cache-control']).to.eq('no-store');
-  expect(res.headers['retry-after']).to.eq(retryAfter);
-}
-
-export function expectRefused(res: HttpResponse, status: number, error: string): void {
-  expect(res.status, JSON.stringify(res.body)).to.eq(status);
-  expect((res.body as { error?: unknown }).error).to.eq(error);
-}
-
-/** The answer of a path no route serves, which a switched-off group gives: nothing in it names the group. */
-export function expectNoRoute(res: { status: number; body: unknown }): void {
-  const problem = res.body as { title?: unknown; detail?: unknown; error?: unknown };
-  expect([res.status, problem.title, problem.error], JSON.stringify(res.body)).to.deep.eq([404, 'Resource Not Found', undefined]);
-  expect(String(problem.detail)).to.match(/^Route not found/);
-}
-
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
@@ -267,7 +248,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       }
       expect(throttled, 'the mfa throttle refused a code').to.not.eq(undefined);
       expect(Number(throttled!.headers['retry-after'])).to.be.greaterThan(0);
-      expectFailureBody(throttled!, throttled!.headers['retry-after']);
+      expectFailureBody(throttled!, { retryAfter: throttled!.headers['retry-after'] });
     });
 
     it('a store failure is a 500, not a wrong code', async () => {
@@ -339,7 +320,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('an unknown field answers 400 invalid_field, a code or reauthPassword that is no string the login failure body, and nothing changes', async () => {
       const c = await login(await user());
       for (const res of [await c.begin({ secret: 'x' }), await c.recoveryCodes({ codes: 1 })]) {
-        expect([res.status, body<{ error?: unknown }>(res).error, res.headers['cache-control']]).to.deep.eq([400, 'invalid_field', 'no-store']);
+        expectBadRequest(res, 'invalid_field');
       }
       expectFailureBody(await c.begin({ reauthPassword: 42 }));
       expectFailureBody(await c.confirm(123456));

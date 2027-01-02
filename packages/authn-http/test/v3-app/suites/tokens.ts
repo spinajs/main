@@ -7,11 +7,12 @@ import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { expiryOf } from '../../../src/token/fields.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
 export const TOKEN_ROUTES_V3 = ['GET /user/tokens', 'POST /user/tokens', 'DELETE /user/tokens/:uuid', 'POST /user/tokens/:uuid/rotate', 'PATCH /user/tokens/:uuid'];
@@ -92,12 +93,6 @@ export function tokenRoutesSuite(): void {
       expect(e[key], key).to.be.a('string').and.to.contain('T');
       expect(Number.isNaN(Date.parse(e[key] as string)), key).to.eq(false);
     }
-  }
-
-  function expectBadRequest(res: HttpResponse, error: string): void {
-    expect(res.status, JSON.stringify(res.body)).to.eq(400);
-    expect(body(res).error).to.eq(error);
-    expect(res.headers['cache-control']).to.eq('no-store');
   }
 
   describe('on a fresh session', () => {

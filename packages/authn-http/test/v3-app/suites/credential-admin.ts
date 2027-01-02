@@ -6,11 +6,12 @@ import type { ConfigOverrides, HttpRequest, HttpResponse } from '@spinajs/authn-
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, config, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
+import { later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
 export const ADMIN_ROUTES_V3 = ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'];

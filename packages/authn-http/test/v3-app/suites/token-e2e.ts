@@ -5,11 +5,12 @@ import type { HttpResponse } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectRefused } from '../answers.js';
 import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { expectRefused, later } from './mfa-enrolment.js';
+import { later } from './mfa-enrolment.js';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;

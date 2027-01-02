@@ -7,19 +7,13 @@ import { isCleared } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 import type { HttpResponse } from '@spinajs/authn-testing';
 
-import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, isRows, logLines, loggedIn, loggedInAal2, passwordStrategy, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
 const activeRole = async (c: Client) => (await c.get('/auth/active-role')).body;
-
-function expectA02(res: HttpResponse, label: string): void {
-  expect(res.status, label).to.eq(401);
-  expect(res.body, label).to.deep.eq(AUTHN_FAILURE_BODY);
-  expect(res.headers['retry-after'], label).to.eq(undefined);
-}
 
 describe('login, logout, whoami', function () {
   this.timeout(60000);
@@ -119,7 +113,7 @@ describe('login, logout, whoami', function () {
           const u = await seedUser(row.status ? { status: row.status } : {});
           const c = new Client();
           const res = await c.post('/auth/login', row.body(u));
-          expectA02(res, row.label);
+          expectFailureBody(res, { label: row.label });
           expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
           expect(res.body).to.deep.eq({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' }, message: 'login or password incorrect' });
         });
@@ -138,9 +132,7 @@ describe('login, logout, whoami', function () {
         const u = await seedUser();
         throttle.refuse(7);
         const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
-        expect(res.status).to.eq(401);
-        expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-        expect(res.headers['retry-after']).to.eq('7');
+        expectFailureBody(res, { retryAfter: '7' });
         expect(passwordStrategy.verifyCalls, 'a throttled attempt verifies nothing').to.have.length(0);
       });
 
@@ -149,7 +141,7 @@ describe('login, logout, whoami', function () {
         const c = await loggedIn(u);
         const held = c.cookie;
         const res = await c.post('/auth/login', { login: u.login, password: 'Wrong-Pass-9876' });
-        expectA02(res, 'held session');
+        expectFailureBody(res, { label: 'held session' });
         expect(sessionSetCookie(res)?.value, 'the cookie is cleared').to.eq('');
         expect((await new Client(held).get('/auth')).status).to.eq(401);
       });
@@ -246,8 +238,7 @@ describe('login, logout, whoami', function () {
         V3AppSessionStartHook.answer = answer;
         const u = await holdingBAndA();
         const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
-        expect(res.status, JSON.stringify(res.body)).to.eq(401);
-        expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
+        expectFailureBody(res);
         expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
         expect(await sessionsOf(u), 'the session is gone').to.deep.eq([]);
       });
@@ -281,7 +272,7 @@ describe('login, logout, whoami', function () {
     it('a wrong password answers the one failure body without a cookie, and the session stays', async () => {
       const c = await loggedIn(await seedUser());
       const res = await c.post('/auth/reauth', { password: 'Wrong-Pass-9876' });
-      expectA02(res, 'wrong password');
+      expectFailureBody(res, { label: 'wrong password' });
       expect(sessionSetCookie(res)).to.eq(undefined);
       expect((await c.get('/auth')).status).to.eq(200);
     });
@@ -294,7 +285,7 @@ describe('login, logout, whoami', function () {
       expect((await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password })).status).to.eq(200);
       resetRecorders();
       const res = await c.post('/auth/reauth', { password: target.password });
-      expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([403, 'impersonating']);
+      expectRefused(res, 403, 'impersonating');
       expect(passwordStrategy.verifyCalls).to.have.length(0);
     });
 
@@ -309,7 +300,7 @@ describe('login, logout, whoami', function () {
       };
       try {
         const res = await c.post('/auth/reauth', { password: u.password });
-        expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([401, 'unauthenticated']);
+        expectRefused(res, 401, 'unauthenticated');
       } finally {
         passwordStrategy.verify = verify;
       }
@@ -320,8 +311,7 @@ describe('login, logout, whoami', function () {
   describe('GET /auth (whoami)', () => {
     it('401 without a session or principal', async () => {
       const res = await new Client().get('/auth');
-      expect(res.status).to.eq(401);
-      expect(res.body).to.have.property('error', 'unauthenticated');
+      expectRefused(res, 401, 'unauthenticated');
     });
 
     it('an active session: the principal summary and the whoami extensions', async () => {

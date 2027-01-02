@@ -2,14 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
+import { rateLimitHeaders } from './answers.js';
 import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp } from './app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './suites/ip-gate.js';
 
 const KEY = 'authn.http.rateLimit.login';
 const WINDOW = 59;
-
-const rateLimitHeaders = (res: HttpResponse): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
 
 // The app config raises every limit; each test starts an app with its own.
 describe('3.0 shipped rate limits over HTTP (RL-3)', function () {

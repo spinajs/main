@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 
+import { expectRefused } from './answers.js';
 import { Client, loggedIn, seedUser, startApp, stopApp, tokenStrategy, tokens } from './app.js';
 
 // An array value makes Node write one header line per element.
@@ -30,8 +31,7 @@ describe('singleton credential headers over HTTP, with the real extractors (RFC 
 
   it('a valid bearer sent once authenticates', async () => {
     const res = await new Client().get('/user/sessions', { Authorization: `Bearer ${await bearer()}` });
-    expect(res.status, 'a token principal, which this route refuses as session_required').to.eq(403);
-    expect((res.body as { error?: string }).error).to.eq('session_required');
+    expectRefused(res, 403, 'session_required', 'a token principal, which this route refuses as session_required');
   });
 
   it('answers 400 for Authorization sent twice, even with the same valid token, before any strategy runs', async () => {

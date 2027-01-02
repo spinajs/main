@@ -8,6 +8,7 @@ import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client, V3AppResponseExtension, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, startApp, step, stopApp, throttle, tokens } from '../app.js';
 import type { KitUser } from '../app.js';
 
@@ -107,8 +108,7 @@ describe('active role', function () {
     const { c } = await withRoles();
     const before = c.cookie;
     const res = await c.post('/auth/active-role', { role: 'admin' });
-    expect(res.status).to.eq(403);
-    expect(res.body).to.have.property('error', 'role_not_held');
+    expectRefused(res, 403, 'role_not_held');
     expect(c.cookie).to.eq(before);
     expect(await probe(c)).to.have.property('principal').that.does.not.have.property('ceiling');
   });
@@ -139,8 +139,7 @@ describe('active role', function () {
       const { c } = await withRoles();
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root' });
-      expect(res.status).to.eq(403);
-      expect(res.body).to.have.property('error', 'fresh_auth_required');
+      expectRefused(res, 403, 'fresh_auth_required');
       expect(reauthAttempts()).to.have.length(0);
       expect(await probe(c)).to.have.property('principal').that.does.not.have.property('ceiling');
     });
@@ -159,9 +158,7 @@ describe('active role', function () {
       const before = c.cookie;
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
-      expect(res.status).to.eq(401);
-      expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-      expect(res.headers['retry-after']).to.eq(undefined);
+      expectFailureBody(res);
       expect(reauthAttempts()).to.have.length(1);
       expect(throttle.succeeds.filter((x) => x.flow === 'reauth')).to.have.length(0);
       await unchanged(c, before);
@@ -173,9 +170,7 @@ describe('active role', function () {
       throttle.refuse(30);
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: u.password });
-      expect(res.status).to.eq(401);
-      expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-      expect(res.headers['retry-after']).to.eq(undefined);
+      expectFailureBody(res);
       await unchanged(c, before);
     });
 
@@ -185,8 +180,7 @@ describe('active role', function () {
       const other = await seedUser();
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root', password: other.password });
-      expect(res.status).to.eq(401);
-      expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
+      expectFailureBody(res);
       await unchanged(c, before);
     });
 
@@ -209,8 +203,7 @@ describe('active role', function () {
       const c = await loggedIn(u);
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'vague' });
-      expect(res.status).to.eq(403);
-      expect(res.body).to.have.property('error', 'fresh_auth_required');
+      expectRefused(res, 403, 'fresh_auth_required');
     });
 
     it('a role without requirePassword switches on a stale session with no password', async () => {
@@ -233,13 +226,11 @@ describe('active role', function () {
     const c = await loggedInAal2(admin);
     expect((await c.post('/auth/impersonate', { target: target.ref.id })).status).to.eq(200);
     const imp = await c.post('/auth/active-role', { role: 'editor' });
-    expect(imp.status).to.eq(403);
-    expect(imp.body).to.have.property('error', 'impersonating');
+    expectRefused(imp, 403, 'impersonating');
 
     const token = `spt_${randomUUID()}`;
     tokens.set(token, target.ref);
     const byToken = await new Client().post('/auth/active-role', { role: 'editor' }, { Authorization: `Bearer ${token}` });
-    expect(byToken.status).to.eq(403);
-    expect(byToken.body).to.have.property('error', 'session_required');
+    expectRefused(byToken, 403, 'session_required');
   });
 });
