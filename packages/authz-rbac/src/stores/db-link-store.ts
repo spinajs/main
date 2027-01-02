@@ -4,6 +4,7 @@ import type { LinkDef } from '../contracts.js';
 import { CONFIGURATION_CONTAINER_KEY, Config } from '@spinajs/configuration';
 import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
+import { parsePrincipalKey } from '@spinajs/principal';
 import type { IContainer } from '@spinajs/di';
 import type { DateTime } from 'luxon';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import { hmacSha256, timingSafeEqualStr } from '@spinajs/util/crypto';
 
 import { AdminLinkStore } from '../admin/ports.js';
 import type { ListResult, Page } from '../admin/ports.js';
-import { parsePrincipalKey, scopeFromColumns, scopeToColumns } from './columns.js';
+import { scopeFromColumns, scopeToColumns } from './columns.js';
 import { requireTransaction } from './context.js';
 import { DbAssignmentStore } from './db-assignment-store.js';
 import { withDbRbacStore } from './db-store.js';
@@ -277,7 +278,7 @@ function plainAttributes(attributes: unknown, where: string): Readonly<Record<st
 }
 
 function rowToLink(row: LinkFields): LinkDef {
-  const createdBy = parsePrincipalKey(row.created_by);
+  const createdBy = parsePrincipalKey(row.created_by ?? '');
 
   return {
     id: row.id,
