@@ -3,8 +3,8 @@ import type { JsonWebKey } from 'node:crypto';
 import { UnexpectedServerError, errorCode } from '@spinajs/exceptions';
 import { RefreshingCache, isPlainObject } from '@spinajs/util';
 
-import { PRIVATE_JWK_MEMBERS } from '../contracts/keys.js';
-
+/** Members of a private or symmetric JWK; a verification key has none of them. */
+export const PRIVATE_JWK_MEMBERS: readonly string[] = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 /** An unknown `kid` must not let a caller make this process ask the issuer with every request. */
 const REFRESH_MS = 60_000;
 const MIN_RSA_BITS = 2048;
@@ -32,13 +32,13 @@ export interface IssuerKeysOptions<K> {
   readonly select: (jwks: { keys: IssuerJwk[] }) => (header: IssuerKeyHeader) => Promise<K>;
   /** A set older than this is loaded again. */
   readonly maxAgeMs: number;
-  /** A set older than this is not used any more, also while the issuer does not answer. Default: the last good set stays. */
-  readonly serveForMs?: number;
+  /** How long past `maxAgeMs` the last good set stays in use while the issuer does not answer; 0 for not at all. */
+  readonly staleForMs: number;
   /** Told once for each load that failed. */
   readonly onFailure?: (err: unknown) => void;
 }
 
-/** A readable public key for signatures only: no private member, no other `use` or `key_ops`, RSA of at least 2048 bits. */
+/** A readable public key that no member marks for another use than verifying signatures; RSA of at least 2048 bits. */
 export function usableJwk(jwk: unknown): jwk is IssuerJwk {
   if (!isPlainObject(jwk) || PRIVATE_JWK_MEMBERS.some((member) => member in jwk)) {
     return false;
@@ -56,12 +56,18 @@ export function usableJwk(jwk: unknown): jwk is IssuerJwk {
   }
 }
 
+interface KeySet<K> {
+  readonly select: (header: IssuerKeyHeader) => Promise<K>;
+  /** The `kid` of each published key that {@link usableJwk} refused. */
+  readonly refused: ReadonlySet<string>;
+}
+
 /**
  * The signing keys one issuer publishes. Callers share one load; an unknown `kid` or a failed load asks the issuer
  * again at most once a minute.
  */
 export class IssuerKeys<K> {
-  private readonly sets: RefreshingCache<(header: IssuerKeyHeader) => Promise<K>>;
+  private readonly sets: RefreshingCache<KeySet<K>>;
 
   constructor(private readonly options: IssuerKeysOptions<K>) {
     this.sets = new RefreshingCache({
@@ -74,28 +80,38 @@ export class IssuerKeys<K> {
 
   /** The key for a JWS header. Throws the error of `select` when none fits, and another one when there is no set to ask. */
   public async key(header: IssuerKeyHeader, now: number = Date.now()): Promise<K> {
-    const select = await this.sets.get(now);
-    const { serveForMs } = this.options;
-    if (serveForMs !== undefined && now >= (this.sets.fetchedAt ?? 0) + serveForMs) {
+    const { select, refused } = await this.sets.get(now);
+    const { maxAgeMs, staleForMs } = this.options;
+    if (now >= (this.sets.fetchedAt ?? 0) + maxAgeMs + staleForMs) {
       throw new UnexpectedServerError('the keys of the issuer are too old, and it gives no new ones');
     }
     try {
       return await select(header);
     } catch (err) {
-      if (errorCode(err) !== NO_MATCHING_KEY) {
+      // A key that stays refused would use up the load of each minute, and a rotated key would wait for the next one.
+      if (errorCode(err) !== NO_MATCHING_KEY || (header.kid !== undefined && refused.has(header.kid))) {
         throw err;
       }
-      return (await this.sets.refresh(now))(header);
+      return (await this.sets.refresh(now)).select(header);
     }
   }
 
-  private async load(now: number): Promise<(header: IssuerKeyHeader) => Promise<K>> {
+  private async load(now: number): Promise<KeySet<K>> {
     try {
       const body = await this.options.load(now);
       if (!isPlainObject(body) || !Array.isArray(body.keys)) {
         throw new UnexpectedServerError('the issuer answered no JSON Web Key Set');
       }
-      return this.options.select({ keys: body.keys.filter(usableJwk) });
+      const keys: IssuerJwk[] = [];
+      const refused = new Set<string>();
+      for (const jwk of body.keys as unknown[]) {
+        if (usableJwk(jwk)) {
+          keys.push(jwk);
+        } else if (isPlainObject(jwk) && typeof jwk.kid === 'string') {
+          refused.add(jwk.kid);
+        }
+      }
+      return { select: this.options.select({ keys }), refused };
     } catch (err) {
       this.options.onFailure?.(err);
       throw err;

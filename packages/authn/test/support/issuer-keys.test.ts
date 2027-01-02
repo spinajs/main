@@ -51,6 +51,7 @@ class Issuer {
       },
       select: byKid,
       maxAgeMs: HOUR,
+      staleForMs: 0,
       ...over,
     });
   }
@@ -114,19 +115,20 @@ describe('IssuerKeys', () => {
     expect(await keys.key(asked('a'), T0 + MINUTE)).to.have.property('kid', 'a');
   });
 
-  it('keeps the last good set while the issuer is down', async () => {
+  it('keeps the last good set for staleForMs past its age while the issuer is down', async () => {
     const issuer = new Issuer('a');
-    const keys = issuer.keys();
+    const keys = issuer.keys({ staleForMs: 4 * HOUR });
     await keys.key(asked('a'), T0);
     issuer.down = true;
 
-    expect(await keys.key(asked('a'), T0 + 5 * HOUR)).to.have.property('kid', 'a');
+    expect(await keys.key(asked('a'), T0 + 5 * HOUR - 1)).to.have.property('kid', 'a');
+    expect((await failure(keys.key(asked('a'), T0 + 5 * HOUR))).message).to.contain('too old');
     expect(issuer.loads).to.eq(2);
   });
 
-  it('with serveForMs, refuses a set that old while the issuer is down, also between two loads', async () => {
+  it('with staleForMs 0, refuses a set of maxAgeMs while the issuer is down, also between two loads', async () => {
     const issuer = new Issuer('a');
-    const keys = issuer.keys({ maxAgeMs: 10 * MINUTE, serveForMs: 10 * MINUTE });
+    const keys = issuer.keys({ maxAgeMs: 10 * MINUTE });
     await keys.key(asked('a'), T0);
     issuer.down = true;
     await failure(keys.key(asked('unknown'), T0 + 10 * MINUTE - 5 * SECOND));
@@ -139,7 +141,7 @@ describe('IssuerKeys', () => {
     expect(await keys.key(asked('a'), T0 + 11 * MINUTE)).to.have.property('kid', 'a');
   });
 
-  it('asks only the usable keys of a set, and a refused one counts as unknown', async () => {
+  it('asks only the usable keys of a set', async () => {
     const issuer = new Issuer();
     issuer.body = { keys: [jwk(ed.publicKey, { kid: 'enc', use: 'enc' }), jwk(ed.privateKey, { kid: 'private' }), 42, jwk(ed.publicKey, { kid: 'a' })] };
     const keys = issuer.keys();
@@ -148,6 +150,23 @@ describe('IssuerKeys', () => {
     for (const kid of ['enc', 'private']) {
       expect(await failure(keys.key(asked(kid), T0)), kid).to.have.property('code', 'ERR_JWKS_NO_MATCHING_KEY');
     }
+  });
+
+  it('the kid of a refused key loads nothing and does not hold back a rotated key', async () => {
+    const issuer = new Issuer();
+    const set = [jwk(ed.publicKey, { kid: 'a' }), jwk(ed.publicKey, { kid: 'enc', use: 'enc' }), jwk(ed.publicKey, { use: 'enc' })];
+    issuer.body = { keys: set };
+    const keys = issuer.keys();
+    await keys.key(asked('a'), T0);
+
+    expect(await failure(keys.key(asked('enc'), T0 + MINUTE))).to.have.property('code', 'ERR_JWKS_NO_MATCHING_KEY');
+    expect(issuer.loads).to.eq(1);
+
+    issuer.body = { keys: [...set, jwk(ec.publicKey, { kid: 'rotated' })] };
+    expect(await keys.key(asked('rotated'), T0 + MINUTE + SECOND)).to.have.property('kid', 'rotated');
+    expect(issuer.loads).to.eq(2);
+    await failure(keys.key({ alg: 'EdDSA' }, T0 + 3 * MINUTE));
+    expect(issuer.loads, 'a header without a kid, beside a refused key without one').to.eq(3);
   });
 
   it('a body that is no key set is a failed load', async () => {

@@ -20,9 +20,6 @@ export interface P256PublicJwk {
   readonly d?: never;
 }
 
-/** Members of a private or symmetric JWK; a verification key has none of them. */
-export const PRIVATE_JWK_MEMBERS: readonly string[] = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
-
 /** Public keys only: a JWK with a private part is refused. */
 export type PublicJwk = Ed25519PublicJwk | P256PublicJwk;
 
