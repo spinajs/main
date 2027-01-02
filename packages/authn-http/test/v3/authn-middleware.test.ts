@@ -69,6 +69,16 @@ class LastResolver extends ScriptedResolver {
   public readonly order = 200;
 }
 
+/** Asked before the built-in extractors (10, 20, 30) and registered after them; finds nothing unless a case gives it an answer. */
+class FirstExtractor extends CredentialExtractor {
+  public readonly order = 5;
+  public answer: Credentials | null = null;
+
+  public extract(): Credentials | null {
+    return this.answer;
+  }
+}
+
 /** The fakes of the suite; one set for its one app. */
 function suiteFakes() {
   const tokens = new Map<string, StrategyOutcome>();
@@ -123,6 +133,7 @@ const startMiddlewareApp = (s: ReturnType<typeof suiteFakes>): Promise<HttpApp> 
       bind(c, AuthenticationStrategy, 'SuiteKeyStrategy', s.keyStrategy);
       c.register(LastResolver).as(AuthnPrincipalResolver);
       c.register(FirstResolver).as(AuthnPrincipalResolver);
+      c.register(FirstExtractor).as(CredentialExtractor);
       c.register(AppSession).as(Session);
     },
   });
@@ -138,6 +149,7 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   let resolvers: AuthnPrincipalResolver[];
   let first: ScriptedResolver;
   let last: ScriptedResolver;
+  let extractor: FirstExtractor;
   let alice: IdentityRef;
   let bob: IdentityRef;
 
@@ -169,6 +181,7 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     resolvers = await app.container.resolve(Array.ofType(AuthnPrincipalResolver));
     first = resolvers.find((r) => r instanceof FirstResolver)!;
     last = resolvers.find((r) => r instanceof LastResolver)!;
+    extractor = (await app.container.resolve(Array.ofType(CredentialExtractor))).find((e) => e instanceof FirstExtractor)!;
   });
 
   beforeEach(() => {
@@ -179,6 +192,7 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     s.keyStrategy.verifyCalls.length = 0;
     first.reset();
     last.reset();
+    extractor.answer = null;
   });
 
   after(() => app?.dispose());
@@ -196,7 +210,7 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
 
     it('loading the package registered the 3.0 layer in the root once; registerAuthnHttpV3 registers it in the container it is given', async () => {
       expect(DI.getRegisteredTypes(AuthnPrincipalResolver)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver, LastResolver, FirstResolver]);
-      expect(DI.getRegisteredTypes(CredentialExtractor)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]);
+      expect(DI.getRegisteredTypes(CredentialExtractor)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor, FirstExtractor]);
       expect(DI.getRegisteredTypes(ServerMiddleware).filter((t) => t === AuthnMiddleware)).to.have.length(1);
       const child = DI.child();
       await registerAuthnHttpV3(child);
@@ -701,6 +715,13 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       expect((await principalWith({ Authorization: `Bearer ${token}`, 'X-Api-Key': other }))?.id).to.eq(alice.id);
       expect(first.asked.map((a) => a.credentials)).to.deep.eq([{ kind: 'bearer', token }]);
       expect(inspect(first.asked[0].req.storage, { depth: null })).to.not.contain(token);
+    });
+
+    it('the extractors are asked in ascending order too, not that of registration', async () => {
+      const [token, own] = [tokenFor(alice), tokenFor(bob)];
+      extractor.answer = { kind: 'bearer', token: own };
+      expect((await principalWith({ Authorization: `Bearer ${token}` }))?.id).to.eq(bob.id);
+      expect(first.asked.map((a) => a.credentials)).to.deep.eq([{ kind: 'bearer', token: own }]);
     });
 
     it('a session that yields nothing asks the store about its users only, and ends the sessions of a refused one', async () => {
