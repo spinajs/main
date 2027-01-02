@@ -7,7 +7,7 @@ import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
-import { _is_string, _max_length, _non_empty, _try_check_arg, asciiLower, isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
+import { asciiLower, isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
@@ -633,9 +633,7 @@ export class DefaultAuthnService extends AuthnService {
 
   /** Checked past the throttle, so it counts, and before the action hooks, which never see malformed input. */
   private async malformedMfa(step: string, response: string, ctx: AuthnContext, about: MfaAbout): Promise<boolean> {
-    const [stepOk] = _try_check_arg(_is_string(_non_empty(), _max_length(mfaStepField.maxLength)))(step, 'step');
-    const [responseOk] = _try_check_arg(_is_string(_non_empty(), _max_length(mfaResponseField.maxLength)))(response, 'response');
-    if (stepOk && responseOk) return false;
+    if (isNonEmptyString(step) && step.length <= mfaStepField.maxLength && isNonEmptyString(response) && response.length <= mfaResponseField.maxLength) return false;
     await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'malformed', ...about });
     return true;
   }

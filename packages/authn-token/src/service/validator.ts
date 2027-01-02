@@ -5,7 +5,7 @@ import { IdentityStatusCheck } from '@spinajs/authn';
 import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, TokenRecord, TokenValidation } from '@spinajs/authn/contracts';
 import { tokenSecretField } from '@spinajs/authn/schemas';
 import { MessageBus } from '@spinajs/message-bus';
-import { _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, toEpochMs } from '@spinajs/util';
+import { isNonEmptyString, toEpochMs } from '@spinajs/util';
 
 import { AccessTokenGenerationProvider } from '../generation.js';
 import { TOKEN_KINDS } from '../models/AccessToken.js';
@@ -102,7 +102,7 @@ export class TokenValidator {
   public async validate(raw: string, ctx: AuthnContext): Promise<TokenValidation> {
     // Without a valid now no token could ever count as expired.
     const now = toEpochMs(ctx?.now);
-    if (now === undefined || !_try_check_arg(_is_string(_non_empty(), _max_length(tokenSecretField.maxLength)))(raw, 'raw')[0]) {
+    if (now === undefined || !isNonEmptyString(raw) || raw.length > tokenSecretField.maxLength) {
       return fail('invalid_credentials');
     }
 

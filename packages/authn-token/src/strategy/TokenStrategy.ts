@@ -5,7 +5,7 @@ import '../register-schema.js';
 import { Log, Logger } from '@spinajs/log-common';
 import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
 import { tokenSecretField } from '@spinajs/authn/schemas';
-import { _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { isNonEmptyString } from '@spinajs/util';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
 import { checkTokenSize } from '../generator.js';
@@ -62,7 +62,7 @@ export class TokenStrategy extends AuthenticationStrategy {
     } catch {
       return null;
     }
-    if (typeof token !== 'string' || !_try_check_arg(_is_string(_non_empty(), _max_length(tokenSecretField.maxLength)))(token, 'token')[0]) {
+    if (!isNonEmptyString(token) || token.length > tokenSecretField.maxLength) {
       return null;
     }
     // Outside the try and only for a bearer value: a refused authn.token section fails a token request instead of

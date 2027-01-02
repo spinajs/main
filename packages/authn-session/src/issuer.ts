@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DateTime } from 'luxon';
-import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString } from '@spinajs/util';
 import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
@@ -324,7 +324,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   public async revokeHandle(subject: IdentityRef, handle: string): Promise<boolean> {
-    if (!_try_check_arg(_is_string(_non_empty(), _max_length(sessionHandleField.maxLength)))(handle, 'handle')[0]) {
+    if (!isNonEmptyString(handle) || handle.length > sessionHandleField.maxLength) {
       return false;
     }
     for (const session of await this.Store.listBySubject(ref(subject))) {

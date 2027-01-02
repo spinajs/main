@@ -8,7 +8,7 @@
 - A fragment has no `$id`, so it can appear several times in one schema (`password` and `confirmPassword`). ajv refuses one `$id` twice.
 - `bodyOf(required, properties, id)` builds a closed object schema: `type: 'object'`, `additionalProperties: false`, the `required` list and the `properties`, with `$id` = `id`. The id must start with `authn.`, which `@spinajs/validation` validates without type coercion.
 - `fieldSchema(id, field)` turns one fragment into a schema of its own with an `authn.` `$id`.
-- A service checks an argument with the argument checks of `@spinajs/util` and the `maxLength` of the fragment, so it works in tests and CLI commands without a `DataValidator`. These checks count UTF-16 code units, a schema counts characters: a value near the limit with characters such as emoji can pass the route and still be too long for the service.
+- A service checks an argument with `isNonEmptyString` of `@spinajs/util` and the `maxLength` of the fragment, so it works in tests and CLI commands without a `DataValidator`. `length` counts UTF-16 code units, a schema counts characters: a value near the limit with characters such as emoji can pass the route and still be too long for the service.
 
 ## Fields
 
@@ -45,12 +45,12 @@ Each refuses in the way it already answers a bad input, so no answer changes sha
 
 ```ts
 import { bodyOf, loginField, passwordField } from '@spinajs/authn/schemas';
-import { _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { isNonEmptyString } from '@spinajs/util';
 
 export const LOGIN_BODY = bodyOf(['login', 'password'], { login: loginField, password: passwordField }, 'authn.LoginBody');
 
-// In a service: the same limit, without an exception for a bad value.
-export const isLogin = (login: string): boolean => _try_check_arg(_is_string(_non_empty(), _max_length(loginField.maxLength)))(login, 'login')[0];
+// In a service: the same limits.
+export const isLogin = (login: unknown): login is string => isNonEmptyString(login) && login.length <= loginField.maxLength;
 ```
 
 ## Related
