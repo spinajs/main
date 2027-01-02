@@ -18,8 +18,9 @@ export { stampClient } from './v3/client.js';
 export * from './extractors/index.js';
 // Loading it registers the 3.0 layer on the root container.
 export { registerAuthnHttpV3 } from './v3/register.js';
-// For authn-oidc (N10): the one 401 body of a failed authentication and the session cookie helpers.
-export { AUTHN_FAILURE_BODY, authnFailureResponse, authnSessionCookie, authnClearedSessionCookie } from './v3/responses.js';
+// For authn-oidc: the one 401 body of a failed authentication and the session cookie helpers.
+export { AUTHN_FAILURE_BODY } from './policies/v3/errors.js';
+export { authnFailureResponse, authnSessionCookie, authnClearedSessionCookie } from './v3/responses.js';
 export { AUTHN_HTTP_SCHEMAS, AuthnHttpSchemaProvider } from './v3/schemas.js';
 export * from './schema.js';
 export { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey, pendingSessionKeyOf } from './rate-limits.js';

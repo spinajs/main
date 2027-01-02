@@ -4,12 +4,11 @@ import 'mocha';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
-import { AuthnResponseExtension, RoleSource } from '../../src/contracts/hooks.js';
-import * as hooksModule from '../../src/contracts/hooks.js';
+import { RoleSource } from '../../src/contracts/impersonation.js';
+import { AuthnResponseExtension } from '../../src/contracts/response-extension.js';
 import type { AuthnLoginIdentifiedInput, AuthnSessionStartInput } from '../../src/hooks.js';
-import type { CredentialAdminAction, IAuthnPrincipalStorage } from '../../src/contracts/hooks.js';
-import type { ExternalSubject, IdentityRef } from '../../src/contracts/credentials.js';
-import type { Ceiling, Principal } from '../../src/contracts/principal.js';
+import type { CredentialAdminAction, ExternalSubject, IdentityRef } from '../../src/contracts/credentials.js';
+import type { Ceiling, IAuthnPrincipalStorage, Principal } from '../../src/contracts/principal.js';
 import type { SessionHandle } from '../../src/contracts/session.js';
 import * as index from '../../src/contracts/index.js';
 import { classMembers, declarationDocs, docOf, same, shapeOf } from './source-shape.js';
@@ -111,7 +110,6 @@ describe('hand-off and hook contracts', () => {
 
     it('SessionStartHook is gone (D17): an authn.session.start before hook sets the ceiling of a new active session', async () => {
       expect((index as unknown as Record<string, unknown>).SessionStartHook).to.eq(undefined);
-      expect((hooksModule as unknown as Record<string, unknown>).SessionStartHook).to.eq(undefined);
       const hook = new FirstRole();
       const handle: SessionHandle = { id: 'raw', state: 'active' };
       const ctx = { now: new Date(), purpose: 'login' as const };
@@ -129,7 +127,6 @@ describe('hand-off and hook contracts', () => {
 
     it('ExternalLoginHook is gone (D17): an authn.login.identified hook gets the identity and the mapped claims', async () => {
       expect((index as unknown as Record<string, unknown>).ExternalLoginHook).to.eq(undefined);
-      expect((hooksModule as unknown as Record<string, unknown>).ExternalLoginHook).to.eq(undefined);
       const hooks = [new GroupSync(), new GroupSync()];
       for (const h of hooks) await h.before(identifiedCtx({ identity: alice, strategy: 'oidc:corp', method: 'oidc', external, attributes: {}, ctx: { now: new Date(), purpose: 'login' } }));
       for (const h of hooks) expect(h.synced).to.deep.eq([[alice, ['eng', 'ops']]]);
@@ -137,25 +134,24 @@ describe('hand-off and hook contracts', () => {
 
     it('CredentialAdminGuard is gone (D17): a CredentialAdminRule on authn.admin.credentials (@spinajs/authn/hooks) replaces it', () => {
       expect((index as unknown as Record<string, unknown>).CredentialAdminGuard).to.eq(undefined);
-      expect((hooksModule as unknown as Record<string, unknown>).CredentialAdminGuard).to.eq(undefined);
     });
   });
 
   describe('source shape (member names, modifiers, parameter names)', () => {
-    it('hooks.ts holds exactly the three hook classes', () => {
-      expect(shapeOf(classMembers('hooks.ts'))).to.deep.eq({
+    it('a response extension and a role source each have one member', () => {
+      expect(shapeOf(classMembers('response-extension.ts'))).to.deep.eq({
         AuthnResponseExtension: { base: null, members: [{ name: 'extend', modifiers: ['abstract'], optional: false, params: ['kind', 'principal', 'body'] }] },
-        RoleSource: { base: null, members: [{ name: 'rolesOf', modifiers: ['abstract'], optional: false, params: ['principal'] }] },
       });
+      expect(shapeOf(classMembers('impersonation.ts')).RoleSource).to.deep.eq({ base: null, members: [{ name: 'rolesOf', modifiers: ['abstract'], optional: false, params: ['principal'] }] });
     });
 
     it('docs carry the rules a reader needs', () => {
-      const c = classMembers('hooks.ts');
-      expect(c.AuthnResponseExtension.doc).to.contain('Array.ofType');
-      expect(c.AuthnResponseExtension.doc).to.contain('Access');
-      expect(docOf(c.AuthnResponseExtension.members, 'extend')).to.contain('body');
-      expect(c.RoleSource.doc).to.contain('none registered ⇒ role switch off');
-      expect(declarationDocs('hooks.ts').CredentialAdminAction).to.contain('A25');
+      const { AuthnResponseExtension: extension } = classMembers('response-extension.ts');
+      expect(extension.doc).to.contain('Array.ofType');
+      expect(extension.doc).to.contain('Access');
+      expect(docOf(extension.members, 'extend')).to.contain('body');
+      expect(classMembers('impersonation.ts').RoleSource.doc).to.contain('none registered ⇒ role switch off');
+      expect(declarationDocs('credentials.ts').CredentialAdminAction).to.contain('authn.admin.credentials');
     });
   });
 

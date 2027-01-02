@@ -1,9 +1,13 @@
 import { AuthenticationFailed, Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { withProblemFields } from '@spinajs/http';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 
-/** The `error` of a failed authentication's body (A02); a failed inline re-authentication answers it too. */
-export const AUTHN_FAILURE = AUTHN_FAILURE_BODY.error;
+const AUTHN_FAILURE = Object.freeze({ code: 'E_AUTH_FAILED', message: 'login or password incorrect' });
+
+/**
+ * The one 401 body of every authentication failure: login, MFA completion, inline re-authentication and the OIDC
+ * callback. Also the body `@spinajs/http` makes of a thrown `authnFailed()` in production.
+ */
+export const AUTHN_FAILURE_BODY: Readonly<{ error: typeof AUTHN_FAILURE; message: string }> = Object.freeze({ error: AUTHN_FAILURE, message: AUTHN_FAILURE.message });
 
 // withProblemFields lists `error` for the problem body, which gives { error, detail, ... }.
 

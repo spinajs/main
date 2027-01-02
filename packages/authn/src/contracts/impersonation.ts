@@ -10,3 +10,8 @@ import type { Principal } from './principal.js';
 export abstract class ImpersonationGuard {
   abstract allowed(actor: Principal, target: IdentityRef): Promise<{ ok: true } | { ok: false; code: 'forbidden' | 'protected_role' | 'escalation' }>;
 }
+
+/** users: RbacRoleSource over the RBAC summary; none registered ⇒ role switch off. */
+export abstract class RoleSource {
+  abstract rolesOf(principal: Principal): Promise<readonly { role: string; requirePassword: boolean }[]>;
+}

@@ -1,9 +1,8 @@
 import { errorClassOf } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log';
 import { _is_string, _max_length, _try_check_arg, escapeHtml } from '@spinajs/util';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, AuthnService, Credentials, IdentityLinkStore, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
-import { stampClient } from '@spinajs/authn-http';
+import { stampClient, AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 
 import type { OidcAppPath } from './contracts.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';

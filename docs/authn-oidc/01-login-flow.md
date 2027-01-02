@@ -97,7 +97,7 @@ The answer must be HTTP 200 with a JSON object, `token_type` `Bearer` (any case)
 
 - A request is a browser navigation when it sends `Sec-Fetch-Mode: navigate`, or an `Accept` header that lists `text/html`.
 - Every answer carries `Cache-Control: no-store`.
-- The 401 body is the login route's body (`AUTHN_FAILURE_BODY` of `@spinajs/authn/contracts`), so a client cannot tell an OIDC failure from a wrong password.
+- The 401 body is the login route's body (`AUTHN_FAILURE_BODY` of `@spinajs/authn-http`), so a client cannot tell an OIDC failure from a wrong password.
 - The success page is a `<meta http-equiv="refresh">` page with `referrer` `no-referrer`. A `SameSite=Strict` session cookie does not travel on the cross-site redirect chain from the IdP, so the last hop starts on your site.
 - A core result `mfa_required` (a custom `MfaPolicy` that asks steps for `oidc` logins) sets the pending session cookie and moves on the same way. By default `DefaultMfaPolicy` asks no step for an `oidc` login; set `authn.mfa.policy.methods` to `['password', 'oidc']` to make it do so. The list replaces the default, so keep `password` in it: without it, password logins no longer get a second step.
 

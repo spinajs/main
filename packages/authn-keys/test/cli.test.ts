@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 import { generateKeyPair } from '@spinajs/authn-testing';
-import { CLI_ACTOR } from '@spinajs/authn/contracts';
+import { CLI_ACTOR } from '@spinajs/authn/boot';
 import { AddKey, ListKeys, RevokeKey } from '../src/cli/index.js';
 import authnKeysConfig from '../src/config/authn-keys.js';
 import { keysParts } from './harness.js';

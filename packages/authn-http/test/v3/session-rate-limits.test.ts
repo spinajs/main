@@ -6,7 +6,7 @@ import { Configuration, bindConfigurationContainer } from '@spinajs/configuratio
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRateLimitSettings, IRoute, Response } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
+import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 

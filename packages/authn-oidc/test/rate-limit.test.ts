@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, MemoryThrottleStore, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IMiddlewareDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
+import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 import { appEnvOf } from '@spinajs/authn-session';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';

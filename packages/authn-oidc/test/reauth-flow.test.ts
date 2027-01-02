@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
+import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 import type { Credentials, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 
 import { decodeFlow, encodeFlow, flowCookieName, sessionBindingOf } from '../src/flow/cookie.js';

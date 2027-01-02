@@ -23,7 +23,6 @@ Your own login code (a route, a socket handshake, a CLI command) turns an `Authe
 ```ts sample
 import 'mocha';
 import assert from 'node:assert/strict';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn';
 import type { AuthnContext, AuthnService, AuthnThrottle } from '@spinajs/authn';
 import {
   ALICE,
@@ -51,13 +50,15 @@ interface LoginReply {
   readonly body: unknown;
 }
 
+const REFUSED = { message: 'login or password incorrect' };
+
 // The code under test.
 async function loginReply(authn: AuthnService, login: string, password: string, ctx: AuthnContext): Promise<LoginReply> {
   const result = await authn.authenticate({ kind: 'password', login, password }, ctx);
   if (result.status === 'success') return { status: 200, headers: {}, body: { user: result.identity.id } };
   if (result.status === 'mfa_required') return { status: 202, headers: {}, body: { steps: result.steps } };
   const headers: Record<string, string> = result.reason === 'throttled' ? { 'Retry-After': String(result.retryAfterSeconds) } : {};
-  return { status: 401, headers, body: AUTHN_FAILURE_BODY };
+  return { status: 401, headers, body: REFUSED };
 }
 
 function testAuthn(throttle: AuthnThrottle) {

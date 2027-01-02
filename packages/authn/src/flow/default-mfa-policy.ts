@@ -5,7 +5,7 @@ import { InvalidOperation, InvalidOption, errorClassOf } from '@spinajs/exceptio
 import { Log, Logger } from '@spinajs/log-common';
 
 import type { IdentityRef } from '../contracts/credentials.js';
-import { RoleSource } from '../contracts/hooks.js';
+import { RoleSource } from '../contracts/impersonation.js';
 import { MfaPolicy, MfaStep } from '../contracts/mfa.js';
 import type { AuthnFacts } from '../contracts/principal.js';
 import { PrincipalFactory } from '../contracts/service.js';

@@ -22,6 +22,9 @@ export interface SignedRequest {
   readonly body?: Uint8Array;
 }
 
+/** The credential admin routes of authn-http; the `action` of `authn.admin.credentials` (CredentialAdminRule, `@spinajs/authn/hooks`). */
+export type CredentialAdminAction = 'password-reset' | 'mfa-reset' | 'sessions' | 'tokens';
+
 /** Facts about the attempt, filled by authn-http or the caller. */
 export interface AuthnContext {
   /** From the trusted-proxy chain only (A05). */

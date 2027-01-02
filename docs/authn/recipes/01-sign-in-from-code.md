@@ -31,19 +31,19 @@ export default {
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { AUTHN_FAILURE_BODY, AuthnService } from '@spinajs/authn';
+import { AuthnService } from '@spinajs/authn';
 import type { AuthenticationResult, AuthnContext, Principal, SessionHandle } from '@spinajs/authn';
 
 export type LoginAnswer =
   | { readonly status: 'signed-in'; readonly session?: SessionHandle; readonly principal: Principal }
   | { readonly status: 'second-factor'; readonly pending: SessionHandle; readonly steps: readonly string[] }
-  | { readonly status: 'refused'; readonly body: typeof AUTHN_FAILURE_BODY; readonly retryAfterSeconds?: number };
+  | { readonly status: 'refused'; readonly retryAfterSeconds?: number };
 
 async function answer(authn: AuthnService, result: AuthenticationResult): Promise<LoginAnswer> {
   if (result.status === 'success') return { status: 'signed-in', session: result.session, principal: await authn.principalOf(result) };
   if (result.status === 'mfa_required') return { status: 'second-factor', pending: result.pending, steps: result.steps };
-  // result.reason goes to the audit event only: one body for every failure.
-  return result.reason === 'throttled' ? { status: 'refused', body: AUTHN_FAILURE_BODY, retryAfterSeconds: result.retryAfterSeconds } : { status: 'refused', body: AUTHN_FAILURE_BODY };
+  // result.reason goes to the audit event only: one answer for every failure.
+  return result.reason === 'throttled' ? { status: 'refused', retryAfterSeconds: result.retryAfterSeconds } : { status: 'refused' };
 }
 
 export async function signIn(login: string, password: string, ip?: string): Promise<LoginAnswer> {
@@ -78,7 +78,7 @@ See [Authentication flow](../01-authentication-flow.md) for every step and every
 
 - **A stale or missing `now`.** The throttle refuses a missing or invalid date. Build the context per call, never once per process.
 - **`ip` from a header you do not trust.** Without a real client address the per-IP backoff does nothing; with a forged one, an attacker picks a fresh row per attempt.
-- **Telling failures apart.** Sending `result.reason` to the client tells an attacker which accounts exist. Answer `AUTHN_FAILURE_BODY` for all of them.
+- **Telling failures apart.** Sending `result.reason` to the client tells an attacker which accounts exist. Give all of them one answer; over HTTP it is `AUTHN_FAILURE_BODY` of `@spinajs/authn-http`.
 - **Keeping the old session id.** `completeMfa` and `stepUp` rotate the id; the pending id stops working. Always hand the client the session of the latest result.
 - **`principalOf` on a failure.** It takes a `success` result only and throws `InvalidArgument` for anything else.
 

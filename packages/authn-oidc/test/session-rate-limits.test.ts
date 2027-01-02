@@ -9,7 +9,7 @@ import { DataValidator } from '@spinajs/validation';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/index.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { OidcThrottledResponse } from '../src/rate-limits.js';
-import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
+import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 
 const SCHEMAS = [AUTHN_OIDC_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
 const DEFAULTS = AUTHN_OIDC_SESSION_RATE_LIMITS;
