@@ -1,4 +1,5 @@
-const SHARED = new Set(['Injectable', 'Singleton', 'PerChildInstance']);
+// A class with only @PerChildInstance stands for no contract: its owner resolves it by class, with options, in a container of its own.
+const SHARED = new Set(['Injectable', 'Singleton']);
 // Two lifetimes take the arguments of each resolve, @Inject names what the container passes, and the http package
 // passes the error to the response that handles it.
 const TAKES_ARGUMENTS = new Set(['NewInstance', 'PerInstanceCheck', 'Inject', 'HandleException']);
@@ -63,7 +64,6 @@ export const oldBreaks = {
   'packages/log/src/targets/JsonTarget.ts': 1,
   'packages/log/src/targets/MemoryTarget.ts': 1,
   'packages/orm/src/builders/select.ts': 1,
-  'packages/orm/src/migration-guard.ts': 1,
   'packages/teams/src/invitations/mailer.ts': 1,
   'packages/telemetry-otel/src/decision-log.ts': 1,
   'packages/users/src/authn/credential-admin-rule.ts': 1,

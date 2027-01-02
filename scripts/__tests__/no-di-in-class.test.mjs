@@ -17,5 +17,7 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run('no-di-in-c
   invalid: [
     { code: 'class AuthnMailJob { async execute() { return deliveryOf(await DI.resolve(PasswordService)); } }', errors: [{ messageId: 'resolve' }] },
     { code: 'class A { protected orm = DI.get(Orm); }', errors: [{ messageId: 'resolve' }] },
+    // the same container under its other name
+    { code: 'class TokenSessionEnder { async onSessionEnd() { const issuer = await DI.RootContainer.resolveOptional(SessionIssuer); } }', errors: [{ messageId: 'resolve' }] },
   ],
 });

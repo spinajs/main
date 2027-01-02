@@ -1,5 +1,7 @@
 // Existing violations live in .dependency-cruiser-known-violations.json (`npm run deps:baseline`
 // rewrites it); `npm run deps` fails only on new ones.
+const { layerRules } = require('./scripts/package-layers.cjs');
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -68,13 +70,6 @@ module.exports = {
       to: { couldNotResolve: true, pathNot: '^exiftool-vendored[.](exe|pl)$' },
     },
     {
-      name: 'hooks-not-to-auth',
-      severity: 'error',
-      comment: 'The hooks core stays usable by orm, queue or http: authn, authz and users depend on it, never the reverse.',
-      from: { path: '^packages/hooks/' },
-      to: { path: ['^packages/(authn|authz|users)[^/]*/', '(^|/)node_modules/@spinajs/(authn|authz|users)[^/]*/'] },
-    },
-    {
       name: 'client-runtime-self-contained',
       severity: 'error',
       comment: '@spinajs/client/runtime runs in browser bundles: no npm packages, no Node built-ins; only @spinajs/client/formats from the rest of the package.',
@@ -108,6 +103,7 @@ module.exports = {
       from: {},
       to: { dependencyTypes: ['core'], path: '^(punycode|domain|constants|sys|_linklist|_stream_wrap)$' },
     },
+    ...layerRules(),
   ],
   options: {
     // lib/ is not followed rather than excluded: an import by package name resolves there, and authz-not-to-authn needs the target.
