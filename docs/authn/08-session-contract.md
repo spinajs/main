@@ -37,6 +37,7 @@ Impersonation start and stop rely on `revoke`'s single `true`: only the call tha
 | `data` | The raw public entries, a `ReadonlyMap` |
 | `get(key)`, `has(key)` | Typed read of one entry through a `SessionKey`; `undefined` when absent |
 | `impersonator`, `activeRole`, `impersonation`, `ip`, `userAgent`, `pendingSteps` | Shortcuts for the keys below |
+| `roleCeiling` | The role switch as the ceiling of a principal: `{ roles: [role] }`, `{ roles: [] }` for a stored value that no switch writes, `undefined` before any switch |
 
 `SessionKeys`, the keys authn reads:
 
