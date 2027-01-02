@@ -6,9 +6,9 @@ import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthnImpersonationService, MemoryAuthnThrottle, SessionPrincipals } from '@spinajs/authn';
 import { AuthenticationStrategy, AuthnService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
+import type { Credentials } from '@spinajs/authn/contracts';
 import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { getOwnPath } from '@spinajs/util';
 
@@ -65,24 +65,6 @@ interface CaseFakes extends AppFakes {
   attributedRequest: FakeStrategy;
 }
 
-// The kit's attributed credentials carry the identity to authenticate (AttributedPort), as in N1's core harness.
-const attributedId = (c: Credentials): IdentityRef | undefined => (c as unknown as { id?: IdentityRef }).id;
-
-const attributedStrategy = (name: string, interactive: boolean): FakeStrategy =>
-  new FakeStrategy({
-    name,
-    kinds: [name],
-    interactive,
-    keys: (c, ctx) => [
-      { kind: 'account', value: `attr:${attributedId(c)?.id}` },
-      { kind: 'account-ip', value: `attr:${attributedId(c)?.id}|${ctx.ip ?? ''}` },
-    ],
-    verify: (c) => {
-      const id = attributedId(c);
-      return id ? { ok: true, identity: id, method: 'kit', attributes: KIT_ATTRIBUTES } : { ok: false, reason: 'invalid_credentials' };
-    },
-  });
-
 export interface StrategyEntry {
   readonly name: string;
   readonly service: string;
@@ -134,8 +116,8 @@ function freshFakes(): CaseFakes {
     passwordStrategy: FakeStrategy.password({ identities, passwords, name: 'local' }),
     tokenStrategy: FakeStrategy.bearer({ tokens: new Map(), name: 'token' }),
     events: new RecordingEventListener(),
-    attributedLogin: attributedStrategy('kit-attributed-login', true),
-    attributedRequest: attributedStrategy('kit-attributed-request', false),
+    attributedLogin: FakeStrategy.attributed('kit-attributed-login', true),
+    attributedRequest: FakeStrategy.attributed('kit-attributed-request', false),
   };
 }
 

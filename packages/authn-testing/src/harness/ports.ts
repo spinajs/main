@@ -70,7 +70,7 @@ export interface RolesPort {
   grant(id: IdentityRef, roles: readonly { role: string; requirePassword: boolean }[]): Promise<void>;
 }
 
-/** The lane registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); FakeStrategy with a custom verify does it. */
+/** The lane registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); `FakeStrategy.attributed` does it. */
 export interface AttributedPort {
   credentials(mode: 'interactive' | 'per-request', id: IdentityRef): Promise<Credentials>;
 }
