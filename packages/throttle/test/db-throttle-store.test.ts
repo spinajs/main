@@ -17,9 +17,10 @@ describe('DbThrottleStore', () => {
   let database: TestDatabase;
   let app: TestApp;
 
+  // The replica has no table, so a select that goes there fails.
   before(async () => {
     database = await createTestDatabase({ dialect: 'sqlite' });
-    app = await createTestApp({ scope: 'child', config: { db: { Connections: [database.config] }, throttle: { secret: SECRET, resetAfterSeconds: 60 } } });
+    app = await createTestApp({ scope: 'child', config: { db: { Connections: [{ ...database.config, Replicas: [{ Filename: ':memory:' }] }] }, throttle: { secret: SECRET, resetAfterSeconds: 60 } } });
     await database.migrate(app.container);
   });
 
@@ -35,7 +36,7 @@ describe('DbThrottleStore', () => {
     await a.increment('ip:203.0.113.7', 60);
     expect(await b.increment('ip:203.0.113.7', 60)).to.include({ count: 2 });
     const hash = (id: string) => createHmac('sha256', SECRET).update(id).digest('base64url');
-    expect((await ThrottleRow.query()).map((row) => row.k)).to.have.members(['login|account|ann@example.test', 'login|account-ip|ann', 'ip:203.0.113.7'].map(hash));
+    expect((await ThrottleRow.query().onPrimary()).map((row) => row.k)).to.have.members(['login|account|ann@example.test', 'login|account-ip|ann', 'ip:203.0.113.7'].map(hash));
   });
 
   it('purges what is idle and keeps a window that still runs', async () => {
@@ -44,7 +45,7 @@ describe('DbThrottleStore', () => {
     await store.increment('short', 1);
     await store.increment('long', 3600);
     expect(await store.purge(Date.now() + 61_000)).to.equal(1);
-    expect((await ThrottleRow.query()).map((row) => row.k)).to.deep.equal([store.rowKey('long')]);
+    expect((await ThrottleRow.query().onPrimary()).map((row) => row.k)).to.deep.equal([store.rowKey('long')]);
   });
 });
 

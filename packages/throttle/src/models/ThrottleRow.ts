@@ -16,7 +16,4 @@ export class ThrottleRow extends ModelBase<ThrottleRow> {
 
   @DT()
   public next_allowed_at: DateTime;
-
-  @DT()
-  public updated_at: DateTime;
 }

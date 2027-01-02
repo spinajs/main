@@ -19,7 +19,7 @@ const many = <T>(n: number, work: () => Promise<T>): Promise<T[]> => Promise.all
 
 const STORES = [
   { name: 'MemoryThrottleStore', type: MemoryThrottleStore },
-  { name: 'DbThrottleStore on sqlite', type: DbThrottleStore, dialect: 'sqlite' },
+  { name: 'DbThrottleStore on sqlite, next to an empty read replica', type: DbThrottleStore, dialect: 'sqlite', Replicas: [{ Filename: ':memory:' }] },
   { name: 'DbThrottleStore on postgres', type: DbThrottleStore, dialect: 'pglite' },
 ] as const;
 
@@ -34,7 +34,7 @@ for (const { name, type, ...db } of STORES) {
 
     before(async () => {
       database = 'dialect' in db ? await createTestDatabase({ dialect: db.dialect }) : undefined;
-      app = await createTestApp({ scope: 'child', config: database ? { db: { Connections: [database.config] } } : {} });
+      app = await createTestApp({ scope: 'child', config: database ? { db: { Connections: [{ ...database.config, Replicas: 'Replicas' in db ? [...db.Replicas] : [] }] } } : {} });
       await database?.migrate(app.container);
       store = await app.container.resolve<ThrottleStore>(type);
     });

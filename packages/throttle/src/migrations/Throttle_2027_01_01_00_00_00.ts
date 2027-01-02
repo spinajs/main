@@ -8,8 +8,8 @@ export class Throttle_2027_01_01_00_00_00 extends OrmMigration {
       table.int('attempts').notNull();
       table.dateTime('last_attempt_at').notNull();
       table.dateTime('next_allowed_at').notNull();
-      table.dateTime('updated_at').notNull();
     });
+    await connection.index().table('throttle').name('throttle_last_attempt').columns(['last_attempt_at']);
   }
 
   public async down(connection: OrmDriver): Promise<void> {

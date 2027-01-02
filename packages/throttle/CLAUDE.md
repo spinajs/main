@@ -16,7 +16,8 @@ PGlite):
 - **A store hashes every id and window key before it keeps it.** Callers pass logins, addresses and session ids as they
   are. An id never appears in a log line either.
 - **`DbThrottleStore` decides in one conditional statement, without a transaction** (the SQLite driver shares one handle),
-  and compares against the `nowMs` it was given, never SQL `now()` or a datetime read back. A missed undo keeps the count.
+  and compares against the `nowMs` it was given, never SQL `now()` or a datetime read back. Its selects call `onPrimary()`: a late
+  replica answers a lower count. A missed undo keeps the count.
 - **The row key is fixed**: HMAC-SHA256 under `throttle.secret`, base64url. Running waits are lost when it changes.
 - **The root entry loads no ORM.** Only `/db` may import `@spinajs/orm`, an optional peer.
 - **No method of `MemoryThrottleStore` awaits.** That alone makes its calls atomic.
