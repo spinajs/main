@@ -18,7 +18,8 @@ describe('CustomFieldDefinitions.of()', () => {
     await field('cfx_customers', 'a', 2).insert();
     await field('orders', 'd', 1).insert();
 
-    const set = await DI.resolve(CustomFieldDefinitions).of('cfx_customers');
+    const definitions = await DI.resolve(CustomFieldDefinitions);
+    const set = await definitions.of('cfx_customers');
     expect(set.fields.map((f) => f.Key)).to.deep.eq(['b', 'a', 'c']);
     expect(set.get('a')?.Position).to.eq(2);
     expect(set.get('d')).to.eq(undefined);

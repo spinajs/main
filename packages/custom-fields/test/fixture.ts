@@ -1,11 +1,12 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { BelongsTo, Connection, HasMany, Hidden, MetadataModel, MetadataRelation, Migration, Model, ModelBase, OrmMigration, Primary, SingleRelation } from '@spinajs/orm';
+import { Archived, BelongsTo, Connection, HasMany, Hidden, MetadataModel, MetadataRelation, Migration, Model, ModelBase, OrmMigration, Primary, SingleRelation, SoftDelete } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CustomFields } from '../src/index.js';
+import { DateTime } from 'luxon';
+import { CustomFieldDefinition, CustomFields } from '../src/index.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -31,19 +32,26 @@ export class CustomFieldsFixture_2026_12_31_01_00_00 extends OrmMigration {
     await connection.schema().createTable('cfx_customers', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('Name', 64).notNull();
+      table.dateTime('DeletedAt');
+      table.dateTime('ArchivedAt');
+    });
+    await connection.schema().createTable('cfx_suppliers', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
     });
     await connection.schema().createTable('cfx_customers_metadata', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('Key', 255).notNull();
       table.enum('Type', ['number', 'float', 'string', 'json', 'boolean', 'datetime']).notNull();
       table.text('Value');
-      table.int('customer_id').notNull();
+      table.int('customer_id');
+      table.int('supplier_id');
     });
     await connection.index().unique().table('cfx_customers_metadata').name('cfx_customer_meta_key').columns(['customer_id', 'Key']);
   }
 
   public async down(connection: OrmDriver): Promise<void> {
     await connection.schema().dropTable('cfx_customers_metadata');
+    await connection.schema().dropTable('cfx_suppliers');
     await connection.schema().dropTable('cfx_customers');
   }
 }
@@ -56,7 +64,10 @@ export class CustomerMetadata extends MetadataModel<CustomerMetadata> {
   public Customer: SingleRelation<Customer>;
 
   @Hidden()
-  public customer_id: number;
+  public customer_id: number | null;
+
+  @Hidden()
+  public supplier_id: number | null;
 }
 
 @CustomFields()
@@ -68,7 +79,56 @@ export class Customer extends ModelBase<Customer> {
 
   public Name: string;
 
+  @SoftDelete()
+  public DeletedAt: DateTime;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+
   @Hidden()
   @HasMany(CustomerMetadata, { foreignKey: 'customer_id' })
   public Metadata: MetadataRelation<CustomerMetadata, Customer>;
+}
+
+/** A second marked model that keeps its values in the metadata table of the customers. */
+@CustomFields()
+@Connection('default')
+@Model('cfx_suppliers')
+export class Supplier extends ModelBase<Supplier> {
+  @Primary()
+  public Id: number;
+
+  @Hidden()
+  @HasMany(CustomerMetadata, { foreignKey: 'supplier_id' })
+  public Metadata: MetadataRelation<CustomerMetadata, Supplier>;
+}
+
+/** Three customers and one supplier, without definitions and values. */
+export async function resetRows(): Promise<void> {
+  await CustomFieldDefinition.truncate();
+  await CustomerMetadata.truncate();
+  await Customer.truncate();
+  await Supplier.truncate();
+  await Customer.insert([
+    { Id: 1, Name: 'acme' },
+    { Id: 2, Name: 'bolt' },
+    { Id: 3, Name: 'cord' },
+  ]);
+  await Supplier.insert({ Id: 1 });
+}
+
+export async function storeValue(owner: { customer_id?: number; supplier_id?: number }, key: string, type: CustomerMetadata['Type'], value: unknown): Promise<void> {
+  const row = new CustomerMetadata();
+  row.customer_id = owner.customer_id ?? null;
+  row.supplier_id = owner.supplier_id ?? null;
+  row.Key = key;
+  row.Value = value;
+  row.Type = type;
+  await row.insert();
+}
+
+/** `customer 1 cf:color string` per value. Raw rows, because a hydrated metadata row derives its Type from its value. */
+export async function storedValues(): Promise<string[]> {
+  const rows = await CustomerMetadata.query().asRaw<{ customer_id: number | null; supplier_id: number | null; Key: string; Type: string }[]>();
+  return rows.map((m) => `${m.supplier_id === null ? `customer ${m.customer_id}` : `supplier ${m.supplier_id}`} ${m.Key} ${m.Type}`).sort();
 }

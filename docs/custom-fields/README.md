@@ -12,7 +12,7 @@ Import the package before the `Orm` resolves, so its model and its migration are
 
 ## Quick start
 
-Mark a model that has a metadata relation, then read the fields that are defined for it.
+Mark a model that has a metadata relation, then define its fields.
 
 ```ts sample
 import { CustomFieldDefinitions, CustomFields } from '@spinajs/custom-fields';
@@ -42,6 +42,10 @@ export class Customer extends ModelBase<Customer> {
 export class CustomerForm {
   @Autoinject(CustomFieldDefinitions)
   protected Definitions: CustomFieldDefinitions;
+
+  public async addRating(): Promise<void> {
+    await this.Definitions.define('customers', { key: 'rating', type: 'integer', labels: { en: 'Rating' }, options: { min: 1, max: 5 }, sortable: true });
+  }
 
   /** The keys of the fields to show, in the order of the form. */
   public async keys(): Promise<string[]> {
@@ -87,6 +91,31 @@ export class CustomerForm {
 - `text` and `multi-enum` fields cannot be sorted. Only `string` and `text` fields can be searchable.
 - The metadata types are the ones a metadata table has already, so its `Type` column needs no migration.
 
+## Changing definitions
+
+`CustomFieldDefinitions` checks and writes definitions. It is a singleton; `await DI.resolve(CustomFieldDefinitions)`, because it has an async dependency.
+
+| Method | What it does | Stored values |
+| --- | --- | --- |
+| `of(entity)` | Reads the fields by `Position`, then `Key` | Not touched |
+| `define(entity, input)` | Adds a field; without a `position` it goes last | Not touched |
+| `change(entity, key, change, { force })` | Changes what `change` names; a new `key` renames the field | Follow a rename. See below for a new type |
+| `remove(entity, key)` | Deletes the field | Deleted |
+
+Errors:
+
+| Error | When |
+| --- | --- |
+| `ResourceNotFound` | No model uses the entity, or the field does not exist |
+| `ResourceDuplicated` | The key is taken |
+| `InvalidArgument` | The definition breaks a rule; `fieldName` names the member |
+| `InvalidOperation` | The new type cannot read the stored values |
+| `OptimisticLockError` of `@spinajs/orm` | Another caller changed or removed the field since this call read it. Nothing is written; call again. `@spinajs/http` answers 409 |
+
+A definition needs a label in at least one language. An `enum` or `multi-enum` field needs 1 to 200 choices, other types take none. A minimum cannot be above its maximum. The default must be a valid value of the type.
+
+A new type keeps the stored values when it can read them: `string` and `text` in both directions, `enum` to `string` or `text`, `integer` to `number`. Any other change is refused while values exist. `{ force: true }` deletes them.
+
 ## Definitions
 
 The migration creates the table `custom_field_definitions` on the default connection. `Entity` and `Key` are unique together.
@@ -108,6 +137,10 @@ The migration creates the table `custom_field_definitions` on the default connec
 
 ## Important behaviour
 
+- A change and its effect on the stored values are one transaction when both tables are on the default connection. Values on another connection are written outside it.
+- Values of deleted and archived rows follow a definition too, so a restored row has them. Values of rows that a query of the model does not reach for another reason stay as they are.
+- New `options` are not checked against the values that exist: a value outside the new choices stays stored.
+- A value that is saved while its field is renamed or removed can stay under the old key. A later rename to that key fails with `UniqueViolation`, and a later field with that key reads the old value.
 - The field `color` is the metadata key `cf:color`. `storageKey('color')` returns it. Other metadata keys, such as `newsletter:opt-in`, are not custom fields.
 - Choice values are lower case (`a` to `z`, digits, `_`, `-`), because some databases compare text without looking at the case.
 
