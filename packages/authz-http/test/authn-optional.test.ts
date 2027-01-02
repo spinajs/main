@@ -2,8 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, parse, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { AuthnEventListener } from '@spinajs/authn/contracts';
 
@@ -68,5 +68,32 @@ describe('@spinajs/authn is an optional peer of authz-http', () => {
     expect(r.status, r.stderr).to.eq(0);
     const lines = r.stdout.trim().split(/\r?\n/);
     expect(JSON.parse(lines[lines.length - 1])).to.deep.eq({ before: false, after: true });
+  });
+
+  describe('its bootstrapper, in a process where node does not find a package', () => {
+    // Node looks a specifier that `missing` picks up from an empty folder, so the error is node's own.
+    const bootWithout = (missing: string): unknown => {
+      const env = { ...process.env };
+      delete env.NODE_OPTIONS;
+      const parentURL = pathToFileURL(join(parse(PKG_ROOT).root, 'nowhere', 'x.js')).href;
+      const body = `const { registerHooks } = await import('node:module');
+        const http = await import('@spinajs/authz-http');
+        registerHooks({ resolve: (specifier, context, next) => next(specifier, ${missing} ? { ...context, parentURL: ${JSON.stringify(parentURL)} } : context) });
+        const error = await new http.AuthzHttpAuthnBootstrapper().bootstrap().then(() => null, (e) => e.code);
+        console.log(JSON.stringify({ error }));`;
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', body], { cwd: PKG_ROOT, encoding: 'utf8', env });
+      expect(r.status, r.stderr).to.eq(0);
+      return JSON.parse(r.stdout.trim().split(/\r?\n/).at(-1)!);
+    };
+
+    it('boots without @spinajs/authn', function () {
+      this.timeout(60000);
+      expect(bootWithout(`specifier.startsWith('@spinajs/authn/')`)).to.deep.eq({ error: null });
+    });
+
+    it('fails when a dependency of an installed @spinajs/authn is missing', function () {
+      this.timeout(60000);
+      expect(bootWithout(`context.parentURL?.includes('/authn/lib/') && !specifier.startsWith('.')`)).to.deep.eq({ error: 'ERR_MODULE_NOT_FOUND' });
+    });
   });
 });

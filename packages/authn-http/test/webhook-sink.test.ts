@@ -9,7 +9,8 @@ import { AuthnEventListener, AuthnListenerFailed } from '@spinajs/authn/contract
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemorySessionIssuer, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
-import { WEBHOOK_SIGNATURE_HEADER, WebhookAuthnEventListener, signWebhook } from '../src/index.js';
+import { WebhookAuthnEventListener } from '../src/index.js';
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
 import type { AuthnWebhookTarget } from '../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
