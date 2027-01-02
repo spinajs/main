@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `PasswordExpirationJob` injects `PasswordAgeSource` with `@Autoinject(PasswordAgeSource, { optional: true })`.
+1. `PasswordExpiration` injects `PasswordAgeSource` with `@Autoinject(PasswordAgeSource, { optional: true })`.
 2. `run(now)` computes `cutoff = now − maxAgeDays` and calls `passwordsSetBefore(cutoff)`.
 3. The source answers the `IdentityRef`s whose password was set before `cutoff`.
 4. The job reads each stored value and skips identities with no password or the `!expired` marker, so a source may list them.
@@ -19,7 +19,7 @@ The source reads no `authn.local` key. The cutoff comes from `authn.local.expira
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Age source | `PasswordAgeSource`, singleton, optional; injected into `PasswordExpirationJob` | none in this package; `UserPasswordAgeSource` when `@spinajs/users` is imported | your `PasswordAgeSource` | `DI.register(MySource).as(PasswordAgeSource)`, or subclass `UserPasswordAgeSource` and filter its answer. Register before the job is first resolved. |
+| Age source | `PasswordAgeSource`, singleton, optional; injected into `PasswordExpiration` | none in this package; `UserPasswordAgeSource` when `@spinajs/users` is imported | your `PasswordAgeSource` | `DI.register(MySource).as(PasswordAgeSource)`, or subclass `UserPasswordAgeSource` and filter its answer. Register before the job is first resolved. |
 
 `UserPasswordAgeSource` reads `users.PasswordSetAt`; see [Identity and password stores](../users/07-identity-and-password-stores.md).
 

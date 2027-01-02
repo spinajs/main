@@ -81,7 +81,7 @@ The invite secret redeems through `redeemReset()` only while `IdentityStatus.inv
 
 The invitation as a link, for the caller to pass on: `{ url, expiresAt, mailed }` (`InviteLink`). Also an admin action without a throttle, so the caller checks who may ask.
 
-1. `authn.local.reset.url` must be an absolute URL. Otherwise it throws `InvalidOperation` naming the key, and a link handed out before still works. `LocalPasswordResetService.assertInviteLinkUrl()` throws the same error, for code that writes something before it asks for the link; `create()` of `@spinajs/users` calls it.
+1. `authn.local.reset.url` must be an absolute URL. Otherwise it throws `InvalidOperation` naming the key, and a link handed out before still works. `PasswordResetService.assertInviteLinkUrl()` throws the same error, for code that writes something before it asks for the link; `create()` of `@spinajs/users` calls it.
 2. The identity must wait for its invitation: exist, not be deleted or banned, and be invite-pending. Otherwise it throws `InvalidArgument` with one message for every reason, and audits `status`.
 3. The `authn.password.invite` [action hooks](16-action-hooks.md) run around the steps below, as for `invite()`. They never see the link.
 4. `SecretStore.issue(id, 'invite', authn.local.invite.ttlSeconds)`. This voids every earlier invite secret, mailed or handed out: only the last link works. An invitation mail that is delivered afterwards voids this link the same way, also when the sending fails: an `AuthnMailJob` still in the queue, or its retry. So do not call `invite()` for the same account before; `create(..., { inviteLink: true })` of `@spinajs/users` asks for no mail.

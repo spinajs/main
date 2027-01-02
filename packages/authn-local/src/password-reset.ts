@@ -229,7 +229,6 @@ export class LocalPasswordResetService extends PasswordResetService {
     });
   }
 
-  /** Throws, naming the key, when `inviteLink` has no page to link to. For a caller that writes something before it asks for the link. */
   public assertInviteLinkUrl(): void {
     if (!URL.canParse(this.ResetUrl)) {
       throw new InvalidOperation('An invitation link needs authn.local.reset.url: the absolute URL of the page that sets the password');

@@ -30,18 +30,18 @@ export default {
 };
 ```
 
-2. Write a scheduled task that runs `PasswordExpirationJob`. The job revokes each old password's sessions, stores the `!expired` marker and mails a reset link. It skips identities with no password or an already expired one, so a rerun sends no second mail.
+2. Write a scheduled task that runs `PasswordExpiration`. The job revokes each old password's sessions, stores the `!expired` marker and mails a reset link. It skips identities with no password or an already expired one, so a rerun sends no second mail.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { PasswordExpirationJob } from '@spinajs/authn-local';
+import { PasswordExpiration } from '@spinajs/authn-local';
 import { RunContext, Schedule, ScheduledTask } from '@spinajs/scheduler';
 
 @Schedule('password-expiry', { cron: '30 2 * * *', timezone: 'Europe/Warsaw', overlap: 'skip' })
 export class PasswordExpiry extends ScheduledTask {
   public async execute(ctx: RunContext) {
-    const job = await DI.resolve(PasswordExpirationJob);
-    const result = await ctx.step('expire old passwords', () => job.run());
+    const expiration = await DI.resolve(PasswordExpiration);
+    const result = await ctx.step('expire old passwords', () => expiration.run());
     return { ...result };
   }
 }
@@ -86,7 +86,7 @@ export class PasswordExpiryWarning extends ScheduledTask {
 
 ## How it works
 
-1. `PasswordExpirationJob.run()` answers `{ idle: 'disabled' }` while `authn.local.expiration.enabled` is off, and `{ idle: 'no_source' }` without a `PasswordAgeSource`.
+1. `PasswordExpiration.run()` answers `{ idle: 'disabled' }` while `authn.local.expiration.enabled` is off, and `{ idle: 'no_source' }` without a `PasswordAgeSource`.
 2. It asks the source for identities whose password was set before `now − maxAgeDays`. `UserPasswordAgeSource` reads `users.PasswordSetAt` and treats an unknown date as old.
 3. For each one it calls `PasswordService.expire(id, { cause: 'aged' })`: sessions are revoked first, then the marker is stored, then a reset mail is dispatched. API and agent tokens stay.
 4. A failing identity counts as `failed`, is logged by error name, and the run goes on. The result `{ expired, skipped, failed }` becomes the scheduler run's result.

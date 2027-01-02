@@ -21,11 +21,11 @@ The password is never a command-line argument, which would stay in the shell his
 
 ### `authn:password-expire`
 
-1. Resolves `PasswordExpirationJob` and calls `run()`.
+1. Resolves `PasswordExpiration` and calls `run()`.
 2. With [`authn.local.mail.delivery: 'InlineAuthnMailDispatcher'`](13-mail-delivery.md) waits until the reset mails are sent. A mail that fails is only logged, as a warning; it does not change the result.
 3. Logs one of:
    - `Password expiry is disabled (authn.local.expiration.enabled)`;
-   - `No PasswordAgeSource is registered; nothing was expired`;
+   - `No PasswordAgeSource is registered: no password was expired`, the warning of `run()`;
    - `Passwords expired: <n>, already expired: <n>, failed: <n>`, as an error when `failed` is above 0. The command then exits with code 1, after it tried every password; the next run tries the failed ones again.
 
 The job ends the sessions of each identity, so it needs `@spinajs/authn-session` imported the same way; without it every expiry counts as failed and the passwords stay.
@@ -45,7 +45,7 @@ Both commands inject the `Container` that resolves them and resolve their servic
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Password setting | `PasswordService`, resolved per run from the command's container | `LocalPasswordService` | | See [Password services](11-password-service.md). |
-| Expiry job | `PasswordExpirationJob`, resolved per run from the command's container | `PasswordExpirationJob` | | See [Password expiry](08-password-expiry.md). |
+| Expiry run | `PasswordExpiration`, resolved per run from the command's container | `PasswordExpiration` | | See [Password expiry](08-password-expiry.md). |
 
 The command classes (`SetUserPassword`, `ExpirePasswords`) are not exported from the package entry.
 
