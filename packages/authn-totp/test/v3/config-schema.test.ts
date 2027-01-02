@@ -30,20 +30,10 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
       expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_TOTP_CONFIGURATION_SCHEMA);
     });
 
-    it('with no user config, the effective authn.mfa.totp equals the defaults of the former single authn schema', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 });
-    });
-
-    it('the shipped file sets no MFA step and no encryption key, the app does', async () => {
+    it('the shipped file sets no MFA step and no encryption key, the schemas fill the rest', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: shipped });
       expect(configuration.get('authn.mfa.steps')).to.deep.eq([]);
       expect(configuration.get('authn.mfa.encryptionKey')).to.eq(undefined);
-      expect(configuration.get('authn.mfa.totp')).to.deep.eq({ issuer: 'SpinaJS', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 });
-    });
-
-    it('fills authn.mfa.totp and authn.freshAuth', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
       expect(configuration.get('authn.mfa.totp')).to.deep.eq({ ...TOTP_DEFAULTS });
       expect(configuration.get('authn.freshAuth.maxAgeSeconds')).to.eq(300);
     });

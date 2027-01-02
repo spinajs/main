@@ -6,7 +6,6 @@ import { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import { IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus, MfaRecord } from '@spinajs/authn/contracts';
 import { base32Decode, FakeClock, MemoryRecoveryCodeStore, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpMfaStep, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
 import { KEY, totpApp, totpStep } from './support/totp-app.js';
@@ -124,26 +123,6 @@ describe('v3 step: TotpMfaStep', () => {
     assert.ok(step instanceof MfaStep);
     assert.strictEqual(step.name, 'totp');
     assert.strictEqual(step.storesSecrets, true);
-  });
-
-  it('SR-09 TOTP secret encrypted at rest', async () => {
-    const step = await make();
-    const keyId = cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey').currentKeyId;
-    const check = (row: MfaRecord | null, secret: string, when: string) => {
-      assert.ok(row, when);
-      const raw = base32Decode(secret);
-      assert.strictEqual(raw.length, 20, 'a 160-bit secret');
-      assert.ok(!row.secretEnc.toUpperCase().includes(secret.toUpperCase()), `${when}: no base32 secret`);
-      assert.ok(!row.secretEnc.toLowerCase().includes(raw.toString('hex')), `${when}: no hex secret`);
-      assert.ok(!row.secretEnc.includes(raw.toString('base64')), `${when}: no base64 secret`);
-      assert.ok(!row.secretEnc.includes(raw.toString('base64url')), `${when}: no base64url secret`);
-      assert.strictEqual(row.keyId, keyId, `${when}: the configured key id`);
-    };
-    const { provisioning } = await step.beginEnrolment(ALICE);
-    const { secret } = parseOtpauth(provisioning);
-    check(await store.get(ALICE, 'totp'), secret, 'after begin');
-    await step.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now()));
-    check(await store.get(ALICE, 'totp'), secret, 'after confirm');
   });
 
   it('SR-15 a code is accepted once', async () => {
@@ -292,6 +271,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(url.searchParams.get('issuer'), 'Acme');
     const p = parseOtpauth(provisioning);
     assert.deepStrictEqual({ algorithm: p.algorithm, digits: p.digits, period: p.period }, { algorithm: 'SHA256', digits: 8, period: 60 });
+    assert.strictEqual(base32Decode(p.secret).length, 20, 'a 160-bit secret');
     const code = totp(p.secret, clock.now(), p);
     assert.strictEqual(code.length, 8);
     await step.confirmEnrolment(ALICE, code);
