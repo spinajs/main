@@ -28,8 +28,10 @@ const PLAINTEXT = /spt_[A-Za-z0-9_-]{43}/;
 interface Output {
   /** Lines on stdout. */
   readonly out: string[];
-  /** Messages of the log, each error of an entry after its message, as the layout prints it. */
+  /** Messages of the log. */
   readonly logs: string[];
+  /** The log entries with every field, as a JSON target writes them. */
+  readonly entries: string;
   /** The error the command failed with, whole, as the runner logs it. */
   readonly error?: Error;
   readonly all: string;
@@ -51,10 +53,11 @@ async function run(command: () => Promise<void>): Promise<Output> {
     .finally(() => stdout.restore());
 
   const out = printed.split('\n').filter((line) => line !== '');
-  const logs = logged()
+  const variables = logged()
     .slice(earlier)
-    .flatMap(({ Variables }) => [Variables.message, ...(Variables.error ? [inspect(Variables.error, { depth: 10 })] : [])]);
-  return { out, logs, error, all: [...out, ...logs, ...(error ? [inspect(error, { depth: 10 })] : [])].join('\n') };
+    .map((entry) => entry.Variables);
+  const entries = inspect(variables, { depth: null, maxArrayLength: null });
+  return { out, logs: variables.map((v) => v.message), entries, error, all: [...out, entries, inspect(error, { depth: null })].join('\n') };
 }
 
 describe('token cli commands', function () {
@@ -107,7 +110,7 @@ describe('token cli commands', function () {
       const a = await owner();
       const expires = DateTime.now().plus({ days: 2 }).toUTC().toISO();
 
-      const { out, logs, all } = await create(a.ref.id, { name: 'ci', roles: 'user, editor', expires });
+      const { out, logs, entries } = await create(a.ref.id, { name: 'ci', roles: 'user, editor', expires });
 
       const [token] = await rows();
       expect(token.Name).to.equal('ci');
@@ -121,9 +124,11 @@ describe('token cli commands', function () {
       expect(warning).to.match(/copy the token now, it will not be shown again/i);
       expect(sha256(plaintext)).to.equal(token.Token);
 
-      expect(logs.join('\n')).to.not.match(PLAINTEXT);
+      expect(entries).to.not.match(PLAINTEXT);
       expect(logs).to.include(`Token ${token.Uuid} created for user ${a.ref.id}`);
-      expect(all).to.not.include(token.Token);
+      // The query log of the ORM has the bindings of each statement in a field, by design.
+      const ownEntries = logged().filter(({ Variables }) => !Variables.logger.startsWith('orm-driver'));
+      expect(inspect([out, ownEntries], { depth: null })).to.not.include(token.Token);
     });
 
     it('prints neither the hash nor the plaintext when storing the token fails', async () => {
