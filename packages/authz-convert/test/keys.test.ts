@@ -248,6 +248,16 @@ describe('convertKeys', () => {
       expect(codes(f, 'warning')).to.deep.equal([]);
     });
 
+    it('leaves out a two-factor setting that authn.mfa.totp does not have, and says what to do', () => {
+      const { out, f } = run({ otpauth: { issuer: 'SN', perod: 60, secretSize: 32 } });
+      expect(out.authn).to.deep.equal({ authn: { mfa: { totp: { issuer: 'SN' } } } });
+      expect(f.list.map((x) => [x.severity, x.code, x.path])).to.deep.equal([
+        ['manual', 'unknown-key', 'rbac.otpauth.perod'],
+        ['info', 'removed', 'rbac.otpauth.secretSize'],
+      ]);
+      expect(run({ otpauth: { perod: 60 } }).out.authn).to.deep.equal({});
+    });
+
     it('reads the two-factor switch from the merged view and writes no step when it is off', () => {
       const { out, f } = run({ twoFactorAuth: { forceUser: false, enabled: false } }, { twoFactorAuth: { enabled: false, service: 'Default2FaToken' } });
       expect(out.authn).to.deep.equal({ authn: { mfa: { policy: { force: false } } } });
@@ -285,6 +295,7 @@ describe('convertKeys', () => {
       refused({ enableGuestAccount: 'yes' }, /must be true or false/);
       refused({ password: { passwordResetWaitTime: -1 } }, /positive whole number of seconds/);
       refused({ session: 'x', admin: 1 }, /rbac\.admin must be an object/);
+      refused({ otpauth: 'SN' }, /rbac\.otpauth must be an object/);
     });
 
     it('skips grants and roles, which convertGrants handles', () => {

@@ -10,7 +10,7 @@ import _ from 'lodash';
 
 import { mergeConfig } from '@spinajs/configuration';
 
-import { convertLayers, loadLayers, readDbFacts, scanSources } from '../src/index.js';
+import { Findings, convertKeys, convertLayers, loadLayers, readDbFacts, scanSources } from '../src/index.js';
 import type { ConvertOptions, ConvertResult } from '../src/index.js';
 
 // UPDATE_GOLDEN=1 rewrites the expected files; review the diff before committing it.
@@ -29,6 +29,11 @@ const CASES: readonly Case[] = [
   // the shapes of a production app's config, with the DB rows and model sources the converter can read
   { name: 'acme-backend', options: () => ({ db: readDbFacts(`${ROOT}/acme-backend/db.json`), src: scanSources(`${ROOT}/acme-backend/src`) }) },
 ];
+
+// Read from the built authn packages by path: authz* packages may not depend on authn* (plan §1 rule 10).
+const built = async (pkg: string, file: string, name: string) => ((await import(pathToFileURL(join(PACKAGES, pkg, 'lib', file)).href)) as Record<string, { $configurationModule: string; properties: object }>)[name];
+// ajv is CommonJS; under ESM its class may sit on .default.
+const AjvClass = ((Ajv as unknown as { default?: unknown }).default ?? Ajv) as new (options: object) => { compile(schema: object): ((data: unknown) => boolean) & { errors?: unknown }; errorsText(errors?: unknown): string };
 
 const unix = (s: string) => s.replace(/\r\n/g, '\n');
 const read = (text: string): any => new Function(`return ${text.replace(/^\/\/.*$/gm, '').replace('export default', '').trim().replace(/;$/, '')};`)();
@@ -93,8 +98,6 @@ describe('golden conversions', () => {
       });
 
       it('writes authz and authn config the 3.0 schemas accept', async () => {
-        // Read from the built authn packages by path: authz* packages may not depend on authn* (plan §1 rule 10).
-        const built = async (pkg: string, file: string, name: string) => ((await import(pathToFileURL(join(PACKAGES, pkg, 'lib', file)).href)) as Record<string, { $configurationModule: string }>)[name];
         // The authn schema and the fragments the authn packages register for their subtrees.
         const authnSchemas = [
           await built('authn', 'schemas/authn.configuration.js', 'AUTHN_CONFIGURATION_SCHEMA'),
@@ -106,8 +109,6 @@ describe('golden conversions', () => {
           await built('authn-totp', 'schema.js', 'AUTHN_TOTP_CONFIGURATION_SCHEMA'),
           await built('authn-http', 'schema.js', 'AUTHN_HTTP_CONFIGURATION_SCHEMA'),
         ];
-        // ajv is CommonJS; under ESM its class may sit on .default.
-        const AjvClass = ((Ajv as unknown as { default?: unknown }).default ?? Ajv) as new (options: object) => { compile(schema: object): ((data: unknown) => boolean) & { errors?: unknown }; errorsText(errors?: unknown): string };
         const ajv = new AjvClass({ allErrors: true, strict: false, useDefaults: true, $data: true });
         const validateAuthz = ajv.compile(AUTHZ_CONFIGURATION_SCHEMA);
         const validateAuthn = authnSchemas.map((schema) => ({ module: schema.$configurationModule, validate: ajv.compile(schema) }));
@@ -142,6 +143,20 @@ describe('golden conversions', () => {
       ['CampaignView', 'Campaign'].flatMap((res) => ['create', 'read', 'update', 'delete'].map((v) => ({ permission: `${res}:${v}`, relation: 'partner' }))),
     );
     expect(role.grants).to.include('Client:create');
+  });
+});
+
+describe('two-factor settings', () => {
+  it('carries every key of the 3.0 schema and nothing the schema refuses', async () => {
+    const schema = await built('authn-totp', 'schema.js', 'AUTHN_TOTP_CONFIGURATION_SCHEMA');
+    const valid = { issuer: 'ACME', algorithm: 'SHA256', digits: 8, period: 60, window: 2, recoveryCodes: 5 };
+    expect(Object.keys(valid)).to.have.members(Object.keys(schema.properties));
+    const ajv = new AjvClass({ allErrors: true, strict: false });
+    const validate = ajv.compile(schema);
+    const out = convertKeys({ rbac: { otpauth: { ...valid, perod: 30, secretSize: 32 } } }, {}, new Findings());
+    const totp: unknown = _.get(out.authn, ['authn', 'mfa', 'totp']);
+    expect(validate(totp), ajv.errorsText(validate.errors)).to.equal(true);
+    expect(totp).to.deep.equal(valid);
   });
 });
 

@@ -24,6 +24,8 @@ const SERVICES = {
 };
 const VALIDATION_SERVICE = 'BasicPasswordValidationProvider';
 const DAY_SECONDS = 24 * 60 * 60;
+/** The keys of `authn.mfa.totp`, which stops the boot on any other; the schema is in authn-totp, which authz* packages may not import. */
+const TOTP_KEYS = ['issuer', 'algorithm', 'digits', 'period', 'window', 'recoveryCodes'];
 
 class Writer {
   readonly out: KeyOutput = { authz: {}, users: {}, authn: {}, cleared: [] };
@@ -240,7 +242,15 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
         break;
 
       case 'otpauth':
-        w.data(at, value, 'authn.mfa.totp');
+        if (!isPlain(value)) {
+          f.refuse(`${at} must be an object`);
+          break;
+        }
+        unknownKeys(value, [...TOTP_KEYS, 'secretSize'], at, f);
+        if (value.secretSize !== undefined) f.info('removed', 'Removed: the size of a TOTP secret is fixed in 3.0 (20 bytes). Nothing to set.', `${at}.secretSize`);
+        for (const k of TOTP_KEYS) {
+          if (value[k] !== undefined) w.data(`${at}.${k}`, value[k], `authn.mfa.totp.${k}`);
+        }
         break;
 
       default:
