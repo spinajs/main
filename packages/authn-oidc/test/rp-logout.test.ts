@@ -1,4 +1,4 @@
-/** OpenID Connect RP-Initiated Logout 1.0 (FLOW-3): the end_session_endpoint URL of an OIDC session, over the fake IdP. */
+/** OpenID Connect RP-Initiated Logout 1.0: the end_session_endpoint URL of an OIDC session, over the fake IdP. */
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
@@ -49,7 +49,7 @@ const endSessionUrl = async (w: World, session: Session, headers?: Record<string
 };
 const payloadOf = (jwt: string): Record<string, unknown> => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) as Record<string, unknown>;
 
-describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
+describe('authn-oidc RP-initiated logout', () => {
   afterEach(disposeTestApps);
 
   describe('discovery', () => {

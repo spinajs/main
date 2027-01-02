@@ -1,4 +1,4 @@
-/** OpenID Back-Channel Logout 1.0 receiver (FLOW-2) under the core's real service, over the fake IdP's JWKS. */
+/** OpenID Back-Channel Logout 1.0 receiver under the core's real service, over the fake IdP's JWKS. */
 import 'mocha';
 import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
@@ -20,7 +20,7 @@ const INVALID = { error: 'invalid_request' };
 
 const alive = async (w: World, h: SessionHandle): Promise<boolean> => (await w.sessions.restore(h.id)) !== null;
 
-describe('authn-oidc back-channel logout (FLOW-2)', function () {
+describe('authn-oidc back-channel logout', function () {
   this.timeout(30000);
   let w: World;
   let receiver: OidcBackchannelLogout;
