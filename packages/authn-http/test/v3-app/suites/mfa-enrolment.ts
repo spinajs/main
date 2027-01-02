@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { IdentityStore, MfaEnrolmentService } from '@spinajs/authn/contracts';
-import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
+import { parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
@@ -10,6 +10,7 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
@@ -37,25 +38,16 @@ export class MfaClient extends Client {
   public stepUp = (code: unknown, step?: string) => this.post('/auth/mfa/step-up', { ...(step ? { step } : {}), code });
 }
 
-/** `fn` with Date `seconds` ahead (the server shares the process clock). */
-export async function later<T>(seconds: number, fn: () => Promise<T>): Promise<T> {
-  const clock = sinon.useFakeTimers({ now: Date.now() + seconds * 1000, toFake: ['Date'] });
-  try {
-    return await fn();
-  } finally {
-    clock.restore();
-  }
-}
-
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
 /** The routes over the real TotpService and TotpMfaStep, authn-session and N1 (the behaviour harness's app). */
 export function mfaEnrolmentRoutesSuite(): void {
   let h: LaneHarness;
+  const clock = stoppedClock();
   const enrolmentEvents = () => h.recorded.filter((e) => e.type === 'mfa.enrol' || e.type === 'mfa.disable');
 
   const open = async (config: ConfigOverrides = {}, over: Record<string, unknown> = {}) => {
-    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock: new FakeClock(), config }, over);
+    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock, config }, over);
     clearLog();
   };
 
@@ -66,14 +58,13 @@ export function mfaEnrolmentRoutesSuite(): void {
   const user = () => newUser(h);
   const login = (u: KitUser) => loggedIn(u, new MfaClient());
 
-  /** Begins now and confirms `at` seconds later through the routes; `code(s)` is the code of `s` seconds after the start. */
-  const enrolled = async (c: MfaClient, at = 0) => {
-    const start = Date.now();
+  /** Begins and confirms through the routes; `code()` is the code of the moment it is called. */
+  const enrolled = async (c: MfaClient) => {
     const begun = await c.begin();
     expect(begun.status, JSON.stringify(begun.body)).to.eq(200);
     const provisioning = read(begun.body, isNonEmptyString, 'provisioning');
-    const code = (seconds: number) => totpFromProvisioning(provisioning, new Date(start + seconds * 1000));
-    const confirmed = await later(at, () => c.confirm(code(at)));
+    const code = () => totpFromProvisioning(provisioning, new Date());
+    const confirmed = await c.confirm(code());
     expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
     return { provisioning, code, recoveryCodes: read(confirmed.body, isStringArray, 'recoveryCodes') };
   };
@@ -92,13 +83,12 @@ export function mfaEnrolmentRoutesSuite(): void {
         expectRefused(await c.begin(sent), 403, 'fresh_mfa_required');
       }
       expectRefused(await gated(c), 403, 'fresh_mfa_required');
-      await later(30, async () => {
-        expect((await c.stepUp(code(30))).status).to.eq(200);
-        const fresh = await c.recoveryCodes();
-        expect(fresh.status, JSON.stringify(fresh.body)).to.eq(200);
-        expect((await gated(c)).status).to.eq(200);
-        expectFailureBody(await c.stepUp(old[0], 'recovery'));
-      });
+      clock.tick(30_000);
+      expect((await c.stepUp(code())).status).to.eq(200);
+      const fresh = await c.recoveryCodes();
+      expect(fresh.status, JSON.stringify(fresh.body)).to.eq(200);
+      expect((await gated(c)).status).to.eq(200);
+      expectFailureBody(await c.stepUp(old[0], 'recovery'));
     });
 
     it('gets new recovery codes after a step-up with one of the old ones', async () => {
@@ -112,12 +102,11 @@ export function mfaEnrolmentRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       const { code } = await enrolled(c);
-      await later(331, async () => {
-        expectRefused(await c.recoveryCodes(), 403, 'fresh_mfa_required');
-        expect((await c.stepUp(code(331))).status).to.eq(200);
-        expectRefused(await c.recoveryCodes(), 403, 'fresh_auth_required');
-        expect((await c.recoveryCodes({ reauthPassword: u.password })).status).to.eq(200);
-      });
+      clock.tick(331_000);
+      expectRefused(await c.recoveryCodes(), 403, 'fresh_mfa_required');
+      expect((await c.stepUp(code())).status).to.eq(200);
+      expectRefused(await c.recoveryCodes(), 403, 'fresh_auth_required');
+      expect((await c.recoveryCodes({ reauthPassword: u.password })).status).to.eq(200);
     });
 
     // http.trustProxy stays off, so req.ip is the address of the proxy here.
@@ -135,7 +124,8 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('disables TOTP with the code of that request alone', async () => {
       const c = await login(await user());
       const { code } = await enrolled(c);
-      await later(30, async () => expect((await c.disable(code(30))).status).to.eq(200));
+      clock.tick(30_000);
+      expect((await c.disable(code())).status).to.eq(200);
     });
   });
 
@@ -206,11 +196,10 @@ export function mfaEnrolmentRoutesSuite(): void {
       const c = await login(await user());
       expectRefused(await c.confirm('123456'), 409, 'mfa_not_begun');
       const { code } = await enrolled(c);
-      await later(30, async () => {
-        expect((await c.stepUp(code(30))).status).to.eq(200);
-        expectRefused(await c.begin(), 409, 'mfa_enrolled');
-        expectRefused(await c.confirm(code(30)), 409, 'mfa_enrolled');
-      });
+      clock.tick(30_000);
+      expect((await c.stepUp(code())).status).to.eq(200);
+      expectRefused(await c.begin(), 409, 'mfa_enrolled');
+      expectRefused(await c.confirm(code()), 409, 'mfa_enrolled');
     });
 
     it('a wrong, missing or over-long code at confirm answers the login failure body and enrols nothing', async () => {
@@ -251,9 +240,11 @@ export function mfaEnrolmentRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       const { code } = await enrolled(c);
-      expectFailureBody(await later(30, () => c.disable('000000')));
+      clock.tick(30_000);
+      expectFailureBody(await c.disable('000000'));
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(true);
-      const res = await later(60, () => c.disable(code(60)));
+      clock.tick(30_000);
+      const res = await c.disable(code());
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(res.setCookie, 'no session rotation').to.deep.eq([]);
@@ -267,8 +258,8 @@ export function mfaEnrolmentRoutesSuite(): void {
       const { recoveryCodes } = await enrolled(c);
       expect((await c.disable(recoveryCodes[0])).status).to.eq(200);
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
-      const again = await enrolled(c, 30);
-      expectFailureBody(await c.disable(recoveryCodes[1]), undefined);
+      const again = await enrolled(c);
+      expectFailureBody(await c.disable(recoveryCodes[1]));
       expect((await c.disable(again.recoveryCodes[0])).status).to.eq(200);
     });
 
@@ -323,43 +314,40 @@ export function mfaEnrolmentRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       const begun = body<{ provisioning: string }>(await c.begin()).provisioning;
-      await later(301, async () => {
-        expectRefused(await c.begin(), 403, 'fresh_auth_required');
-        expectRefused(await c.recoveryCodes(), 403, 'fresh_auth_required');
-        expect((await c.confirm(totpFromProvisioning(begun, new Date()))).status, 'confirm').to.eq(200);
-        expectRefused(await c.disable('123456'), 403, 'fresh_auth_required');
-      });
+      clock.tick(301_000);
+      expectRefused(await c.begin(), 403, 'fresh_auth_required');
+      expectRefused(await c.recoveryCodes(), 403, 'fresh_auth_required');
+      expect((await c.confirm(totpFromProvisioning(begun, new Date()))).status, 'confirm').to.eq(200);
+      expectRefused(await c.disable('123456'), 403, 'fresh_auth_required');
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(true);
     });
 
     it('a stale session passes with the right reauthPassword, for that request only, counted as a re-authentication', async () => {
       const u = await user();
       const c = await login(u);
-      await later(301, async () => {
-        const res = await c.begin({ reauthPassword: u.password });
-        expect(res.status, JSON.stringify(res.body)).to.eq(200);
-        expect(h.events!.all().filter((e) => e.type === 'reauth').map((e) => e.outcome)).to.deep.eq(['success']);
-        expectRefused(await c.begin(), 403, 'fresh_auth_required');
-        const codes = await c.recoveryCodes({ reauthPassword: u.password });
-        expectRefused(codes, 409, 'mfa_not_enrolled');
-      });
+      clock.tick(301_000);
+      const res = await c.begin({ reauthPassword: u.password });
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expect(h.events!.all().filter((e) => e.type === 'reauth').map((e) => e.outcome)).to.deep.eq(['success']);
+      expectRefused(await c.begin(), 403, 'fresh_auth_required');
+      const codes = await c.recoveryCodes({ reauthPassword: u.password });
+      expectRefused(codes, 409, 'mfa_not_enrolled');
     });
 
     it('a wrong reauthPassword answers the login failure body without Retry-After and changes nothing', async () => {
       const u = await user();
       const c = await login(u);
       const { code, recoveryCodes } = await enrolled(c);
-      await later(331, async () => {
-        expect((await c.stepUp(code(331))).status).to.eq(200);
-        expectFailureBody(await c.disable(code(331), { reauthPassword: 'Not-The-Password-1' }));
-        expectFailureBody(await c.recoveryCodes({ reauthPassword: 'Not-The-Password-1' }));
-        expectFailureBody(await c.begin({ reauthPassword: 'Not-The-Password-1' }));
-      });
+      clock.tick(331_000);
+      expect((await c.stepUp(code())).status).to.eq(200);
+      expectFailureBody(await c.disable(code(), { reauthPassword: 'Not-The-Password-1' }));
+      expectFailureBody(await c.recoveryCodes({ reauthPassword: 'Not-The-Password-1' }));
+      expectFailureBody(await c.begin({ reauthPassword: 'Not-The-Password-1' }));
       const events = h.events!.all();
       expect(events.filter((e) => e.type === 'reauth').map((e) => e.outcome), 'one re-authentication per request').to.deep.eq(['failure', 'failure', 'failure']);
       expect(events.filter((e) => e.type === 'throttle.block')).to.deep.eq([]);
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(true);
-      expect((await c.disable(recoveryCodes[0])).status, 'the old recovery codes still hold').to.eq(200);
+      expect((await c.stepUp(recoveryCodes[0], 'recovery')).status, 'the old recovery codes still hold').to.eq(200);
     });
 
     it('SR-20 a throttled re-authentication on an MFA route answers the login failure body without Retry-After, also to the right password', async () => {
@@ -367,23 +355,23 @@ export function mfaEnrolmentRoutesSuite(): void {
       const c = await login(u);
       const { code, recoveryCodes } = await enrolled(c);
       const blocks = () => h.events!.all().filter((e) => e.type === 'throttle.block').length;
-      await later(331, async () => {
-        expect((await c.stepUp(code(331))).status).to.eq(200);
-        for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await c.recoveryCodes({ reauthPassword: 'Not-The-Password-1' }));
-        expect(blocks(), 'the reauth throttle blocked').to.eq(1);
-        expectFailureBody(await c.recoveryCodes({ reauthPassword: u.password }));
-        expectFailureBody(await c.begin({ reauthPassword: u.password }));
-        expectFailureBody(await c.disable(code(331), { reauthPassword: u.password }));
-      });
+      clock.tick(331_000);
+      expect((await c.stepUp(code())).status).to.eq(200);
+      for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await c.recoveryCodes({ reauthPassword: 'Not-The-Password-1' }));
+      expect(blocks(), 'the reauth throttle blocked').to.eq(1);
+      expectFailureBody(await c.recoveryCodes({ reauthPassword: u.password }));
+      expectFailureBody(await c.begin({ reauthPassword: u.password }));
+      expectFailureBody(await c.disable(code(), { reauthPassword: u.password }));
       expect(blocks(), 'each MFA route asked the throttled re-authentication').to.eq(4);
       expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success'), 'the right password was never checked').to.deep.eq([]);
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(true);
-      expect((await c.disable(recoveryCodes[0])).status, 'the old recovery codes still hold').to.eq(200);
+      expect((await c.stepUp(recoveryCodes[0], 'recovery')).status, 'the old recovery codes still hold').to.eq(200);
     });
 
     it('a reauthPassword over the cap answers the login failure body and verifies nothing', async () => {
       const c = await login(await user());
-      const res = await later(301, () => c.begin({ reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) }));
+      clock.tick(301_000);
+      const res = await c.begin({ reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) });
       expectFailureBody(res);
       expect(h.events!.all().filter((e) => e.type === 'reauth').map((e) => e.reason)).to.deep.eq(['password_too_long']);
     });
@@ -392,7 +380,8 @@ export function mfaEnrolmentRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       const { code } = await enrolled(c);
-      const res = await later(331, () => c.disable(code(331), { reauthPassword: u.password }));
+      clock.tick(331_000);
+      const res = await c.disable(code(), { reauthPassword: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
       expect(JSON.stringify(logLines()), 'the password reaches no log line').to.not.include(u.password);
@@ -416,7 +405,8 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(recoveryCodes).to.have.length(10);
       expectRefused(await c.begin(), 403, 'enrolment_closed');
       expect((await c.send(ROUTES.whoami!())).body, 'enrolled now: the pending session must complete the step').to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
-      const verified = await later(30, () => c.send(ROUTES.mfaVerify!(code(30))));
+      clock.tick(30_000);
+      const verified = await c.send(ROUTES.mfaVerify!(code()));
       expect(verified.status, JSON.stringify(verified.body)).to.eq(200);
       expect((await c.status()).body).to.deep.eq({ steps: [{ name: 'totp', enrolled: true }] });
     });

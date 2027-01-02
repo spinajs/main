@@ -1,16 +1,15 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { FakeClock } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 
 import { expiryOf } from '../../../src/token/fields.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, withToken } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 import { impersonating, newUser, tokenOf } from './users.js';
 
@@ -34,9 +33,10 @@ type Entry = Record<string, unknown> & { Uuid: string; Expired: boolean };
 /** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and N1 (the behaviour harness's app). */
 export function tokenRoutesSuite(): void {
   let h: LaneHarness;
+  const clock = stoppedClock();
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'lane', clock: new FakeClock(), config });
+    h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'lane', clock, config });
     clearLog();
   };
 
@@ -121,7 +121,8 @@ export function tokenRoutesSuite(): void {
       const revoked = await tokenOf(h, u.ref);
       await h.tokens!.revoke(u.ref, revoked.record.id, { now: new Date(), purpose: 'request' });
       const foreign = await tokenOf(h, bob.ref);
-      const res = await later(601, () => list(c));
+      clock.tick(601_000);
+      const res = await list(c);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
       const entries = body<unknown[]>(res);
@@ -293,11 +294,10 @@ export function tokenRoutesSuite(): void {
     it('SR-08 minting a token needs fresh auth', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      await later(301, async () => {
-        expectRefused(await create(c, valid()), 403, 'fresh_auth_required');
-        expectFailureBody(await create(c, valid({ reauthPassword: 'Not-The-Pass-1' })));
-        expect(body<unknown[]>(await list(c))).to.deep.eq([]);
-      });
+      clock.tick(301_000);
+      expectRefused(await create(c, valid()), 403, 'fresh_auth_required');
+      expectFailureBody(await create(c, valid({ reauthPassword: 'Not-The-Pass-1' })));
+      expect(body<unknown[]>(await list(c))).to.deep.eq([]);
       expect(await stored(u.ref)).to.eq(0);
       expect(tokenEvents('token.create')).to.deep.eq([]);
       expect(
@@ -311,11 +311,10 @@ export function tokenRoutesSuite(): void {
     it('a stale session mints with the right reauthPassword, for that request only; the password reaches no log line', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      await later(301, async () => {
-        const res = await create(c, valid({ reauthPassword: u.password }));
-        expect(res.status, JSON.stringify(res.body)).to.eq(200);
-        expectRefused(await create(c, valid()), 403, 'fresh_auth_required');
-      });
+      clock.tick(301_000);
+      const res = await create(c, valid({ reauthPassword: u.password }));
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expectRefused(await create(c, valid()), 403, 'fresh_auth_required');
       expect(
         h
           .events!.all()
@@ -330,10 +329,9 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       const t = await tokenOf(h, u.ref);
-      await later(301, async () => {
-        expect((await list(c)).status).to.eq(200);
-        expect((await revoke(c, t.record.id)).status).to.eq(200);
-      });
+      clock.tick(301_000);
+      expect((await list(c)).status).to.eq(200);
+      expect((await revoke(c, t.record.id)).status).to.eq(200);
       expect(await stored(u.ref)).to.eq(0);
     });
 
@@ -341,11 +339,10 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       const blocks = () => h.events!.all().filter((e) => e.type === 'throttle.block').length;
-      await later(331, async () => {
-        for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await create(c, valid({ reauthPassword: 'Not-The-Pass-1' })));
-        expect(blocks(), 'the reauth throttle blocked').to.eq(1);
-        expectFailureBody(await create(c, valid({ reauthPassword: u.password })));
-      });
+      clock.tick(331_000);
+      for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await create(c, valid({ reauthPassword: 'Not-The-Pass-1' })));
+      expect(blocks(), 'the reauth throttle blocked').to.eq(1);
+      expectFailureBody(await create(c, valid({ reauthPassword: u.password })));
       expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
       expect(await stored(u.ref)).to.eq(0);
     });
@@ -353,7 +350,8 @@ export function tokenRoutesSuite(): void {
     it('a reauthPassword over the cap answers the login failure body and verifies nothing', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      expectFailureBody(await later(301, () => create(c, valid({ reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) }))));
+      clock.tick(301_000);
+      expectFailureBody(await create(c, valid({ reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
       expect(
         h
           .events!.all()
@@ -428,13 +426,12 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       const { Token } = body<{ Token: Entry }>(await create(c, valid()));
-      await later(301, async () => {
-        expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
-        expectFailureBody(await rotate(c, Token.Uuid, { reauthPassword: 'Not-The-Pass-1' }));
-        expect((await patch(c, Token.Uuid, { name: 'renamed' })).status).to.eq(200);
-        expect((await rotate(c, Token.Uuid, { graceSeconds: 5, reauthPassword: u.password })).status).to.eq(200);
-        expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
-      });
+      clock.tick(301_000);
+      expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
+      expectFailureBody(await rotate(c, Token.Uuid, { reauthPassword: 'Not-The-Pass-1' }));
+      expect((await patch(c, Token.Uuid, { name: 'renamed' })).status).to.eq(200);
+      expect((await rotate(c, Token.Uuid, { graceSeconds: 5, reauthPassword: u.password })).status).to.eq(200);
+      expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
       expect(tokenEvents('token.rotate')).to.have.length(1);
       expect(logLines().join('\n')).to.not.include(u.password);
     });
