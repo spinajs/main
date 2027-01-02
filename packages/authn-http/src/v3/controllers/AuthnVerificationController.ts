@@ -6,7 +6,7 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
-import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { malformed } from '../../policies/v3/errors.js';
@@ -43,7 +43,7 @@ export class AuthnVerificationController extends BaseController {
    * @security cookieAuth
    */
   @Post('auth/verify/request')
-  @AuthnSessionRateLimit('verifyRequest', { answer: verifyRequestThrottled })
+  @AuthnRateLimit('verifyRequest', { answer: verifyRequestThrottled })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
@@ -61,7 +61,7 @@ export class AuthnVerificationController extends BaseController {
    */
   @Post('auth/verify')
   @Public('the mailed secret in the body is the guard')
-  @AuthnRateLimit('verify', verifyThrottled)
+  @AuthnRateLimit('verify', { answer: verifyThrottled })
   @IpThrottle('reset', verifyThrottled)
   @OnInvalidInput(byField({ secret: invalidSecret }, unknownField))
   public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {

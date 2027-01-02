@@ -10,7 +10,7 @@ import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { MemoryThrottleStore, ThrottleStore } from '@spinajs/throttle';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_SESSION_RATE_LIMITS, pendingSessionKey, pendingSessionKeyOf } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, pendingSessionKey, pendingSessionKeyOf } from '../../src/index.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
 import { AuthnCredentialAdminController } from '../../src/v3/controllers/AuthnCredentialAdminController.js';
 import { AuthnImpersonationController } from '../../src/v3/controllers/AuthnImpersonationController.js';
@@ -24,7 +24,7 @@ import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsC
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 
-type Name = keyof typeof AUTHN_HTTP_SESSION_RATE_LIMITS;
+type Name = keyof typeof AUTHN_HTTP_RATE_LIMITS;
 type Ctor = abstract new (...args: never[]) => unknown;
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -273,7 +273,7 @@ describe('authn-http: the limits of the routes with a session', function () {
 
         expect(refused.status).to.eq(429);
         expect(refused.body).to.include({ error: 'throttled' });
-        expect(Number(refused.own['Retry-After'])).to.be.within(1, AUTHN_HTTP_SESSION_RATE_LIMITS[name].windowSeconds);
+        expect(Number(refused.own['Retry-After'])).to.be.within(1, AUTHN_HTTP_RATE_LIMITS[name].windowSeconds);
         expect(refused.set).to.deep.eq({});
         expect((await m.hit(signedIn(BOB))).passed).to.eq(true);
       });

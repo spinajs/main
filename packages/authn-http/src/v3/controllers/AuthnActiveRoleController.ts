@@ -14,7 +14,7 @@ import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../inde
 import { freshAuthRefusal, hookRefused, refused } from '../../policies/v3/errors.js';
 import { authnFailureResponse } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';
-import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
 const invalidRole = invalid('invalid_role', `role must be a non-empty string of at most ${ROLE_CAP} characters`);
@@ -63,7 +63,7 @@ export class AuthnActiveRoleController extends BaseController {
    * @security cookieAuth
    */
   @Post('active-role')
-  @AuthnSessionRateLimit('activeRole')
+  @AuthnRateLimit('activeRole')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ role: invalidRole, password: uniformFailure }, unknownField))
   public async switch(@Body({ required: true, sensitive: ['password'] }) body: AuthnActiveRoleBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {

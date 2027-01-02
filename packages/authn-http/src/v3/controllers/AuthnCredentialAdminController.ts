@@ -18,7 +18,7 @@ import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../inde
 import { hookRefused } from '../../policies/v3/errors.js';
 import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
-import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
 
 /** authn-local declares it, and is no dependency of this package. */
@@ -85,7 +85,7 @@ export class AuthnCredentialAdminController extends BaseController {
    * @security cookieAuth
    */
   @Post(':uuid/password-reset')
-  @AuthnSessionRateLimit('adminPasswordReset')
+  @AuthnRateLimit('adminPasswordReset')
   @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], registered(PasswordService))
   @OnInvalidInput(refusedInput({ sendReset: invalidSendReset }))
   public async passwordReset(@Body({ sensitive: ['reauthPassword'] }) body: AuthnAdminPasswordResetBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
@@ -104,7 +104,7 @@ export class AuthnCredentialAdminController extends BaseController {
    * @security cookieAuth
    */
   @Post(':uuid/mfa-reset')
-  @AuthnSessionRateLimit('adminCredentials')
+  @AuthnRateLimit('adminCredentials')
   @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], mfaEnrolmentOn)
   @OnInvalidInput(refusedInput({}))
   public async mfaReset(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
@@ -121,7 +121,7 @@ export class AuthnCredentialAdminController extends BaseController {
    * @security cookieAuth
    */
   @Del(':uuid/sessions')
-  @AuthnSessionRateLimit('adminCredentials')
+  @AuthnRateLimit('adminCredentials')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(refusedInput({}))
   public async sessions(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
@@ -135,7 +135,7 @@ export class AuthnCredentialAdminController extends BaseController {
    * @security cookieAuth
    */
   @Del(':uuid/tokens')
-  @AuthnSessionRateLimit('adminCredentials')
+  @AuthnRateLimit('adminCredentials')
   @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], registered(TokenService))
   @OnInvalidInput(refusedInput({}))
   public async tokens(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {

@@ -9,7 +9,7 @@ import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequ
 import { invalidLogin, newPasswordRefused, passwordMismatch, passwordRejected, resetRequestThrottled } from '../../password/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
-import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
 import { hookRefused } from '../../policies/v3/errors.js';
@@ -66,7 +66,7 @@ export class AuthnPasswordController extends BaseController {
    */
   @Post('auth/password/reset-request')
   @Public('for users who cannot sign in; the secret goes to their mailbox')
-  @AuthnRateLimit('passwordResetRequest', resetRequestThrottled)
+  @AuthnRateLimit('passwordResetRequest', { answer: resetRequestThrottled })
   @BotCheck('password_reset')
   @IpThrottle('reset', resetRequestThrottled)
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
@@ -96,7 +96,7 @@ export class AuthnPasswordController extends BaseController {
    */
   @Post('auth/password/reset')
   @Public('the reset secret in the body is the guard')
-  @AuthnRateLimit('passwordReset', throttledLogin)
+  @AuthnRateLimit('passwordReset', { answer: throttledLogin })
   @IpThrottle('reset', throttledLogin)
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, login: uniformFailure, secret: uniformFailure }, uniformFailure))
   public async reset(@Body({ required: true }) body: AuthnPasswordResetBody, @RequestContext('login', { session: false }) ctx: AuthnContext) {
@@ -130,7 +130,7 @@ export class AuthnPasswordController extends BaseController {
    */
   @Patch('user/password')
   // The answer of a throttled old password: one throttled answer per route.
-  @AuthnSessionRateLimit('passwordChange', { answer: throttledPassword })
+  @AuthnRateLimit('passwordChange', { answer: throttledPassword })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, oldPassword: uniformFailure }, unknownField))
   public async change(@Body({ required: true }) body: AuthnPasswordChangeBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {

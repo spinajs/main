@@ -58,7 +58,7 @@ export class AuthnLoginController extends BaseController {
    */
   @Post('login')
   @Public('anyone may try to sign in; the credentials are the guard')
-  @AuthnRateLimit('login', throttledLogin)
+  @AuthnRateLimit('login', { answer: throttledLogin })
   @BotCheck('login')
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)

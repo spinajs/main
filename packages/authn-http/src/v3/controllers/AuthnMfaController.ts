@@ -12,7 +12,7 @@ import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { accepted, authnFailureResponse } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';
-import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
+import { AuthnRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
 const RECOVERY_STEP = 'recovery';
@@ -47,7 +47,7 @@ export class AuthnMfaController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/verify')
-  @AuthnSessionRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
+  @AuthnRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
   @Policy(PendingSessionOnly)
   @OnInvalidInput(uniformFailure)
   public async verify(@Body({ required: true }) body: AuthnMfaVerifyBody, @PendingSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
@@ -63,7 +63,7 @@ export class AuthnMfaController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/recovery')
-  @AuthnSessionRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
+  @AuthnRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
   @Policy(PendingSessionOnly)
   @OnInvalidInput(uniformFailure)
   public async recovery(@Body({ required: true }) body: AuthnMfaCodeBody, @PendingSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
@@ -80,7 +80,7 @@ export class AuthnMfaController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/step-up')
-  @AuthnSessionRateLimit('mfaStepUp', { answer: throttledLogin })
+  @AuthnRateLimit('mfaStepUp', { answer: throttledLogin })
   @Policy(ActiveSessionOnly)
   @OnInvalidInput(uniformFailure)
   public async stepUp(@Body({ required: true }) body: AuthnMfaStepUpBody, @ActiveSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
@@ -103,7 +103,7 @@ export class AuthnMfaController extends BaseController {
    */
   @Post('mfa/challenge')
   // A throttled send and a refused body answer as every challenge does, so they tell nothing either.
-  @AuthnSessionRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
+  @AuthnRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
   @Policy(OwnSessionOnly)
   @OnInvalidInput(accepted)
   public async challenge(@CurrentSession() session: Session, @RequestContext('login') ctx: AuthnContext, @Body() body?: AuthnMfaChallengeBody) {

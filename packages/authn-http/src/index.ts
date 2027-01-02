@@ -22,7 +22,7 @@ export { AUTHN_FAILURE_BODY, authnFailureResponse } from './v3/responses.js';
 export { SessionCookies } from './session-cookie.js';
 export { AUTHN_HTTP_SCHEMAS, AuthnHttpSchemaProvider } from './v3/schemas.js';
 export * from './schema.js';
-export { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey, pendingSessionKeyOf } from './rate-limits.js';
+export { AuthnRateLimit, pendingSessionKey, pendingSessionKeyOf } from './rate-limits.js';
 export type * from './hooks.js';
 export { WebhookAuthnEventListener } from './webhook/sink.js';
 export type { AuthnWebhookTarget } from './webhook/sink.js';

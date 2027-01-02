@@ -4,6 +4,8 @@
 
 The generic mechanics (`Throttle`, `ThrottleStore`, `KeyedBackoff`) are in [`@spinajs/throttle`](../throttle/README.md). This page covers the authn parts: key kinds, flows, configuration and DI.
 
+`@RateLimit` or a flow? Use [`@RateLimit`](../http/18-throttling.md#per-route-limits-ratelimit) for a fixed window on one route: so many requests in so many seconds, each route with a count of its own. Use a flow of `AuthnThrottle` for a wait that grows with every attempt, that a success takes back, or that several routes share: the password reset, login code, verification and token revocation routes count one address together in `reset`. The authn routes have both, the window against volume and the flow against guessing.
+
 ## How it works
 
 1. `DefaultAuthnService` builds the keys of an attempt (below) and picks the flow: `login`, `mfa` or `reauth`. `@spinajs/authn-local` uses `reset` for password resets, login code requests and address verification, and `mfa` for the codes it mails as a second factor, and `@spinajs/authn-http` uses `register` for self-service registration.

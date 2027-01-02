@@ -11,7 +11,7 @@ import { conflict, malformed, notFound, refused } from '../../policies/v3/errors
 import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
-import { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
+import { AuthnRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { failedLogin, throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../client.js';
@@ -80,7 +80,7 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Post('auth/passkeys/challenge')
   @Public('a login challenge is for anyone; an mfa one answers 401 itself without a session')
-  @AuthnRateLimit('passkeysChallenge', passkeyChallengeThrottled, pendingSessionKey)
+  @AuthnRateLimit('passkeysChallenge', { answer: passkeyChallengeThrottled, key: pendingSessionKey })
   @BotCheck('passkey_challenge')
   @OnInvalidInput(invalidPurpose)
   public async challenge(@ClientContext() client: AuthnClientContext, @Body() body?: AuthnPasskeyChallengeBody) {
@@ -120,7 +120,7 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Post('auth/passkeys/login')
   @Public('anyone may try to sign in; the credentials are the guard')
-  @AuthnRateLimit('passkeysLogin', throttledLogin)
+  @AuthnRateLimit('passkeysLogin', { answer: throttledLogin })
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnPasskeyLoginBody, @ClientContext() client: AuthnClientContext) {
@@ -136,7 +136,7 @@ export class AuthnPasskeyController extends BaseController {
    * @security cookieAuth
    */
   @Post('user/passkeys/options')
-  @AuthnSessionRateLimit('passkeys')
+  @AuthnRateLimit('passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async options(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
@@ -157,7 +157,7 @@ export class AuthnPasskeyController extends BaseController {
    * @security cookieAuth
    */
   @Post('user/passkeys')
-  @AuthnSessionRateLimit('passkeys')
+  @AuthnRateLimit('passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnHookRefusal('authn.passkey.register')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, challengeId: invalidResponse, response: invalidResponse, name: invalidName }, unknownField))

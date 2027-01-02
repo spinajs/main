@@ -85,7 +85,7 @@ export default {
 - The numbers are read once, when the routes mount, and a change needs a restart, unless the `authn` root is
   [branched](../http/18-throttling.md#scope-parts-and-by-tenant): then they are read on every request.
 - Changed numbers start fresh counters: the store key holds the limit and the window.
-- The defaults are exported as `AUTHN_HTTP_RATE_LIMITS`.
+- The defaults are exported as `AUTHN_HTTP_RATE_LIMITS`, those of the [routes with a session](26-session-route-rate-limits.md) in the same table.
 
 ## The two layers
 
