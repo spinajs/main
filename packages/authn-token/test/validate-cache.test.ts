@@ -1,27 +1,28 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DI } from '@spinajs/di';
+import sinon from 'sinon';
+import { CacheStore, MemoryCacheStore, NamedCache } from '@spinajs/cache';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { credentialTag, identityTag } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
 import { FakeClock, FakeIdentityStore } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
-import type { TokenCacheConfig } from '../src/service/index.js';
 import { V3DbConfiguration, bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './v3/db.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const SECOND = 1000;
 const HOUR = 3600 * SECOND;
 const DAY = 24 * HOUR;
-const CACHE_PATH = ['authn', 'token', 'cache'];
+const TTL_PATH = ['authn', 'token', 'cache', 'ttlSeconds'];
 
 type Executor = { executeOnDb(stmt: unknown, params: unknown[], context: unknown): Promise<unknown> };
 
@@ -63,7 +64,7 @@ describe('DbTokenService validation cache', function () {
 
   let clock: FakeClock;
   let recorder: ReturnType<typeof recordStatements>;
-  let savedCache: unknown;
+  let savedTtl: unknown;
 
   before(async () => {
     await bootV3Db();
@@ -75,7 +76,7 @@ describe('DbTokenService validation cache', function () {
 
   beforeEach(async () => {
     await v3Connection().del().from('rbac_access_tokens').where(true);
-    savedCache = DI.get(Configuration)!.get(CACHE_PATH);
+    savedTtl = DI.get(Configuration)!.get(TTL_PATH);
     clock = new FakeClock();
     clock.install();
     recorder = recordStatements();
@@ -84,13 +85,14 @@ describe('DbTokenService validation cache', function () {
   afterEach(() => {
     recorder.restore();
     clock.uninstall();
-    DI.get(Configuration)!.set(CACHE_PATH, savedCache);
+    DI.get(Configuration)!.set(TTL_PATH, savedTtl);
   });
 
-  async function world(cache: TokenCacheConfig = { ttlSeconds: 10, maxEntries: 10_000 }) {
-    DI.get(Configuration)!.set(CACHE_PATH, cache);
+  async function world(ttlSeconds = 10) {
+    DI.get(Configuration)!.set(TTL_PATH, ttlSeconds);
     const identities = new CountingIdentityStore();
-    const bus = new ProcessBus(new FakeTransport(new FakeWire()));
+    const wire = new FakeWire();
+    const bus = new ProcessBus(new FakeTransport(wire));
     await bus.live();
     const service = await tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
     const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
@@ -113,7 +115,7 @@ describe('DbTokenService validation cache', function () {
       return { result, statements: [...recorder.statements], statusReads: identities.statusCalls - statusBefore };
     };
 
-    return { identities, bus, service, ctx, owner, mint, validate };
+    return { identities, wire, bus, service, ctx, owner, mint, validate };
   }
 
   it('two validates within the ttl issue one token query, and the second reads neither the token nor the status', async () => {
@@ -132,7 +134,7 @@ describe('DbTokenService validation cache', function () {
   });
 
   it('queries again once the ttl has passed', async () => {
-    const w = await world({ ttlSeconds: 10, maxEntries: 10_000 });
+    const w = await world();
     const t = await w.mint(await w.owner());
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
@@ -147,7 +149,7 @@ describe('DbTokenService validation cache', function () {
   });
 
   it('serves a cached validation for the longest ttlSeconds the schema takes, 300 s', async () => {
-    const w = await world({ ttlSeconds: 300, maxEntries: 10_000 });
+    const w = await world(300);
     const t = await w.mint(await w.owner());
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
@@ -277,7 +279,7 @@ describe('DbTokenService validation cache', function () {
   });
 
   it('ttlSeconds 0 turns the cache off', async () => {
-    const w = await world({ ttlSeconds: 0, maxEntries: 10_000 });
+    const w = await world(0);
     const t = await w.mint(await w.owner());
     for (let i = 0; i < 3; i++) {
       const v = await w.validate(t.plaintext);
@@ -296,37 +298,114 @@ describe('DbTokenService validation cache', function () {
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'expired' });
   });
 
+  /** Runs `meanwhile` while a validation of `plaintext` waits in its status read, after it read the row. */
+  async function during(w: Awaited<ReturnType<typeof world>>, plaintext: string, meanwhile: () => unknown): Promise<void> {
+    let release!: () => void;
+    w.identities.gate = new Promise<void>((resolve) => (release = resolve));
+    const racing = w.service.validate(plaintext, w.ctx());
+    while (w.identities.statusCalls === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await meanwhile();
+    w.identities.gate = null;
+    release();
+    assert.ok((await racing).ok);
+  }
+
   it('keeps no result of a validation that a revoke overtook', async () => {
     const w = await world();
     const owner = await w.owner();
     const t = await w.mint(owner);
 
-    let release!: () => void;
-    w.identities.gate = new Promise<void>((resolve) => (release = resolve));
-    const racing = w.service.validate(t.plaintext, w.ctx());
-    // The validation is parked in its status read while the revoke lands.
-    while (w.identities.statusCalls === 0) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    assert.strictEqual(await w.service.revoke(owner, t.token.id, w.ctx()), true);
-    w.identities.gate = null;
-    release();
-    await racing;
+    await during(w, t.plaintext, async () => assert.strictEqual(await w.service.revoke(owner, t.token.id, w.ctx()), true));
 
     assert.deepStrictEqual((await w.validate(t.plaintext)).result, { ok: false, reason: 'revoked' });
   });
 
-  it('serves the stamp touch wrote, so a cached token is not stamped again on every request', async () => {
+  for (const [what, tag] of [
+    ['the token', (t: { token: { id: string } }) => credentialTag('token', t.token.id)],
+    ['its owner', (_t: unknown, owner: IdentityRef) => identityTag(owner)],
+    ['every credential', () => ALL_CREDENTIALS_TAG],
+  ] as const) {
+    it(`a message of another process about ${what} drops the token, and a validation in flight then stores nothing`, async () => {
+      const w = await world();
+      const other = new ProcessBus(new FakeTransport(w.wire));
+      await other.live();
+      const owner = await w.owner();
+      const t = await w.mint(owner);
+      const publish = () => other.publish([tag(t, owner)]);
+
+      await during(w, t.plaintext, publish);
+      assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1, 'the overtaken result was not stored');
+      assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'a later one is');
+
+      await publish();
+      assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1);
+    });
+  }
+
+  it('forgets every token when messages of other processes may have been lost', async () => {
+    const w = await world();
+    const t = await w.mint(await w.owner());
+    assert.ok((await w.validate(t.plaintext)).result.ok);
+
+    w.wire.gaps.emit();
+
+    assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1);
+  });
+
+  it('a caller that changes the validation it got does not change what the next one gets', async () => {
+    const w = await world();
+    const t = await w.mint(await w.owner(), { roles: ['viewer'] });
+    for (let i = 0; i < 2; i++) {
+      const { result } = await w.validate(t.plaintext);
+      assert.ok(result.ok);
+      assert.deepStrictEqual(result.ceiling?.roles, ['viewer']);
+      result.ceiling.roles.push('admin');
+    }
+  });
+
+  it('asks the cache under the hash of a secret only', async () => {
+    const w = await world();
+    const t = await w.mint(await w.owner());
+    const keys: string[] = [];
+    const spy = sinon.stub(NamedCache.prototype, 'lookup').callsFake(async function (this: NamedCache, key: string, options) {
+      keys.push(key);
+      return spy.wrappedMethod.call(this, key, options);
+    });
+    try {
+      assert.ok((await w.validate(t.plaintext)).result.ok);
+    } finally {
+      spy.restore();
+    }
+    assert.deepStrictEqual(keys, [createHash('sha256').update(t.plaintext).digest('hex')]);
+  });
+
+  it('refuses to start over a store outside the process', async () => {
+    const STORE_PATH = ['cache', 'caches', 'authn-token', 'store'];
+    DI.get(Configuration)!.set(STORE_PATH, 'TieredCacheStore');
+    try {
+      await assert.rejects(world(), /cache\.caches\.authn-token\.store is 'TieredCacheStore'/);
+    } finally {
+      DI.get(Configuration)!.set(STORE_PATH, 'MemoryCacheStore');
+    }
+  });
+
+  it('reads the token once more after a touch, so the stamp is seen and it is not stamped again on every request', async () => {
     const w = await world();
     const t = await w.mint(await w.owner());
     assert.ok((await w.validate(t.plaintext)).result.ok);
 
     assert.strictEqual(await w.service.touch(t.token.id, w.ctx(), 60), true);
-    const cached = await w.validate(t.plaintext);
-    assert.deepStrictEqual(cached.statements, []);
-    assert.ok(cached.result.ok);
-    assert.strictEqual(cached.result.token.lastUsedAt?.getTime(), clock.now().getTime());
-    assert.strictEqual(cached.result.token.lastUsedIp, w.ctx().ip);
+    const again = await w.validate(t.plaintext);
+    assert.strictEqual(again.statements.length, 1);
+    assert.ok(again.result.ok);
+    assert.strictEqual(again.result.token.lastUsedAt?.getTime(), clock.now().getTime());
+    assert.strictEqual(again.result.token.lastUsedIp, w.ctx().ip);
+    assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'cached again');
+
+    assert.strictEqual(await w.service.touch(t.token.id, w.ctx(), 60), false, 'another request wrote first');
+    assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1, 'read again all the same');
   });
 
   it('a rotation evicts the old secret from the cache at once, and the new one is read once and cached', async () => {
@@ -350,7 +429,7 @@ describe('DbTokenService validation cache', function () {
   });
 
   it('a secret in grace is read in one statement, and cached no longer than the grace', async () => {
-    const w = await world({ ttlSeconds: 100, maxEntries: 10_000 });
+    const w = await world(100);
     const owner = await w.owner();
     const t = await w.mint(owner);
     const r = await w.service.rotate(owner, t.token.id, w.ctx(), { graceSeconds: 60 });
@@ -426,6 +505,18 @@ function gate(): { readonly passed: Promise<void>; open(): void } {
   let open!: () => void;
   const passed = new Promise<void>((resolve) => (open = resolve));
   return { passed, open };
+}
+
+/** The store of another cache, which takes no bump before `gate` opens. */
+@NewInstance()
+@Injectable(CacheStore)
+class HeldBumpStore extends MemoryCacheStore {
+  public static gate = Promise.resolve();
+
+  public override async bump(tags: readonly string[]): Promise<void> {
+    await HeldBumpStore.gate;
+    await super.bump(tags);
+  }
 }
 
 describe('DbTokenService revocation inside an application transaction', function () {
@@ -539,17 +630,9 @@ describe('DbTokenService revocation inside an application transaction', function
   it('keeps a committed revocation when the publish fails: refused here, and there once its cache lifetime ends', async () => {
     const p = await processes();
     p.wire.down = true;
-    const errors: { tag?: unknown }[] = [];
-    const log = (p.here as unknown as { Log: object }).Log;
-    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
 
     await p.revokeIn(() => Promise.resolve());
 
-    assert.deepStrictEqual(
-      errors.map(({ tag }) => tag),
-      [p.tag],
-      'the failure names the token',
-    );
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
     clock.tick(10 * SECOND);
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
@@ -563,6 +646,26 @@ describe('DbTokenService revocation inside an application transaction', function
 
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
     assert.deepStrictEqual(p.sent(), []);
+  });
+
+  it('is refused on both sides while the store of another cache hangs', async () => {
+    const configuration = DI.get(Configuration)!;
+    const caches = configuration.get<Record<string, object>>('cache.caches');
+    const slow = gate();
+    HeldBumpStore.gate = slow.passed;
+    configuration.set(['cache', 'caches'], { ...caches, slow: { ...caches['authn-token'], store: HeldBumpStore.name } });
+    try {
+      const p = await processes();
+
+      const revoking = p.revoke();
+      while (p.sent().length === 0) await new Promise(setImmediate);
+
+      assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+      slow.open();
+      assert.strictEqual(await revoking, true);
+    } finally {
+      configuration.set(['cache', 'caches'], caches);
+    }
   });
 
   it('refuses the token here before the bus has delivered anything', async () => {
@@ -580,19 +683,5 @@ describe('DbTokenService revocation inside an application transaction', function
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
     slow.open();
     assert.strictEqual(await revoking, true);
-  });
-
-  it('names the identity when the publish of an identity change fails', async () => {
-    const p = await processes();
-    p.wire.down = true;
-    const errors: { tag?: unknown }[] = [];
-    const log = (p.here as unknown as { Log: object }).Log;
-    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
-
-    await v3Connection().transaction(async () => {
-      await p.here.revokeAllFor(p.owner, p.ctx());
-    });
-
-    assert.deepStrictEqual(errors.map(({ tag }) => tag), [identityTag(p.owner)]);
   });
 });

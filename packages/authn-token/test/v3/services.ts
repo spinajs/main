@@ -5,6 +5,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
+import { CacheService } from '@spinajs/cache';
 import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
@@ -44,6 +45,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   if (bus) {
     child.register(() => bus).as(MessageBus);
   }
+  child.register(CacheService).as(CacheService);
   const hooks = doubles.hooks ?? (await kitHooks([]));
   child.register(() => hooks).as(Hooks);
   child.register(type).as(type);
@@ -52,7 +54,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
 
 /** Drops what the root container built for a TokenService, with the identity store it was built over. */
 export function uncacheTokenServices(): void {
-  const types: Class<unknown>[] = [IdentityStore, IdentityStatusCheck, TokenService, DbTokenService, TokenLimits, TokenValidator, TokenOwnerResolver, UsersTableTokenOwnerResolver, TokenProfilePolicy];
+  const types: Class<unknown>[] = [CacheService, IdentityStore, IdentityStatusCheck, TokenService, DbTokenService, TokenLimits, TokenValidator, TokenOwnerResolver, UsersTableTokenOwnerResolver, TokenProfilePolicy];
   for (const type of types) {
     DI.uncache(type);
   }

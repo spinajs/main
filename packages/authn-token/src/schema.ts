@@ -49,9 +49,8 @@ export const AUTHN_TOKEN_CONFIGURATION_SCHEMA = {
           // Bounds how long another process may still accept a revoked token.
           maximum: 300,
           default: 10,
-          description: 'Seconds a successful validation is served from memory; 0 turns the cache off.',
+          description: 'Seconds a successful validation is served from the cache authn-token, in memory; 0 turns it off.',
         },
-        maxEntries: { type: 'integer', minimum: 1, default: 10000 },
       },
     },
   },

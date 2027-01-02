@@ -77,7 +77,7 @@ export async function statusChanged(userUuid: string): Promise<void> {
 ## Important behaviour
 
 - **The process that revokes refuses the credential first.** It evicts its own cache before it asks the bus, so a slow transport, one that refuses the message, or a bus that has ended changes nothing there.
-- **A publish that fails does not fail the revocation, and is not sent again.** It is logged with the tag, and counted as `messageBus.publishFailed` when the transport refused it.
+- **A publish that fails does not fail the revocation, and is not sent again.** It is logged, and counted as `messageBus.publishFailed` when the transport refused it.
 - **Every revocation waits for one publish**, and the first one for the transport and the caches to start.
 - **A [gap](../message-bus/01-publish-and-listen.md#gaps) empties both caches of the process**, and so does the moment it starts to listen. It costs one more read per credential in use, and a validation that is running then is not cached.
 - **A rollback publishes nothing.** You may revoke inside your own transaction on the connection of the token and key tables. Code that calls `MessageBus.publish` itself does so after the commit.

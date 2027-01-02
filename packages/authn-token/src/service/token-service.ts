@@ -4,7 +4,7 @@ import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
-import { MessageBus } from '@spinajs/message-bus';
+import { CacheService } from '@spinajs/cache';
 import { Hooks } from '@spinajs/hooks';
 import { hookFailure } from '@spinajs/authn/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
@@ -50,7 +50,7 @@ function updateValues({ name, roles, expiresAt }: AskedChange): { values: Partia
 /**
  * `TokenService` over `rbac_access_tokens`: creates, lists, changes and ends tokens. Owners map to `user_id` through
  * {@link TokenOwnerResolver}, {@link TokenLimits} says what a token may be given, and {@link TokenValidator} which secret
- * counts. Revocations, rotations and updates drop the remembered validations here and go out on the {@link MessageBus}.
+ * counts. Revocations, rotations and updates drop the remembered validations through {@link CacheService}, in every process.
  */
 @Injectable(TokenService)
 export class DbTokenService extends TokenService {
@@ -82,8 +82,8 @@ export class DbTokenService extends TokenService {
   @Autoinject(TokenLimits)
   protected Limits: TokenLimits;
 
-  @Autoinject(MessageBus)
-  protected Bus: MessageBus;
+  @Autoinject(CacheService)
+  protected Caches: CacheService;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
@@ -388,8 +388,9 @@ export class DbTokenService extends TokenService {
         this.orWhere('LastUsedAt', '<', staleBefore);
       });
     const wrote = this.affected(result) > 0;
-    // Also when another request wrote first: the stored stamp is then younger than the interval either way.
-    this.Validator.stamp(id, new Date(now), ip);
+    // Also when another request wrote first, or the remembered record asks for a stamp on every request. Not awaited:
+    // a shared store of another cache may be slow.
+    void this.Caches.apply([credentialTag('token', id)]);
     return wrote;
   }
 
@@ -406,22 +407,19 @@ export class DbTokenService extends TokenService {
     await this.publish(ctx, now, type, owner, { token: token.Uuid, kind: token.Kind, ...event.data }, event.actor, event.reason);
   }
 
-  /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */
+  /** Drops the remembered validations here, then in the other processes; a bus failure never undoes the revocation. */
   protected async changed(tag: string): Promise<void> {
-    this.Validator.forget(tag);
+    const here = this.Caches.apply([tag]);
     // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
     // elsewhere: the eviction is repeated, and the tag published, once the row is committed.
     await modelDriver(AccessToken).Transactions.afterCommit(() => this.announce(tag));
+    await here;
   }
 
   private async announce(tag: string): Promise<void> {
-    // Not left to the bus: it waits for its members first, and rejects once it is disposed.
-    this.Validator.forget(tag);
-    try {
-      await this.Bus.publish([tag]);
-    } catch (err) {
-      this.Log.error({ error: err, tag }, 'Could not publish ${tag}; the other processes drop it when their cache TTL ends');
-    }
+    // Not left to the bus: it waits for its members first, and rejects once it is disposed. Side by side, because a
+    // slow store of another cache must not keep the message from the other processes.
+    await Promise.all([this.Caches.apply([tag]), this.Caches.invalidate([tag])]);
   }
 
   /** Audits an action that its hooks stopped and throws their error on. */

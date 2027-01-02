@@ -11,6 +11,9 @@ const authnToken = {
       // migrations carry `@Migration` and are found in the DI registry instead.
     },
   },
+  cache: {
+    caches: { 'authn-token': { maxEntries: 10_000 } },
+  },
   authn: {
     token: {
       // Repeats the schema default: read in an app that has this package installed and does not import it.

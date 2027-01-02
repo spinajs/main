@@ -44,8 +44,8 @@ export class MemoryCacheStore extends CacheStore {
     this.open(options);
   }
 
-  /** Changes with every bump and delete; a tiered store compares it around a read of its lower tier. */
-  public get epoch(): number {
+  /** Moves with every delete too; a tiered store compares it around a read of its lower tier. */
+  public override get epoch(): number {
     return this.moves;
   }
 
@@ -143,7 +143,7 @@ export class MemoryCacheStore extends CacheStore {
     this.maxTtlMs = options.maxTtlMs ?? 3_600_000;
     this.maxTags = options.maxTags ?? maxEntries * 4;
     this.clock = options.clock;
-    this.entries = new LruTtlCache<string, CacheEntry>({ maxEntries, maxWeight: options.maxBytes ?? 134_217_728, clock: options.clock });
+    this.entries = new LruTtlCache<string, CacheEntry>({ maxEntries, maxWeight: options.maxBytes ?? 134_217_728, clock: options.clock, expireOnClockRewind: true });
   }
 
   private now(): number {

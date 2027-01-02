@@ -7,16 +7,15 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 
 import '../../src/generator.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
-import type { TokenCacheConfig } from '../../src/service/index.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
 import { tokenServiceOver } from './services.js';
 
 const CACHE_PATH = ['authn', 'token', 'cache'];
 
 for (const [label, cache] of [
-  ['validation cache on', { ttlSeconds: 10, maxEntries: 10_000 }],
-  ['validation cache off', { ttlSeconds: 0, maxEntries: 10_000 }],
-] as const satisfies readonly (readonly [string, TokenCacheConfig])[]) {
+  ['validation cache on', { ttlSeconds: 10 }],
+  ['validation cache off', { ttlSeconds: 0 }],
+] as const) {
   describe(`DbTokenService conformance, ${label}`, function () {
     this.timeout(60000);
     let saved: unknown;

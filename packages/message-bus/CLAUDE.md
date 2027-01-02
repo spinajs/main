@@ -40,6 +40,6 @@ mechanism comes with such a test, and one that no test needs is deleted.
   `messageBus.transport`.
 - **When a listener hears a message or a gap**: `cache` and `tenancy-cache` rely on both deliveries of a transaction;
   `authz-cache` skips its own messages by `from`. These, `authn-token` and `authn-keys` rely on the first gap. Run
-  `test/bus.test.ts` of the first three, `validation-cache-bus.test.ts` of `authn-token`, `key-cache-bus.test.ts` of
+  `test/bus.test.ts` of the first three, `validate-cache.test.ts` of `authn-token`, `key-cache-bus.test.ts` of
   `authn-keys` and `invalidation.test.ts` of `cache-orm`.
 - **`src/testing`** is public: tests of the listening packages, the transport packages and applications use it.
