@@ -100,6 +100,13 @@ class SuccessClearsIp extends ReferenceBackoffThrottle {
   }
 }
 
+class SuccessAlwaysClearsAccount extends ReferenceBackoffThrottle {
+  async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void> {
+    await super.succeed(keys, flow);
+    keys.filter((k) => k.kind === 'account').forEach((k) => this.rows.delete(`${flow}|account|${k.value}`));
+  }
+}
+
 /** M05e: failures are never counted. */
 class CountsNothing extends ReferenceBackoffThrottle {
   async attempt(): Promise<{ allowed: true }> {
@@ -242,6 +249,14 @@ describe('mutation checks (design §10.4)', function () {
       throttle,
       withThrottle((p) => new SuccessClearsIp(p)),
     ));
+  for (const flow of ['reset', 'register']) {
+    it(`a success clears the account key of the ${flow} flow`, () =>
+      bites(
+        `A06 a ${flow} success clears nothing`,
+        throttle,
+        withThrottle((p) => new SuccessAlwaysClearsAccount(p)),
+      ));
+  }
   it('M05d per-request calls count before verify (no peek)', () =>
     bites(
       'A05 parallel per-request calls with a valid credential all verify',

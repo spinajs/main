@@ -18,8 +18,7 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 - **Every new case gets a mutant.** `bites(title, good, mutant)` in `mutation.test.ts` proves that the case passes on
   the reference and fails on one named bug. A case that no mutant fails proves nothing.
 - **A case lists every port and route it uses in `needs`.** A missing need shows as pending, or as a clear failure when
-  the facet is claimed; an unlisted one ends in a `TypeError` in someone else's package. No test here finds that:
-  `pending-smoke.test.ts` checks only that the listed needs are printed.
+  the facet is claimed; a case that uses an unlisted one does not compile. Do not silence that error with `!`.
 - **A check that cannot run ends as pending, never as a pass** ("a claimed facet with a missing port fails, naming the
   ports", "UnsupportedConfig makes the case pending, or failed when claimed").
 - **`UnsupportedConfig` is recognised by its name, not with `instanceof`**: a harness may load a second copy of the kit.
