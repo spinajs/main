@@ -356,8 +356,8 @@ describe('authz admin hooks', function () {
       expect((await d.admin.execute(alice, [grant('bob')], shifty)).every((r) => r.ok)).to.equal(true);
       await d.admin.execute(alice, [grant('dan')]);
       expect(seen).to.deep.equal([
-        { dryRun: false, consistency: false },
-        { dryRun: false, consistency: false },
+        { dryRun: false },
+        { dryRun: false },
       ]);
       expect(seen.every((o) => Object.isFrozen(o))).to.equal(true);
       expect(d.store.rows.size).to.equal(2);
