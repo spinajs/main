@@ -503,11 +503,6 @@
       "count": 1
     }
   },
-  "packages/authn-session/test/session-cookie.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "packages/authn-session/test/support.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

@@ -96,7 +96,6 @@
     }
   },
   "devDependencies": {
-    "@spinajs/authn-session": "3.0.23",
     "@spinajs/authn-testing": "3.0.23",
     "@spinajs/authz-abac": "3.0.23",
     "@spinajs/authz-http": "3.0.23",
