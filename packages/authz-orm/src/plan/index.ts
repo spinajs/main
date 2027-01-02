@@ -35,6 +35,8 @@ export interface PlanRow {
    * connection of the authz connection's server, it is named in the authz connection's database.
    */
   from(table: string, alias: string): ISelectQueryBuilder<unknown>;
+  /** The row's `column`, as text, is one of `ids`; none matches no row. Uses the column's index where its type allows. */
+  idIn(where: IWhereBuilder<unknown>, column: string, ids: readonly string[]): void;
 }
 
 /**

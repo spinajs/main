@@ -17,6 +17,9 @@ export function rlsRow(driver: OrmDriver, t: RlsTable): RlsRow {
     ancestorTable: t.ancestorTable,
     now: () => driver.clock().now(),
     from: (table: string, alias: string) => driver.select<unknown>().from(table, alias),
+    idIn: (where, column, ids) => {
+      where.whereIn(Wrapper.Text(column), [...new Set(ids)]);
+    },
     subjectKeyIn: (where, column) => {
       where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);
     },

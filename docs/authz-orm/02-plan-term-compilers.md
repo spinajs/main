@@ -55,6 +55,7 @@ The same names are exported from `@spinajs/authz-orm`.
 | `ancestorTable` | `string` | `authz_resource_ancestor`: `resource_type`, `resource_id`, `ancestor_type`, `ancestor_id`, `depth`. |
 | `now()` | `RawQuery` | The database's current instant: `where('expires_at', '>', row.now())`. |
 | `from(table, alias)` | `ISelectQueryBuilder<unknown>` | A query on the row's connection. `whereExist()` or `whereIn()` correlates it with the group it is called on. |
+| `idIn(where, column, ids)` | `void` | The row's `column`, compared as text, holds one of `ids`; an empty list matches no row. On a list it also compares the column in its own type, so the database can use an index on it. |
 
 A column name on `where` is the row's column: the group belongs to the resource query.
 

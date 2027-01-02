@@ -98,7 +98,7 @@ for (const engine of ['sqlite', 'postgres'] as const) {
     async function accessible(who: string, permission: string, env: Readonly<Record<string, unknown>>, now?: Date): Promise<string[]> {
       const plan = await model.listPlan({ principal: userPrincipal(who), permission: { name: permission } as PermissionDef, type: 'doc', env }, ctx(now));
       if (plan.kind !== 'terms') return [];
-      const filter = planFilter({ kind: 'filter', permit: plan.permit, deny: plan.deny }, { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
+      const filter = planFilter({ kind: 'filter', permit: plan.permit, deny: plan.deny }, { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias), idIn: (where, column, ids) => void where.whereIn(Wrapper.Text(column), [...ids]) }, compilers);
       if (filter.kind !== 'where') return filter.kind === 'all' ? [...DOC_IDS] : [];
       const rows = await db.driver
         .select()
