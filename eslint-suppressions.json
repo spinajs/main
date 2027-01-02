@@ -654,7 +654,7 @@
   },
   "packages/authn/test/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/unbound-method": {
       "count": 2

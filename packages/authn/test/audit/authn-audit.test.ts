@@ -4,10 +4,11 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { configurationOf } from '@spinajs/testing';
 
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnAudit, AuthnEventListener } from '../../src/index.js';
 import type { AuthnEvent, AuthnEventType } from '../../src/index.js';
-import { UncheckedConfiguration, configurationOf } from '../behaviour/harness.js';
+import { UncheckedConfiguration } from '../behaviour/harness.js';
 import { TestLog, useTestLog } from './test-log.js';
 
 const expect = chai.expect;
@@ -126,7 +127,7 @@ describe('AuthnAudit', function () {
     const child = DI.RootContainer.child();
     children.push(child);
     child.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-    child.register(configurationOf({ authn: { audit } }, undefined, true)).as(Configuration);
+    child.register(configurationOf({ authn: { audit } })).as(Configuration);
     return { child, configuration: await child.resolve(Configuration) };
   }
 
