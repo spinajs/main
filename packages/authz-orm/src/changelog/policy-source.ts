@@ -1,9 +1,10 @@
-import { PolicyHashSource, thrownError } from '@spinajs/authz';
+import { PolicyHashSource } from '@spinajs/authz';
 import type { AuthzService } from '@spinajs/authz';
 import type { CompiledPolicy, MergeConflict, PolicyIR } from '@spinajs/authz-ir';
 import { Injectable, Singleton } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 
-import { ormLog } from '../host.js';
 import { compileDomainPolicy, sourceConflicts } from '../policy/compile.js';
 import { readPolicyVersion, recordPolicyVersion } from './policy-version.js';
 import { policyVersionMode } from './schema.js';
@@ -27,11 +28,13 @@ const moduleNotFound = (e: unknown): boolean => e instanceof Error && 'code' in 
 @Singleton()
 @Injectable(PolicyHashSource)
 export class IRPolicyHashSource extends PolicyHashSource {
+  @Logger('authz-orm')
+  protected Log: Log;
+
   /** For tests. */
   public retryDelaysMs: readonly number[] = [1000, 5000, 30000];
   private readonly snapshots = new Map<string, PolicyVersionSnapshot>();
   private readonly writes = new Map<string, Promise<boolean | undefined>>();
-  private readonly warned = new Set<string>();
   private probeResult: Promise<boolean> | undefined;
   private degraded = false;
 
@@ -54,24 +57,24 @@ export class IRPolicyHashSource extends PolicyHashSource {
       compiled = await compileDomainPolicy(domain, service);
     } catch (e) {
       if (!moduleNotFound(e)) throw e;
-      const error = thrownError(e);
-      this.warnOnce('authz-ir', { domain, error, missing: error.message }, "authz-orm: a module the policy compile of domain ${domain} needs is not installed (${missing}); its decision records carry policyHash 'unknown'");
+      const error = toError(e);
+      this.Log.warnOnce(`authz-ir:${domain}`, { domain, error, missing: error.message }, "authz-orm: a module the policy compile of domain ${domain} needs is not installed (${missing}); its decision records carry policyHash 'unknown'");
       return;
     }
     const { hash, ir, canonical, conflicts } = compiled;
     const redefined = await sourceConflicts(conflicts);
     if (redefined.length > 0) {
       // Not a boot failure: the engine walks the adapter's refs, not the IR. A replay on this IR would judge by another chain.
-      ormLog().error(
+      this.Log.error(
         { domain, paths: redefined.map((c) => c.path).join(', ') },
         "authz-orm: domain ${domain} redefines ${paths}, which a registered IRFragmentSource declares; its policy is not recorded and its decision records carry policyHash 'unknown' (authz:compile refuses it)",
       );
       return;
     }
-    if (conflicts.length > 0) this.warnOnce(`conflicts:${hash}`, { domain, paths: conflicts.map((c) => c.path).join(', ') }, 'authz-orm: domain ${domain}, policy IR conflicts at ${paths}; the first definition is kept');
+    if (conflicts.length > 0) this.Log.warnOnce(`conflicts:${domain}:${hash}`, { domain, paths: conflicts.map((c) => c.path).join(', ') }, 'authz-orm: domain ${domain}, policy IR conflicts at ${paths}; the first definition is kept');
     const recorded = mode === 'record' && !this.degraded ? this.record(hash, canonical) : NOT_RECORDED;
     this.snapshots.set(domain, Object.freeze({ domain, hash, ir, canonical, conflicts, compiledAt: new Date(), recorded }));
-    ormLog().info({ domain, hash, ms: Math.round(performance.now() - started), opaque: ir.opaque.length }, 'authz-orm: domain ${domain} runs policy ${hash} (${ms} ms, ${opaque} opaque)');
+    this.Log.info({ domain, hash, ms: Math.round(performance.now() - started), opaque: ir.opaque.length }, 'authz-orm: domain ${domain} runs policy ${hash} (${ms} ms, ${opaque} opaque)');
   }
 
   protected write(hash: string, canonical: string): Promise<boolean> {
@@ -98,7 +101,7 @@ export class IRPolicyHashSource extends PolicyHashSource {
       () => true,
       (e: unknown) => {
         this.degraded = true;
-        ormLog().warn({ error: thrownError(e) }, "authz-orm: authz_policy_version is not reachable on the authz connection; this process cites policy hashes without storing them (mode 'hash'); run `spinajs authz:compile --record` where the database is reachable");
+        this.Log.warn({ error: toError(e) }, "authz-orm: authz_policy_version is not reachable on the authz connection; this process cites policy hashes without storing them (mode 'hash'); run `spinajs authz:compile --record` where the database is reachable");
         return false;
       },
     );
@@ -116,14 +119,8 @@ export class IRPolicyHashSource extends PolicyHashSource {
       }
       // A later domain boot tries again.
       this.writes.delete(hash);
-      ormLog().error({ error: thrownError(e), hash }, 'authz-orm: policy version ${hash} could not be stored in authz_policy_version; replay of its decisions needs `spinajs authz:compile --record`');
+      this.Log.error({ error: toError(e), hash }, 'authz-orm: policy version ${hash} could not be stored in authz_policy_version; replay of its decisions needs `spinajs authz:compile --record`');
       return undefined;
     }
-  }
-
-  private warnOnce(key: string, data: Record<string, unknown>, message: string): void {
-    if (this.warned.has(key)) return;
-    this.warned.add(key);
-    ormLog().warn(data, message);
   }
 }

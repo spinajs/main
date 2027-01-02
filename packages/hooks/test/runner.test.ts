@@ -17,6 +17,11 @@ interface Account {
   password: string;
 }
 
+interface Nested {
+  fixed: { roles: string[]; at: Date; tags: Set<string>; quota: Map<string, { n: number }>; model: object; bytes: Buffer; fn: () => number; self?: unknown };
+  open: { roles: string[] };
+}
+
 declare module '@spinajs/hooks' {
   interface HookActions {
     'run.account': { input: Account; output: { id: string } };
@@ -25,6 +30,7 @@ declare module '@spinajs/hooks' {
     'run.nest': { input: { level: number }; output: number };
     'run.optional': { input: { name: string; note?: string }; output: string };
     'run.output': { input: { n: number }; output: unknown };
+    'run.nested': { input: Nested; output: void };
   }
 }
 
@@ -253,6 +259,7 @@ describe('DefaultHooks.run', function () {
         expect((e as ActionHookFailed).reason).to.eq('error');
         expect((e as ActionHookFailed).hook).to.eq(failing.constructor.name);
         expect((e as ActionHookFailed).action).to.eq('run.account');
+        expect((e as ActionHookFailed).code).to.eq('hook_error');
         expect(impl.called).to.be.false;
         expect(seen).to.deep.eq([]);
       }
@@ -482,18 +489,6 @@ describe('DefaultHooks.run', function () {
       expect(Object.isFrozen(output)).to.be.false;
     });
 
-    it('gives all after hooks one shared frozen copy of an output without a Date', async () => {
-      const output = { id: 'u-1', tags: ['a'] };
-      const seen: unknown[] = [];
-
-      await runWith(output, new AfterProbe(2, (ctx) => seen.push(ctx.output)), new AfterProbe(1, (ctx) => seen.push(ctx.output)));
-
-      expect(seen[0]).to.equal(seen[1]);
-      expect(seen[0]).to.not.equal(output);
-      expect(seen[0]).to.deep.eq(output);
-      expect(Object.isFrozen(seen[0])).to.be.true;
-    });
-
     it('copies an output that is frozen but holds a Date, for each hook', async () => {
       const output = Object.freeze({ allowed: true, validUntil: Object.freeze(new Date(0)) });
       const seen: Date[] = [];
@@ -506,22 +501,6 @@ describe('DefaultHooks.run', function () {
       expect(seen[0]).to.not.equal(output.validUntil);
       expect(value).to.equal(output);
       expect(output.validUntil.getTime()).to.eq(0);
-    });
-
-    it('logs a copy that fails for a later hook as that hook failing, and returns the output', async () => {
-      const output: Record<string, unknown> = { at: new Date(0) };
-      const seen: string[] = [];
-      const first = new AfterProbe(2, () => {
-        seen.push('first');
-        output.later = () => 'not cloneable';
-      });
-      const second = new AfterProbe(1, () => seen.push('second'));
-
-      const value = await runWith(output, first, second);
-
-      expect(seen).to.deep.eq(['first']);
-      expect(value).to.equal(output);
-      expect(TestLog.of('hooks').some((l) => l.text.includes('DOMException'))).to.be.true;
     });
 
     it('does not look at the output when no matching hook has an after phase', async () => {
@@ -547,40 +526,239 @@ describe('DefaultHooks.run', function () {
       expect(walked).to.eq(0);
     });
 
-    class Box {
-      constructor(public id: string) {}
+    it('passes as is an output frozen all the way down', async () => {
+      const output = Object.freeze({ allowed: true, reasons: Object.freeze(['rule']) });
+      const seen: unknown[] = [];
+
+      await runWith(output, new AfterProbe(1, (ctx) => seen.push(ctx.output)));
+
+      expect(seen[0]).to.equal(output);
+    });
+
+    it('logs an output that cannot be read as the failure of each after hook, and returns it', async () => {
+      const output = Object.defineProperty({}, 'id', {
+        enumerable: true,
+        get() {
+          throw new RangeError('unreadable');
+        },
+      });
+      const seen: unknown[] = [];
+
+      const value = await runWith(output, new AfterProbe(1, (ctx) => seen.push(ctx.output)));
+
+      expect(value).to.equal(output);
+      expect(seen).to.deep.eq([]);
+      expect(TestLog.of('hooks').some((l) => l.text.includes('RangeError'))).to.be.true;
+    });
+  });
+
+  describe('nested input', () => {
+    /** An ORM model as users hands it: a class instance that holds its container, which holds it back. */
+    class UserModel {
+      Login = 'alice';
+      readonly container: { model?: UserModel } = {};
+      constructor() {
+        this.container.model = this;
+      }
     }
-    const asIs: [string, () => unknown][] = [
-      ['an output holding a class instance, as a copy would lose its prototype', () => ({ box: new Box('b-1') })],
-      [
-        'an output holding a getter, which a copy would read once',
-        () => ({
-          get id() {
-            return 'g-1';
-          },
-        }),
-      ],
-      ['an output holding a symbol key, which a copy would drop', () => ({ [Symbol('s')]: 1 })],
-      ['an output holding a non-enumerable key, which a copy would drop', () => Object.defineProperty({}, 'id', { value: 'n-1', enumerable: false })],
-      ['an output holding a Map, which stays writable when frozen', () => ({ m: new Map([['k', 1]]) })],
-      ['an output holding a Set, which stays writable when frozen', () => ({ s: new Set([1]) })],
-      ['an output holding a Buffer', () => ({ b: Buffer.from('a') })],
-      ['an output without a prototype, which a copy would give one', () => Object.assign(Object.create(null) as object, { id: 'x-1' })],
-      ['an output holding a Date with own properties, which a copy would drop', () => ({ at: Object.assign(new Date(0), { zone: 'utc' }) })],
-      ['an output frozen all the way down', () => Object.freeze({ allowed: true, reasons: Object.freeze(['rule']) })],
-      ['an output that cannot be cloned (a Proxy)', () => new Proxy({ id: 'p-1' }, {})],
+
+    class NestedProbe extends ActionHook<'run.nested'> {
+      readonly actions: readonly ActionPattern[] = ['run.nested'];
+
+      constructor(private readonly onBefore: (input: Nested) => void, private readonly onEnd: (input: Readonly<Nested>) => void = () => undefined) {
+        super();
+      }
+
+      before(ctx: BeforeContext<'run.nested'>): void {
+        this.onBefore(ctx.input);
+      }
+
+      after(ctx: AfterContext<'run.nested'>): void {
+        this.onEnd(ctx.input);
+      }
+
+      failed(ctx: FailedContext<'run.nested'>): void {
+        this.onEnd(ctx.input);
+      }
+    }
+
+    const nested = () => {
+      const fixed: Nested['fixed'] = { roles: ['user'], at: new Date(0), tags: new Set(['a']), quota: new Map([['q', { n: 1 }]]), model: new UserModel(), bytes: Buffer.from('a'), fn: () => 1 };
+      fixed.self = fixed;
+      return { fixed, open: { roles: ['user'] } };
+    };
+
+    it('gives hooks a deep copy of a fixed key, frozen, and the action the caller\'s own value', async () => {
+      const input = nested();
+      const views: Nested['fixed'][] = [];
+      let got: Nested | undefined;
+      const { hooks } = await boot({}, (c) => addHook(c, new NestedProbe((i) => views.push(i.fixed), (i) => views.push(i.fixed))));
+
+      await hooks.run('run.nested', input, async (i) => void (got = i), { mutable: ['open'] });
+
+      expect(got!.fixed).to.equal(input.fixed);
+      expect(Object.isFrozen(input.fixed) || Object.isFrozen(input.fixed.roles)).to.be.false;
+      expect(views).to.have.length(2);
+      for (const view of views) {
+        expect(view).to.not.equal(input.fixed);
+        expect(view.self).to.equal(view);
+        expect(Object.isFrozen(view) && Object.isFrozen(view.roles)).to.be.true;
+        expect(() => view.roles.push('admin')).to.throw(TypeError);
+        for (const key of ['at', 'tags', 'quota'] as const) {
+          expect(view[key]).to.not.equal(input.fixed[key]);
+          expect(view[key]).to.deep.eq(input.fixed[key]);
+        }
+        expect(Object.isFrozen(view.quota.get('q'))).to.be.true;
+        for (const key of ['model', 'bytes', 'fn'] as const) expect(view[key]).to.equal(input.fixed[key]);
+      }
+      expect(Object.isFrozen(input.fixed.model)).to.be.false;
+    });
+
+    it('gives hooks a writable deep copy of a mutable key, and the action what they made of it', async () => {
+      const input = nested();
+      let got: Nested | undefined;
+      const { hooks } = await boot({}, (c) => addHook(c, new NestedProbe((i) => i.open.roles.push('editor'))));
+
+      await hooks.run('run.nested', input, async (i) => void (got = i), { mutable: ['open'] });
+
+      expect(got!.open.roles).to.deep.eq(['user', 'editor']);
+      expect(input.open.roles).to.deep.eq(['user']);
+    });
+
+    it('passes a mutable value its caller froze as it is, for the hook to replace', async () => {
+      const input = { ...nested(), open: Object.freeze({ roles: ['user'], at: new Date(0) }) };
+      const seen: unknown[] = [];
+      const { hooks } = await boot({}, (c) => addHook(c, new NestedProbe((i) => seen.push(i.open))));
+
+      await hooks.run('run.nested', input, async (i) => void seen.push(i.open), { mutable: ['open'] });
+
+      expect(seen[0]).to.equal(input.open);
+      expect(seen[1]).to.equal(input.open);
+    });
+
+    it('passes a fixed value that is frozen all the way down as it is', async () => {
+      const input = { ...nested(), fixed: Object.freeze({ ...nested().fixed, roles: Object.freeze(['user']) as string[], at: 0, tags: 0, quota: 0, self: undefined }) as unknown as Nested['fixed'] };
+      let view: unknown;
+      const { hooks } = await boot({}, (c) => addHook(c, new NestedProbe((i) => (view = i.fixed))));
+
+      await hooks.run('run.nested', input, async () => undefined, { mutable: [] });
+
+      expect(view).to.equal(input.fixed);
+    });
+
+    it('passes an object that only looks like a Date as it is, for the action to judge', async () => {
+      const input = { ...nested(), fixed: { ...nested().fixed, at: Object.create(Date.prototype) as Date } };
+      let view: Nested['fixed'] | undefined;
+      const { hooks } = await boot({}, (c) => addHook(c, new NestedProbe((i) => (view = i.fixed))));
+
+      await hooks.run('run.nested', input, async () => undefined, { mutable: [] });
+
+      expect(view!.at).to.equal(input.fixed.at);
+    });
+
+    it('shows a failed hook the same copy', async () => {
+      const input = nested();
+      let view: Nested['fixed'] | undefined;
+      const { hooks } = await boot({}, (c) => addHook(c, new NestedProbe(() => undefined, (i) => (view = i.fixed))));
+
+      await rejectionOf(hooks.run('run.nested', input, () => Promise.reject(new Error('impl failed')), { mutable: [] }));
+
+      expect(Object.isFrozen(view)).to.be.true;
+      expect(view).to.not.equal(input.fixed);
+    });
+  });
+
+  describe('output and onRefused', () => {
+    const result = { id: 'u-1', secret: PASSWORD };
+    const options = { mutable: [], output: (r: typeof result) => ({ id: r.id }) };
+
+    class AfterSeen extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      readonly outputs: unknown[] = [];
+
+      after(ctx: AfterContext<'run.account'>): void {
+        this.outputs.push(ctx.output);
+      }
+    }
+
+    it('shows after hooks what `output` makes of the result, and returns the result itself', async () => {
+      const probe = new AfterSeen();
+      const { hooks } = await boot({}, (c) => addHook(c, probe));
+
+      const value = await hooks.run('run.account', account(), async () => result, options);
+
+      expect(value).to.equal(result);
+      expect(probe.outputs).to.deep.eq([{ id: 'u-1' }]);
+    });
+
+    const stopped: [string, Record<string, unknown>, ActionHook, (e: unknown) => boolean][] = [
+      ['a refusal', {}, new Refuser(), (e) => e instanceof ActionRefused && e.code === 'quota_exceeded'],
+      ['a hook that throws', {}, new Exploding(), (e) => e instanceof ActionHookFailed && e.reason === 'error'],
+      ['a hook that times out', { hooks: { timeoutMs: 20 } }, new Stalling(), (e) => e instanceof ActionHookFailed && e.reason === 'timeout'],
     ];
-    for (const [what, make] of asIs) {
-      it(`passes as is ${what}`, async () => {
-        const output = make();
-        const seen: unknown[] = [];
+    for (const [what, config, hook, matchesError] of stopped) {
+      it(`answers ${what} with onRefused, and runs no impl`, async () => {
+        const impl = sinon.spy(async () => result);
+        const { hooks } = await boot(config, (c) => addHook(c, hook));
 
-        const value = await runWith(output, new AfterProbe(1, (ctx) => seen.push(ctx.output)));
+        const value = await hooks.run('run.account', account(), impl, { ...options, onRefused: (e) => ({ id: matchesError(e) ? 'answered' : 'other', secret: '' }) });
 
-        expect(seen[0]).to.equal(output);
-        expect(value).to.equal(output);
+        expect(value).to.deep.eq({ id: 'answered', secret: '' });
+        expect(impl.called).to.be.false;
       });
     }
+
+    it('answers a run past hooks.maxDepth with onRefused', async () => {
+      const answers: string[] = [];
+      class Nesting extends ActionHook<'run.outer'> {
+        readonly actions: readonly ActionPattern[] = ['run.outer'];
+
+        async before(): Promise<void> {
+          const { id } = await hooks.run('run.account', account(), created, { mutable: [], onRefused: (e) => ({ id: e instanceof ActionHookFailed ? e.reason : 'other' }) });
+          answers.push(id);
+        }
+      }
+      const { hooks } = await boot({ hooks: { maxDepth: 1 } }, (c) => {
+        addHook(c, new Nesting());
+        addHook(c, new Step('inner', 0, []));
+      });
+
+      await hooks.run('run.outer', { tag: 't' }, async () => 'done', { mutable: [] });
+
+      expect(answers).to.deep.eq(['depth']);
+    });
+
+    it('rejects with what onRefused throws', async () => {
+      const { hooks } = await boot({}, (c) => addHook(c, new Refuser()));
+      const error = await rejectionOf(
+        hooks.run('run.account', account(), created, {
+          mutable: [],
+          onRefused: (e) => {
+            throw e;
+          },
+        }),
+      );
+      expect(error).to.be.instanceOf(ActionRefused);
+    });
+
+    it('leaves an error of impl alone, the refusal of a nested action included', async () => {
+      const onRefused = sinon.spy(() => ({ id: 'answered' }));
+      const { hooks } = await boot({}, (c) => {
+        addHook(c, new Step('outer', 0, [], ['run.outer']));
+        addHook(c, new Refuser());
+      });
+
+      const error = await rejectionOf(hooks.run('run.outer', { tag: 't' }, async () => (await hooks.run('run.account', account(), created, { mutable: [] })).id, { mutable: [], onRefused: () => onRefused().id }));
+
+      expect(error).to.be.instanceOf(ActionRefused);
+      expect(onRefused.called).to.be.false;
+    });
+
+    it('is not asked when the action is not refusable', async () => {
+      const { hooks } = await boot({}, (c) => addHook(c, new Refuser()));
+      const value = await hooks.run('run.account', account(), created, { mutable: [], refusable: false, onRefused: () => ({ id: 'answered' }) });
+      expect(value).to.deep.eq({ id: 'u-1' });
+    });
   });
 
   describe('logging', () => {

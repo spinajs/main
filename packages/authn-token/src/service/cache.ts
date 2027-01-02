@@ -1,5 +1,6 @@
-import { credentialChangeTags, credentialTag, identityTag } from '@spinajs/authn/bus';
-import type { CredentialChange, CredentialChangeBus, TokenRecord, TokenValidation } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, AUTHN_TAG_PREFIX, credentialTag, identityTag } from '@spinajs/authn/contracts';
+import type { TokenRecord, TokenValidation } from '@spinajs/authn/contracts';
+import type { MessageBus } from '@spinajs/message-bus';
 import { LruTtlCache } from '@spinajs/util';
 
 /** `authn.token.cache`. */
@@ -21,7 +22,7 @@ interface Entry {
 
 /**
  * Successful validations by token hash (never the plaintext), for `ttlSeconds`. Revocations and identity changes
- * evict through {@link evict}, also when they arrive on the bus.
+ * evict by tag through {@link evict}, also when they arrive on the message bus.
  */
 export class TokenValidationCache {
   private readonly entries: LruTtlCache<string, Entry> | null;
@@ -32,7 +33,7 @@ export class TokenValidationCache {
   private epoch = 0;
   private readonly unsubscribe: (() => void) | undefined;
 
-  constructor(config: TokenCacheConfig, bus?: CredentialChangeBus) {
+  constructor(config: TokenCacheConfig, bus?: MessageBus) {
     this.ttlMs = config.ttlSeconds * 1000;
     this.entries =
       this.ttlMs > 0
@@ -47,7 +48,13 @@ export class TokenValidationCache {
             },
           })
         : null;
-    this.unsubscribe = this.entries && bus ? bus.subscribe((change) => this.evict(change)) : undefined;
+    this.unsubscribe =
+      this.entries && bus
+        ? bus.subscribe(
+            ({ tags }) => this.evict(tags),
+            () => this.evict([ALL_CREDENTIALS_TAG]),
+          )
+        : undefined;
   }
 
   /** Taken before the rows are read, and handed to {@link set}. */
@@ -92,12 +99,11 @@ export class TokenValidationCache {
     this.put(hash, { ...entry, validation: { ...entry.validation, token } }, remaining);
   }
 
-  public evict(change: CredentialChange): void {
-    this.epoch++;
-    if (change.kind === 'all') {
-      this.entries?.clear();
-    } else {
-      this.entries?.invalidate(credentialChangeTags(change));
+  public evict(tags: readonly string[]): void {
+    // The bus carries the tags of every package; one of another must not keep a validation in flight from being stored.
+    if (tags.some((tag) => tag.startsWith(AUTHN_TAG_PREFIX))) {
+      this.epoch++;
+      this.entries?.invalidate(tags);
     }
   }
 
@@ -109,7 +115,7 @@ export class TokenValidationCache {
   private put(hash: string, entry: Entry, ttlMs: number): void {
     const { token, identity } = entry.validation;
     // An agent token is tagged with its owner (token.owner) and with itself as an identity.
-    const tags = [credentialTag('token', token.id), identityTag(token.owner), identityTag(identity)];
+    const tags = [credentialTag('token', token.id), identityTag(token.owner), identityTag(identity), ALL_CREDENTIALS_TAG];
     this.entries!.set(hash, entry, { ttlMs, tags });
     this.hashes.set(token.id, hash);
   }

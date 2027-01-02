@@ -6,7 +6,7 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, JoinMethod, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
+import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, JoinMethod, TextWrapper, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
 import { SqlAlterColumnQueryCompiler } from '../src/compilers.js';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -1121,6 +1121,12 @@ describe('Relations query builder', () => {
     expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` DESC$/);
   });
 
+  it('order by a relation column keeps the wrapper of the sort', () => {
+    const result = RelationModel.where('Id', 1).order({ column: 'Relation.RelationProperty', order: SortOrder.DESC, wrapper: TextWrapper }).toDB() as ICompilerOutput;
+
+    expect(result.expression).to.match(/ORDER BY CAST\(`\$Relation\$`\.`RelationProperty` AS TEXT\) DESC$/);
+  });
+
   it('order by a relation column keeps its place ahead of the fallback', () => {
     const result = RelationModel.where('Id', 1)
       .order([
@@ -1129,7 +1135,7 @@ describe('Relations query builder', () => {
       ])
       .toDB() as ICompilerOutput;
 
-    expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `Id` DESC$/);
+    expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `\$RelationModel\$`\.`Id` DESC$/);
   });
 
   it('order by a column two relations away keeps its place ahead of the fallback', () => {
@@ -1140,7 +1146,7 @@ describe('Relations query builder', () => {
       ])
       .toDB() as ICompilerOutput;
 
-    expect(result.expression).to.match(/ORDER BY `\$Relation\$\.\$Relation3\$`\.`RelationProperty` ASC, `Id` DESC$/);
+    expect(result.expression).to.match(/ORDER BY `\$Relation\$\.\$Relation3\$`\.`RelationProperty` ASC, `\$RelationModel\$`\.`Id` DESC$/);
   });
 
   it('order keeps the requested sequence when own and relation columns interleave', () => {
@@ -1150,7 +1156,7 @@ describe('Relations query builder', () => {
         { column: 'Relation.RelationProperty', order: SortOrder.ASC },
       ])
       .toDB() as ICompilerOutput;
-    expect(plainFirst.expression).to.match(/ORDER BY `Id` DESC, `\$Relation\$`\.`RelationProperty` ASC$/);
+    expect(plainFirst.expression).to.match(/ORDER BY `\$RelationModel\$`\.`Id` DESC, `\$Relation\$`\.`RelationProperty` ASC$/);
 
     const interleaved = RelationModel.where('Id', 1)
       .order([
@@ -1160,7 +1166,7 @@ describe('Relations query builder', () => {
         { column: 'Relation.Id', order: SortOrder.ASC },
       ])
       .toDB() as ICompilerOutput;
-    expect(interleaved.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `Id` DESC, `\$Relation\$\.\$Relation3\$`\.`RelationProperty` DESC, `\$Relation\$`\.`Id` ASC$/);
+    expect(interleaved.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `\$RelationModel\$`\.`Id` DESC, `\$Relation\$\.\$Relation3\$`\.`RelationProperty` DESC, `\$Relation\$`\.`Id` ASC$/);
   });
 
   it('order by a relation column still follows sorts set on the relation in populate()', () => {
@@ -1174,7 +1180,7 @@ describe('Relations query builder', () => {
       ])
       .toDB() as ICompilerOutput;
 
-    expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `Id` DESC, `\$Relation\$`\.`Id` DESC$/);
+    expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `\$RelationModel\$`\.`Id` DESC, `\$Relation\$`\.`Id` DESC$/);
   });
 
   it('a clone taken after compiling keeps the relation sort in its place', () => {
@@ -1185,7 +1191,7 @@ describe('Relations query builder', () => {
     query.toDB();
 
     const result = query.clone().toDB() as ICompilerOutput;
-    expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `Id` DESC$/);
+    expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` ASC, `\$RelationModel\$`\.`Id` DESC$/);
   });
 
   it('order by a column the model does not have is a bad argument, not a driver error', () => {

@@ -1,4 +1,4 @@
-import { AuthzDomains, DecisionReplay, ReplayBusy, ReplayInTransaction, parsePermission, thrownError } from '@spinajs/authz';
+import { AuthzDomains, DecisionReplay, DecisionReplayBusy, ReplayInTransaction, parsePermission, thrownError } from '@spinajs/authz';
 import type { Permission, Principal, ReplayReport } from '@spinajs/authz';
 import { BaseController, BasePath, BasePolicy, Get, NotFound, Ok, Policy, ServerError, TooManyRequests } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
@@ -78,7 +78,7 @@ export class DecisionsController extends BaseController {
       // Never inside a transaction: the DecisionReplay refuses to replay in one.
       report = await this.Replay.replay(id, signal === undefined ? {} : { signal });
     } catch (e) {
-      if (e instanceof ReplayBusy) return new TooManyRequests({ error: 'replay_busy', message: e.message }, { retryAfterSeconds: BUSY_RETRY_SECONDS });
+      if (e instanceof DecisionReplayBusy) return new TooManyRequests({ error: 'replay_busy', message: e.message }, { retryAfterSeconds: BUSY_RETRY_SECONDS });
       // Every NotSupported of the replay answers with its message (tenancy-orm's refusal inside a tenant scope among them):
       // the route is admin-only.
       if (!(e instanceof ReplayInTransaction) && !(e instanceof NotSupported)) throw e;

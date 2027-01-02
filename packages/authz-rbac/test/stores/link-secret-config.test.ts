@@ -26,4 +26,16 @@ describe('DbLinkStore reads authz.rbac.links.secret through @Config', () => {
   it('a secret shorter than 32 characters fails the boot', async () => {
     expect(await violationPaths(boot('x'.repeat(31)))).to.include('authz.rbac.links.secret');
   });
+
+  it('a reference whose protocol is not registered fails the boot', async () => {
+    expect(await violationPaths(boot('aws-secrets://prod/authz/share-links'))).to.include('authz.rbac.links.secret');
+  });
+
+  it('takes a secret that holds :// further on', async () => {
+    const secret = '+/://'.repeat(8);
+    const { child, configuration } = await boot(secret);
+    children.push(child);
+
+    expect(configuration.get('authz.rbac.links.secret')).to.equal(secret);
+  });
 });

@@ -1,8 +1,9 @@
-import { AUTHZ_AUDIT_SERVICE_KEY, AUTHZ_BUS_SERVICE_KEY, AuthzDomains, ChangeBus, DecisionAudit, DefaultAuthzDomains, authzStorage, configuredLineage, engineLog, pickNamed, readDomainConfig, thrownError } from '@spinajs/authz';
+import { AUTHZ_AUDIT_SERVICE_KEY, AUTHZ_BUS_SERVICE_KEY, AuthzDomains, ChangeBus, DecisionAudit, DefaultAuthzDomains, authzStorage, configuredLineage, engineLog, pickNamed, readDomainConfig } from '@spinajs/authz';
 import type { DomainConfig, AuthzLog, Principal, ResourceType } from '@spinajs/authz';
 import { Configuration, cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
 
 // The spinajs command loads the command files without the package root: the schema holds the default of authz.orm.domain.
 import './schema.js';
@@ -57,7 +58,7 @@ export async function changeBusOf(domain: string): Promise<ChangeBus | undefined
 export function recordAudit(domain: string, record: AuditRecord): void {
   auditOf(domain)
     .then((audit) => audit?.record(record))
-    .then(undefined, (e: unknown) => ormLog().error({ error: thrownError(e) }, 'authz-orm: audit record failed'));
+    .then(undefined, (e: unknown) => ormLog().error({ error: toError(e) }, 'authz-orm: audit record failed'));
 }
 
 /** A `.unscoped(reason)` query, audited when `authz.audit.unscoped` is on. */

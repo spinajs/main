@@ -44,7 +44,7 @@ export class WireController extends BaseController {
   public query(@Query() query: ListQuery, @Query() dto: ListQueryDto, @Query() page: number, @Query() verbose?: boolean, @Query() color?: Color, @Query() mode?: 'a' | 'b', @Query() mixed?: string | number, @Query() ids?: number[], @Query() at?: DateTime, @Query() h?: Hydrated): void {}
 
   @Get('fields')
-  public fields(@QueryField() q: ListQuery, @ParamField() p: unknown, @HeadersField() h: unknown, @BodyField() b: CreateUserDto, @RawBody() raw: unknown, @FromXml() xml: unknown, @Form() form: unknown): void {}
+  public fields(@QueryField() q: ListQuery, @ParamField() p: unknown, @HeadersField() h: unknown, @BodyField({ required: true }) b: CreateUserDto, @RawBody() raw: unknown, @FromXml() xml: unknown, @Form() form: unknown): void {}
 
   @Get('params/:id/:p')
   public params(@Param() id: number, @Param() p: ListQueryDto, @PKey() key: number, @Uuid(ParameterType.FromQuery) uuid: string): void {}

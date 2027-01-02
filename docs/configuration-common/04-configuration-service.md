@@ -18,6 +18,8 @@
 | `mergeSource(sourceClass)` | abstract, async | load one `ConfigurationSource` after boot |
 | `load()` | abstract, async | reload from all sources |
 | `onLoad()` | protected abstract | returns extra config to merge after the sources; the hook for subclasses |
+| `isBranched(path)`, `activeBranches()`, `setBranch(branch, path, value)`, `withoutBranches(fn)` | implemented for a configuration without branches: `false`, `[]`, `false`, the result of `fn()` | see [Configuration branches](../configuration/11-configuration-branches.md) |
+| `isSetByFile(path)` | implemented for a configuration without config files: `false` | whether a config file of the application sets `path`; see [Values a config file sets](../configuration/01-configuration-service.md#values-a-config-file-sets) |
 | `isBranched(path)`, `activeBranches()`, `setBranch(branch, path, value)` | implemented for a configuration without branches: `false`, `[]`, `false` | see [Configuration branches](../configuration/11-configuration-branches.md) |
 
 `ConfigPaths` lists the paths whose type is known, and `ConfigPath` is the union of them. `get()` returns the declared type for such a path. Extend the interface by hand or generate it, see [Typed paths](../configuration/README.md#typed-paths).
@@ -29,7 +31,7 @@
 | `ConfigurationOptions` | `{ app?, appBaseDir?, cfgCustomPaths? }` | the `FrameworkConfiguration` constructor |
 | `IConfigLike` | `{ [key: string]: unknown; onConfigLoad?(config): Promise<IConfigLike> \| undefined }` | `RootConfig`, `ConfigurationSource.Load()` |
 | `IConfigurable` | `{ configure(this: Configuration): void }` | a top-level config section with a `configure` hook |
-| `IConfigEntryOptions` | `{ defaultValue?, required? }`, augmentable | `@Config(path, options)` in `@spinajs/configuration` |
+| `IConfigEntryOptions` | `{ defaultValue?, required?, branches? }`, augmentable | `@Config(path, options)` in `@spinajs/configuration` |
 | `IConfigurationSchema` | `{ $configurationModule: string }` | JSON schemas that validate one config section |
 
 ### DI values

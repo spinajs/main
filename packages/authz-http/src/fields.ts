@@ -2,8 +2,8 @@ import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { AuthzConfigError, AuthzDomains, DefaultAuthzDomains, authzStorage, compileFieldGlobs, filterObject, redact, subtractFieldGlobs } from '@spinajs/authz';
 import type { Decision } from '@spinajs/authz';
 import { BadRequest } from '@spinajs/exceptions';
-import { isObjectLike, isPlainObject } from '@spinajs/util';
-import { ArgInputFilter, DataTransformer, RouteMiddleware, withProblemFields } from '@spinajs/http';
+import { asPlainObject, isObjectLike, isPlainObject } from '@spinajs/util';
+import { ArgInputFilter, DataTransformer, ExportResponse, RouteMiddleware, withProblemFields } from '@spinajs/http';
 import type { IController, IMiddlewareContext, IReplyContext, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import type * as express from 'express';
 
@@ -116,7 +116,7 @@ export class AuthzFieldTransformer extends DataTransformer {
   }
 }
 
-/** Added by `@Access(…, { fields: 'filter' })`: the response data limited to `decision.fields.read` (B17). */
+/** Added by `@Access(…, { fields: 'filter' })`: the response data, or each row of an export, limited to `decision.fields.read` (B17). */
 @NewInstance()
 export class AuthzFieldsMiddleware extends RouteMiddleware {
   /** Read by `@spinajs/cache-http`: a reply this middleware filtered belongs to the caller it was filtered for. */

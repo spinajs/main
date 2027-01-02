@@ -25,6 +25,7 @@ Output, `AuthzFieldsMiddleware.onAfter()` (a route middleware `@Access(..., { fi
 1. Skips an error reply (`ctx.error` set). Otherwise takes the reply's data (`ctx.response.data`), resolves its promises (a list element-wise). http runs `onAfter` inside the action's AsyncLocalStorage context, where the route's decision is.
 2. Filters each object to the read set of the route's decision, or to `['*']` minus `neverRead` when another policy group admitted the request.
 3. Leaves non-object data (a string, a number) as it is.
+4. For an `ExportResponse` ([Exports through `Accept`](../http/10-responses.md#exports-through-accept)) filters each row in the same way, with the same decision, before a column reads it.
 
 The same read filter is available on demand: a client that sends `x-data-transform: authz-fields` gets the JSON body filtered by `AuthzFieldTransformer` on any `@Access` route ([Data transformers](../http/12-data-transformers.md)).
 
@@ -73,6 +74,8 @@ The `authz.fields.neverRead` lists of all config files and sources are joined (s
 - **The deciding rule's `fields` counts.** A route `@Access` without `fields: 'filter'` turns the class's response filter off for that route.
 - **Query, URL, header and cookie arguments are never filtered**: they are not writes.
 - **Output filtering needs `fields: 'filter'`** or the client's `x-data-transform: authz-fields`; without either the response is sent as the action built it.
+- **An export shows what the JSON shows.** A column the caller may not read stays in the file with its heading, and its cells are empty. A column with a `value` function computes its cell from the filtered row, so handle a missing field there.
+- **Other files are not filtered.** `FileResponse`, `ZipResponse`, `BufferResponse` and `SseResponse` carry no records the filter could read.
 - **A filtered reply belongs to its caller.** `AuthzFieldsMiddleware` and `AuthzFieldTransformer` declare `static readonly PerPrincipalReply = true`, so a response cache never gives the reply to another caller ([A reply shaped per principal](../http/14-route-middlewares.md#a-reply-shaped-per-principal)). A subclass inherits it; do not unset it.
 
 ## Best practices

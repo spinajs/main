@@ -343,19 +343,9 @@ export function laneHandle<K extends keyof LaneHandles>(ctx: StepContext, key: K
   return h as LaneHandles[K];
 }
 
-// Values one step hands to a later step of the same case; a session lives for exactly one case.
-const STASH = new WeakMap<object, Map<string, unknown>>();
-
-function stash(ctx: StepContext): Map<string, unknown> {
-  let m = STASH.get(ctx.session);
-  if (!m) STASH.set(ctx.session, (m = new Map()));
-  return m;
-}
-
 function stashed<T>(ctx: StepContext, key: string): T {
-  const m = stash(ctx);
-  assert.ok(m.has(key), `no value "${key}" from an earlier step`);
-  return m.get(key) as T;
+  assert.ok(ctx.vars.has(key), `no value "${key}" from an earlier step`);
+  return ctx.vars.get(key) as T;
 }
 
 /** The nested steps run under `authz.runAs(who, 'behaviour fixture')` (host facet). */
@@ -605,7 +595,7 @@ export const emitted = (key: string, job: string, initiator?: (Readonly<Record<s
   note: `emit ${job}`,
   do: async (ctx) => {
     const message = await laneHandle(ctx, 'queue').emit(job);
-    stash(ctx).set(key, message);
+    ctx.vars.set(key, message);
     if (initiator === null) assert.equal(message.Initiator, undefined, `emit ${job}: Initiator ${short(message.Initiator)}`);
     else if (initiator) assertMatches(message.Initiator, initiator, `emit ${job}: Initiator`);
   },
@@ -696,7 +686,7 @@ export const token = (key: string, call: TokenCall, expect: TokenPrincipalExpect
   note: `token ${key}`,
   do: async (ctx) => {
     const p = await laneHandle(ctx, 'token').principal({ owner: ctx.principal(call.owner), ...(call.roles ? { roles: call.roles } : {}), ...(call.scope ? { scope: call.scope } : {}), ...(call.kind ? { kind: call.kind } : {}) });
-    stash(ctx).set(key, p);
+    ctx.vars.set(key, p);
     assertPrincipal(p, expect, `token ${key}`);
   },
 });
@@ -709,7 +699,7 @@ export const flow = (key: string, call: FlowCall, expect: { readonly status?: nu
   do: async (ctx) => {
     const f: AuthnFlow = call.kind === 'roleSwitch' ? { kind: 'roleSwitch', as: ctx.principal(call.as), role: call.role } : call.kind === 'impersonation' ? { kind: 'impersonation', as: ctx.principal(call.as), target: ctx.principal(call.target) } : { kind: call.kind, as: ctx.principal(call.as) };
     const res = await laneHandle(ctx, 'authn').flow(f);
-    stash(ctx).set(key, res);
+    ctx.vars.set(key, res);
     if (expect.status !== undefined) assert.equal(res.status, expect.status, `${call.kind}: status, body ${short(res.body)}`);
     if (expect.principal) {
       assert.ok(res.principal, `${call.kind}: no principal after the flow`);
@@ -741,7 +731,7 @@ export const checkKept = (key: string, req: { readonly permission: Permission; r
 /** Keeps as `key` an agent `id` acting for the principal kept as `kept` (an app-built chain, RFC C5-1). */
 export const agentFor = (key: string, kept: string, id: string, opts: AgentOptions = {}): DoStep => ({
   note: `agent ${id} for ${kept} kept as ${key}`,
-  do: async (ctx) => void stash(ctx).set(key, agentPrincipal(id, keptPrincipal(ctx, kept), opts)),
+  do: async (ctx) => void ctx.vars.set(key, agentPrincipal(id, keptPrincipal(ctx, kept), opts)),
 });
 
 /** The decision's actor is the principal kept as `key`. */
@@ -779,7 +769,7 @@ const storeDomain = (ctx: StepContext, domain: string | undefined): string => do
  */
 export const versionAs = (key: string, domain?: string): DoStep => ({
   note: `authz_version(${domain ?? '$domain'})`,
-  do: async (ctx) => void stash(ctx).set(key, await laneHandle(ctx, 'store').version(storeDomain(ctx, domain))),
+  do: async (ctx) => void ctx.vars.set(key, await laneHandle(ctx, 'store').version(storeDomain(ctx, domain))),
 });
 
 /** `authz_version(domain)` changed (or not) since {@link versionAs} kept it as `key`; the same default domain. */

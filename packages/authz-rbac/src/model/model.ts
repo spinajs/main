@@ -24,12 +24,12 @@ import type { RbacExtension, RbacInput, RbacSources } from './evaluate.js';
 import { compileGrants } from './grants.js';
 import type { GrantIndex } from './grants.js';
 import { assignmentProblem, compileRoles } from './roles.js';
-import { RbacSubjectResolver, WILDCARD_ID, groupPrincipalConfig } from './sets/resolver.js';
+import { RbacSubjectResolver, WILDCARD_ID } from './sets/resolver.js';
+import type { GroupPrincipalConfig } from './sets/resolver.js';
 import { SetsExtension } from './sets/extension.js';
 import type { AssignmentProblem, CompileRolesOptions, RoleGraph } from './roles.js';
 import { isTokenRoleExtension, tokenRoleExtension } from '../token/extension.js';
 import { rbacToIR, reportRuleWrites } from '../ir.js';
-import { principalTypesIn } from './principal-types.js';
 import { setsWithinIn } from './sets-within.js';
 
 export interface RbacModelOptions {
@@ -42,7 +42,7 @@ export interface RbacModelOptions {
   readonly links?: LinkStore;
   /** The closure of subject sets; absent: sets are one level deep. */
   readonly membership?: MembershipStore;
-  /** Default: one instance from each factory of DEFAULT_RBAC_EXTENSIONS, built with these options. The model adds tokenRoleExtension last either way. */
+  /** Default: createRbacExtensions(options). The model adds tokenRoleExtension last either way. */
   readonly extensions?: readonly RbacExtension[];
   /** Default: the host log under the name 'authz-rbac'. */
   readonly log?: Pick<AuthzLog, 'warn'>;
@@ -133,7 +133,7 @@ export class RbacModel extends AuthorizationModel {
     if (!this.opts) await this.wire(ctx.container);
     await refuseUnreachableStores(this.opts);
     for (const ext of this.extensions) await ext.init?.(ctx);
-    if (!this.opts.subjects) this.defaultResolver = new RbacSubjectResolver({ groupPrincipal: groupPrincipalConfig(ctx) });
+    if (!this.opts.subjects) this.defaultResolver = new RbacSubjectResolver({ groupPrincipal: ctx.config<GroupPrincipalConfig | null>('groupPrincipal') });
     const version = await this.opts.roles.version();
     const { roles, ladders } = await this.opts.roles.load();
     const graph = compileRoles(roles, ladders, { extraEdges: this.extraEdges() });
@@ -180,7 +180,7 @@ export class RbacModel extends AuthorizationModel {
   toIR(ctx: IRCompileContext): IRFragment {
     reportRuleWrites(ctx.pending);
     const { config, db } = ruleStoreParts(this.opts.rules);
-    const principalTypes = principalTypesIn(ctx);
+    const principalTypes = ctx.config<readonly string[] | undefined>('principalTypes');
     return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name, setsWithin: setsWithinIn(ctx), ...(principalTypes === undefined ? {} : { principalTypes }) });
   }
 
@@ -209,11 +209,6 @@ export class RbacModel extends AuthorizationModel {
     // Every stored rule was checked above; the DB store's marker is not a rule.
     const input = { ...read, rowDependentRules: (read.rowDependentRules ?? []).filter((id) => !isDbRulesMarker(id)) };
     return rbacListPlan(rbacState(input, 'cap'));
-  }
-
-  /** Plans read stored roles, assignments, sets and links, whose changes this package announces, and the principal's state; time only through validUntil. */
-  listPlanCacheable(): boolean {
-    return true;
   }
 
   /**
@@ -370,8 +365,8 @@ export class RbacModel extends AuthorizationModel {
   }
 
   /**
-   * Kept per request and member key list once read, until the next invalidate; the assignment cache is
-   * the cross-request cache. A read still in flight is not shared: a check inside a savepoint that
+   * Kept per request, check instant and member key list once read, until the next invalidate; the
+   * assignment cache is the cross-request cache. A read still in flight is not shared: a check inside a savepoint that
    * awaited a read another check issued on the enclosing level would wait for a statement queued
    * behind its own savepoint. A failed read is not kept.
    */

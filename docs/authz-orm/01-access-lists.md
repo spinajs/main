@@ -45,7 +45,7 @@ sequenceDiagram
 | `.accessible(permission, { env?, onNone? })` | select, update, delete | Rows the plan of `permission` allows. One permission per query. `onNone`: `'deny'` (default) throws `AccessDenied` on a `none` plan, `'empty'` matches no row. `env` passes request facts to the models (ABAC). |
 | `.within(ref \| refs)` | select, update, delete | Rows that are one of the refs or lie below one. The refs of one call are OR-ed; chained calls are AND-ed. Narrows only: it authorizes nothing. |
 | `.withAccess(permissions, { env? })` | select | One boolean per permission on every row, under `authz.orm.accessField` (default `$access`). Each permission needs `list: true`. |
-| `.withFields(permission, { env? })` | select | Gives every row the fields `permission` lets the principal read (`rowFieldsOf(row)`), which `redact()` then keeps. Rows matching the same plan atoms form one group and get one decision of one batched `checkAll()`; `.accessible(permission)` does the same under a `fields: 'filter-rows'` request. A group denied with `model_error` (the engine could not decide: an adapter or row-load failure, or an indeterminate model vote such as a model that throws or times out, a `scope.<type>.*` attribute that resolves missing, a rebac depth cut) fails the whole list with an `Error` naming the type, the permission and the number of faulted groups; a field plan that faulted fails it too, so a fault never comes back as rows without fields. `stream()` fails at the batch that holds such a group, after the earlier batches were yielded with their field sets. |
+| `.withFields(permission, { env? })` | select | Gives every row the fields `permission` lets the principal read (`rowFieldsOf(row)`), which `redact()` then keeps. Rows matching the same plan atoms form one group and get one decision of one batched `checkAll()`; when the plan grants every row (a role at `$global`), each row gets its own decision in that batch, because a role on a parent may add fields; `.accessible(permission)` does the same under a `fields: 'filter-rows'` request. A group denied with `model_error` (the engine could not decide: an adapter or row-load failure, or an indeterminate model vote such as a model that throws or times out, a `scope.<type>.*` attribute that resolves missing, a rebac depth cut) fails the whole list with an `Error` naming the type, the permission and the number of faulted groups; a field plan that faulted fails it too, so a fault never comes back as rows without fields. `stream()` fails at the batch that holds such a group, after the earlier batches were yielded with their field sets. |
 | `.unscoped(reason)` | select, update, delete | No filter; writes an `unscoped` audit entry (`authz.audit.unscoped`). Excludes `.accessible()`. |
 
 `.within()` refs:
@@ -118,7 +118,7 @@ restrict(query, (where) => {
 - **A term must add a condition.** A compiler that adds nothing, or only empty nested groups, fails the query with `AuthzConfigError`: such a group compiles to no condition and would keep every row. `WhereBuilder.hasCondition()` looks through nested groups.
 - **Deny terms are negated with `whereNot()`.** The deny group compiles to `NOT ( … )`. A `NULL` inside it makes the negation `NULL`, which keeps no row.
 - **`.within()` is a correlated sub-query.** It is `whereExist()` on `authz_resource_ancestor` with `resource_id` bound to `outer(row.id)`, plus an `IN` on the row's own id for refs of its own type. The table is the one `AncestorRecord` writes, on the authz connection. Every table a plan term reads through `PlanRow.from()` (this one, the RBAC assignments) is an authz table: when the query runs on another connection of the same server (`driver.sharesServerWith()`: same `SharedServer`, same driver), the sub-query names the authz connection's database (`` `authz_db`.`authz_resource_ancestor` ``). A query on a connection of another server reads the tables in its own database. PostgreSQL schemas (`Options.Schema`) are not followed: two connections to one PostgreSQL database read the table their `search_path` finds.
-- **`.withAccess()` reads booleans.** Each column is `CASE WHEN … THEN 1 ELSE 0 END`; the builder reads it as `true` or `false`, and only `true` grants. `$access` equals what `POST /user/access/checks` answers for that row.
+- **`.withAccess()` reads booleans.** Each column is `CASE WHEN … THEN 1 ELSE 0 END`; the builder reads it as `true` or `false`, and only `true` grants. `$access` equals what `POST /user/access/checks` answers for that row. A model with its own `dehydrate()` must keep what `super.dehydrate()` returned under `authz.orm.accessField`, or the map is missing from the reply.
 - **Expiry uses the database's clock.** List terms compare `expires_at` with `row.now()`, the database's current instant. Checks use `AuthzClock`. Where the two clocks differ, a row whose assignment expires within the skew can be listed while a check of it denies, or the reverse. Keep the database and application hosts on one time source.
 - **Long subject lists are one parameter.** An RBAC term names every subject key of the principal; PostgreSQL, SQLite and MSSQL bind a long `whereIn` list as one parameter ([Filtering in `@spinajs/orm`](../orm/28-filtering.md)).
 - **The runtime guard names the app's line.** In `development`, `AccessGuardMiddleware` warns once per call site about a multi-row select without `.accessible()`, `.unscoped()` or `runAs(SYSTEM)`. The call site is the first stack frame outside `di`, `util`, `orm`, any `orm-<name>` package, `authz` and `authz-orm` (their `src` or `lib` folders). An app folder with one of those names followed by `src` or `lib` counts as internal too ([The runtime guard](07-runtime-guard.md)).
@@ -135,7 +135,7 @@ restrict(query, (where) => {
 A select used inside another statement is compiled into that statement's SQL, and the ORM runs its query middlewares when the statement executes ([Sub-queries](../orm/30-query-middlewares.md#sub-queries)). A mark on it acts there:
 
 - **A mark on a sub-query filters the sub-query.** `.accessible()`, `.within()` and `.unscoped()` on a query passed to `whereExist()`, `whereNotExists()`, `whereIn()` or `whereNotIn()`, or set inside a belongsTo or hasMany `whereExist(relation, callback)` callback, act on that sub-query when the outer statement runs, on selects, updates and deletes. A `none` plan there is `AccessDenied` for the whole statement unless the mark says `{ onNone: 'empty' }`, which makes the sub-query match no row. `.unscoped(reason)` on a sub-query is audited.
-- **`.withAccess()` and `.withFields()` belong on the query that returns rows.** On a sub-query they throw `AuthzConfigError`. A route's `fields: 'filter-rows'` adds nothing to a sub-query.
+- **`.withAccess()` and `.withFields()` belong on the query that returns rows.** On a sub-query they throw `AuthzConfigError`. A route's `fields: 'filter-rows'` adds nothing to a sub-query. An aggregate select such as `selectCount()` keeps the filter of `.accessible()` and gets no per-row column: its rows have no `$access`, and a hydrated one has an empty field set. Grouped by the primary key, each row is still one resource and keeps both.
 - **A recursive sub-query cannot be marked.** `.accessible()` or `.within()` on a sub-query with `withRecursive()` throws `AuthzConfigError` when the statement runs: the recursive part of the CTE is built without the where, so the mark would filter the start rows only. Filter the rows the walk found with their own `.accessible()` query.
 - **A sub-query made inside a `Lazy` callback cannot be filtered.** It exists only while the SQL is built; the ORM rejects a statement that executes with one (`InvalidOperation`). In a many-to-many `whereExist(relation, callback)` the callback filters a joined table, not a sub-query: marks are not available there.
 - **In TypeScript, mark a query you pass in.** The callback of `whereExist(relation, callback)` is typed as a where builder, which has no `.accessible()`. `whereIn(column, Model.query().accessible(...).select(key))` and `whereExist(query)` type-check.
@@ -176,28 +176,12 @@ export async function invoicesOfReadableCustomers(): Promise<Invoice[]> {
 Both filters end up in one statement: the plan of `invoice:read` on the invoices, the plan of `customer:read` inside the
 `IN ( SELECT ... )`.
 
-## What a filtered statement records
+## Filtered lists and result caches
 
-After it filters a builder, the list middleware writes `query.Context.principalReads.authz` on that builder: what a
-result cache needs to keep its rows per principal.
-
-```ts
-const query = Task.query().accessible('task:read');
-await query;
-query.Context.principalReads?.authz;
-// { kind: 'read', key: <the plan's key>, tags: <decision tags of the domain lineage>, ttlMs: 60000, statements: [<the filter>] }
-```
-
-| The statement | `principalReads.authz` |
-|---|---|
-| `.accessible(p)` whose plan may be kept, every term with `cacheTags`, `@spinajs/authz-cache` installed and every domain of the lineage on `MessageBusChangeBus` | `kind: 'read'`: the plan's key, its tags and its terms' tags rendered by `AuthzCacheTags`, the plan's TTL cut at `validUntil` |
-| a plan no model lets be kept (ABAC, a caveat, `fresh`, `SYSTEM`, a failed model), an expired plan, a route with `fields: 'filter-rows'` | `kind: 'uncached'` |
-| no `@spinajs/authz-cache`, or a domain of the lineage on another `ChangeBus` | `kind: 'uncached'`, naming the reason; nothing is logged, a result cache that was asked to keep the rows reports it |
-| `.withAccess()`, `.withFields()`, `{ env }`, `.within()` alone, a term without `cacheTags` | `kind: 'refused'`, naming the reason |
-
-A sub-query keeps its own record; a statement that embeds it is scoped to the principal by the ORM
-(`principalScopes`). A cache that keeps such rows per principal must combine the two records itself;
-`@spinajs/cache-orm` does not, it refuses the statement.
+The rows of a filtered statement belong to the principal who asked. `.accessible()`, `.within()`, `.withAccess()` and
+`.withFields()` add `'authz'` to `query.Context.principalScopes`, and a statement that embeds a filtered sub-query takes
+the mark over. `@spinajs/cache-orm` does not keep such a statement, also not when you name its tags
+([what is refused](../cache-orm/01-reads.md#what-is-refused)).
 
 ## Best practices
 

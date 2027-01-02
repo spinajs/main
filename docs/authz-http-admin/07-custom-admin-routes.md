@@ -12,7 +12,7 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 4. Build commands from the inputs. `decodeCommand` turns ISO 8601 expiry strings into `Date`s at the paths `AuthzAdmin` expects.
 5. Turn the query DTO into options with `readWriteOptions(options)`, or into a list query with `readAssignmentsQuery`, `readHoldersQuery` or `readPageQuery`.
 6. Call `admin.execute(principal, commands, options)` or `admin.list(principal, query)`.
-7. Answer a write with `resultsAnswer(results)` and a list with `respond(200, page)`, and put `@OnError(AuthzAdminFailure, adminRefusalAnswer, { stages: ['action'] })` on the controller for what `AuthzAdmin` refuses. Do not catch the failure in the action: http then takes the route for a success, and an audited route ([`Audit`](../audit-http/01-audit.md)) records a refused change as `ok`. `respond` comes from `@spinajs/authz-http`, see [Refused admin commands](../authz-http/01-protecting-routes.md#refused-admin-commands).
+7. Answer a write with `resultsAnswer(results)` and a list with [`PagedOk` or `CursorOk`](../http/10-responses.md#list-replies) of `@spinajs/http`, as in [the list example](#list-the-members-of-a-team), and put `@OnError(AuthzAdminFailure, adminRefusalAnswer, { stages: ['action'] })` on the controller for what `AuthzAdmin` refuses. Do not catch the failure in the action: http then takes the route for a success, and an audited route ([`Audit`](../audit-http/01-audit.md)) records a refused change as `ok`.
 
 ## Helpers
 
@@ -37,7 +37,6 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 | `resultsAnswer` | `(results: readonly AuthzCommandResult[]) => Response` | `200 { results }` when every result is ok, else throws `CommandsRefused`. |
 | `CommandsRefused` | `class extends AuthzAdminFailure` | The `code`, message and `field` of the failed command, and all results in `Results`. |
 | `adminRefusalAnswer` | `(err: AuthzAdminFailure) => Response` | The `@OnError` handler of the action stage, as in step 7: `{ results }` for a `CommandsRefused`, else `{ error }`, with the status of the code. |
-| `NoStore` | `RouteMiddleware` | Re-exported from `@spinajs/http`. Sets `Cache-Control: no-store` and `Pragma: no-cache` before the route runs and again on every framework reply, error replies included, so a reply the route writes to `res` itself has them too; use it with `@Middleware(NoStore)` on a route whose answer can hold a link token. See [Built-in route middlewares](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore). |
 
 The DTOs check the types and caps (see [Input validation](01-admin-routes.md#input-validation)). The parsers throw `AuthzAdminFailure('invalid_query', message, field)` only for what a schema cannot say: a malformed `scope` or `subject`, `after` together with `offset`, and a holders query without `scope`.
 
@@ -60,7 +59,7 @@ The DTOs check the types and caps (see [Input validation](01-admin-routes.md#inp
 | --- | --- | --- | --- | --- |
 | `AuthzAdminController` | `BaseController`, loaded from the package's controllers dir | `AuthzAdminController` | your own controller | Write a controller with the helpers above, at your own base path. |
 
-`AuthzAdminController` has the protected members `AdminDomain` (`authz.http.admin.domain`), `Domains` (`AuthzDomains`), `adminOf(domain?)`, `single(domain, actor, options, build)` and `list(domain, actor, build)`. `adminOf` gives the domain's `AuthzAdmin`; `single` runs the commands `build()` returns as one batch with `readWriteOptions(options)` and answers with `resultsAnswer`; `list` answers `admin.list(actor, build())` with `200`.
+`AuthzAdminController` has the protected members `AdminDomain` (`authz.http.admin.domain`), `Domains` (`AuthzDomains`), `adminOf(domain?)`, `single(domain, actor, options, build)` and `list(domain, actor, build, page)`. `adminOf` gives the domain's `AuthzAdmin`; `single` runs the commands `build()` returns as one batch with `readWriteOptions(options)` and answers with `resultsAnswer`; `list` answers the rows of `admin.list(actor, build())` with the [paging headers](01-admin-routes.md#paging) of `page`, the query DTO with the `limit`, `offset` and `after` of the request. Pass `{}` for a list that takes none of them.
 
 <!-- TODO(docs-hook): verify whether a subclass of AuthzAdminController can replace the shipped one at /authz without both being registered (http loads the package's controllers dir) -->
 
@@ -131,6 +130,40 @@ export class TeamMembersController extends BaseController {
 ```
 
 Register the controller like any other: put its file in a directory listed in `system.dirs.controllers`. `POST /teams/t1/members/42?reason=onboarding` adds the member; `?dryRun=yes` answers `400 invalid_query` with `field: 'dryRun'`.
+
+### List the members of a team
+
+`GET /teams/:team/members?limit=20&offset=40` answers one page of the assignments at the team, as a plain array with the paging headers:
+
+```ts sample
+import { ADMIN_DEFAULT_PAGE, AuthzAdminFailure, AuthzDomains, fieldSchema, idField } from '@spinajs/authz';
+import type { Principal } from '@spinajs/authz';
+import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain } from '@spinajs/authz-http';
+import { AdminDomain, AdminQuery, AuthzOffsetListQuery, adminInputAnswer, adminRefusalAnswer, readAssignmentsQuery } from '@spinajs/authz-http-admin';
+import { Autoinject } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { BaseController, BasePath, Get, offsetLinks, OnError, Paged, PagedOk, Param, Policy } from '@spinajs/http';
+import { ValidationFailed } from '@spinajs/validation';
+
+const TEAM = fieldSchema('authz.admin.param.team', idField);
+
+@Policy(IsAuthenticated)
+@BasePath('teams')
+@OnError([ValidationFailed, InvalidArgument, AuthzAdminFailure, UnknownAuthzDomain], adminInputAnswer, { stages: ['arguments'] })
+@OnError(AuthzAdminFailure, adminRefusalAnswer, { stages: ['action'] })
+export class TeamMemberListController extends BaseController {
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
+  @Get(':team/members')
+  @Paged()
+  public async members(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @Param(TEAM) team: string, @AdminQuery() query: AuthzOffsetListQuery) {
+    const admin = (await this.Domains.service(domain)).admin();
+    const { items, total } = await admin.list(actor, readAssignmentsQuery({ ...query, scope: `team:${team}` }));
+    return new PagedOk(items, { total, offset: query.offset ?? ADMIN_DEFAULT_PAGE.offset, limit: query.limit ?? ADMIN_DEFAULT_PAGE.limit, links: offsetLinks() });
+  }
+}
+```
 
 ## Related
 

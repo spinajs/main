@@ -318,6 +318,7 @@ describe('authz-fs AuthzFsMiddleware: rm, move and rename', function () {
     for (const path of ['d', 'd/a.txt', 'd/sub/b.txt', 'p', 'p/c.txt', 'd-x.txt']) await grant('mw-own', path, BOB, 'owner');
     await keys.rm('d');
     await keys.rm('p');
+    expect(s.authz.keys()).to.deep.equal(['fs:delete dir:mw-own:d', 'fs:delete dir:mw-own:p']);
     expect([...keys.shadowKeys]).to.deep.equal([]);
     expect(existsSync(join(s.dir, 'mw-own', 'd'))).to.equal(false);
     expect(s.acl.rows.map((r) => r.path)).to.deep.equal(['d-x.txt']);

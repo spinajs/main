@@ -258,7 +258,7 @@ Only statements built on a model reach the capture. It does not see:
 - rows the database changes by itself: foreign-key `ON DELETE CASCADE` or `SET NULL`, and triggers;
 - writes of other services to the same database.
 
-A subclass without its own `@Model()` writes as its decorated parent, so observers see the parent as `model`.
+A static write of a subclass without its own `@Model()` (`Sub.update()`, `Sub.destroy()`), and `destroy()` of an instance, run as its decorated parent, so observers see the parent as `model`. The other writes of an instance of such a class throw `OrmException`.
 
 ## Related
 

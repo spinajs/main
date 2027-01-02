@@ -16,6 +16,26 @@ Its shipped config adds the controllers to the directory scan.
 
 Step-by-step guides for a team admin screen, the invitation link flow and your own team routes: [teams-http recipes](recipes/README.md).
 
+## Lists
+
+`GET /teams`, `/teams/:team/groups`, `/teams/:team/members`, `/teams/:team/invitations` and `/groups/:group/members` take `page` (from 0, default 0) and `size` (1 to 200, default 50). They answer the rows as a plain array and the paging data in headers, as every [list reply](../http/10-responses.md#list-replies) does:
+
+```http
+GET /teams?page=1&size=20
+
+HTTP/1.1 200 OK
+X-Total-Count: 45
+Content-Range: items 20-39/45
+Link: </teams?page=0&size=20>; rel="first", </teams?page=0&size=20>; rel="prev", </teams?page=2&size=20>; rel="next", </teams?page=2&size=20>; rel="last"
+
+[{ "id": "7f3c...", "parentId": null, "slug": "red", "name": "Red", ... }, ...]
+```
+
+- `X-Total-Count` counts the rows the caller may see, not the whole table.
+- A link is a path without a host. Resolve it against the address you called, `new URL(link, res.url)`: `fetch` of Node.js refuses the bare path. Behind a proxy that strips a path prefix, the link lacks that prefix.
+
+`GET /user/teams` is not paged: it answers `{ teams, groups }`.
+
 ## Rate limits
 
 The routes that create teams or send mail carry a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each reads `teams.http.rateLimit.<name>` once, when the route is mounted: an object overrides the shipped numbers, `false` takes the limit off the route.

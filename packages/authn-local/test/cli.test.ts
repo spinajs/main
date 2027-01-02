@@ -134,6 +134,37 @@ describe('authn-local cli commands', function () {
       expect(await passwords.get(stale)).to.equal(EXPIRED_PASSWORD_MARKER);
       expect(await passwords.get(recent)).to.equal(hash);
       expect(mailer.mails.map((m) => m.identity)).to.deep.equal([stale]);
+      expect(process.exitCode).to.equal(undefined);
+    });
+
+    it('sets a non-zero exit code when a password could not be expired, after it expired the others', async () => {
+      const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
+      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
+      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
+      const ages = DI.resolve(PasswordAgeSource) as CliAgeSource;
+      const sessions = DI.resolve(SessionIssuer);
+      const hash = await hasher.hash(OLD);
+      const [broken, stale] = ['broken@example.com', 'stale-2@example.com'].map((login) => identities.add({ login, email: login }));
+      for (const id of [broken, stale]) {
+        await passwords.set(id, hash);
+        ages.setAt.set(id, new Date(Date.now() - 11 * DAY));
+      }
+
+      const revokeAll = sessions.revokeAll.bind(sessions);
+      sessions.revokeAll = async (id, opts) => {
+        if (id.id === broken.id) throw new Error('store down');
+        return revokeAll(id, opts);
+      };
+      try {
+        await (await DI.resolve(ExpirePasswords)).execute();
+        expect(process.exitCode).to.equal(1);
+      } finally {
+        sessions.revokeAll = revokeAll;
+        process.exitCode = undefined;
+        ages.setAt.clear();
+      }
+      expect(await passwords.get(broken)).to.equal(hash);
+      expect(await passwords.get(stale)).to.equal(EXPIRED_PASSWORD_MARKER);
     });
   });
 
@@ -269,6 +300,25 @@ describe('authn-local cli commands', function () {
       expect(command.logged).to.have.length(1);
       expect(command.logged[0]).to.contain('too_short');
       expect([...command.printed, ...command.logged, error.message].join('\n')).to.not.contain('Short-7');
+    });
+
+    it('a refusal by an action hook fails the command, names its code and prints no generated password', async () => {
+      await seed('nora@example.com');
+      const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
+      const original = service.set.bind(service);
+      service.set = async () => ({ status: 'refused', code: 'change_freeze' });
+      const command = await scripted([]);
+      let error: Error;
+      try {
+        error = await rejection(() => command.execute('nora@example.com', { generate: true }));
+      } finally {
+        service.set = original;
+      }
+      expect(error).to.be.instanceOf(InvalidArgument);
+      expect(error.message).to.contain('change_freeze');
+      expect(command.printed).to.deep.equal([]);
+      expect(command.logged).to.have.length(1);
+      expect(command.logged[0]).to.contain('change_freeze');
     });
 
     it("authn:password brings the identity store's backend up before the lookup", async () => {

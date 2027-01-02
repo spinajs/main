@@ -8,7 +8,7 @@ import { someCause } from '@spinajs/exceptions';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, DateTimeWrapper, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, WriteOutcomeUnknown, CatalogReader } from '@spinajs/orm';
+import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, DateTimeWrapper, NumberWrapper, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, WriteOutcomeUnknown, CatalogReader } from '@spinajs/orm';
 import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MYSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -20,7 +20,7 @@ import { MySqlMigrationLock } from './migration-lock.js';
 import { MySqlTableKeyOperations } from './table-key-operations.js';
 import { MySqlCatalogReader } from './catalog-reader.js';
 import { MySqlColumnQueryCompiler, MySqlCreateViewCompiler, MySqlInsertQueryCompiler, MySqlSelectQueryCompiler, MySqlTableExistsCompiler, MySqlSchemaExistsCompiler, MySqlTablesInCompiler } from './compilers.js';
-import { MySqlDateTimeWrapper, MySqlInSetStatement, MySqlLiteralQuoter, MySqlTextWrapper } from './statements.js';
+import { MySqlDateTimeWrapper, MySqlInSetStatement, MySqlLiteralQuoter, MySqlNumberWrapper, MySqlTextWrapper } from './statements.js';
 import { MySqlDatetimeValueConverter } from './converters.js';
 import { IMySqlSessionZone, mySqlSessionZone } from './time-zone.js';
 import { mapMySqlError } from './errors.js';
@@ -312,6 +312,7 @@ export class MySqlOrmDriver extends SqlDriver {
     // inherited it and produced SQL their database has no function for.
     this.Container.register(MySqlInSetStatement).as(InSetStatement);
     this.Container.register(MySqlTextWrapper).as(TextWrapper);
+    this.Container.register(MySqlNumberWrapper).as(NumberWrapper);
     this.Container.register(MySqlDateTimeWrapper).as(DateTimeWrapper);
 
     /**

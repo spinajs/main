@@ -85,7 +85,7 @@ It does not map every column type: a type without a T-SQL form keeps the MySQL s
 | `driver.clock().now()` | `SYSDATETIMEOFFSET()` |
 | Set membership, `whereInSet()` | `CHARINDEX` |
 | Bound values per statement, `MaxBindings` | `2000`, and at most `1000` rows; a larger insert is split into several statements |
-| Errors | `UniqueViolation`, `ConstraintViolation` or `DataException` by error number, else `OrmException` |
+| Errors | `UniqueViolation`, `ConstraintViolation`, `DataException` or `LockTimeout` by error number, else `OrmException` |
 | Scheduled events | Not supported: `createEvent()` and `dropEvent()` throw `MethodNotImplemented` |
 | Views | `OR ALTER`, plain `CHECK OPTION`; no `IF NOT EXISTS`, `TEMPORARY`, `ALGORITHM` or `SQL SECURITY` |
 

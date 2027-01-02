@@ -4,7 +4,7 @@ An `RbacExtension` hooks into the RBAC model outside its nine steps: model init,
 
 ## How it works
 
-1. Without `extensions`, `RbacModel` builds one instance from each factory of `DEFAULT_RBAC_EXTENSIONS`: `ladderExtension`, `impliesExtension`, `setsExtension`, `rulesExtension` (`createRbacExtensions(options)`).
+1. Without `extensions`, `RbacModel` calls `createRbacExtensions(options)`, which returns a new `LadderExtension`, `ImpliesExtension`, `SetsExtension` and `RulesExtension`, in that order.
 2. `RegisterRbacOptions.extensions` (or `RbacModelOptions.extensions`) replaces that list. For the DI-built model (`authz.models: ['RbacModel']`), an `RbacOptions` registration gives it. The model always appends `tokenRoleExtension` last, and drops any copy of it you pass.
 3. The model calls the hooks in list order:
 
@@ -25,9 +25,9 @@ The nine steps themselves (`RBAC_STEPS`) are not replaceable on `RbacModel`; `ru
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Extensions | `RbacModelOptions.extensions`; not DI; one list per model | `createRbacExtensions(options)` over `DEFAULT_RBAC_EXTENSIONS`, then `tokenRoleExtension` | your own `RbacExtension` objects or classes | For the DI-built model, an `RbacOptions` subclass whose `options()` returns `{ extensions: (o) => [...createRbacExtensions(o), mine] }`; by hand, the same option to `rbacStoreOptions`. |
+| Extensions | `RbacModelOptions.extensions`; not DI; one list per model | `createRbacExtensions(options)`, then `tokenRoleExtension` | your own `RbacExtension` objects or classes | For the DI-built model, an `RbacOptions` subclass whose `options()` returns `{ extensions: (o) => [...createRbacExtensions(o), mine] }`; by hand, the same option to `rbacStoreOptions`. |
 
-Exports for extension authors: `RbacExtension`, `RbacExtensionFactory`, `RbacInput`, `RbacSources`, `RbacState`, `LiveAssignment`, `RBAC_STEP_NAMES`, `RBAC_STEPS`, `readRbacInput`, `runRbacPipeline`, `liveAssignments`, `resourcePath`, and the shipped classes `LadderExtension`, `ImpliesExtension`, `SetsExtension`, `RulesExtension`.
+Exports for extension authors: `RbacExtension`, `RbacInput`, `RbacSources`, `RbacState`, `LiveAssignment`, `RBAC_STEP_NAMES`, `RBAC_STEPS`, `readRbacInput`, `runRbacPipeline`, `liveAssignments`, `resourcePath`, and the shipped classes `LadderExtension`, `ImpliesExtension`, `SetsExtension`, `RulesExtension`.
 
 ### `RbacExtension`: on-call role from a schedule
 
@@ -68,9 +68,9 @@ Wiring by hand passes the same option: `new RbacModel(await rbacStoreOptions(DI.
 
 ## Important behaviour
 
-- **Order matters.** A gather sees what earlier gathers added. Put an extension that adds assignments before `setsExtension` when those assignments should make the principal a set member.
+- **Order matters.** A gather sees what earlier gathers added. Put an extension that adds assignments before `SetsExtension` when those assignments should make the principal a set member.
 - **Tables only through `tables`.** A gather that sets `ladders` or `implies` throws, because `RbacService.covers` reads the tables without gathering.
-- **Per model state.** Factories build one instance per model; an extension object shared between models shares its state.
+- **Per model state.** `createRbacExtensions` returns new instances on every call; an extension object shared between models shares its state.
 - **Token roles stay last.** The model always runs `tokenRoleExtension` after yours, so an extension cannot add roles past a token's narrowing.
 
 ## Related

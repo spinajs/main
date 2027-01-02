@@ -213,6 +213,7 @@ function assertHandles(session: HarnessSession, facets: readonly Facet[], title:
 }
 
 class Runner implements StepContext {
+  readonly vars = new Map<string, unknown>();
   private localKit?: KitWorld;
 
   constructor(readonly session: HarnessSession, readonly world: World, readonly domain: string) {}

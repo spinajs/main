@@ -134,30 +134,3 @@ export interface AttributeHistoryContributor {
    */
   project?(change: ReplayChange): ReplayChange;
 }
-
-/** DI token of the scope attribute contributor; at most one is registered. */
-export abstract class AttributeHistoryContributors implements AttributeHistoryContributor {
-  abstract readonly kind: 'attribute';
-  abstract key(scope: ResourceRef, path: string): string;
-  abstract current(scope: ResourceRef): Promise<AttributeLeafImage[]>;
-}
-
-/** DI token of the history contributors; the packages that register them carry the `@Injectable` decorators. */
-export abstract class HistoryContributors implements HistoryContributor {
-  abstract readonly kind: ChangeKind;
-  abstract serves(source: RelationDef['source']): boolean;
-  abstract coverageType(object: ObjectRef): ResourceType | undefined;
-  abstract current(object: ObjectRef, relation: RelationName, source: RelationDef['source']): Promise<CurrentItem<TupleSubjectRef>[]>;
-  abstract currentReverse(subject: TupleSubjectRef, relation: RelationName, objectType: TypeName, source: RelationDef['source']): Promise<CurrentItem<ObjectRef>[]>;
-  abstract edges(change: ReplayChange): readonly HistoryEdge[];
-  abstract subjectAt(image: unknown, at: Date, read?: { readonly object: ObjectRef; readonly relation: RelationName }): TupleSubjectRef | undefined;
-}
-
-/** DI token of the stored-policy splicers. */
-export abstract class StoredPolicySplicers implements StoredPolicySplicer {
-  abstract readonly kind: 'rule' | 'policy';
-  abstract locate(opaqueName: string, type: TypeName, relation: RelationName, ir: PolicyIR): StoredPlaceholder | undefined;
-  abstract current(store: string): Promise<Array<{ key: string; image: unknown }>>;
-  abstract edge(change: ReplayChange): StoredEdge | undefined;
-  abstract splice(at: StoredPlaceholder, items: ReadonlyArray<{ key: string; state: KeyState }>, ir: PolicyIR): { term: Rewrite; caveats?: Record<string, CaveatDef>; opaque?: OpaqueRef[] };
-}

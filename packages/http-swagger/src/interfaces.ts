@@ -1,10 +1,17 @@
 
 /**
+ * Who may read `/docs/swagger.json` and `/docs/` (`http.swagger.access`): everyone, a signed-in caller, or whoever the
+ * `BasePolicy` registered under that class name admits.
+ */
+export type SwaggerDocsAccess = 'public' | 'authenticated' | { policy: string };
+
+/**
  * Configuration for Swagger/OpenAPI documentation generation.
  * Read from application configuration at path `http.swagger`
  */
 export interface ISwaggerConfig {
   enabled: boolean;
+  access?: SwaggerDocsAccess;
   title: string;
   version: string;
   description?: string;

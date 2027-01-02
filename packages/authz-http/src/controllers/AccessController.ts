@@ -7,10 +7,9 @@ import type { Principal } from '@spinajs/authz';
 import { AccessDomain } from '../access/domain-arg.js';
 import { HasPrincipal, IsAuthenticated } from '../access/principal-policies.js';
 import { answerClientChecks } from '../client-access/checks.js';
-import { AccessChecks } from '../dto/access-checks.js';
-import type { AccessChecksBody } from '../dto/access-checks.js';
+import { AccessChecksDto } from '../dto/access-checks.js';
 import { CurrentPrincipal } from '../principals/current-principal.js';
-import { AccessEventStream, SseAccessPushTransport } from '../client-access/sse.js';
+import { SseAccessPushTransport } from '../client-access/sse.js';
 import { AuthzHttpRateLimit } from '../rate-limit/index.js';
 import '../storage.js';
 
@@ -37,7 +36,7 @@ export class AccessController extends BaseController {
   @Post('checks')
   @AuthzHttpRateLimit('checks')
   @Policy(HasPrincipal)
-  public async checks(@AccessChecks() checks: AccessChecksBody, @CurrentPrincipal() principal: Principal, @AccessDomain() domain: string) {
+  public async checks(@Body({ required: true }) body: AccessChecksDto, @CurrentPrincipal() principal: Principal, @AccessDomain() domain: string) {
     const authz = await this.Domains.service(domain);
     return new Ok(await answerClientChecks(authz, principal, checks, { domains: this.Domains, log: this.Log }));
   }
@@ -47,6 +46,6 @@ export class AccessController extends BaseController {
   @AuthzHttpRateLimit('events')
   @Policy(IsAuthenticated)
   public async events(@CurrentPrincipal() principal: Principal) {
-    return new AccessEventStream(this.Transport, principal);
+    return new SseResponse((stream) => this.Transport.add(stream, principal));
   }
 }

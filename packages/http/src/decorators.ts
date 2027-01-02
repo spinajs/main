@@ -444,10 +444,11 @@ export function FromDI() {
 
 /**
  * Gets whole body field
+ * @param options - `{ required: true }` refuses a request without a body with 400
  * @returns body field of request
  */
-export function BodyField() {
-  return Route(Parameter(ParameterType.BodyField));
+export function BodyField(options?: { required?: boolean }) {
+  return Route(Parameter(ParameterType.BodyField, null, options));
 }
 
 export function AcceptType() {

@@ -19,8 +19,8 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 ### `GET /configuration/:slug`
 
 1. `@Access('configuration:read', { fields: 'filter' })` checks the route permission.
-2. `entryFor()` loads the row by `Slug` inside `authz().runAs(SYSTEM, 'configuration-http:load', ...)`.
-3. `entryFor()` calls `authz().can(caller, 'configuration:read', { type: 'configuration', id }, entry)`. A missing row and a refused row both answer `404`, so slugs cannot be probed.
+2. `entryFor()` loads the row by `Slug` inside `runAs(SYSTEM, 'configuration-http:load', ...)` of the root `AuthzService`.
+3. `entryFor()` calls `can(caller, 'configuration:read', { type: 'configuration', id }, entry)` of the same service. A missing row and a refused row both answer `404`, so slugs cannot be probed.
 4. The response is `200` with the entry, filtered by the read field set.
 
 ### `PATCH /configuration/:slug`
@@ -28,7 +28,7 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 1. `@Access('configuration:update', { fields: 'filter' })` checks the route permission. Body fields outside the update grant's `fields.write` are stripped, or answered with 400 when `authz.fields.write.mode` is `reject`.
 2. The body is validated against the `UpdateConfigDto` schema (`configuration.http.updateConfigDTO`): `Value` is required, `Watch` is a boolean. The route's `@OnError` turns the `ValidationFailed` into a `ConfigurationUpdateRefused` with code `configuration.invalid_body`, which answers `400` with a problem document with `code` and the message as `detail`, like a refused value (`Value is required`, `Watch must be boolean`).
 3. `entryFor()` loads the row as `SYSTEM` and checks **both** `configuration:read` and `configuration:update` on it. A refusal answers `404`.
-4. When the body has `Default` or `Watch`, `authz().assert(caller, 'configuration:manage', { type: 'configuration', id }, entry)` checks the row. A refusal answers `403`, before any value is validated.
+4. When the body has `Default` or `Watch`, `assert(caller, 'configuration:manage', { type: 'configuration', id }, entry)` of the root `AuthzService` checks the row. A refusal answers `403`, before any value is validated.
 5. `ConfigEntryValidator.check()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure throws `ConfigurationUpdateRefused` with code `configuration.invalid_value`: `400` with a problem document with `code` and the message as `detail`.
 6. A registered schema that cannot be compiled throws `SchemaCompileError`: `500` with a problem document with code `configuration.invalid_schema`. The HTTP error handler logs it; the ajv message is in the stack of the log entry, under `Caused by:`.
 7. The controller assigns `Value`, `Default` and `Watch`; `DbConfigValueConverter` turns them into the canonical stored string on update.
@@ -132,6 +132,7 @@ Permissions and roles are on the [Access control](04-access-control.md) page.
 ## Best practices
 
 - Send values in their JSON form: `"2021-06-15"` for `date`, `["a", "c"]` for `manyOf`, an object for `json`. The response returns the stored string form.
+- An update of an entry whose value a [config file keeps](../configuration-db-source/01-database-source.md#paths-a-config-file-keeps) is stored and does not reach the configuration. To lock such a field in the screen, see [Show where a setting comes from](../configuration-db-source/01-database-source.md#show-where-a-setting-comes-from).
 - Set `watch: true` in `exposeOptions` for options that operators change at runtime; without it a `PATCH` waits for a restart, unless a caller allowed to change `Watch` also sends `"Watch": true`.
 - Filter by `?group=` in an admin UI that shows one settings section at a time.
 

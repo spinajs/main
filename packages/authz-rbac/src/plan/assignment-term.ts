@@ -1,11 +1,12 @@
+import { GLOBAL } from '@spinajs/authz';
 import type { PrincipalRef } from '@spinajs/authz';
 import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
 import type { PlanRow, RlsRow } from '@spinajs/authz-orm/plan';
 import { Injectable, Singleton } from '@spinajs/di';
-import { Wrapper, outer } from '@spinajs/orm';
+import { outer } from '@spinajs/orm';
 import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
 
-import { parsePrincipalSubjectKey, subjectKeyTag } from '../model/sets/keys.js';
+import { parsePrincipalSubjectKey } from '../model/sets/keys.js';
 import { AUTHZ_ASSIGNMENT_TABLE } from '../stores/tables.js';
 import { RBAC_ASSIGNMENT_PLAN_OP, parseRbacPlanArgs, rbacPlanArgs } from './args.js';
 import { applyRbacAssignmentRls } from './assignment-rls.js';
@@ -14,8 +15,6 @@ import { live } from './live.js';
 
 type Where = IWhereBuilder<unknown>;
 type Branch = 'direct' | 'ancestor' | 'global';
-
-const GLOBAL_TYPE = '$global';
 
 const qualified = (r: RbacPlanRole): boolean => r.scopeTypes !== undefined || r.tag !== undefined || r.relation !== undefined;
 
@@ -40,13 +39,18 @@ function fitting(row: PlanRow, name: string, principals: readonly PrincipalRef[]
 function relation(where: Where, row: PlanRow, name: string, principals: readonly PrincipalRef[]): void {
   const { column, typeColumn } = row.relation(name)!;
   if (typeColumn === undefined) {
-    where.whereIn(Wrapper.Text(column), [...new Set(principals.map((p) => p.id))]);
+    row.idIn(
+      where,
+      column,
+      principals.map((p) => p.id),
+    );
     return;
   }
   where.where(function () {
     for (const p of principals) {
       this.orWhere(function () {
-        this.where(typeColumn, p.type).where(Wrapper.Text(column), '=', p.id);
+        this.where(typeColumn, p.type);
+        row.idIn(this, column, [p.id]);
       });
     }
   });
@@ -74,7 +78,7 @@ function roles(q: Where, plain: readonly string[], qualifiedRoles: readonly Rbac
 function assignments(row: PlanRow, args: RbacAssignmentPlanArgs, branch: Branch, withRoles: (q: Where) => void): ISelectQueryBuilder<unknown> {
   const s = row.from(AUTHZ_ASSIGNMENT_TABLE, 'authz_s');
   if (branch === 'direct') s.where('scope_type', row.type).whereColumn('scope_id', '=', outer(row.id));
-  else if (branch === 'global') s.where('scope_type', GLOBAL_TYPE);
+  else if (branch === 'global') s.where('scope_type', GLOBAL.type);
   else s.whereColumn('scope_type', '=', outer('ancestor_type')).whereColumn('scope_id', '=', outer('ancestor_id'));
   s.whereIn('subject_key', [...args.subjects]);
   live(s, row, args.deny === true);
@@ -103,7 +107,7 @@ function denyShape(where: Where, row: PlanRow, args: RbacAssignmentPlanArgs): vo
       .orWhere(function () {
         this.whereExist(above);
       })
-      .orWhere('scope_type', GLOBAL_TYPE);
+      .orWhere('scope_type', GLOBAL.type);
   });
   where.whereExist(d);
 }
@@ -163,10 +167,5 @@ export class RbacAssignmentTerm extends PlanTermCompiler {
 
   applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     applyRbacAssignmentRls(parseRbacPlanArgs(args), where, row);
-  }
-
-  /** Its SQL reads the assignments of `subjects`; a change of them publishes these tags. */
-  cacheTags(args: unknown): readonly string[] {
-    return [...new Set(parseRbacPlanArgs(args).subjects.map(subjectKeyTag))];
   }
 }

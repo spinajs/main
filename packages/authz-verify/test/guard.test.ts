@@ -7,7 +7,7 @@ import type { SatSolver } from '../src/index.js';
 import { abacIR } from './fixtures/abac.js';
 import { invoicesIR } from './fixtures/invoices.js';
 
-const noSolver = { solver: async () => undefined };
+const noSolver = { solver: async () => undefined, onUndecided: 'reject', timeoutMs: 10_000 } as const;
 const onlyAccountants = defineAssertions(({ onlyVia }) => [onlyVia('invoice:approve', ['role:accountant@org'])]);
 const ONLY = 'onlyVia(invoice:approve, [role:accountant@org])';
 const approveByParent: Rewrite = { tupleToUserset: { tupleset: 'parent', computed: 'can_invoice_approve' } };
@@ -92,10 +92,19 @@ describe('judgePolicyChange', () => {
   });
 
   it('gives up on a solver that does not answer in time, and that is not decided', async () => {
-    const hangs = { solver: () => new Promise<SatSolver | undefined>(() => undefined), timeoutMs: 20 };
+    const hangs = { solver: () => new Promise<SatSolver | undefined>(() => undefined), onUndecided: 'reject', timeoutMs: 20 } as const;
     const ownerNeverUpdates = defineAssertions(({ never }) => [never({ holder: 'invoice#owner', permission: 'invoice:update' })]);
     const out = await judgePolicyChange(invoicesIR(), ownerApproves(), ownerNeverUpdates, hangs);
     expect(out.refusal).to.deep.equal({ code: 'AZV003', assertion: 'never(invoice#owner, invoice:update)', message: 'never(invoice#owner, invoice:update) ran out of time after this write, so it is not known whether the write breaks it: not decided within 20 ms' });
+  });
+
+  it('fails with the error of a solver that fails, also with onUndecided: allow', async () => {
+    const broken = { ...noSolver, solver: () => Promise.reject(new Error('the solver broke')) };
+    const ownerNeverUpdates = defineAssertions(({ never }) => [never({ holder: 'invoice#owner', permission: 'invoice:update' })]);
+    for (const onUndecided of ['reject', 'allow'] as const) {
+      const failed = await judgePolicyChange(invoicesIR(), ownerApproves(), ownerNeverUpdates, { ...broken, onUndecided }).catch((e: unknown) => e);
+      expect(failed).to.be.instanceOf(Error).with.property('message', 'the solver broke');
+    }
   });
 
   describe('when a verdict runs out of time', () => {
@@ -107,9 +116,9 @@ describe('judgePolicyChange', () => {
     const unsatisfiable: SatSolver = { solve: () => Promise.resolve(undefined) };
     let asked = 0;
     /** No answer the first time the solver is asked for (the head verdict), an unsatisfiable one after it. */
-    const lateHead = { solver: () => (++asked === 1 ? noAnswer() : Promise.resolve(unsatisfiable)), timeoutMs: 20 };
+    const lateHead = { solver: () => (++asked === 1 ? noAnswer() : Promise.resolve(unsatisfiable)), onUndecided: 'reject', timeoutMs: 20 } as const;
     /** No solver the first time (the head verdict is `AZV090` at once), no answer after it. */
-    const lateBase = { solver: () => (++asked === 1 ? Promise.resolve(undefined) : noAnswer()), timeoutMs: 20 };
+    const lateBase = { solver: () => (++asked === 1 ? Promise.resolve(undefined) : noAnswer()), onUndecided: 'reject', timeoutMs: 20 } as const;
 
     beforeEach(() => {
       asked = 0;

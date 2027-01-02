@@ -143,14 +143,21 @@ async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChange
   const unheld = unheldReads(result.tree, spliced.ir, ctx);
   let truth: Truth = unheld.length > 0 ? 'unknown' : result.truth;
   const unknowns = [...unheld, ...unknownsOf(result.tree, run.reads)];
-  // Without facts the companions are unknown, and they can grant or deny.
-  if (record.facts === undefined && truth !== 'unknown' && truth !== (record.allowed ? 'allow' : 'deny')) {
-    truth = 'unknown';
-    unknowns.push({ input: 'principal-facts', reason: 'the record has no principal facts: its companions are unknown' });
+  if (truth !== 'unknown' && truth !== (record.allowed ? 'allow' : 'deny')) {
+    const unseen = unseenVotes(record, spliced.ir);
+    if (unseen.length > 0) truth = 'unknown';
+    unknowns.push(...unseen);
   }
   // After the unknowns: an attribute gap leaves the truth as it is.
   const evidence = await capturedEvidence(record, truth === 'unknown' ? undefined : attributes, t, history, deps.keyState, run);
   return { blocked: [], truth, unknowns: unique(unknowns), tree: result.tree, reads: run.reads, history, ...evidence };
+}
+
+/** What may have voted without the replay seeing it, so that a different answer proves nothing. */
+function unseenVotes(record: DecisionRecord, ir: PolicyIR): ReplayMissing[] {
+  const out: ReplayMissing[] = ir.opaque.filter((o) => o.kind === 'model').map((o) => ({ input: 'opaque', key: o.name, reason: 'the model has no toIR, so its vote is not in the IR' }));
+  if (record.facts === undefined) out.push({ input: 'principal-facts', reason: 'the record has no principal facts: its companions are unknown' });
+  return out;
 }
 
 const historyLimitsOf = (record: DecisionRecord, deps: ReplayDeps, maxChanges: number): ReplayHistoryLimits => {

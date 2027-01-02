@@ -186,7 +186,7 @@ export const AUTHZ_RBAC_CONFIGURATION_SCHEMA = {
         then: { properties: { [key]: false } },
       })),
     },
-    links: { type: 'object', properties: { secret: { type: 'string', minLength: LINK_SECRET_MIN_LENGTH } } },
+    links: { type: 'object', properties: { secret: { type: 'string', minLength: LINK_SECRET_MIN_LENGTH, not: { pattern: '^[a-zA-Z0-9-]+://' } } } },
     // Levels a membership walk may climb; a deeper nesting is refused when written (set_too_deep).
     maxSetDepth: { type: 'integer', minimum: 1, maximum: MAX_SET_DEPTH_LIMIT, default: DEFAULT_MAX_SET_DEPTH },
     // Resource types whose objects keep the subject sets under them: a set is granted only at that object or below it.

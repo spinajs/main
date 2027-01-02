@@ -107,6 +107,8 @@ export class DefaultAuthzDomains extends AuthzDomains {
   }
 
   async service(name: string): Promise<AuthzService> {
+    // The root boot creates the domains of authz.domains.
+    if (!this.records.has(name)) await this.service(ROOT_DOMAIN);
     const container = this.container(name);
     if (!container.hasRegistered(AuthzService)) throw new AuthzConfigError(`Authz domain ${q(name)}: no AuthzService implementation is registered; import the authz host`);
     const service = (await container.resolve(AuthzService)) as AuthzService;

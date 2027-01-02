@@ -38,7 +38,8 @@ mechanism comes with such a test, and one that no test needs is deleted.
 - **`MessageTransport`** has subclasses in `cache-orm`, `cache-redis` and applications, which follow
   `docs/message-bus/02-transports.md`. Give a new member a default. Their class names are values of
   `messageBus.transport`.
-- **When a listener hears a message or a gap**: `cache`, `authn-cache` and `tenancy-cache` rely on both deliveries of a
-  transaction; `authz-cache` skips its own messages by `from`. All four rely on the first gap. Run their
-  `test/bus.test.ts` files, and `cache-orm`'s `invalidation.test.ts`.
-- **`src/testing`** is public: tests of the change buses, the transport packages and applications use it.
+- **When a listener hears a message or a gap**: `cache` and `tenancy-cache` rely on both deliveries of a transaction;
+  `authz-cache` skips its own messages by `from`. These, `authn-token` and `authn-keys` rely on the first gap. Run
+  `test/bus.test.ts` of the first three, `validation-cache-bus.test.ts` of `authn-token`, `key-cache-bus.test.ts` of
+  `authn-keys` and `invalidation.test.ts` of `cache-orm`.
+- **`src/testing`** is public: tests of the listening packages, the transport packages and applications use it.

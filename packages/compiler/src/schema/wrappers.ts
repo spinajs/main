@@ -113,14 +113,22 @@ function nullablePromisePayload(checker: ts.TypeChecker, type: ts.Type, hooks: r
   return payload.flags & ts.TypeFlags.Void ? undefined : checker.getNullableType(payload, nullish);
 }
 
-/** Follows the payload while the type is a wrapper; a wrapper without one, or a union of wrappers, is returned as is. */
+const isExport = (checker: ts.TypeChecker, type: ts.Type): boolean => extendsFrameworkClass(checker, type, 'ExportResponse', HTTP);
+
+/** The other answer of a route that also exports: a file goes only to a client that asks for its type, and a file has no schema. */
+function withoutExport(checker: ts.TypeChecker, type: ts.Type): ts.Type {
+  const others = type.isUnion() ? type.types.filter((member) => !isExport(checker, member)) : [];
+  return others.length === 1 && !isNullish(others[0]) ? others[0] : type;
+}
+
+/** Follows the payload while the type is a wrapper; a wrapper without one, an export, or a union of wrappers, is returned as is. */
 export function unwrapTransparent(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[] = [], depth = 0): ts.Type {
-  let current = type;
-  for (let hops = 0; hops < 16 && !current.isUnion() && wrapperName(checker, current, hooks); hops++) {
+  let current = withoutExport(checker, type);
+  for (let hops = 0; hops < 16 && !current.isUnion() && !isExport(checker, current) && wrapperName(checker, current, hooks); hops++) {
     const payload = payloadOf(checker, current, hooks);
     // `Ok` without an argument resolves to `Ok<any>` through the class default; that is a bare wrapper too.
     if (!payload || (payload.flags & ts.TypeFlags.Any && wrapperName(checker, current, hooks) !== 'Promise')) return current;
-    current = payload;
+    current = withoutExport(checker, payload);
   }
   return nullablePromisePayload(checker, current, hooks, depth) ?? current;
 }

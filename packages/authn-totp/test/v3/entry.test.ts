@@ -56,10 +56,10 @@ async function registrationsAfterImport(withDb: boolean): Promise<Record<string,
 describe('v3 entry points: authn-orm is opt-in', function () {
   this.timeout(120000);
 
-  it('the root entry imports only the side-effect-free cipher of authn-orm', () => {
+  it('the root entry imports only side-effect-free subpaths of authn-orm', () => {
     const root = packagesImportedFrom('index.js');
     assert.ok(!root.has('@spinajs/authn-orm'), 'the root entry reaches the main entry of authn-orm');
-    assert.ok(root.has('@spinajs/authn-orm/cipher'));
+    assert.ok(root.has('@spinajs/authn-orm/identity'));
     assert.ok(packagesImportedFrom('db.js').has('@spinajs/authn-orm'), 'the scan follows the db entry into authn-orm');
   });
 
