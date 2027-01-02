@@ -38,7 +38,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`. |
 | `PlanRow` | interface | The row a term filters, seen from a where group of the resource query. |
-| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
+| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `parents`, `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
 | `RELATION_OWNER_OP` | `'relation.owner'` | The op of the `owner` relation. |
 | `RELATION_SELF_OP` | `'relation.self'` | The op of the `self` relation. |
 | `RelationPlanArgs` | interface | `{ principals: readonly { type: string; id: string }[] }`, the args of both relation ops. |
@@ -154,6 +154,13 @@ other connection of the app, such as a SQLite or MySQL one, run without them and
   (`spina.subject_keys`).
 - `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
   (`spina.principal`); without `typeColumn`, a `user` principal.
+- `row.parents`: the `@Parent` columns of the table, `{ type, column }` each. The ancestor links of a row are written
+  after its insert, and `INSERT ... RETURNING` reads the row through the `SELECT` policy before that: while
+  `row.ancestorTable` holds no link of the row, a term that reads it also matches these columns and the ancestors of the
+  parents they name. Skip an empty column value: `''` is the scope id of a role at the bare type.
+  Limit: the policy does not look up the parent row, because a policy on a table whose rows are parents of each other
+  would query itself. A row without links whose column names a parent that does not exist is matched by an assignment
+  left at that id, while a check does not match it. Remove the assignments of a deleted resource, or clear the column.
 - `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of
   `row.from()` correlates with the policy's table through `outer(row.id)`. Give it an `authz_`-prefixed alias: a
   policy on a table named like the alias would read its `outer()` columns from the sub-query.

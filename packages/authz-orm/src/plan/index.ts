@@ -45,6 +45,8 @@ export interface PlanRow {
  * the term's args.
  */
 export interface RlsRow extends PlanRow {
+  /** The row's `@Parent` columns. Its ancestor links are written after its insert, these are there with the row. */
+  readonly parents: readonly { readonly type: ResourceType; readonly column: string }[];
   /** `column` of `where`'s query holds one of the session's subject keys. */
   subjectKeyIn(where: IWhereBuilder<unknown>, column: string): void;
   /** The row's relation columns hold one of the session's principals; without a type column, a user. */

@@ -59,7 +59,7 @@ class Source extends RlsPlanSource {
 
 const registry = (names: string[]): PermissionRegistry => ({ get: (n: string) => (names.includes(n) ? ({ name: n } as PermissionDef) : undefined) }) as unknown as PermissionRegistry;
 
-const INVOICE: RlsResource = { type: 'invoice', table: 'invoices', idColumn: 'id', ancestorTable: 'authz_resource_ancestor', relations: (n) => (n === 'owner' ? { column: 'author_id' } : undefined), mode: true };
+const INVOICE: RlsResource = { type: 'invoice', table: 'invoices', idColumn: 'id', ancestorTable: 'authz_resource_ancestor', parents: [], relations: (n) => (n === 'owner' ? { column: 'author_id' } : undefined), mode: true };
 const flag = (f: string) => ({ op: 'test.flag', args: { flag: f } });
 const owner = { op: 'relation.owner', args: { principals: [] } };
 
