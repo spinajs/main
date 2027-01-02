@@ -30,11 +30,11 @@ export class MemoryTokenService extends TokenService {
     const now = ctx.now.getTime();
     const agent = opts.kind === 'agent';
     if (agent !== (opts.scope?.agent === true) || (agent && (opts.roles !== undefined || opts.profile !== undefined))) {
-      return { ok: false, code: 'invalid_scope' };
+      return { ok: false, reason: 'invalid_scope' };
     }
     const cap = now + (agent ? this.caps.agentMaxTtlMinutes * MINUTE_MS : this.caps.maxTtlDays * DAY_MS);
     if (!isValidDate(opts.expiresAt) || opts.expiresAt.getTime() <= now || opts.expiresAt.getTime() > cap) {
-      return { ok: false, code: 'invalid_expiry' };
+      return { ok: false, reason: 'invalid_expiry' };
     }
 
     const plaintext = `spt_${randomBytes(32).toString('base64url')}`;
@@ -50,7 +50,7 @@ export class MemoryTokenService extends TokenService {
       expiresAt: opts.expiresAt,
     };
     this.rows.push({ record, hash: sha256(plaintext), revoked: false });
-    return { ok: true, plaintext, record };
+    return { ok: true, plaintext, token: record };
   }
 
   async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {

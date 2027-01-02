@@ -17,15 +17,15 @@ Validation of a presented token (`validate`) is described in [API token authenti
    - `roles` and `scope` are parsed; see [Token roles, scopes and agent tokens](03-token-scopes.md).
    - `profile` must be a non-empty string that `TokenProfilePolicy.allowedProfiles(owner)` lists. This is checked first, before any action hook runs.
    
-   Any failure returns `{ ok: false, code: 'invalid_scope' }`.
-3. `expiresAt` must be a real `Date` strictly after `ctx.now` and at most `authn.token.maxTtlDays` ahead; for an agent token also at most `authn.token.agentMaxTtlMinutes` ahead. Otherwise the result is `{ ok: false, code: 'invalid_expiry' }`. Both caps are read at call time.
+   Any failure returns `{ ok: false, reason: 'invalid_scope' }`.
+3. `expiresAt` must be a real `Date` strictly after `ctx.now` and at most `authn.token.maxTtlDays` ahead; for an agent token also at most `authn.token.agentMaxTtlMinutes` ahead. Otherwise the result is `{ ok: false, reason: 'invalid_expiry' }`. Both caps are read at call time.
 4. `name` is trimmed and must be 1 to 128 characters, or `create` throws `InvalidArgument`.
 5. `TokenOwnerResolver.rowIdOf(owner)` finds the owner's row id. An unknown owner throws `InvalidOperation`.
 6. When a `RoleSource` was injected, every requested role must be one the owner holds, or the result is `invalid_scope`. Without a `RoleSource`, the roles are stored as given.
 7. The `AccessTokenGenerationProvider` named by `authn.token.generation.service` mints `{ Plaintext, Hash }`. The plaintext must start with the prefix, carry at least the configured length of base64url and fit in 1024 characters, or `create` throws `UnexpectedServerError` and stores nothing.
 8. A new `AccessToken` row is inserted with the hash, never the plaintext, and with `Tenant` set to the tenant scope of the call (the tenant id, `'*'` in an all-tenants scope; none outside a scope). The binding never changes afterwards; `TokenRecord.tenant` answers it.
 9. A `token.create` event goes through `AuthnAudit.publishIn` to every `AuthnEventListener`. When a blocking listener stops it, the new token is revoked, `token.create` is published again as a failure with `reason: 'listener_failed'`, and `create` rejects with `AuthnListenerFailed`.
-10. The result is `{ ok: true, plaintext, record }`. The plaintext is never stored, logged or returned again.
+10. The result is `{ ok: true, plaintext, token }`. The plaintext is never stored, logged or returned again.
 
 With a hook on `authn.token.create`, steps 2 to 10 run on the `opts` the hooks left, and after step 3 the result must only narrow what the caller asked for, or it is `invalid_scope`. `ctx.now` and the caller's request are read before the hooks run.
 
@@ -48,7 +48,7 @@ sequenceDiagram
   G-->>S: { Plaintext, Hash }
   S->>DB: INSERT (Hash, never Plaintext)
   S->>E: publish token.create
-  S-->>C: { ok: true, plaintext, record }
+  S-->>C: { ok: true, plaintext, token }
 ```
 
 ### List, `list(owner)`
@@ -209,7 +209,7 @@ export class NotifyingTokenService extends DbTokenService {
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
     const result = await super.create(owner, opts, ctx);
     if (result.ok) {
-      await this.notifyOwner(owner, result.record.name, result.record.expiresAt);
+      await this.notifyOwner(owner, result.token.name, result.token.expiresAt);
     }
     return result;
   }
@@ -252,7 +252,7 @@ if (result.ok) log.info(`created ${result.plaintext}`);
 
 // Do: hand the plaintext to the caller once, log only the token id.
 if (result.ok) {
-  log.info({ tokenId: result.record.id }, 'token created');
+  log.info({ tokenId: result.token.id }, 'token created');
   return result.plaintext;
 }
 ```

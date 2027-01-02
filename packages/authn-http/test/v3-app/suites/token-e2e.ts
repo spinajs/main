@@ -50,7 +50,7 @@ export function tokenEndToEndSuite(): void {
 
   const mint = async (owner: IdentityRef, opts: { expiresAt?: Date; roles?: string[]; profile?: string } = {}) => {
     const t = await h.tokens!.create(owner, { name: 'e2e', kind: 'pat', expiresAt: opts.expiresAt ?? new Date(Date.now() + DAY), ...(opts.roles ? { roles: opts.roles } : {}), ...(opts.profile ? { profile: opts.profile } : {}) }, { now: new Date(), purpose: 'request' });
-    if (!t.ok) throw new Error(`token create: ${t.code}`);
+    if (!t.ok) throw new Error(`token create: ${t.reason}`);
     return t;
   };
 
@@ -104,7 +104,7 @@ export function tokenEndToEndSuite(): void {
     it('a request with no credential, an unknown token or a revoked token is 401 unauthenticated', async () => {
       const u = await user();
       const t = await mint(u.ref);
-      await h.tokens!.revoke(u.ref, t.record.id, { now: new Date(), purpose: 'request' });
+      await h.tokens!.revoke(u.ref, t.token.id, { now: new Date(), purpose: 'request' });
       for (const c of [new LaneClient(h), bearer('spt_' + 'A'.repeat(43)), bearer(t.plaintext), apiKey(t.plaintext)]) {
         expectRefused(await get(c, GATED), 401, 'unauthenticated');
       }
@@ -225,10 +225,10 @@ export function tokenEndToEndSuite(): void {
       const c = await login(alice);
 
       const listed = body<{ Uuid: string }[]>(await c.send({ method: 'GET', path: '/user/tokens' }));
-      expect(listed.map((t) => t.Uuid)).to.deep.eq([mine.record.id]);
-      expect(JSON.stringify(listed)).to.not.include(bobs.record.id);
+      expect(listed.map((t) => t.Uuid)).to.deep.eq([mine.token.id]);
+      expect(JSON.stringify(listed)).to.not.include(bobs.token.id);
 
-      const foreign = await c.send({ method: 'DELETE', path: `/user/tokens/${bobs.record.id}` });
+      const foreign = await c.send({ method: 'DELETE', path: `/user/tokens/${bobs.token.id}` });
       const unknown = await c.send({ method: 'DELETE', path: `/user/tokens/${randomUUID()}` });
       expectRefused(foreign, 404, 'token_not_found');
       expect(foreign.status).to.eq(unknown.status);
@@ -236,11 +236,11 @@ export function tokenEndToEndSuite(): void {
       expect(foreign.headers['cache-control']).to.eq(unknown.headers['cache-control']);
       expect(foreign.headers['content-type']).to.eq(unknown.headers['content-type']);
 
-      expect((await h.tokens!.list(bob.ref)).map((t) => t.id), 'bob still has the token').to.deep.eq([bobs.record.id]);
+      expect((await h.tokens!.list(bob.ref)).map((t) => t.id), 'bob still has the token').to.deep.eq([bobs.token.id]);
       expect((await probe(bearer(bobs.plaintext))).principal?.id, 'and it still authenticates').to.eq(bob.ref.id);
       expect(laneEvents.filter((e) => e.type === 'token.revoke')).to.deep.eq([]);
 
-      const own = await c.send({ method: 'DELETE', path: `/user/tokens/${mine.record.id}` });
+      const own = await c.send({ method: 'DELETE', path: `/user/tokens/${mine.token.id}` });
       expect(own.status, 'the owner twin: the same route revokes an own token').to.eq(200);
     });
   });

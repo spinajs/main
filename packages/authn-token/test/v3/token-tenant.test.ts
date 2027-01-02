@@ -60,8 +60,8 @@ describe('API tokens bound to a tenant', function () {
     const a = await owner();
     const t = await inScope(tenant('acme'), () => pat(a));
 
-    expect(t.record.tenant).to.equal('acme');
-    expect((await AccessToken.where('Uuid', t.record.id).firstOrFail()).Tenant).to.equal('acme');
+    expect(t.token.tenant).to.equal('acme');
+    expect((await AccessToken.where('Uuid', t.token.id).firstOrFail()).Tenant).to.equal('acme');
     const v = await tokens.validate(t.plaintext, ctx());
     expect(v.ok && v.token.tenant).to.equal('acme');
     const strategy = tokenStrategyOver(tokens);
@@ -75,10 +75,10 @@ describe('API tokens bound to a tenant', function () {
     const malformed = await inScope(tenant('Not A Tenant'), () => pat(a));
     const across = await inScope({ kind: 'all', reason: 'support' }, () => pat(a));
 
-    expect(outside.record).to.not.have.property('tenant');
-    expect(malformed.record).to.not.have.property('tenant');
+    expect(outside.token).to.not.have.property('tenant');
+    expect(malformed.token).to.not.have.property('tenant');
     expect((await tokens.validate(malformed.plaintext, ctx())).ok, 'a malformed scope stores nothing').to.equal(true);
-    expect(across.record.tenant).to.equal('*');
+    expect(across.token.tenant).to.equal('*');
     const strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
     expect(await strategy.verify(bearer(outside.plaintext), ctx())).to.not.have.property('tenant');
@@ -87,7 +87,7 @@ describe('API tokens bound to a tenant', function () {
   it('keeps the binding when the token is rotated', async () => {
     const a = await owner();
     const t = await inScope(tenant('acme'), () => pat(a));
-    const rotated = await inScope(tenant('acme'), () => tokens.rotate(a, t.record.id, ctx()));
+    const rotated = await inScope(tenant('acme'), () => tokens.rotate(a, t.token.id, ctx()));
     if (!rotated.ok) throw new Error('not rotated');
 
     expect(rotated.token.tenant).to.equal('acme');
@@ -98,7 +98,7 @@ describe('API tokens bound to a tenant', function () {
   it('refuses a token whose stored tenant is no tenant id', async () => {
     const a = await owner();
     const t = await pat(a);
-    await AccessToken.update({ Tenant: 'Not A Tenant' }).where('Uuid', t.record.id);
+    await AccessToken.update({ Tenant: 'Not A Tenant' }).where('Uuid', t.token.id);
 
     expect(await tokens.validate(t.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
   });

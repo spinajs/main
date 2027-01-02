@@ -1522,12 +1522,12 @@ export interface TokenRecord {
 }
 export type TokenCreateResult = {
     readonly ok: true;
-    /** Returned once; never stored or logged (A14, SR-08). */
+    /** Returned once; never stored or logged. */
     readonly plaintext: string;
-    readonly record: TokenRecord;
+    readonly token: TokenRecord;
 } | {
     readonly ok: false;
-    readonly code: "invalid_expiry" | "invalid_scope";
+    readonly reason: "invalid_expiry" | "invalid_scope";
 };
 export type TokenRotateResult = {
     readonly ok: true;

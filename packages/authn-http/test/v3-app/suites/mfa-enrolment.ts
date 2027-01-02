@@ -604,7 +604,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('a token principal is refused 403 session_required on every route', async () => {
       const u = await user();
       const created = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, { now: new Date(), purpose: 'request' });
-      if (!created.ok) throw new Error(`token create: ${created.code}`);
+      if (!created.ok) throw new Error(`token create: ${created.reason}`);
       const c = new LaneClient(h, { authorization: `Bearer ${created.plaintext}` });
       for (const [method, path, payload] of everyRoute()) expectRefused(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 403, 'session_required');
       expect(enrolmentEvents()).to.deep.eq([]);

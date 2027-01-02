@@ -77,7 +77,7 @@ describe('DbTokenService action hooks', function () {
     it('a hook raising the expiry above authn.token.maxTtlDays is refused by the service', async () => {
       const a = await owner();
       hook.mutate('authn.token.create', (input) => ({ opts: { ...(input.opts as object), expiresAt: at(10_000 * DAY) } }));
-      expect({ ...(await tokens.create(a, opts(), ctx())) }).to.deep.equal({ ok: false, code: 'invalid_expiry' });
+      expect({ ...(await tokens.create(a, opts(), ctx())) }).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
       expect(await tokens.list(a)).to.deep.equal([]);
     });
 
@@ -93,7 +93,7 @@ describe('DbTokenService action hooks', function () {
       for (const patch of widenings) {
         hook.reset();
         hook.mutate('authn.token.create', (input) => ({ opts: { ...(input.opts as object), ...patch } }));
-        expect({ ...(await tokens.create(a, scoped, ctx())) }, JSON.stringify(patch)).to.deep.equal({ ok: false, code: 'invalid_scope' });
+        expect({ ...(await tokens.create(a, scoped, ctx())) }, JSON.stringify(patch)).to.deep.equal({ ok: false, reason: 'invalid_scope' });
       }
       expect(await tokens.list(a)).to.deep.equal([]);
     });
@@ -103,8 +103,8 @@ describe('DbTokenService action hooks', function () {
       const expiresAt = at(DAY / 2);
       hook.mutate('authn.token.create', (input) => ({ opts: { ...(input.opts as object), expiresAt, scope: { permissions: ['doc:read'] } } }));
       const t = await pat(a, { scope: { permissions: ['doc:read', 'doc:write'] } });
-      expect(t.record.scope).to.deep.equal({ permissions: ['doc:read'] });
-      expect(Math.floor(t.record.expiresAt.getTime() / 1000)).to.equal(Math.floor(expiresAt.getTime() / 1000));
+      expect(t.token.scope).to.deep.equal({ permissions: ['doc:read'] });
+      expect(Math.floor(t.token.expiresAt.getTime() / 1000)).to.equal(Math.floor(expiresAt.getTime() / 1000));
     });
 
     it('after hooks see the record but never the plaintext', async () => {
@@ -124,10 +124,10 @@ describe('DbTokenService action hooks', function () {
         i.ctx.now.setTime(0);
       });
       hook.tamper('authn.token.create', (o) => {
-        o.record.name = 'evil';
+        o.token.name = 'evil';
       }, 'after');
       const t = await pat(a);
-      expect(t.record.name).to.equal('pat');
+      expect(t.token.name).to.equal('pat');
       // Freezing a Date does not stop setTime: the before write lands, on the hook's own copy.
       expect(hook.landed()).to.deep.equal(['authn.token.create:before']);
     });
@@ -139,9 +139,9 @@ describe('DbTokenService action hooks', function () {
       hook.tamper('authn.token.*', (i) => {
         i.owner.id = b.id;
       });
-      expect((await tokens.update(a, t.record.id, { name: 'renamed' }, ctx())).ok).to.equal(true);
+      expect((await tokens.update(a, t.token.id, { name: 'renamed' }, ctx())).ok).to.equal(true);
       expect((await tokens.list(a))[0].name).to.equal('renamed');
-      expect(await tokens.revoke(a, t.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx())).to.equal(true);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(false);
       expect(hook.landed()).to.deep.equal([]);
     });
@@ -153,7 +153,7 @@ describe('DbTokenService action hooks', function () {
       hook.tamper('authn.token.rotate', (i) => {
         i.owner.id = b.id;
       });
-      const r = await tokens.rotate(a, t.record.id, ctx());
+      const r = await tokens.rotate(a, t.token.id, ctx());
       expect(r.ok).to.equal(true);
       expect(hook.landed()).to.deep.equal([]);
     });
@@ -164,7 +164,7 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const t = await pat(a);
       hook.refuse('authn.token.revoke', CODE);
-      expect(await rejection(tokens.revoke(a, t.record.id, ctx()))).to.be.instanceOf(ActionRefused);
+      expect(await rejection(tokens.revoke(a, t.token.id, ctx()))).to.be.instanceOf(ActionRefused);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(true);
     });
   });
@@ -174,7 +174,7 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const t = await pat(a);
       hook.refuse('authn.token.rotate', CODE);
-      expect(await rejection(tokens.rotate(a, t.record.id, ctx()))).to.be.instanceOf(ActionRefused);
+      expect(await rejection(tokens.rotate(a, t.token.id, ctx()))).to.be.instanceOf(ActionRefused);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(true);
     });
 
@@ -182,7 +182,7 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const t = await pat(a);
       hook.refuse('authn.token.update', CODE);
-      expect(await rejection(tokens.update(a, t.record.id, { name: 'renamed' }, ctx()))).to.be.instanceOf(ActionRefused);
+      expect(await rejection(tokens.update(a, t.token.id, { name: 'renamed' }, ctx()))).to.be.instanceOf(ActionRefused);
       expect((await tokens.list(a))[0].name).to.equal('pat');
     });
 
@@ -190,7 +190,7 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const t = await pat(a);
       hook.mutate('authn.token.update', { opts: { expiresAt: at(2 * DAY) } });
-      expect({ ...(await tokens.update(a, t.record.id, { expiresAt: at(DAY / 2) }, ctx())) }).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
+      expect({ ...(await tokens.update(a, t.token.id, { expiresAt: at(DAY / 2) }, ctx())) }).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
     });
   });
 

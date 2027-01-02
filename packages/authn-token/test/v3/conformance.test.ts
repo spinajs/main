@@ -39,7 +39,7 @@ async function tokenSubject({ clock }: { clock: FakeClock }): Promise<StrategySu
   for (let i = 0; i < POOL_SIZE; i++) {
     const r = await tokens.create(owner, { name: `conformance-${i}`, kind: 'pat', expiresAt: new Date(clock.now().getTime() + DAY_MS) }, clock.ctx({ purpose: 'request' }));
     if (!r.ok) {
-      throw new Error(`could not mint a conformance token: ${r.code}`);
+      throw new Error(`could not mint a conformance token: ${r.reason}`);
     }
     pool.push(r.plaintext);
   }
