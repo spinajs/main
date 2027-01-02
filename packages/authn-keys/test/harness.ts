@@ -7,8 +7,7 @@ import { signChallenge } from '../src/challenge/index.js';
 import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
 import type { PrivateJwk } from '../src/jws/index.js';
 import { keysApp } from './support/keys-app.js';
-import { keysOptionsOf } from '../src/options/index.js';
-import type { KeysConfig, KeysOptions } from '../src/options/index.js';
+import type { KeysApp } from './support/keys-app.js';
 import { MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
 import type { DefaultKeyRegistry, KeyStore } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy, assertionIssuer } from '../src/strategies/index.js';
@@ -40,7 +39,7 @@ export const privateJwkOf = (kp: KitKeyPair, kid = kp.kid): PrivateJwk => {
 };
 
 export interface KeysParts {
-  readonly options: KeysOptions;
+  readonly app: KeysApp;
   readonly store: KeyStore;
   readonly nonces: NonceStore;
   readonly secrets: MemorySecretStore;
@@ -55,7 +54,6 @@ export interface KeysParts {
   readonly service: FakeAuthnService;
   /** Present when the parts were built with hooks. */
   readonly hook?: ScriptedActionHook;
-  readonly dispose: () => Promise<void>;
 }
 
 /**
@@ -86,9 +84,8 @@ export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks 
   const keys = { assertion: { audience: KIT_AUDIENCE, ...config.authn?.keys?.assertion } };
   const app = await keysApp({ keys }, { store, secrets, throttle, nonces, listeners, hooks: hook ? [hook] : [] });
   const registry = app.registry;
-  const options = keysOptionsOf(app.config.get<KeysConfig>('authn.keys'));
-  const verifier = new StrictJwsVerifier();
-  const strategies = [new JwsAssertionStrategy({ registry, verifier, nonces, options }), new HttpSignatureStrategy({ registry, nonces, options }), new KeyChallengeStrategy({ registry, secrets, options })];
+  const verifier = await app.resolve(StrictJwsVerifier);
+  const strategies = [await app.resolve(JwsAssertionStrategy), await app.resolve(HttpSignatureStrategy), await app.resolve(KeyChallengeStrategy)];
   const service = new FakeAuthnService({
     strategies,
     throttle,
@@ -101,7 +98,7 @@ export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks 
     listeners,
     principals: new RecordingPrincipalFactory(),
   });
-  return { options, store, nonces, secrets, throttle, events, listeners, identities, sessions, registry, verifier, strategies, service, dispose: () => app.dispose(), ...(hook ? { hook } : {}) };
+  return { app, store, nonces, secrets, throttle, events, listeners, identities, sessions, registry, verifier, strategies, service, ...(hook ? { hook } : {}) };
 }
 
 export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory', hooks = false): Promise<Harness> {
@@ -118,6 +115,6 @@ export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory
     assertion: { audience: KIT_AUDIENCE, issuerOf: assertionIssuer },
     jws: { verifier: p.verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) },
     ...(p.hook ? { flowHooks: p.hook } : {}),
-    dispose: p.dispose,
+    dispose: () => p.app.dispose(),
   };
 }

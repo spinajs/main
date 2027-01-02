@@ -92,7 +92,7 @@ authn: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Challenge login strategy | `AuthenticationStrategy`, picked by `service: 'KeyChallengeStrategy'` | `KeyChallengeStrategy` (`name: 'keys-challenge'`, `kinds: ['key-challenge']`, `interactive: true`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry` and `SecretStore`, or takes them from `KeyChallengeStrategyDeps` | none | Subclass it; see [Custom key strategies](09-custom-key-strategies.md) |
+| Challenge login strategy | `AuthenticationStrategy`, picked by `service: 'KeyChallengeStrategy'` | `KeyChallengeStrategy` (`name: 'keys-challenge'`, `kinds: ['key-challenge']`, `interactive: true`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry` and `SecretStore` | none | Subclass it; see [Custom key strategies](09-custom-key-strategies.md) |
 | Challenge storage | `SecretStore` (`@spinajs/authn/contracts`) | `DbSecretStore` in [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) | any `SecretStore` whose secrets are base64url of 128 bits or more | Register your own `SecretStore`; the registry refuses to issue a challenge with an unfit one |
 | Issuing | `KeyRegistry` | `DefaultKeyRegistry.challenge` | none | Override `challenge` in a subclass; see [Key registry](02-key-registry.md#services-and-extension-points) |
 

@@ -5,7 +5,7 @@ import type { AuthnContext, Credentials, KeyAlgorithm, KeyChallenge, KeyOwner } 
 import { FakeClock, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { challengeSigningInput, signChallenge } from '../src/challenge/index.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 import { KeyChallengeStrategy } from '../src/strategies/index.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
@@ -101,7 +101,8 @@ describe('KeyChallengeStrategy', () => {
 
   it('cannot be built without an audience, and does the signature work for unknown keys only', async () => {
     const w = await world();
-    await assert.rejects(new KeyChallengeStrategy({ registry: w.p.registry, secrets: w.p.secrets, options: keysOptionsFor() }).resolve(), /audience/);
+    const noAudience = await keysApp();
+    await assert.rejects(noAudience.resolve(KeyChallengeStrategy), /audience/);
     let work = 0;
     class Counting extends KeyChallengeStrategy {
       protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
@@ -109,7 +110,7 @@ describe('KeyChallengeStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const s = new Counting({ registry: w.p.registry, secrets: w.p.secrets, options: w.p.options });
+    const s = await w.p.app.resolve(Counting);
     const { kp, kid } = await w.add();
     await s.verify(w.login(kid, await w.challenge(kid), generateKeyPair('EdDSA')), w.ctx());
     assert.strictEqual(work, 0);
@@ -148,7 +149,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { signature?: unknown }).signature), String((c as { challengeId?: unknown }).challengeId)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
-      dispose: w.p.dispose,
+      dispose: () => w.p.app.dispose(),
     };
   },
   { title: 'authn-keys: KeyChallengeStrategy conformance' },

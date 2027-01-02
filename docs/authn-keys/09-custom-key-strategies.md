@@ -17,7 +17,7 @@ A key strategy follows the steps the shipped ones do:
 
 `throttleKeys(credentials, ctx)` returns `keyThrottleKeys(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
 
-`KeyStrategy<D extends KeyStrategyDeps>` extends `AuthenticationStrategy`. It reads `authn.keys` through `@Config`, `@Autoinject`s `KeyRegistry` and a logger, and takes an optional `deps` object in its constructor, a seam for building a strategy with `new` in tests: `KeyStrategyDeps` has `registry` and `options` (complete `KeysOptions`, which bypass `authn.keys`). The shipped strategies extend it with their own deps: `JwsAssertionStrategyDeps` (`verifier`, `nonces`), `HttpSignatureStrategyDeps` (`nonces`), `KeyChallengeStrategyDeps` (`secrets`). Each field replaces what DI injects.
+`KeyStrategy` extends `AuthenticationStrategy`. It reads `authn.keys` through `@Config` and has the `KeyRegistry` (`this.Registry`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Secrets` (`KeyChallengeStrategy`). No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
 
 | Helper | Signature | Purpose |
 | --- | --- | --- |
@@ -33,7 +33,6 @@ The protected members of the shipped strategies:
 
 | Member | On | Override to |
 | --- | --- | --- |
-| `registry` | `KeyStrategy` | Take the `KeyRegistry` from elsewhere; the default is `deps.registry`, else the injected one |
 | `success(key, method, ctx)` | `KeyStrategy` | Change the success outcome or the last-use stamp |
 | `unknownKeyWork(alg, data, signature)` | `KeyStrategy` | Change the equal-time work for an unusable key; keep its cost equal to a real verification |
 | `check(req, ctx)` | `HttpSignatureStrategy` | Add rules that need no key; return `null` to refuse |
@@ -102,7 +101,7 @@ export class PaymentsSignatureStrategy extends HttpSignatureStrategy {
 
 ```ts
 // Don't: return early for an unknown key; the fast answer tells an attacker which kids exist
-const found = await usableKey(this.registry, kid, ctx);
+const found = await usableKey(this.Registry, kid, ctx);
 if (!found.key) return failure(found.reason);
 
 // Do: spend the same signature work first
@@ -161,7 +160,7 @@ export class PartnerWebhookStrategy extends KeyStrategy {
 
     const data = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), body]);
     const raw = decodeB64url(signature) ?? Buffer.alloc(0);
-    const found = await usableKey(this.registry, kid, ctx);
+    const found = await usableKey(this.Registry, kid, ctx);
     if (!found.key) {
       this.unknownKeyWork(found.alg ?? 'EdDSA', data, raw);
       return failure(found.reason);

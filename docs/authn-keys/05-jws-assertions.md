@@ -77,7 +77,7 @@ authn: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Assertion strategy | `AuthenticationStrategy`, picked by `service: 'JwsAssertionStrategy'` | `JwsAssertionStrategy` (`name: 'keys-jws'`, `kinds: ['jws-assertion']`, `interactive: false`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry`, `JwsVerifier` and `NonceStore`, or takes them from `JwsAssertionStrategyDeps` | none | Subclass it; see [Custom key strategies](09-custom-key-strategies.md) |
+| Assertion strategy | `AuthenticationStrategy`, picked by `service: 'JwsAssertionStrategy'` | `JwsAssertionStrategy` (`name: 'keys-jws'`, `kinds: ['jws-assertion']`, `interactive: false`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry`, `JwsVerifier` and `NonceStore` | none | Subclass it; see [Custom key strategies](09-custom-key-strategies.md) |
 | JWS verifier | `JwsVerifier` | `StrictJwsVerifier` | none | See [JWS and key material](08-jws-and-key-material.md#services-and-extension-points) |
 | `jti` store | `NonceStore` | `DbNonceStore` (`@spinajs/authn-orm`) | `MemoryNonceStore` | See [Replay protection](07-replay-protection.md) |
 

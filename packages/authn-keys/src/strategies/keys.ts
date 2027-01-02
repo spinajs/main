@@ -48,15 +48,8 @@ export function requireNonceStore(nonces: NonceStore | undefined, strategy: stri
 
 export const failure = (reason: AuthnFailure): StrategyOutcome => ({ ok: false, reason });
 
-/** A test seam for building a key strategy with `new`: each field replaces what DI injects. */
-export interface KeyStrategyDeps {
-  readonly registry?: KeyRegistry;
-  /** Complete options that bypass the configuration. */
-  readonly options?: KeysOptions;
-}
-
 /** What the key strategies share: the registry, `authn.keys`, the cost of an unusable key and the success outcome. */
-export abstract class KeyStrategy<D extends KeyStrategyDeps = KeyStrategyDeps> extends AuthenticationStrategy {
+export abstract class KeyStrategy extends AuthenticationStrategy {
   @Config('authn.keys')
   protected KeysConfig: KeysConfig;
 
@@ -66,16 +59,8 @@ export abstract class KeyStrategy<D extends KeyStrategyDeps = KeyStrategyDeps> e
   @Logger('authn-keys')
   protected Log: Log;
 
-  constructor(protected readonly Deps?: D) {
-    super();
-  }
-
-  protected get registry(): KeyRegistry {
-    return this.Deps?.registry ?? this.Registry;
-  }
-
   protected get options(): KeysOptions {
-    return keysOptionsOf(this.Deps?.options ?? this.KeysConfig);
+    return keysOptionsOf(this.KeysConfig);
   }
 
   /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does (A02). */
@@ -85,10 +70,9 @@ export abstract class KeyStrategy<D extends KeyStrategyDeps = KeyStrategyDeps> e
 
   /** Stamps the key's last use when the registry can; a failed stamp costs the stamp, never the login. */
   protected async success(key: KeyRecord, method: string, ctx: AuthnContext): Promise<StrategyOutcome> {
-    const registry = this.registry;
-    if (registry.touch) {
+    if (this.Registry.touch) {
       try {
-        await registry.touch(key.kid, ctx.now);
+        await this.Registry.touch(key.kid, ctx.now);
       } catch (err) {
         this.Log.error({ error: err, kid: key.kid }, 'Could not stamp the last use of key ${kid}');
       }

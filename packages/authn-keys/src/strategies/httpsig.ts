@@ -7,7 +7,6 @@ import { parseByteSequenceDictionary, parseSignatureInput } from '../httpsig/fie
 import type { SignatureInput } from '../httpsig/fields.js';
 import { nonceKey } from './nonce-key.js';
 import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
-import type { KeyStrategyDeps } from './keys.js';
 
 /** RFC 9421 algorithm names; the `alg` parameter is optional and, when sent, must name the key's algorithm. */
 const ALG_PARAM: Readonly<Record<string, KeyAlgorithm>> = { ed25519: 'EdDSA', 'ecdsa-p256-sha256': 'ES256' };
@@ -29,17 +28,13 @@ const isRequest = (r: unknown): r is SignedRequest => {
   return typeof o === 'object' && o !== null && typeof o.method === 'string' && typeof o.targetUri === 'string' && typeof o.headers === 'object' && o.headers !== null && (o.body === undefined || o.body instanceof Uint8Array);
 };
 
-export interface HttpSignatureStrategyDeps extends KeyStrategyDeps {
-  readonly nonces?: NonceStore;
-}
-
 /**
  * Per-request HTTP message signatures, an RFC 9421 subset (design §22.10, A18): one signature; `@method`,
  * `@target-uri` and, with a body, `content-digest` (RFC 9530, checked against the body) covered; `created`, `expires`
  * at most `maxAgeSeconds` after it, a single-use `nonce` and `keyid`; `alg` optional. Any label is accepted.
  */
 @Injectable(AuthenticationStrategy)
-export class HttpSignatureStrategy extends KeyStrategy<HttpSignatureStrategyDeps> {
+export class HttpSignatureStrategy extends KeyStrategy {
   readonly name = 'keys-httpsig';
   readonly kinds = ['http-signature'];
   readonly interactive = false;
@@ -48,7 +43,7 @@ export class HttpSignatureStrategy extends KeyStrategy<HttpSignatureStrategyDeps
   protected Nonces: NonceStore | undefined;
 
   protected get nonces(): NonceStore {
-    return requireNonceStore(this.Deps?.nonces ?? this.Nonces, this.name);
+    return requireNonceStore(this.Nonces, this.name);
   }
 
   public async resolve(): Promise<void> {
@@ -119,7 +114,7 @@ export class HttpSignatureStrategy extends KeyStrategy<HttpSignatureStrategyDeps
       return failure('invalid_credentials');
     }
     const data = Buffer.from(base, 'utf8');
-    const found = await usableKey(this.registry, checked.kid, ctx);
+    const found = await usableKey(this.Registry, checked.kid, ctx);
     if (!found.key) {
       this.unknownKeyWork(found.alg ?? checked.alg ?? 'EdDSA', data, checked.signature);
       return failure(found.reason);
