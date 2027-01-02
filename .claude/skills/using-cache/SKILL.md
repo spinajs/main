@@ -43,6 +43,8 @@ For editing the packages themselves, read the `CLAUDE.md` of `cache`, `cache-orm
 - Prefer `wrap()` to `get()` and `set()`: it reads the tag versions before it computes, so a value that a write overtakes
   is stored as already invalid, and it runs one computation for concurrent callers in this process. Never call `wrap()`
   for a key inside the `compute()` of that key, and give a slow `compute()` its own timeout.
+- A tag only the value tells, such as the owner of a row read by its key: `lookup(key, options)`, then
+  `fill(value, tags)`. Only a memory store keeps such a value.
 - `delete(key)` does not reach the memory of other processes. Use a tag when that matters.
 - A failing store is a miss, not an error. Code that is only correct while the cache answers is wrong.
 - Store plain data. An instance of a class, such as a model or a `DateTime`, is refused with `CacheValueNotSerializable`.
