@@ -11,13 +11,13 @@
 ## What you need
 
 - Packages: `@spinajs/authn`, and [`@spinajs/authn-orm`](../../authn-orm/01-throttle.md) for `DbAuthnThrottle` and its table.
-- `authn.audit.hashKey.secret`: at least 32 characters, from a secret reference. `DbAuthnThrottle` keys its rows with it and refuses a random key outside development and test.
+- `throttle.secret`: at least 32 characters, from a secret reference. `DbAuthnThrottle` keys its rows with it and refuses a random key outside development and test.
 - The client address from a trusted proxy: `http.trustProxy` or `authn.http.trustProxy`, not both. See [Client IP and trust proxy](../../http/17-client-ip-and-trust-proxy.md).
 
 ## Steps
 
 1. Import `@spinajs/authn-orm`. With `authn.throttle.service` unset, the core takes the only throttle registered besides `MemoryAuthnThrottle`, so the import alone selects `DbAuthnThrottle`. Name it anyway, so a second throttle package cannot make the choice ambiguous.
-2. Set the hash key and, when needed, the backoff of each flow.
+2. Set the secret and, when needed, the backoff of each flow.
 
 ```ts
 export default {
@@ -30,8 +30,8 @@ export default {
         ip: { free: 50, baseDelayMs: 1000, maxDelayMs: 300000 },
       },
     },
-    audit: { hashKey: { secret: '<32+ characters, from a secret reference>' } },
   },
+  throttle: { secret: '<32+ characters, from a secret reference>' },
 };
 ```
 

@@ -268,9 +268,9 @@ for (const kind of DB_KINDS) {
     // boot the database in before(), dispose it in after()
     runThrottleConformance(
       async (ctx) => {
-        await rawQuery(db.driver, 'DELETE FROM authn_throttle', [], QueryContext.Delete);
+        await rawQuery(db.driver, 'DELETE FROM throttle', [], QueryContext.Delete);
         const params = throttleParams(ctx.config);
-        return { throttle: { throttle: new DbAuthnThrottle(params), params } };
+        return { throttle: { throttle: await db.container.child().resolve(DbAuthnThrottle, [params]), params } };
       },
       { title: `throttle conformance (${kind})`, timeoutMs: 900_000 },
     );

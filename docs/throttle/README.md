@@ -1,6 +1,6 @@
 # `@spinajs/throttle`
 
-Counts attempts and requests in one place. Logins and mailed codes get a growing wait per account and address, routes get a fixed window per client, and both keep their counts in the same store: the memory of the process, or a store that every process shares.
+Counts attempts and requests in one place. Logins and mailed codes get a growing wait per account and address, routes get a fixed window per client, and both keep their counts in the same store: the memory of the process, or a database table that every process shares.
 
 ## Install
 
@@ -8,7 +8,7 @@ Counts attempts and requests in one place. Logins and mailed codes get a growing
 npm install @spinajs/throttle
 ```
 
-`@spinajs/http` and `@spinajs/authn` install it. Add it yourself when you write a store, or throttle something of your own.
+`@spinajs/http` and `@spinajs/authn` install it. Add it yourself when you write a store, or throttle something of your own. The table of `@spinajs/throttle/db` also needs `@spinajs/orm` and one of its drivers.
 
 ## Features
 
@@ -16,7 +16,7 @@ npm install @spinajs/throttle
 | --- | --- |
 | [Throttle](01-throttle.md) | Slow down logins and similar flows by account and IP together, and forgive on success |
 | [Keyed backoff](02-keyed-backoff.md) | One table of keys that each wait longer, in the memory of one process |
-| [Throttle stores](03-throttle-stores.md) | Choose where the counts live, size the memory store, write a store that processes share |
+| [Throttle stores](03-throttle-stores.md) | Choose where the counts live: the memory store, `DbThrottleStore` in your SQL database, or a store of your own |
 | [Recipes](recipes/README.md) | Slow down password guessing in an endpoint of your own |
 
 ## Quick start
@@ -64,6 +64,7 @@ For a plain number of requests per minute on a route you need no code of this pa
 | `throttle.service` | `string` | none | the class name of a registered `ThrottleStore` | The store everything counts in. Unset: see [Which store is used](03-throttle-stores.md#which-store-is-used) |
 | `throttle.maxRows` | `integer` | `1000000` | 4 to 16,000,000 | Rows `MemoryThrottleStore` keeps per flow, and windows it keeps in all |
 | `throttle.resetAfterSeconds` | `integer` | `86400` | at least 1 | A key with no counted attempt for this long, and no running wait, starts from zero |
+| `throttle.secret` | `string \| null` | none | at least 32 characters, from a secret reference | HMAC key of the ids a shared store keeps. `DbThrottleStore` requires it outside development and test |
 
 The boot refuses any other key of the section `throttle`.
 

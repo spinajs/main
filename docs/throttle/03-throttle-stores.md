@@ -1,6 +1,6 @@
 # Throttle stores
 
-A `ThrottleStore` keeps the counts. The same store serves the growing waits of [`Throttle`](01-throttle.md) and the fixed windows of [`@RateLimit` and `http.throttle`](../http/18-throttling.md). `MemoryThrottleStore` keeps them in the process; write a store of your own to share them between processes.
+A `ThrottleStore` keeps the counts. The same store serves the growing waits of [`Throttle`](01-throttle.md) and the fixed windows of [`@RateLimit` and `http.throttle`](../http/18-throttling.md). `MemoryThrottleStore` keeps them in the process, `DbThrottleStore` in a table that every process shares; for anything else write a store of your own.
 
 ## Which store is used
 
@@ -33,7 +33,7 @@ export default {
 `ThrottleGate` is `{ id, backoff: BackoffParams }`; `ThrottleLower` is `{ targets: ThrottleGate[], by: string[] }`.
 
 - **Hash every id and window key.** They hold logins, addresses and session ids in clear. The store never keeps one as given; `hmacSha256` of `@spinajs/util/crypto` with a secret does it.
-- **Atomicity.** Two parallel calls must not both pass a check only one may pass: of N parallel attempts on a fresh key exactly `free` pass, then one per delay slot; of N parallel increments each gets a count of its own. A store may only err towards more throttling.
+- **Atomicity.** Two parallel calls must not both pass a check only one may pass: of N parallel attempts on a fresh key exactly `free` pass, then one per delay slot; of N parallel increments at most `limit` read a count of `limit` or less. A store may only err towards more throttling.
 - **No locking.** A key never becomes permanently blocked; it only waits longer.
 - **Flows.** Ids hold the flow (the default `keyId` adds it), so a store may ignore the `flow` argument. Everything that uses one store shares its flow names: two services with a flow `login` count in the same rows.
 - **Expiry.** A row with no counted attempt for `throttle.resetAfterSeconds` and no running delay is as good as absent, and the store may delete it. A running delay is never cut short by idle time.
@@ -51,6 +51,31 @@ export default {
 - Counts are per process: with N processes the real limit is N times as high, and a restart forgets them.
 
 `table(flow)` gives a flow's table and `rowKey(id)` the key it holds an id under, for tests and diagnostics. A subclass may override `createTable(flow)` to give a flow other limits.
+
+## `DbThrottleStore`
+
+`@spinajs/throttle/db` keeps the counts of every process in the table `throttle` of the `default` connection. It needs `@spinajs/orm` and a driver, which `@spinajs/throttle` does not install.
+
+1. Import it once in a module the application loads at start: `import '@spinajs/throttle/db';`. That registers the store, its model and the migration `Throttle_2027_01_01_00_00_00`, and with `throttle.service` unset the store is used. `@spinajs/authn-orm` imports it for you.
+2. Set `throttle.secret`, at least 32 characters, to the same value in every process. Without it the store refuses to start outside development and test; there it logs a warning and keys its rows with a random secret of the process.
+3. Apply the migration before the application starts: [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `k` | `varchar(255)`, primary key | Base64url HMAC-SHA256 of the id under `throttle.secret`. No login or address is stored |
+| `attempts` | `int` | Counted attempts, or the requests of the window |
+| `last_attempt_at` | `datetime` | The last counted attempt or request |
+| `next_allowed_at` | `datetime` | End of the running wait, or of the window |
+
+The index `throttle_last_attempt` on `last_attempt_at` serves the purge. With `Replicas` on the connection, every count is read on the primary.
+
+- **No transactions.** Each count is one conditional statement, repeated when another process changed the row first, 64 times at most; then the attempt or request is refused for a second.
+- **Parallel requests may read a count that includes each other.** Of 6 at once under a limit of 5, more than one may read 6 and get 429. More than the limit pass only at the end of a window: a request still in flight there may read the low count of the next one.
+- **A request costs statements**: three for a new key, two for a known one. A route with much anonymous traffic may be better off with `throttle.service: 'MemoryThrottleStore'`, which then also rules every other rate limit.
+- **Old rows.** Every 64th `attempt` or `increment` of a store deletes up to 500 rows that are idle for `throttle.resetAfterSeconds` and delay nobody. `purge()` does one such batch and returns how many went: call it until it returns 0 in a nightly job when the table must stay small.
+- **When the database is down, or the table is missing** (`db.MigrationCheck` at `'warn'` or `'off'`), every route with a limit answers an error, as the callers refuse what they cannot count.
+- **MySQL and MSSQL** keep whole seconds and about 3 ms, so a window may end that much early, and a `baseDelayMs` below one second is not supported there. They are checked as compiled SQL only; SQLite and PostgreSQL run in the tests.
+- `rowKey(id)` gives the key of a row. A store lives per child container that resolves it (`@PerChildInstance`), and reads that container's configuration.
 
 ## Write a shared store
 
@@ -89,8 +114,7 @@ export class SharedKvThrottleStore extends ThrottleStore {
   @Config('throttle.resetAfterSeconds')
   protected ResetAfterSeconds: number;
 
-  /** A secret of the application: the schema of `throttle` takes no keys of a store. */
-  @Config('app.throttleSecret')
+  @Config('throttle.secret')
   protected Secret: string;
 
   public attempt(_flow: string, gates: readonly ThrottleGate[], counted: readonly string[], nowMs: number): Promise<KeyedBackoffVerdict> {
@@ -162,7 +186,7 @@ export class SharedKvThrottleStore extends ThrottleStore {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ThrottleStore` (abstract) | Class `ThrottleStore`, picked by `throttle.service` | `MemoryThrottleStore`, a singleton | Your own | `@Injectable(ThrottleStore)` on your class, imported before the users of a store resolve |
+| `ThrottleStore` (abstract) | Class `ThrottleStore`, picked by `throttle.service` | `MemoryThrottleStore`, a singleton | `DbThrottleStore` of `@spinajs/throttle/db`, your own | `@Injectable(ThrottleStore)` on your class, imported before the users of a store resolve |
 | A flow's table | Method `createTable(flow)` of `MemoryThrottleStore` | `new KeyedBackoff(...)` with the `throttle` limits | A `KeyedBackoff` with other limits | Subclass `MemoryThrottleStore` |
 
 ## Important behaviour
@@ -174,11 +198,11 @@ export class SharedKvThrottleStore extends ThrottleStore {
 
 ## Best practices
 
-- Test your store with a burst: `Promise.all` of `free + 5` attempts on a fresh key must allow exactly `free`, and of 20 increments the counts must be 1 to 20.
+- Test your store with a burst: `Promise.all` of `free + 5` attempts on a fresh key must allow exactly `free`, and of 20 parallel increments the next one must read 21.
 - In `attempt`, `peek` and `succeed` compare times against the `nowMs` you are given, never the clock of the database.
 
 ## Related
 
 - [Throttle](01-throttle.md): the rules that call the store.
 - [Rate limits](../http/18-throttling.md): the windows that call `increment`.
-- [`@spinajs/authn-orm`](../authn-orm/01-throttle.md): the login throttle in a table that every process shares.
+- [`@spinajs/authn-orm`](../authn-orm/01-throttle.md): the login throttle on `DbThrottleStore`.

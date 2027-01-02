@@ -8,6 +8,17 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./db": {
+      "types": "./lib/db.d.ts",
+      "import": "./lib/db.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "db": [
+        "lib/db.d.ts"
+      ]
     }
   },
   "type": "module",
@@ -52,10 +63,23 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log-common": "3.0.23",
-    "@spinajs/util": "3.0.23"
+    "@spinajs/util": "3.0.23",
+    "luxon": "^3.6.1"
+  },
+  "peerDependencies": {
+    "@spinajs/orm": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/orm": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/log": "3.0.23",
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/testing": "3.0.23",
+    "@spinajs/testing-orm": "3.0.23"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"

@@ -286,11 +286,11 @@ describe('authn:check-config', () => {
       let env: unknown;
       const t = throttleNamed('RefusingThrottle', async (c) => {
         env = c.get('process.env.APP_ENV');
-        throw new InvalidOption('DbAuthnThrottle: authn.audit.hashKey.secret is not set');
+        throw new InvalidOption('throttle.secret is not set');
       });
       const f = await check(t.values, { register: t.register });
       expect(topics(f)).to.deep.eq(['throttle:error']);
-      expect(f[0].message).to.contain('authn.audit.hashKey.secret');
+      expect(f[0].message).to.contain('throttle.secret');
       expect(env).to.eq('production');
     });
 

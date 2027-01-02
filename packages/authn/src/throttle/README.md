@@ -39,7 +39,7 @@ keeps the count that the success rule needs.
 
 Rows are keyed by an HMAC of `flow|kind|value` in base64url (D7, SR-19), so no table holds a login or an address.
 The store of `MemoryAuthnThrottle` uses a random secret of its own, so ids do not survive a restart; `DbAuthnThrottle` uses
-`authn.audit.hashKey.secret`.
+`throttle.secret`.
 
 ## Flow rules
 
@@ -95,7 +95,7 @@ and `maxRows` are described in `docs/authn/README.md` (Throttling).
 | Scope            | one process; each instance counts apart | all instances, over the database |
 | Restart          | forgets every row                       | keeps rows                       |
 | Capacity         | `maxRows` per flow, eviction            | the table                        |
-| Key hash         | random per-instance secret              | `authn.audit.hashKey.secret`     |
+| Key hash         | random per-instance secret              | `throttle.secret`                |
 | Sub-second delay | yes                                     | not on MySQL and MSSQL           |
 
 Use the memory throttle for development, tests and a single instance that is not internet-facing. Behind a load

@@ -36,7 +36,7 @@ export default {
 };
 ```
 
-The secret is a reference the configuration resolves, like `authn.audit.hashKey.secret`; do not write the value inline.
+The secret is a reference the configuration resolves, like `throttle.secret`; do not write the value inline.
 
 ### Check the signature in the receiver
 

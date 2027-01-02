@@ -1,6 +1,8 @@
 # Database throttle
 
-`DbAuthnThrottle` is the `AuthnThrottle` for apps with several instances. It keeps per-key backoff rows in `authn_throttle`, so every instance sees the same counts and a restart forgets nothing. It never locks an account: a key only waits longer.
+`DbAuthnThrottle` is the `AuthnThrottle` for apps with several instances. It counts in `DbThrottleStore` of [`@spinajs/throttle`](../throttle/03-throttle-stores.md#dbthrottlestore), in the table `throttle`, so every instance sees the same counts and a restart forgets nothing. It never locks an account: a key only waits longer.
+
+Importing this package imports `@spinajs/throttle/db` too. That registers `DbThrottleStore` as a `ThrottleStore`, so `@RateLimit` and `http.throttle` count in the same table unless `throttle.service` names another store.
 
 The flow rules, key kinds and backoff formula are the same for every throttle and are described in [`@spinajs/authn` Throttling](../authn/05-throttling.md). This page covers what the database store adds.
 
@@ -24,17 +26,16 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 
 1. Importing `@spinajs/authn-orm` runs `@PerChildInstance()` and `@Injectable(AuthnThrottle)` on `DbAuthnThrottle`. It is registered under `AuthnThrottle` and as itself.
 2. `DefaultAuthnService` takes the throttle named in `authn.throttle.service`. When the key is unset it takes the only registered throttle besides `MemoryAuthnThrottle`, which is `DbAuthnThrottle` once this package is imported.
-3. When the authn service resolves, it calls `DbAuthnThrottle.checkConfiguration(configuration)`. Without a hash key (`options.hashKey`, else `authn.audit.hashKey.secret`) it throws `InvalidOption`, unless the app env is development or test.
-4. `authn.throttle` and `authn.audit.hashKey.secret` are read through `@Config`, from the configuration of the container that resolved the throttle. The flow rules and `resetAfterSeconds` are taken once, on the first `attempt`, `peek`, `succeed` or `purge`; a later change of `authn.throttle` needs a restart. Without `authn.audit.hashKey.secret` the rows are keyed with a random key of the process, and the first use logs one warning to the `authn-orm` logger.
-5. `DbAuthnThrottle.createStore({ resetAfterMs })` builds one `DbThrottleStore`, with `resetAfterMs` = `authn.throttle.resetAfterSeconds` × 1000.
+3. `DbAuthnThrottle` injects `AuthnThrottleRows`, a `DbThrottleStore` of its own whose keys count as zero after `authn.throttle.resetAfterSeconds`. Without `throttle.secret` it throws `InvalidOption` when it is created, so the boot of the authn service fails, unless the app env is development or test. There the rows are keyed with a random key of the process, and one warning goes to the `throttle` logger.
+4. `authn.throttle` and `throttle.secret` are read through `@Config`, from the configuration of the container that resolved the throttle. The flow rules are taken once, on the first `attempt`, `peek` or `succeed`; a later change of `authn.throttle` needs a restart.
 
 ### Attempt, `attempt(keys, flow, ctx)`
 
 1. `StoreAuthnThrottle.attempt()` (from `@spinajs/authn`) checks the flow and `ctx.now`. `DbAuthnThrottle.nowMs()` accepts only a valid `Date` between the years 1000 and 9999; anything else throws `InvalidArgument`. `DbAuthnThrottle.checkKeys()` throws `InvalidArgument` for any key whose `value` is not a string, whether the flow uses that kind or not.
-2. `Throttle` turns the keys into gate ids and counted ids with `DbAuthnThrottle.rowKey(flow, key)`: base64url of HMAC-SHA256(hash key, `flow|kind|value`).
+2. `Throttle` turns the keys into gate ids and counted ids, `authn.flow|kind|value`. The prefix keeps them apart from the flows of other services that use the store. `DbThrottleStore.rowKey(id)` gives the key of a row: base64url of HMAC-SHA256(`throttle.secret`, id).
 3. Every 64th `DbThrottleStore.attempt()` of the store instance first runs `purge()`.
 4. It reads the gate rows that delay now. If any does, it refuses with the longest wait and counts nothing.
-5. It claims each gate in id order with a compare-and-set: an `UPDATE` that matches the attempt count it read, or an `INSERT` for a new key. A stale row (idle for `resetAfterMs` and delaying nobody) counts as zero and is taken over.
+5. It claims each gate in id order with a compare-and-set: an `UPDATE` that matches the attempt count it read, or an `INSERT` for a new key. A stale row (idle for `authn.throttle.resetAfterSeconds` and delaying nobody) counts as zero and is taken over.
 6. A lost claim re-reads the delay of this gate and the gates still to claim. A delay refuses; otherwise the claim re-reads the row and tries again, up to 64 times. After 64 lost claims the attempt is refused with a 1-second wait.
 7. When a later gate refuses, `undo()` restores the earlier claims in reverse order. Each restore matches the row exactly as this attempt wrote it; a row changed since keeps the count.
 8. It counts each counted id (`account-ip`) with the same compare-and-set, up to 64 tries.
@@ -43,7 +44,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 ### Peek, `peek(keys, flow, ctx)`
 
 1. With no gates it resolves `{ allowed: true, clean: true }` without a query.
-2. Otherwise it runs one `SELECT` of the live gate rows (a stale row, idle for `resetAfterMs` and delaying nobody, is left out) and writes nothing.
+2. Otherwise it runs one `SELECT` of the live gate rows (stale rows are left out) and writes nothing.
 3. A row that delays refuses with the longest wait, as step 4 above. Otherwise it resolves `{ allowed: true, clean }`, where `clean` is true when no live row holds a gate. A clean peek lets `DefaultAuthnService` skip `succeed` for a token or key success: an attempt writes `account-ip` next to the `account` gate, so with no live gate row a success has nothing to lower or clear.
 
 ### Success, `succeed(keys, flow)`
@@ -53,21 +54,20 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 3. It subtracts that count from each target row (`ip`). At 0 it deletes the row; otherwise it sets the next allowed time from the row's last attempt with the new count.
 4. It deletes the `clear` rows (`account`), except the ones step 2 already consumed.
 
-### Purge, `purge(now?)`
+### Purge, `DbThrottleStore.purge(nowMs?)`
 
-1. `DbAuthnThrottle.purge(now = new Date())` calls `DbThrottleStore.purge(nowMs)`.
-2. It selects up to 500 keys that are idle for `resetAfterMs` and delay nobody, ordered by key.
-3. It deletes those keys under the same condition and resolves with the number deleted.
+1. It selects up to 500 keys that are idle for `throttle.resetAfterSeconds` and delay nobody, ordered by key. The purge of `AuthnThrottleRows` takes `authn.throttle.resetAfterSeconds`.
+2. It deletes those keys under the same condition and resolves with the number deleted.
 
 ```mermaid
 sequenceDiagram
   participant Service as DefaultAuthnService
   participant Throttle as DbAuthnThrottle
   participant Store as DbThrottleStore
-  participant Db as authn_throttle
+  participant Db as throttle
   Service->>Throttle: attempt(keys, 'login', ctx)
-  Throttle->>Throttle: rowKey() per key
   Throttle->>Store: attempt(flow, gates, counted, nowMs)
+  Store->>Store: rowKey() per id
   Store->>Db: SELECT delaying gate rows
   alt a gate delays
     Store-->>Service: allowed false, retryAfterSeconds
@@ -100,7 +100,7 @@ sequenceDiagram
 | `authn.throttle.resetAfterSeconds` | `number` | `86400` | integer ≥ 1 | A key with no counted attempt for this long, and no running delay, counts as zero and may be purged. |
 | `authn.throttle.global` | `BackoffParams \| null` | `null` | `null` or a backoff | One gate shared by every caller, per flow. Off by default. |
 | `authn.throttle.maxRows` | | | | Read by `MemoryAuthnThrottle` only; `DbAuthnThrottle` ignores it. |
-| `authn.audit.hashKey.secret` | `string \| null` | unset | a secret reference, at least 32 characters | HMAC key of the row ids. Unset: a random key per process, refused at boot outside development and test. |
+| `throttle.secret` | `string \| null` | unset | a secret reference, at least 32 characters | HMAC key of the row ids. Unset: a random key per process, refused at boot outside development and test. |
 
 ```ts
 authn: {
@@ -109,43 +109,31 @@ authn: {
     login: { account: { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, ip: { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 } },
     resetAfterSeconds: 86400,
   },
-  audit: { hashKey: { secret: process.env.AUTHN_HASH_KEY ?? null } },
-}
+},
+throttle: { secret: process.env.THROTTLE_SECRET },
 ```
 
 ### Constructor options
 
-`new DbAuthnThrottle(params?, options?)`. DI passes nothing.
-
-| Argument | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `params` | `ThrottleParams` | unset | Fixed backoff for every flow. Checked in the constructor. With `params`, nothing is read from the configuration. Without it, let DI build the throttle: one built with `new` reads the configuration of the root container. |
-| `options.hashKey` | `string \| null` | unset | Overrides `authn.audit.hashKey.secret`. `null`, or unset with `params`: the random key of the process. |
-
-`new DbThrottleStore(options)` takes `DbThrottleStoreOptions`:
-
-| Option | Type | Meaning |
-| --- | --- | --- |
-| `resetAfterMs` | `number` | A row idle this long that delays nobody counts as zero and may be purged. |
+`new DbAuthnThrottle(params?)`. DI passes nothing. `params` is a fixed `ThrottleParams` for every flow, checked in the constructor; `authn.throttle` is not read then. Let DI build the throttle, as it injects the rows: `container.resolve(DbAuthnThrottle, [params])`.
 
 ## Schema
 
-The rows live in `authn_throttle`, through the `AuthnThrottle` model. See [Models and schema](07-models-and-schema.md#authn_throttle).
+The rows live in `throttle`, which the migration `Throttle_2027_01_01_00_00_00` of `@spinajs/throttle/db` creates on the `default` connection. Rate limits keep their windows there too.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `k` | `varchar(255)`, primary key | base64url(HMAC-SHA256(hash key, `flow\|kind\|value`)). No login or address is stored. |
+| `k` | `varchar(255)`, primary key | base64url(HMAC-SHA256(`throttle.secret`, `authn.flow\|kind\|value`)). No login or address is stored. |
 | `attempts` | `int` | Counted attempts in the current run. |
 | `last_attempt_at` | `datetime` | Time of the last counted attempt, from the caller's `ctx.now`. |
 | `next_allowed_at` | `datetime` | The key delays every attempt before this time. |
-| `updated_at` | `datetime` | Time of the last write. |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Throttle | `AuthnThrottle`, per child container; also registered as `DbAuthnThrottle` | `DbAuthnThrottle` when `authn-orm` is imported and `authn.throttle.service` is unset | `MemoryAuthnThrottle` (`@spinajs/authn`), any `StoreAuthnThrottle` subclass | Name another class in `authn.throttle.service`, or subclass `DbAuthnThrottle` and override `createStore()`. |
-| Row store | Not in DI: `DbAuthnThrottle.createStore()` builds it | `DbThrottleStore` | A subclass of `DbThrottleStore` (the seam's return type) | Override `createStore(options)` and return your subclass. To use a store of another kind, extend `StoreAuthnThrottle` instead. |
+| Throttle | `AuthnThrottle`, per child container; also registered as `DbAuthnThrottle` | `DbAuthnThrottle` when `authn-orm` is imported and `authn.throttle.service` is unset | `MemoryAuthnThrottle` (`@spinajs/authn`), any `StoreAuthnThrottle` subclass | Name another class in `authn.throttle.service`, or subclass `DbAuthnThrottle`. To use a store of another kind, extend `StoreAuthnThrottle` instead. |
+| Rows | `AuthnThrottleRows`, per child container | `AuthnThrottleRows`, a `DbThrottleStore` | A subclass | Override the property `Rows` of your `DbAuthnThrottle` subclass with `@Autoinject(YourRows)`. |
 
 ### `DbAuthnThrottle` members
 
@@ -153,45 +141,31 @@ The rows live in `authn_throttle`, through the `AuthnThrottle` model. See [Model
 | --- | --- | --- |
 | `attempt(keys, flow, ctx)`, `peek(keys, flow, ctx)`, `succeed(keys, flow)` | public | The `AuthnThrottle` contract and `peek`, from `StoreAuthnThrottle`. |
 | `params` | public getter | The constructor's `params`, else the value of `authn.throttle`. |
-| `checkConfiguration(configuration)` | public | Boot check of the hash key; see step 3 of [Selection and setup](#selection-and-setup). |
-| `rowKey(flow, key)` | public | The row id of a key. |
-| `purge(now?)` | public | Deletes up to 500 stale rows; resolves with the count. |
-| `createStore(options)` | protected | Builds the `DbThrottleStore`. Override to wrap or replace it. |
 | `store()`, `keyId()`, `checkKeys()`, `nowMs()`, `throttleName` | protected | `StoreAuthnThrottle` seams; see [`packages/authn/src/throttle/README.md`](../../packages/authn/src/throttle/README.md). |
-| `ConfiguredParams`, `ConfiguredHashSecret`, `Log` | protected | `@Config('authn.throttle')`, `@Config('authn.audit.hashKey.secret')`, `@Logger('authn-orm')`. |
-
-`DbThrottleStore` has the `ThrottleStore` methods for growing waits, `attempt`, `peek` and `succeed`, and `purge(nowMs)`. It is not registered as a `ThrottleStore`: rate limits do not count in it. Its protected `claimKey`, `writeLive`, `insertOrTakeStale` and `undo` are marked `@internal`: they are test seams for interleaving or failing statements, and their parameter types (`StoreTimes`, `ClaimState`, `ClaimWrite`) are not exported from the package entry.
+| `Rows`, `ConfiguredParams` | protected | `@Autoinject(AuthnThrottleRows)`, `@Config('authn.throttle')`. |
 
 ### Throttle: custom implementation
 
-Subclass `DbAuthnThrottle` to keep the configuration and key hashing, and override `createStore()` to wrap the row store. Register the subclass under `AuthnThrottle` and name it in `authn.throttle.service`: with two throttles besides `MemoryAuthnThrottle` registered, an unset key fails the boot.
+Subclass `DbAuthnThrottle` to keep the configuration, the flow rules and the rows. Register the subclass under `AuthnThrottle` and name it in `authn.throttle.service`: with two throttles besides `MemoryAuthnThrottle` registered, an unset key fails the boot.
 
 ```ts sample
-import { DbAuthnThrottle, DbThrottleStore } from '@spinajs/authn-orm';
-import type { DbThrottleStoreOptions } from '@spinajs/authn-orm';
+import { DbAuthnThrottle } from '@spinajs/authn-orm';
 import { AuthnThrottle } from '@spinajs/authn/contracts';
+import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { Injectable, PerChildInstance } from '@spinajs/di';
-import type { KeyedBackoffVerdict, ThrottleGate } from '@spinajs/throttle';
+import { Log, Logger } from '@spinajs/log-common';
 
-/** Reports every refused attempt; the counting stays the base store's. */
-class ReportingThrottleStore extends DbThrottleStore {
-  constructor(options: DbThrottleStoreOptions, private readonly onRefusal: (retryAfterSeconds: number) => void) {
-    super(options);
-  }
-
-  public override async attempt(flow: string, gates: readonly ThrottleGate[], counted: readonly string[], nowMs: number): Promise<KeyedBackoffVerdict> {
-    const verdict = await super.attempt(flow, gates, counted, nowMs);
-    if (!verdict.allowed) this.onRefusal(verdict.retryAfterSeconds);
-    return verdict;
-  }
-}
-
-/** Name it in config: authn.throttle.service = 'ReportingDbThrottle'. */
+/** Reports every refused attempt. Name it in config: authn.throttle.service = 'ReportingDbThrottle'. */
 @PerChildInstance()
 @Injectable(AuthnThrottle)
 export class ReportingDbThrottle extends DbAuthnThrottle {
-  protected override createStore(options: DbThrottleStoreOptions): DbThrottleStore {
-    return new ReportingThrottleStore(options, (retryAfterSeconds) => this.Log.warn(`throttle refused an attempt for ${retryAfterSeconds}s`));
+  @Logger('login-throttle')
+  protected Log: Log;
+
+  public override async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
+    const verdict = await super.attempt(keys, flow, ctx);
+    if (!verdict.allowed) this.Log.warn(`${flow}: refused for ${verdict.retryAfterSeconds}s`);
+    return verdict;
   }
 }
 ```
@@ -202,19 +176,19 @@ export class ReportingDbThrottle extends DbAuthnThrottle {
 - Writes are compare-and-set statements without a transaction, because the SQLite driver shares one handle. A lost race only throttles more: a missed undo keeps the count, and a lost success subtracts less.
 - Of N parallel attempts on a fresh key, exactly `free` pass; each later delay slot lets one through.
 - A delaying row whose datetime does not read back still delays, for 1 second (fail closed).
-- `DbAuthnThrottle` injects the `Orm` (`@Autoinject(Orm)`), so resolving the throttle resolves the `Orm` and binds the models. A `DbThrottleStore` you build yourself needs a resolved `Orm` before its first statement. The rows live on the `default` connection of the `AuthnThrottle` model; there is no per-throttle connection.
-- The purge runs on every 64th `attempt` of a store instance and deletes at most 500 rows. `peek` and `succeed` never purge. Call `purge()` from a job when attempts are rare and the table must stay small.
-- `rowKey` hashes with the key of this process when `authn.audit.hashKey.secret` is unset. Such rows are not shared with other instances and are orphaned by a restart. The random key is shared by every `DbAuthnThrottle` in the process.
+- The store injects the `Orm`, so resolving the throttle resolves the `Orm` and binds the model. The rows live on the `default` connection; there is no per-throttle connection.
+- The purge runs on every 64th `attempt` of a store instance and deletes at most 500 rows. `peek` and `succeed` never purge. Call `DbThrottleStore.purge()` from a job when attempts are rare and the table must stay small.
+- Logins and rate limits share the table, and each purges by its own idle time. Keep `throttle.resetAfterSeconds` at least as long as `authn.throttle.resetAfterSeconds` (both are a day by default), or the rate limits purge idle login rows early.
+- With `throttle.secret` unset in development and test, rows are keyed with a random key of the process. They are not shared with other instances and are orphaned by a restart.
 - A row's `last_attempt_at` takes the caller's "now", not the later of the stored and the new value.
 - Rows carry no run number. A success subtracts every `account-ip` count it consumes, also one older than the current `ip` run.
 - `datetime` keeps whole seconds on MySQL and about 3 ms on MSSQL. An undo may then miss, which keeps the extra count, and a `baseDelayMs` below one second is not supported there.
 
 ## Best practices
 
-- Set `authn.audit.hashKey.secret` in every deployment. Workers and CLI commands that resolve `DbAuthnThrottle` without booting `AuthnService` skip the boot check and silently use a process key.
-- Give a worker that throttles outside the authn service the same hash key as the app (`options.hashKey` or the same configuration), or its rows never meet the app's rows.
+- Set `throttle.secret` in every deployment, to the same value in every process that throttles: rows keyed with another secret never meet.
 - Keep `MemoryAuthnThrottle` for tests and single-instance development; behind a load balancer each instance would count apart.
-- Run `DbAuthnThrottle.purge()` in a loop from a maintenance job when the login rate is low; each call deletes at most 500 rows.
+- Purge in a loop from a maintenance job when the login rate is low; each call deletes at most 500 rows.
 
 ## Patterns and antipatterns
 
@@ -229,11 +203,11 @@ authn: { throttle: { service: 'ReportingDbThrottle' } }
 ```
 
 ```ts
-// Don't: without the hash key every process keys rows with its own random key; instances never share counts
-authn: { audit: { hashKey: { secret: null } } }
+// Don't: a secret of its own per process; instances never share counts
+throttle: { secret: randomBytes(32).toString('hex') }
 
 // Do: one secret reference of 32+ characters for every instance
-authn: { audit: { hashKey: { secret: process.env.AUTHN_HASH_KEY ?? null } } }
+throttle: { secret: process.env.THROTTLE_SECRET }
 ```
 
 ## Examples
@@ -241,13 +215,13 @@ authn: { audit: { hashKey: { secret: process.env.AUTHN_HASH_KEY ?? null } } }
 ### Purge idle throttle rows from a nightly job
 
 ```ts sample
-import { DbAuthnThrottle } from '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
+import { DbThrottleStore } from '@spinajs/throttle/db';
 
 export async function purgeIdleThrottleRows(): Promise<number> {
-  const throttle = await DI.resolve(DbAuthnThrottle);
+  const store = await DI.resolve(DbThrottleStore);
   let removed = 0;
-  for (let batch = await throttle.purge(); batch > 0; batch = await throttle.purge()) {
+  for (let batch = await store.purge(); batch > 0; batch = await store.purge()) {
     removed += batch;
   }
   return removed;
@@ -256,14 +230,14 @@ export async function purgeIdleThrottleRows(): Promise<number> {
 
 ### Check the login backoff in an integration test
 
-With fixed `params` and an explicit `hashKey`, the throttle reads no configuration. The default `login.account` backoff lets 5 attempts through; the sixth at the same instant waits 1 second.
+Resolve the throttle from the container of a test app with a [migrated database](../testing/06-orm-databases.md). Its env is `test`, so `throttle.secret` may stay unset. The default `login.account` backoff lets 5 attempts through; the sixth at the same instant waits 1 second.
 
 ```ts sample
 import { DbAuthnThrottle } from '@spinajs/authn-orm';
-import { DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts';
+import type { IContainer } from '@spinajs/di';
 
-export async function retryAfterSixthAttempt(login: string): Promise<number> {
-  const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE_PARAMS, { hashKey: 'integration-test-hash-key-0123456789' });
+export async function retryAfterSixthAttempt(container: IContainer, login: string): Promise<number> {
+  const throttle = await container.resolve(DbAuthnThrottle);
   const ctx = { now: new Date('2026-01-01T00:00:00Z'), purpose: 'login' as const };
   const keys = [{ kind: 'account', value: login }];
 
@@ -280,6 +254,6 @@ export async function retryAfterSixthAttempt(login: string): Promise<number> {
 
 - [`@spinajs/authn` Throttling](../authn/05-throttling.md): key kinds, the backoff formula, per-request strategies and the `account-ip` rule.
 - [`@spinajs/authn-local`](../authn-local/README.md), [`@spinajs/authn-totp`](../authn-totp/README.md), [`@spinajs/authn-keys`](../authn-keys/README.md): the strategy packages that count into this throttle.
-- [`@spinajs/throttle`](../throttle/README.md): the [contract](../throttle/03-throttle-stores.md#the-contract) whose growing waits `DbThrottleStore` implements.
-- [Models and schema](07-models-and-schema.md): the `AuthnThrottle` model, the `default` connection and driver gaps.
-- [Login history](06-audit-sink.md): authentication events are recorded by `@spinajs/audit-authn`. `authn.audit.hashKey.secret` keys only the throttle rows; recorded events are hashed with `audit.hashKey.secret`.
+- [`@spinajs/throttle`](../throttle/README.md): the [contract](../throttle/03-throttle-stores.md#the-contract) that `DbThrottleStore` implements, and the store itself.
+- [Models and schema](07-models-and-schema.md): the `default` connection and driver gaps.
+- [Login history](06-audit-sink.md): authentication events are recorded by `@spinajs/audit-authn`. `throttle.secret` keys only the throttle rows; recorded events are hashed with `audit.hashKey.secret`.

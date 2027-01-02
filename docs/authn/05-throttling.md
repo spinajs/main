@@ -25,7 +25,7 @@ After counted attempt `n` on a key, the next attempt waits `0` while `n < free`,
 | `account-ip` | Never; counted when the flow has `ip` | None |
 | Other kinds | Ignored | None |
 
-Rows are keyed by an HMAC of `flow\|kind\|value`, so no table holds a login or an address. The store of `MemoryAuthnThrottle` uses a random key of its own; `DbAuthnThrottle` uses `authn.audit.hashKey.secret`.
+Rows are keyed by an HMAC of `flow\|kind\|value`, so no table holds a login or an address. The store of `MemoryAuthnThrottle` uses a random key of its own; `DbAuthnThrottle` uses `throttle.secret`.
 
 ### Keys the service builds
 
@@ -104,7 +104,7 @@ Boot never falls back to memory: in an app with several instances each would cou
 | Scope | One process; each instance counts apart | All instances, over the database |
 | Restart | Forgets every row | Keeps rows |
 | Capacity | `maxRows` per flow, with eviction | The table |
-| Key hash | Random per-instance secret | `authn.audit.hashKey.secret` |
+| Key hash | Random per-instance secret | `throttle.secret` |
 
 ### StoreAuthnThrottle: custom implementation
 
@@ -112,7 +112,7 @@ Write a throttle over a store the shipped ones do not cover, such as the [shared
 
 - `params`: the `ThrottleParams`, read once.
 - `store()`: a `ThrottleStore`, of which growing waits use `attempt`, `peek` and `succeed`, built lazily, once. A failed build is retried on the next call. It must forget a key after `params.resetAfterSeconds`; a store picked by `throttle.service` takes that from `throttle.resetAfterSeconds`, so set both alike.
-- `keyId(flow, key)`: an id that includes the flow, and `authn` when other services use the store too. A `ThrottleStore` of `@spinajs/throttle` hashes it; the `DbThrottleStore` of `@spinajs/authn-orm` does not, so hash it here for that one.
+- `keyId(flow, key)`: an id that includes the flow, and `authn` when other services use the store too. Every `ThrottleStore` hashes it.
 
 You may override `rules(params)`, `checkKeys`, `nowMs` and `throttleName`.
 

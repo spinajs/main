@@ -202,13 +202,8 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
     audit: {
       type: 'object',
       default: {},
-      propertyNames: { enum: ['hashKey', 'listenerTimeoutMs'] },
+      propertyNames: { enum: ['listenerTimeoutMs'] },
       properties: {
-        hashKey: {
-          ...secretRefSchema('HMAC key of DbAuthnThrottle for its row keys; null: a random key per process, which DbAuthnThrottle refuses outside development and test.'),
-          propertyNames: { enum: ['secret'] },
-          properties: { secret: { type: ['string', 'null'], minLength: 32 } },
-        },
         listenerTimeoutMs: { type: 'integer', minimum: 1, maximum: 60000, default: 2000, description: 'How long one listener may take with an event, or with a flush.' },
       },
     },

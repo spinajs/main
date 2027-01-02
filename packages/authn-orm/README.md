@@ -6,8 +6,9 @@ ORM stores and migrations for SpinaJS authentication (design §22.12, §22.13, �
 ## Migrations
 
 Importing the package registers `AuthnInitial_2026_10_02_00_00_00` on the `default` connection. It
-creates `authn_identity`, `authn_throttle`, `authn_secret`, `authn_mfa`,
-`authn_recovery_code` and `authn_nonce`. Nothing is carried over from 2.x `users_metadata`: 2.x TOTP
+creates `authn_identity`, `authn_secret`, `authn_mfa`, `authn_recovery_code`, `authn_nonce`, and
+`authn_throttle`, which nothing uses any more. It also imports `@spinajs/throttle/db`, whose migration
+creates the table `throttle`. Nothing is carried over from 2.x `users_metadata`: 2.x TOTP
 enrolments, pending resets and invites do not survive the upgrade.
 
 ## Services
@@ -37,7 +38,7 @@ recovery codes as unsalted SHA-256; each has 80 random bits.
 which registers nothing.
 
 Every store reads and writes through the package's models (`AuthnIdentity`, `AuthnSecret`,
-`AuthnNonce`, `AuthnMfa`, `AuthnRecoveryCode`, `AuthnThrottle`), which name the
+`AuthnNonce`, `AuthnMfa`, `AuthnRecoveryCode`), which name the
 table and the `default` connection. The stores take no driver: each injects the Orm, so resolving a store
 resolves the Orm and binds the models, and a test boots an Orm whose `default` connection is the database under test.
 The stores, `DbAuthnThrottle` and `DbMfaEnrolments` are `@PerChildInstance`: each container that
@@ -51,9 +52,8 @@ resolves one gets its own instance, and the throttle reads that container's conf
 - **Secrets are never stored in clear:**
   - single-use secrets and recovery codes are kept as SHA-256 only;
   - TOTP secrets are kept as cipher text only;
-  - throttle keys are kept as an HMAC under `authn.audit.hashKey.secret`. Without that
-    secret the HMAC key is a public constant, so anyone who reads `authn_throttle` can
-    test guessed logins and IPs against it. The store warns once at start.
+  - throttle keys are kept as an HMAC under `throttle.secret`. Without that secret the throttle
+    does not start outside development and test.
 - **A login throttles, it never locks.** Attempts are counted before verification, one
   compare-and-set per key, so a burst gets exactly `free` verifications (A05, A06).
 
@@ -77,8 +77,7 @@ resolves one gets its own instance, and the throttle reads that container's conf
 
 ## Throttle store
 
-`DbAuthnThrottle` is a `StoreAuthnThrottle` (`@spinajs/authn`) over `DbThrottleStore`, which keeps its rows in
-`authn_throttle`. The flow rules, keys and config are in `packages/authn/src/throttle/README.md`. `DbThrottleStore`
-is exported for reuse and tests; `DbAuthnThrottle.createStore(options)` is the protected seam that builds it (override it to wrap or replace the store).
+`DbAuthnThrottle` is a `StoreAuthnThrottle` (`@spinajs/authn`) over the `DbThrottleStore` of `@spinajs/throttle/db`,
+which keeps its rows in `throttle`. The flow rules, keys and config are in `packages/authn/src/throttle/README.md`.
 Writes are compare-and-set statements without a transaction (the sqlite driver shares one handle), so a lost race
 only throttles more.
