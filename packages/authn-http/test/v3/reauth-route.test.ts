@@ -3,11 +3,11 @@ import { expect } from 'chai';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RouteType } from '@spinajs/http';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
-import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
+import { AuthenticationFailed, Forbidden, InvalidOperation } from '@spinajs/exceptions';
 import { FreshAuthCheck } from '@spinajs/authn';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_FAILURE_BODY, AuthnService } from '@spinajs/authn/contracts';
-import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, Principal, SessionHandle, SessionReauthentication } from '@spinajs/authn/contracts';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { MemorySessionIssuer } from '@spinajs/authn-testing';
 
@@ -34,10 +34,11 @@ class StubAuthnService extends AuthnService {
     super();
   }
 
-  public async reauthenticateSession(session: SessionHandle, credentials: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
+  public async reauthenticateSession(session: SessionHandle, credentials: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
     this.calls.push({ session, credentials, ctx });
     await this.beforeAnswer?.();
     if ((credentials as { password?: unknown }).password !== GOOD) return { status: 'failure', reason: 'invalid_credentials' };
+    if (!(await this.sessions.restore(session.id))) return { status: 'session_ended' };
     const next = await this.sessions.reissue(session, { authenticatedAt: ctx.now });
     const { identity, facts } = (await this.sessions.restore(next.id))!;
     return { status: 'success', identity, facts, session: next };
@@ -239,5 +240,14 @@ describe('POST /auth/reauth (FLOW-4)', function () {
     expect(e).to.be.instanceOf(AuthenticationFailed);
     expect((e as { error?: unknown }).error).to.eq('unauthenticated');
     expect(await w.sessions.storage.storedKeys()).to.deep.eq([]);
+  });
+
+  it('an InvalidOperation of a store or the throttle is a server error, not an ended session', async () => {
+    const w = await world();
+    const fault = new InvalidOperation('not configured');
+    w.authn.beforeAnswer = async () => {
+      throw fault;
+    };
+    expect(await thrown(w.reauth(await w.session(), GOOD))).to.eq(fault);
   });
 });

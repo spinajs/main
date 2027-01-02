@@ -5,7 +5,7 @@ import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/authn/ip-key';
 import { hookFailure } from '@spinajs/authn/hooks';
 import type { Hooks } from '@spinajs/hooks';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn/hooks';
-import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, AuthnFailure, AuthnThrottle, Credentials, ExternalSubject, IdentityLinkStore, IdentityRef, IdentityStatus, IdentityStore, MfaPolicy, MfaStep, PrincipalFactory, Principal, SessionHandle, SessionIssuer, StrategyOutcome, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, AuthnFailure, AuthnThrottle, Credentials, ExternalSubject, IdentityLinkStore, IdentityRef, IdentityStatus, IdentityStore, MfaPolicy, MfaStep, PrincipalFactory, Principal, SessionHandle, SessionIssuer, SessionReauthentication, StrategyOutcome, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 export interface FakeAuthnServiceDeps {
   readonly strategies: readonly AuthenticationStrategy[];
@@ -333,7 +333,7 @@ export class FakeAuthnService extends AuthnService {
     return ok;
   }
 
-  async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
+  async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
     if (!(await this.reauthenticate(session, c, ctx))) return failure('invalid_credentials');
     const next = await this.d.sessions.reissue(session, { authenticatedAt: ctx.now });
     const stored = (await this.d.sessions.restore(next.id))!;

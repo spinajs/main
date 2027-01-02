@@ -1,6 +1,7 @@
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
 import { Log, Logger, Perf } from '@spinajs/log-common';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
@@ -8,7 +9,7 @@ import { isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
-import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
+import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, SessionReauthentication, StrategyOutcome } from '../contracts/credentials.js';
 import { errorClass, isRef } from '../support/guards.js';
 import { throttleIp } from '../support/ip-key.js';
 import { MfaPolicy } from '../contracts/mfa.js';
@@ -300,9 +301,17 @@ export class DefaultAuthnService extends AuthnService {
     });
   }
 
-  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
+  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
     if (!(await this.reauthenticate(session, c, ctx))) return fail('invalid_credentials');
-    return this.Start.successOf(await this.Sessions.reissue(session, { authenticatedAt: ctx.now }));
+    let next: SessionHandle;
+    try {
+      next = await this.Sessions.reissue(session, { authenticatedAt: ctx.now });
+    } catch (err) {
+      // Only here the class means an ended session; from a store or the throttle it is a fault.
+      if (err instanceof InvalidOperation) return { status: 'session_ended' };
+      throw err;
+    }
+    return (await this.Start.successOf(next)) ?? { status: 'session_ended' };
   }
 
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */

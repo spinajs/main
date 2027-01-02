@@ -200,7 +200,7 @@ export class OidcLogin {
     let next: SessionHandle;
     try {
       const result = await this.d.service.reauthenticateSession(session, credentials, ctx);
-      if (result.status !== 'success' || !result.session) return this.failure(req);
+      if (result.status !== 'success') return this.failure(req);
       next = result.session;
     } catch (err) {
       this.d.log?.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');

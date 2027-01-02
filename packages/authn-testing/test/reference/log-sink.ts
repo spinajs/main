@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { AuthnEventListener, AuthnService } from '@spinajs/authn/contracts';
-import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, Credentials, Principal, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, Credentials, Principal, SessionHandle, SessionReauthentication } from '@spinajs/authn/contracts';
 import type { LogsPort } from '../../src/harness/index.js';
 
 /**
@@ -50,7 +50,7 @@ class LoginHintingService extends AuthnService {
     return this.inner.reauthenticate(session, c, ctx);
   }
 
-  reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
+  reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
     return this.inner.reauthenticateSession(session, c, ctx);
   }
 
