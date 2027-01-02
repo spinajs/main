@@ -67,9 +67,9 @@ class Buffering extends AuthnEventListener {
 describe('AuthnAudit', function () {
   this.timeout(30000);
 
+  const start = useAudited();
   const logged = useRecordedLog();
   const warnings = (): string[] => logged('authn-audit').map((e) => `${e.Variables.level} ${e.Variables.message}`);
-  const start = useAudited();
   const fakeClock = (): sinon.SinonFakeTimers => sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
   it('hands every event to every registered listener, and does not change the list of them', async () => {
@@ -90,12 +90,13 @@ describe('AuthnAudit', function () {
   it('does not let a slow listener hold up the others', async () => {
     let release!: () => void;
     const slow = new Listening(() => new Promise((resolve) => (release = resolve)));
+    const other = new Listening();
     let finished = false;
-    const { audit, events } = await start([slow]);
+    const { audit } = await start([slow, other]);
 
     const published = audit.publish(event('logout')).then(() => (finished = true));
     await new Promise(setImmediate);
-    assert.deepStrictEqual([slow.seen.length, events.all().length, finished], [1, 1, false]);
+    assert.deepStrictEqual([slow.seen.length, other.seen.length, finished], [1, 1, false]);
 
     release();
     await published;
@@ -223,27 +224,19 @@ describe('AuthnAudit', function () {
       }
       class OfChild extends Registered {}
       const app = await createTestApp({ scope: 'child', bootstrap: false, register: (c) => c.register(Registered).as(AuthnEventListener) });
-      try {
-        const child = app.container.child();
-        child.register(OfChild).as(AuthnEventListener);
+      const child = app.container.child();
+      child.register(OfChild).as(AuthnEventListener);
 
-        const [inParent, inChild] = [await app.container.resolve(AuthnAudit), await child.resolve(AuthnAudit)];
+      const [inParent, inChild] = [await app.container.resolve(AuthnAudit), await child.resolve(AuthnAudit)];
 
-        assert.deepStrictEqual(inParent.listeners().map((l) => l.constructor.name), ['Registered']);
-        assert.deepStrictEqual(inChild.listeners().map((l) => l.constructor.name), ['Registered', 'OfChild']);
-        assert.strictEqual(inChild.listeners()[0], inParent.listeners()[0]);
-      } finally {
-        await app.dispose();
-      }
+      assert.deepStrictEqual(inParent.listeners().map((l) => l.constructor.name), ['Registered']);
+      assert.deepStrictEqual(inChild.listeners().map((l) => l.constructor.name), ['Registered', 'OfChild']);
+      assert.strictEqual(inChild.listeners()[0], inParent.listeners()[0]);
     });
 
     it('warns when no AuthnEventListener is registered', async () => {
-      const app = await createTestApp({ scope: 'child', bootstrap: false, resolve: [AuthnAudit] });
-      try {
-        assert.deepStrictEqual(warnings(), ['WARN AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
-      } finally {
-        await app.dispose();
-      }
+      await createTestApp({ scope: 'child', bootstrap: false, resolve: [AuthnAudit] });
+      assert.deepStrictEqual(warnings(), ['WARN AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
     });
 
     it('fails with InvalidOperation, not a TypeError, when no schema filled authn.audit', async () => {
