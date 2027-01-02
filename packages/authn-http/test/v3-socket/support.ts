@@ -1,10 +1,22 @@
 import { io } from 'socket.io-client';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { DI } from '@spinajs/di';
-import { PROTOCOL_VERSION, SYSTEM_EVENTS, SocketServer, WIRE_EVENTS } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, PROTOCOL_VERSION, SYSTEM_EVENTS, SocketConnection, SocketController, SocketServer, WIRE_EVENTS } from '@spinajs/http-socket';
 import type { CommandReply, CommandRequest, EventFrame, SocketError } from '@spinajs/http-socket';
+import { sleep } from '@spinajs/util';
 
-import { appOrigin, config, cookieName } from '../v3-app/app.js';
+import { appOrigin, config, cookieName, fakeTokenOf, seedUser } from '../v3-app/app.js';
+
+/** Answers who the server takes the caller for. */
+@SocketController('probe')
+export class SocketProbe extends BaseSocketController {
+  @Command('who')
+  public async who(@Connection() conn: SocketConnection) {
+    return { type: conn.principal.type, id: conn.principal.id, source: conn.auth.source, roles: conn.principal.ceiling?.roles ?? null };
+  }
+}
+
+export const UNATTENDED_WHO = { type: 'unattended', id: 'unattended', source: null, roles: null };
 
 /**
  * Attaches a SocketServer to the running v3 app's http server ( HttpServerHost ), which stopApp() closes with the app;
@@ -16,7 +28,7 @@ export async function startSockets(revalidateMs: number): Promise<void> {
     throw new Error('http.socket is not configured: build packages/http-socket, whose lib/config holds its defaults');
   }
   cfg.set(['http', 'socket', 'auth', 'revalidateMs'], revalidateMs);
-  // the probes' `who` commands answer any caller; the policies under test sit on the other commands
+  // the probe answers any caller; the policies under test sit on the other commands
   cfg.set(['http', 'socket', 'access', 'default'], 'allow');
   await DI.resolve(SocketServer);
 }
@@ -32,7 +44,7 @@ export interface SocketOptions {
   headers?: Record<string, string>;
 }
 
-const opened: ClientSocket[] = [];
+const sockets: ClientSocket[] = [];
 let clients = 0;
 let ids = 0;
 
@@ -51,12 +63,12 @@ export function socketTo(o: SocketOptions = {}): ClientSocket {
     auth: { protocol: PROTOCOL_VERSION, clientId: `v3-socket-${++clients}`, ...(o.token ? { token: o.token } : {}) },
     extraHeaders: headers,
   });
-  opened.push(socket);
+  sockets.push(socket);
   return socket;
 }
 
 export function closeSockets(): void {
-  opened.splice(0).forEach((s) => s.close());
+  sockets.splice(0).forEach((s) => s.close());
 }
 
 export function connected(socket: ClientSocket): Promise<void> {
@@ -64,6 +76,18 @@ export function connected(socket: ClientSocket): Promise<void> {
     socket.once('connect', () => resolve());
     socket.once('connect_error', (err) => reject(err));
   });
+}
+
+export async function opened(o: SocketOptions = {}): Promise<ClientSocket> {
+  const socket = socketTo(o);
+  await connected(socket);
+  return socket;
+}
+
+/** A new user and a bearer token of theirs. */
+export async function bearerFor(): Promise<{ id: string; token: string }> {
+  const { ref } = await seedUser();
+  return { id: ref.id, token: fakeTokenOf(ref) };
 }
 
 /** The SocketError of a refused handshake; fails when the handshake is accepted. */
@@ -88,11 +112,21 @@ export function resultOf<R>(reply: CommandReply<R>): R {
   return reply.result;
 }
 
+export const whoIs = async (socket: ClientSocket): Promise<unknown> => resultOf(await command(socket, 'probe.who'));
+
 export function errorOf(reply: CommandReply): SocketError {
   if (reply.ok) {
     throw new Error(`expected an error reply, got ${JSON.stringify(reply)}`);
   }
   return reply.error;
+}
+
+export async function until(condition: () => boolean, what: string, timeoutMs = 5000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
+    await sleep(10);
+  }
 }
 
 /** The payload of the `sys.disconnect` notice the server sends before it closes the socket. */

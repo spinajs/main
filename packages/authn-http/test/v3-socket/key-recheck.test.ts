@@ -2,19 +2,19 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { AuthnAudit } from '@spinajs/authn/audit';
-import { AuthenticationStrategy } from '@spinajs/authn/contracts';
+import { KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyRegistration } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { DefaultKeyRegistry, HttpSignatureStrategy, JwsAssertionStrategy, MemoryKeyStore, StrictJwsVerifier, assertionIssuer, keysOptionsOf, signChallenge } from '@spinajs/authn-keys';
+import { KeyStore, MemoryKeyStore, assertionIssuer, signChallenge } from '@spinajs/authn-keys';
 import { MemorySecretStore, generateKeyPair, signCompactJws, signHttpRequest } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { SocketHub, SocketServer } from '@spinajs/http-socket';
 import { SocketClient } from '@spinajs/http-socket-client';
 import type { SocketClientOptions } from '@spinajs/http-socket-client';
+import { sleep } from '@spinajs/util';
 
-import { appOrigin, bind, config, identities, seedUser, startApp, stopApp, throttle } from '../v3-app/app.js';
-import { startSockets } from './support.js';
+import { appOrigin, config, identities, seedUser, startApp, stopApp } from '../v3-app/app.js';
+import { startSockets, until } from './support.js';
 
 const REVALIDATE_MS = 300;
 /** Whole seconds, as the claims are: a credential of this lifetime is past its expiry well within STAYS_MS. */
@@ -25,28 +25,7 @@ const TYP = 'spinajs-client+jwt';
 
 const REVOKED = [{ code: 'unauthenticated', message: 'the server disconnected the client: unauthenticated', retryable: false }];
 
-const options = keysOptionsOf({
-  algorithms: ['EdDSA', 'ES256'],
-  challenge: { ttlSeconds: 120, audience: null },
-  assertion: { typ: TYP, audience: AUDIENCE, maxLifetimeSeconds: 300, skewSeconds: 0 },
-  httpSignature: { maxAgeSeconds: 300, skewSeconds: 0, requiredComponents: ['@method', '@target-uri', 'content-digest'] },
-  cache: { ttlSeconds: 10, maxEntries: 100 },
-});
-const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle, audit: AuthnAudit.over([]), options });
-const nonces = new MemoryNonceStore();
-const deps = { registry, nonces, options };
-const assertions = new JwsAssertionStrategy({ ...deps, verifier: new StrictJwsVerifier() });
-const signatures = new HttpSignatureStrategy(deps);
-
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function until(condition: () => boolean, what: string, timeoutMs = 5000): Promise<void> {
-  const end = Date.now() + timeoutMs;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
-    await delay(10);
-  }
-}
+let registry: KeyRegistry;
 
 interface Machine {
   readonly owner: IdentityRef;
@@ -131,16 +110,21 @@ describe('@spinajs/http-socket re-checks of single-use key credentials', functio
     await startApp({
       config: {
         'authn.strategies': [
-          { name: 'keys-jws', service: 'RecheckAssertionStrategy' },
-          { name: 'keys-httpsig', service: 'RecheckSignatureStrategy' },
+          { name: 'keys-jws', service: 'JwsAssertionStrategy' },
+          { name: 'keys-httpsig', service: 'HttpSignatureStrategy' },
         ],
         'authn.http.publicOrigin': AUDIENCE,
+        'authn.keys.assertion.audience': AUDIENCE,
+        'authn.keys.assertion.skewSeconds': 0,
+        'authn.keys.httpSignature.skewSeconds': 0,
       },
       register(c) {
-        bind(c, AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
-        bind(c, AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
+        c.register(MemoryKeyStore).as(KeyStore);
+        c.register(MemorySecretStore).as(SecretStore);
+        c.register(MemoryNonceStore).as(NonceStore);
       },
     });
+    registry = await DI.resolve(KeyRegistry);
     await startSockets(REVALIDATE_MS);
   });
 
@@ -162,7 +146,7 @@ describe('@spinajs/http-socket re-checks of single-use key credentials', functio
         const s = await opened(credential(m));
         const first = connectionOf(s)!.auth.checkedAt;
 
-        await delay(STAYS_MS);
+        await sleep(STAYS_MS);
 
         expect([s.states, s.refused]).to.deep.equal([['connecting', 'online'], []]);
         expect(connectionOf(s)!.auth.checkedAt).to.be.greaterThan(first + LIFETIME_S * 1000);
@@ -235,7 +219,7 @@ describe('@spinajs/http-socket re-checks of single-use key credentials', functio
     const replay = connect(withAssertion(sent[1]));
     await until(() => replay.refused.length > 0, 'the replay refused');
 
-    await delay(STAYS_MS);
+    await sleep(STAYS_MS);
     expect([s.client.state, s.refused]).to.deep.equal(['online', []]);
 
     expect(await revoke(m)).to.equal(true);

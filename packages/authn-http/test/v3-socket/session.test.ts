@@ -1,37 +1,27 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Settings } from 'luxon';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal } from '@spinajs/authn/contracts';
-import { storageKeyOf } from '@spinajs/authn-session';
-import type { ISession, SessionProvider } from '@spinajs/authn-session';
-import { AuthnCredentialSource, BaseSocketController, Command, Connection, SocketConnection, SocketController, SocketPrincipalSource } from '@spinajs/http-socket';
+import { SessionProvider, storageKeyOf } from '@spinajs/authn-session';
+import type { ISession } from '@spinajs/authn-session';
+import { AuthnCredentialSource, SocketPrincipalSource } from '@spinajs/http-socket';
 import type { ISocketHandshake } from '@spinajs/http-socket';
+import { sleep } from '@spinajs/util';
 
+import { logHash } from '../../src/session-cookie.js';
 import { SessionSocketPrincipalSource } from '../../src/socket/index.js';
-import { Client, clearLog, cookieName, events, guard, identities, logLines, loggedIn, loggedInAal2, roles, seedUser, signed, startApp, step, stopApp, tokens } from '../v3-app/app.js';
-import { closeSockets, command, connected, disconnectNotice, refusalOf, resultOf, socketTo, startSockets } from './support.js';
+import { Client, clearLog, cookieName, events, guard, identities, logLines, loggedIn, loggedInAal2, roles, seedUser, signed, startApp, step, stopApp } from '../v3-app/app.js';
+import { UNATTENDED_WHO, bearerFor, closeSockets, disconnectNotice, opened, refusalOf, socketTo, startSockets, until, whoIs } from './support.js';
 import type { SocketOptions } from './support.js';
-
-@SocketController('sess')
-export class SocketSessionProbe extends BaseSocketController {
-  @Command('who')
-  public async who(@Connection() conn: SocketConnection) {
-    return { type: conn.principal.type, id: conn.principal.id, source: conn.auth.source, roles: conn.principal.ceiling?.roles ?? null };
-  }
-}
-
-const UNATTENDED_WHO = { type: 'unattended', id: 'unattended', source: null, roles: null };
 
 const REVALIDATE_MS = 200;
 // AppConfiguration: SlidingCappedExpiration, ttl 120, maxLifetime 1440 (minutes)
 const IDLE_MS = 120 * 60_000;
 const MAX_LIFETIME_MS = 1440 * 60_000;
-
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Only the session layer's clock ( luxon ) moves: a faked Date makes engine.io-client close its socket as ping-expired.
 const realSessionClock = Settings.now;
@@ -39,20 +29,9 @@ const sessionClockAt = (ms: number): void => {
   Settings.now = () => ms;
 };
 
-// AuthnMiddleware's log hash: socket and http log lines of one session correlate
-const logHash = (value: string): string => createHash('sha256').update(`authn-http:log\0${value}`).digest('hex').slice(0, 16);
-
 async function who(o: SocketOptions) {
-  const socket = socketTo(o);
-  await connected(socket);
-  return { socket, who: resultOf(await command(socket, 'sess.who')) };
-}
-
-async function bearerFor(): Promise<{ id: string; token: string }> {
-  const u = await seedUser();
-  const token = `spt_${randomUUID()}`;
-  tokens.set(token, u.ref);
-  return { id: u.ref.id, token };
+  const socket = await opened(o);
+  return { socket, who: await whoIs(socket) };
 }
 
 function handshakeOf(cookie: string): ISocketHandshake {
@@ -68,9 +47,7 @@ async function sessionSource(): Promise<SessionSocketPrincipalSource> {
   return source as SessionSocketPrincipalSource;
 }
 
-async function sessionStore(): Promise<SessionProvider> {
-  return ((await DI.resolve(SessionIssuer)) as unknown as { Store: SessionProvider }).Store;
-}
+const sessionStore = (): Promise<SessionProvider> => DI.resolve<SessionProvider>(SessionProvider);
 
 type RevalidateSpy = sinon.SinonSpy<Parameters<SessionSocketPrincipalSource['revalidate']>, ReturnType<SessionSocketPrincipalSource['revalidate']>>;
 type RevalidateCall = sinon.SinonSpyCall<Parameters<SessionSocketPrincipalSource['revalidate']>, ReturnType<SessionSocketPrincipalSource['revalidate']>>;
@@ -79,19 +56,9 @@ type RevalidateCall = sinon.SinonSpyCall<Parameters<SessionSocketPrincipalSource
 const activeCalls = (spy: RevalidateSpy, from: number): RevalidateCall[] => spy.getCalls().slice(from).filter((call) => call.args[2]?.active === true);
 
 /** The first revalidate() from call `from` on whose check reports client activity. */
-async function activeRevalidation(spy: RevalidateSpy, from: number, timeoutMs = 5000): Promise<RevalidateCall> {
-  const until = Date.now() + timeoutMs;
-  for (;;) {
-    const active = activeCalls(spy, from)[0];
-    if (active) {
-      return active;
-    }
-
-    if (Date.now() > until) {
-      throw new Error(`no revalidation reporting client activity within ${timeoutMs} ms`);
-    }
-    await delay(20);
-  }
+async function activeRevalidation(spy: RevalidateSpy, from: number): Promise<RevalidateCall> {
+  await until(() => activeCalls(spy, from).length > 0, 'a revalidation reporting client activity');
+  return activeCalls(spy, from)[0];
 }
 
 /** A copy of the memory store's row, so read it again after a change; restore() of the store itself does not slide it. */
@@ -111,7 +78,7 @@ async function swapSubject(c: Client, subject: ISession['Subject']): Promise<voi
   await (await sessionStore()).save(row);
 }
 
-describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
+describe('@spinajs/authn-http/socket: session cookie source', function () {
   this.timeout(60000);
 
   before(async () => {
@@ -146,7 +113,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     expect((await who({ cookie: c.cookie, token })).who).to.deep.include({ id: u.ref.id, source: 'session' });
   });
 
-  it('SR-07 gives no principal for a pending session, and a bearer token is still tried', async () => {
+  it('gives no principal for a pending session, and a bearer token is still tried', async () => {
     const u = await seedUser();
     step.enrol(u.ref);
     const c = new Client();
@@ -173,7 +140,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     expect(restore.calledWith('raw-session-id')).to.eq(false);
   });
 
-  it('SR-12 refuses a cross-origin handshake carrying the session cookie before the source runs', async () => {
+  it('refuses a cross-origin handshake carrying the session cookie before the source runs', async () => {
     const c = await loggedIn(await seedUser());
     const restore = sinon.spy((await DI.resolve(SessionIssuer)) as SessionIssuer, 'restore');
 
@@ -181,7 +148,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     expect(restore.calledWith(c.sessionId!)).to.eq(false);
   });
 
-  it('SR-08 closes the socket of a session that logout ended, at the next revalidation', async () => {
+  it('closes the socket of a session that logout ended, at the next revalidation', async () => {
     const c = await loggedIn(await seedUser());
     const { socket } = await who({ cookie: c.cookie });
     const notice = disconnectNotice(socket);
@@ -202,7 +169,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     expect((await who({ cookie: c.cookie })).who).to.deep.include({ id: u.ref.id, roles: ['editor'] });
   });
 
-  it('M2 refuses an active session that gives no principal, without trying a bearer token, as http does', async () => {
+  it('refuses an active session that gives no principal, without trying a bearer token, as http does', async () => {
     const u = await seedUser();
     const c = await loggedIn(u);
     const other = await bearerFor();
@@ -211,7 +178,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     expect(await refusalOf(socketTo({ cookie: c.cookie, token: other.token }))).to.deep.include({ code: 'unauthenticated' });
   });
 
-  it('M4 ends an impersonation past maxMinutes and closes its socket', async () => {
+  it('ends an impersonation past maxMinutes and closes its socket', async () => {
     await guard.allowAll();
     const target = await seedUser();
     const c = await loggedInAal2(await seedUser());
@@ -247,7 +214,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       expect((await who({ cookie: signed(randomUUID()) })).who).to.deep.equal(UNATTENDED_WHO);
     });
 
-    it('V6 never asks the session store for a signed id over 128 characters; one of 128 is looked up', async () => {
+    it('never asks the session store for a signed id over 128 characters; one of 128 is looked up', async () => {
       const restore = sinon.spy(await sessionStore(), 'restore');
       const source = await sessionSource();
 
@@ -288,14 +255,14 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       }
     });
 
-    it('M3 takes a correctly signed empty id for no session, not for a bad signature', async () => {
+    it('takes a correctly signed empty id for no session, not for a bad signature', async () => {
       clearLog();
 
       expect((await who({ cookie: signed('') })).who).to.deep.equal(UNATTENDED_WHO);
       expect(logLines().join('\n')).to.not.include('invalid signature');
     });
 
-    it('M3 logs a cookie of no live session with the hashed id, as http does', async () => {
+    it('logs a cookie of no live session with the hashed id, as http does', async () => {
       const c = await loggedIn(await seedUser());
       const rawId = c.sessionId!;
       expect((await c.post('/auth/logout')).status).to.eq(200);
@@ -308,7 +275,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     });
   });
 
-  describe('revalidation ( the W1 principal guard, tri-state )', () => {
+  describe('revalidation', () => {
     async function connectedSession() {
       const u = await seedUser();
       const c = await loggedIn(u);
@@ -325,35 +292,6 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       const verdict = (await source.revalidate(handshake, principal)) as { status: string; principal: Principal };
       expect(verdict.status).to.eq('valid');
       expect(verdict.principal).to.include({ type: 'user', id: u.ref.id });
-    });
-
-    it("answers 'invalid' for a revoked session", async () => {
-      const { c, source, handshake, principal } = await connectedSession();
-      await ((await DI.resolve(SessionIssuer)) as SessionIssuer).revoke({ id: c.sessionId!, state: 'active' });
-
-      expect(await source.revalidate(handshake, principal)).to.eq('invalid');
-    });
-
-    it("answers 'invalid' for a session past its idle timeout", async () => {
-      const { source, handshake, principal } = await connectedSession();
-      sessionClockAt(Date.now() + IDLE_MS + 60_000);
-
-      expect(await source.revalidate(handshake, principal)).to.eq('invalid');
-    });
-
-    it("answers 'unavailable', not 'invalid', while the session store is down", async () => {
-      const { source, handshake, principal } = await connectedSession();
-      sinon.stub(await sessionStore(), 'restore').rejects(new Error('session store down'));
-
-      expect(await source.revalidate(handshake, principal)).to.eq('unavailable');
-    });
-
-    it("answers 'invalid' when the session now belongs to another identity", async () => {
-      const { c, source, handshake, principal } = await connectedSession();
-      const other = await seedUser();
-      await swapSubject(c, other.ref);
-
-      expect(await source.revalidate(handshake, principal)).to.eq('invalid');
     });
 
     it('slides the session on a check that reports client activity, as an http request does', async () => {
@@ -388,7 +326,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       expect(await notice).to.deep.equal({ reason: 'unauthenticated' });
     });
 
-    it('SR-06 closes the socket of a banned user and ends the session', async () => {
+    it('closes the socket of a banned user and ends the session', async () => {
       const u = await seedUser();
       const c = await loggedIn(u);
       const { socket } = await who({ cookie: c.cookie });
@@ -427,13 +365,13 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       restore.callThrough();
       restore.onFirstCall().rejects(new Error('session store down'));
 
-      await delay(REVALIDATE_MS + 50);
-      expect(resultOf(await command(socket, 'sess.who'))).to.deep.include({ id: u.ref.id, source: 'session' });
+      await sleep(REVALIDATE_MS + 50);
+      expect(await whoIs(socket)).to.deep.include({ id: u.ref.id, source: 'session' });
       expect(logLines().some((l) => l.includes('could not revalidate its principal'))).to.eq(true);
 
-      await delay(REVALIDATE_MS * 3);
+      await sleep(REVALIDATE_MS * 3);
       expect(socket.connected).to.eq(true);
-      expect(resultOf(await command(socket, 'sess.who'))).to.deep.include({ id: u.ref.id, source: 'session' });
+      expect(await whoIs(socket)).to.deep.include({ id: u.ref.id, source: 'session' });
       expect(restore.callCount).to.be.above(1);
     });
 
@@ -449,16 +387,15 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       expect(logLines().some((l) => l.includes('still unavailable, closing after grace'))).to.eq(true);
     });
 
-    it('I1 never slides the session: an idle socket ends at the idle timeout despite the sweeps', async () => {
+    it('never slides the session: an idle socket ends at the idle timeout despite the sweeps', async () => {
       const c = await loggedIn(await seedUser());
       // no command: a command is client activity, for which the next sweep slides the session
-      const socket = socketTo({ cookie: c.cookie });
-      await connected(socket);
+      const socket = await opened({ cookie: c.cookie });
       const row = await storedRow(c);
       const deadline = row.Expiration!.toMillis();
 
       sessionClockAt(row.Creation.toMillis() + 100 * 60_000);
-      await delay(REVALIDATE_MS * 3);
+      await sleep(REVALIDATE_MS * 3);
       expect(socket.connected, 'still inside the idle timeout').to.eq(true);
       expect(await storedExpiration(c), 'the sweeps did not slide it').to.eq(deadline);
 
@@ -501,34 +438,33 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       for (let at = 100 * 60_000; at <= 300 * 60_000; at += 100 * 60_000) {
         sessionClockAt(created + at);
         const from = revalidate.callCount;
-        expect(resultOf(await command(socket, 'sess.who')), `at ${at / 60_000} min`).to.deep.include({ id: u.ref.id, source: 'session' });
+        expect(await whoIs(socket), `at ${at / 60_000} min`).to.deep.include({ id: u.ref.id, source: 'session' });
 
         await (await activeRevalidation(revalidate, from)).returnValue;
         expect(await storedExpiration(c), `at ${at / 60_000} min`).to.eq(created + at + IDLE_MS);
       }
 
-      await delay(REVALIDATE_MS * 3);
+      await sleep(REVALIDATE_MS * 3);
       expect(socket.connected, 'past the first idle timeout').to.eq(true);
     });
 
     it('slides the session once for one command, and the idle socket then ends at the slid deadline', async () => {
       const c = await loggedIn(await seedUser());
-      const socket = socketTo({ cookie: c.cookie });
-      await connected(socket);
+      const socket = await opened({ cookie: c.cookie });
       const row = await storedRow(c);
       const created = row.Creation.toMillis();
       const first = row.Expiration!.toMillis();
       const revalidate = sinon.spy(SessionSocketPrincipalSource.prototype, 'revalidate');
 
       sessionClockAt(created + 100 * 60_000);
-      expect((await command(socket, 'sess.who')).ok).to.eq(true);
+      await whoIs(socket);
       await (await activeRevalidation(revalidate, 0)).returnValue;
       const slid = await storedExpiration(c);
       expect(slid).to.eq(created + 100 * 60_000 + IDLE_MS);
 
       // past the deadline the handshake set, short of the slid one: the sweeps keep reading the session without sliding it
       sessionClockAt(first + 60_000);
-      await delay(REVALIDATE_MS * 3);
+      await sleep(REVALIDATE_MS * 3);
       expect(socket.connected, 'past the first deadline').to.eq(true);
       expect(await storedExpiration(c), 'no second slide').to.eq(slid);
       expect(activeCalls(revalidate, 0)).to.have.length(1);

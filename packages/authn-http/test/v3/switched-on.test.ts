@@ -144,9 +144,9 @@ describe('the authn layer is switched on when the package loads', function () {
       expect(r.orders).to.deep.eq({ AuthnMiddleware: 5 });
     });
 
-    it('the import loads no controller, which the app scans, no @spinajs/users and not the root of @spinajs/authn-totp', () => {
+    it('the import loads no controller, which the app scans, no @spinajs/users, nothing of http-socket and not the root of @spinajs/authn-totp', () => {
       expect(r.files.some((url) => url.endsWith('/authn-http/lib/v3/register.js')), 'the files are collected').to.eq(true);
-      expect(r.files.filter((url) => /\/authn-http\/lib\/v3\/controllers\/|\/users\/lib\/|\/authn-totp\/lib\/index\.js$/.test(url))).to.deep.eq([]);
+      expect(r.files.filter((url) => /\/authn-http\/lib\/(?:v3\/controllers|socket)\/|\/(?:users|http-socket)\/lib\/|\/authn-totp\/lib\/index\.js$/.test(url))).to.deep.eq([]);
     });
   });
 

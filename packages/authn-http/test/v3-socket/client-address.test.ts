@@ -8,7 +8,7 @@ import { BaseSocketController, Command, Connection, SocketConnection, SocketCont
 import { AuthnRealIp } from '../../src/middleware/client-ip.js';
 import { AUTHN_PROBE_PATH } from '../v3/probe.js';
 import { Client, bootApp, startApp, stopApp } from '../v3-app/app.js';
-import { closeSockets, command, connected, resultOf, socketTo, startSockets } from './support.js';
+import { closeSockets, command, opened, resultOf, startSockets } from './support.js';
 
 const CLIENT = '203.0.113.7';
 const LOOPBACK = /^(127\.0\.0\.1|::1)$/;
@@ -36,8 +36,7 @@ async function start(authnTrust: unknown, httpTrust: unknown, realIp?: Class<Rea
 }
 
 async function socketAddress(): Promise<string> {
-  const socket = socketTo({ headers: { 'x-forwarded-for': CLIENT } });
-  await connected(socket);
+  const socket = await opened({ headers: { 'x-forwarded-for': CLIENT } });
   return resultOf(await command<string>(socket, 'clientaddr.where'));
 }
 
