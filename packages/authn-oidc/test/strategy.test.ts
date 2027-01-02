@@ -229,14 +229,14 @@ describe('authn-oidc login', () => {
 
     it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
       const failed = { ok: false, reason: 'invalid_credentials' };
+      const refusing = await world();
       for (const answer of [
         { status: 400, json: { error: 'invalid_grant' } },
         { status: 200, json: { error: 'bad_verification_code' } },
       ]) {
-        const w = await world();
-        const c = await w.credentials({ claims: { sub: 'kc-1' } });
-        w.idp.fail(w.idp.tokenUrl, answer);
-        expect(await w.strategy.verify(c, w.ctx()), answer.json.error).to.deep.eq(failed);
+        const c = await refusing.credentials({ claims: { sub: 'kc-1' } });
+        refusing.idp.fail(refusing.idp.tokenUrl, answer);
+        expect(await refusing.strategy.verify(c, refusing.ctx()), answer.json.error).to.deep.eq(failed);
       }
       const tokens = {
         'a changed payload': (t: string) => t.replace(/\.[^.]+\./, `.${Buffer.from('{"sub":"kc-2"}').toString('base64url')}.`),
@@ -244,10 +244,10 @@ describe('authn-oidc login', () => {
         'a cut signature': (t: string) => t.slice(0, -8),
         'no token at all': () => 'not-a-jwt',
       };
+      const w = await world();
+      const mint = w.idp.idToken.bind(w.idp);
       for (const [what, change] of Object.entries(tokens)) {
-        const w = await world();
         const c = await w.credentials({ claims: { sub: 'kc-1' } });
-        const mint = w.idp.idToken.bind(w.idp);
         w.idp.idToken = async (...a) => change(await mint(...a));
         expect(await w.strategy.verify(c, w.ctx()), what).to.deep.eq(failed);
       }

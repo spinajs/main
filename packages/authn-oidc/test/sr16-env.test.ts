@@ -2,9 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Configuration } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { appEnvOf } from '@spinajs/authn-session';
 
+import { provide } from './support/oidc-app.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { FetchOidcHttpClient } from '../src/http/client.js';
 import { flowCookie } from '../src/flow/cookie.js';
@@ -61,20 +63,19 @@ describe('authn-oidc without any app env (SR-16)', () => {
 
     after(async () => close());
 
-    class ClientOver extends FetchOidcHttpClient {
-      constructor(config: Configuration) {
-        super();
-        this.Configuration = config;
-      }
-    }
+    const clientOver = (config: Configuration): FetchOidcHttpClient => {
+      const container = DI.child({ isolateSingletons: true });
+      provide(container, Configuration, config);
+      return container.resolve(FetchOidcHttpClient);
+    };
 
     it('refuses http when the Configuration fell back to development, and allows it for a named one', async () => {
       const before = hits;
       let failed = false;
-      await new ClientOver(fellBack).getJson(`${url}/json`).catch(() => (failed = true));
+      await clientOver(fellBack).getJson(`${url}/json`).catch(() => (failed = true));
       expect(failed).to.eq(true);
       expect(hits).to.eq(before);
-      expect(await new ClientOver(named('test')).getJson(`${url}/json`)).to.deep.eq({ status: 200, json: { ok: true } });
+      expect(await clientOver(named('test')).getJson(`${url}/json`)).to.deep.eq({ status: 200, json: { ok: true } });
     });
   });
 });
