@@ -33,7 +33,8 @@ From this directory, no server needed (in-memory sqlite):
   secret.
 - **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the
   `WHERE`, and a rotation also names the old hash, so of two at once one caller gets a secret that works ("of two
-  rotations racing for one token").
+  rotations racing for one token"). `affected()` throws when the driver reports no number. `rowsAffected` answers 0
+  there, and a revocation that worked would read as "not found" and leave the token in the cache.
 - **What a hook returns is checked like input.** Hooks work on copies, may only narrow, and get no plaintext
   (`test/hooks.test.ts`). `now` and the owner are never read from them.
 - **A stored row is not trusted.** An unknown key in `Scope`, an unknown `Kind` or `Tenant`, an empty `ExpiresAt`, or
@@ -60,13 +61,5 @@ From this directory, no server needed (in-memory sqlite):
 - **`users-http` finds `TokenProfilePolicy` by its name.** A rename compiles and breaks it.
 - **`authn.method` `'token'` is read by `authz-rbac`** to cut roles; a strategy that answers another method is not cut.
 - **`authn-http` reads `authn.token.prefix` and `headerName`** to pick the header, before any strategy runs.
-- **The tenant scope is read by name in five places**: `service/tenant.ts`, `authn-session/src/issuer.ts`,
-  `authz/src/host/decision-log-tap.ts`, `audit/src/context.ts`, `tenancy/src/scope.ts`. Change all five.
-
-## Old patterns
-
-They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`.
-
-`affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,
-and a revocation that worked would read as "not found" and leave the token in the cache.
+- **`service/tenant.ts` repeats the form of a tenant id** from `tenancy/src/scope.ts`, to refuse a stored tenant that no
+  scope gives. Change both. The tenant of a call comes from the optional `TenantContext` of `@spinajs/principal`.

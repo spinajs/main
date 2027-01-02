@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { IdentityStatusCheck } from '@spinajs/authn';
@@ -7,10 +8,22 @@ import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { CacheService } from '@spinajs/cache';
 import { MessageBus } from '@spinajs/message-bus';
+import { TenantContext } from '@spinajs/principal';
 import { kitHooks } from '@spinajs/authn-testing';
 
 import { DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy, TokenValidator, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
+
+const tenants = new AsyncLocalStorage<string>();
+
+class TestTenantContext extends TenantContext {
+  public current(): string | undefined {
+    return tenants.getStore();
+  }
+}
+
+/** Runs `fn` in the scope of a tenant, '*' across all of them, for a service of {@link tokenServiceOver}. */
+export const inTenant = <T>(id: string, fn: () => Promise<T>): Promise<T> => tenants.run(id, fn);
 
 export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly identities: IdentityStore;
@@ -33,6 +46,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   const type = doubles.type ?? (DbTokenService as unknown as Class<T>);
   const child = DI.child();
   child.register(() => identities).as(IdentityStore);
+  child.register(TestTenantContext).as(TenantContext);
   if (owners) {
     child.register(() => owners).as(TokenOwnerResolver);
   }

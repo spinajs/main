@@ -9,6 +9,7 @@ import { Hooks } from '@spinajs/hooks';
 import { hookFailure } from '@spinajs/authn/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
+import { TenantContext } from '@spinajs/principal';
 import { _between, _check_arg, _finite, _gte, _integer, _is_number, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { ALL_CREDENTIALS_TAG, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
@@ -23,7 +24,7 @@ import { INVALID_SCOPE, TokenLimits } from './limits.js';
 import type { AskedChange, AskedToken } from './limits.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
-import { ambientTenant, isTokenTenant } from './tenant.js';
+import { isTokenTenant } from './tenant.js';
 import { TokenValidator } from './validator.js';
 
 /** Width of the `LastUsedIp` column. */
@@ -88,6 +89,9 @@ export class DbTokenService extends TokenService {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
+  @Autoinject(TenantContext, { optional: true })
+  protected Tenant: TenantContext | undefined;
+
   @AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)
   protected Generator: AccessTokenGenerationProvider;
 
@@ -125,7 +129,7 @@ export class DbTokenService extends TokenService {
     const generated = await this.Generator.generate();
     this.checkGenerated(generated?.Plaintext);
 
-    const tenant = ambientTenant();
+    const tenant = this.Tenant?.current();
     const token = new AccessToken({
       Name: name,
       Token: generated.Hash,
@@ -171,7 +175,7 @@ export class DbTokenService extends TokenService {
       return [];
     }
 
-    const rows = await AccessToken.query().live().ofOwner(rowId).inTenant(ambientTenant());
+    const rows = await AccessToken.query().live().ofOwner(rowId).inTenant(this.Tenant?.current());
     return rows.map((t) => t.toRecord(owner));
   }
 
@@ -450,7 +454,7 @@ export class DbTokenService extends TokenService {
     if (rowId === null) {
       return null;
     }
-    return (await AccessToken.query().live().ofOwner(rowId).inTenant(ambientTenant()).where('Uuid', id).first()) ?? null;
+    return (await AccessToken.query().live().ofOwner(rowId).inTenant(this.Tenant?.current()).where('Uuid', id).first()) ?? null;
   }
 
   /** An update that revokes the live tokens it is narrowed to, so of two concurrent revocations only one counts a token. */

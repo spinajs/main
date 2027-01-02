@@ -1,8 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
@@ -11,13 +9,11 @@ import { FakeIdentityStore, RecordingEventListener } from '@spinajs/authn-testin
 import '../../src/generator.js';
 import { DbTokenService } from '../../src/service/index.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
-import { tokenServiceOver } from './services.js';
+import { inTenant, tokenServiceOver } from './services.js';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const DAY = 86_400_000;
 const ctx = (): AuthnContext => ({ now: NOW, purpose: 'request' });
-const inScope = <T>(scope: unknown, fn: () => Promise<T>): Promise<T> => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run({ Tenant: scope }, fn);
-const tenant = (id: string) => ({ kind: 'tenant', tenant: { id } });
 
 type Ok = Extract<TokenCreateResult, { ok: true }>;
 
@@ -57,11 +53,11 @@ describe('managing tokens inside a tenant', function () {
 
   it("lists, rotates, updates and revokes inside a tenant only that tenant's tokens", async () => {
     const a = await owner();
-    const inAcme = await inScope(tenant('acme'), () => pat(a));
-    const inGlobex = await inScope(tenant('globex'), () => pat(a));
+    const inAcme = await inTenant('acme', () => pat(a));
+    const inGlobex = await inTenant('globex', () => pat(a));
     const unbound = await pat(a);
 
-    await inScope(tenant('acme'), async () => {
+    await inTenant('acme', async () => {
       expect((await tokens.list(a)).map((r) => r.id)).to.deep.equal([inAcme.token.id]);
       expect(await tokens.rotate(a, inGlobex.token.id, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
       expect(await tokens.rotate(a, unbound.token.id, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
@@ -71,7 +67,7 @@ describe('managing tokens inside a tenant', function () {
 
     expect((await tokens.validate(inGlobex.plaintext, ctx())).ok, 'the globex token still works').to.equal(true);
     expect((await tokens.list(a)).map((r) => r.id).sort(), 'outside a tenant: every token').to.deep.equal([inAcme.token.id, inGlobex.token.id, unbound.token.id].sort());
-    expect(await inScope(tenant('acme'), () => tokens.revoke(a, inAcme.token.id, ctx()))).to.equal(true);
+    expect(await inTenant('acme', () => tokens.revoke(a, inAcme.token.id, ctx()))).to.equal(true);
   });
 
   it('revokeTenant revokes the live tokens of one tenant and no other, and the cached validations with them', async () => {
@@ -80,10 +76,10 @@ describe('managing tokens inside a tenant', function () {
     const kept = `kept-${randomUUID().slice(0, 8)}`;
     const a = await owner();
     const b = await owner();
-    const doomed1 = await inScope(tenant(doomed), () => pat(a));
-    const doomed2 = await inScope(tenant(doomed), () => pat(b));
-    const other = await inScope(tenant(kept), () => pat(a));
-    const across = await inScope({ kind: 'all', reason: 'support' }, () => pat(a));
+    const doomed1 = await inTenant(doomed, () => pat(a));
+    const doomed2 = await inTenant(doomed, () => pat(b));
+    const other = await inTenant(kept, () => pat(a));
+    const across = await inTenant('*', () => pat(a));
     const unbound = await pat(a);
     expect((await tokens.validate(doomed1.plaintext, ctx())).ok, 'cached before the revocation').to.equal(true);
 
