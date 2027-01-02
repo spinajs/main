@@ -40,7 +40,7 @@ The store wrappers run the [behaviour rules](05-behaviour-rules.md) of their fac
 | verify has no session or event side effects | Session count and event list are unchanged after verifying valid, invalid and unknown credentials |
 | throttle keys are stable | Two `throttleKeys()` calls with the same credentials agree |
 | throttle key values carry no secret | No key value contains a string from `secretsOf()` that is 8 characters or longer |
-| a non-interactive strategy returns account and account-ip keys from a stable id | Both key kinds are present, and `sameId()` gives the same keys; pending for interactive strategies |
+| a non-interactive strategy returns an account key from a stable id | An `account` key is present, and `sameId()` gives the same keys; pending for interactive strategies |
 | A02 verify takes the same time for unknown accounts | The median times of `invalid()` and `unknown()` agree (see [timing](07-test-helpers.md#timing-comparison)); pending without `unknown()` or with `timing: false` |
 
 Each case passes the strategy a context from `clock.ctx()` with `purpose` `'login'` for an interactive strategy and `'request'` otherwise.

@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { Log, Logger } from '@spinajs/log-common';
 import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
 import { isValidField, tokenSecretField } from '@spinajs/authn/schemas';
+import { sha256 } from '@spinajs/util/crypto';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
 import { checkTokenSize } from '../generator.js';
@@ -69,17 +69,13 @@ export class TokenStrategy extends AuthenticationStrategy {
     return token.startsWith(this.Prefix) ? token : null;
   }
 
-  public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  public throttleKeys(c: Credentials): readonly ThrottleKey[] {
     const token = this.tokenOf(c);
     if (token === null) {
       return [];
     }
 
-    const id = `token:${createHash('sha256').update(`authn-token-throttle:${token}`).digest('hex').slice(0, 32)}`;
-    return [
-      { kind: 'account', value: id },
-      { kind: 'account-ip', value: `${id}|${ctx?.ip ?? ''}` },
-    ];
+    return [{ kind: 'account', value: `token:${sha256(`authn-token-throttle:${token}`).slice(0, 32)}` }];
   }
 
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {

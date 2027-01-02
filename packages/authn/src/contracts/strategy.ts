@@ -18,8 +18,8 @@ export abstract class AuthenticationStrategy extends AsyncService {
   abstract readonly interactive: boolean;
   /**
    * Throttle keys this attempt counts against (account key needs the login string).
-   * Non-interactive strategies (token, keys, jwt) return an account key and an account-ip key derived from the credential's stable id
-   * (e.g. token id, key id; never the raw secret). Non-interactive strategies count only their failures in the 'login' flow: the
+   * Non-interactive strategies (token, keys, jwt) return an account key derived from the credential's stable id (e.g. token id, key id; never
+   * the raw secret); the service builds the account-ip key itself. Non-interactive strategies count only their failures in the 'login' flow: the
    * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off (K5), and it
    * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner (K6). A parallel
    * burst is verified in full, so they must take only unguessable credentials (128 bits or more, or signatures).
