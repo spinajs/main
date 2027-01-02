@@ -130,12 +130,10 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     it('a wrong code is refused, audited and counted until the throttle blocks; the session stays', async () => {
       const p = await boot();
       const { a, session } = await aal2Alice(p);
-      const before = p.attempts.callCount;
 
       failure(await p.service.stepUp(session, p.step.name, 'wrong-code-123', ctx({ now: NOW })), 'invalid_credentials');
 
-      assert.strictEqual(p.attempts.callCount, before + 1);
-      assert.deepStrictEqual(callKeys(p.attempts, 'mfa').at(-1), identityKeys(a));
+      assert.deepStrictEqual(callKeys(p.attempts, 'mfa'), [identityKeys(a), identityKeys(a)], 'the step-up before and the wrong code');
       assert.deepStrictEqual(
         p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}`),
         ['mfa.verify:failure:invalid_code'],
