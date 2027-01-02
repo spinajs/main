@@ -1,12 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { execFile } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 
-const run = promisify(execFile);
+import { TYPESCRIPT, runNode } from '../support/node-process.js';
 
 const PACKAGE = resolve(process.cwd());
 
@@ -38,12 +36,7 @@ describe('@spinajs/authn-http: the controller scan registers the webhook listene
       `process.exit(0);`,
     ].join('\n');
 
-    const { stdout } = await run(process.execPath, ['--no-warnings', '--experimental-specifier-resolution=node', '--loader=ts-node/esm', '--input-type=module', '-e', script], {
-      cwd: PACKAGE,
-      env: { ...process.env, TS_NODE_PROJECT: 'tsconfig.json' },
-      timeout: 110000,
-    });
-    const found = JSON.parse(stdout.trim().split('\n').pop() ?? '{}') as Record<string, string[]>;
+    const { result: found } = await runNode<Record<string, string[]>>([...TYPESCRIPT, '--input-type=module', '-e', script]);
 
     expect(found.AuthnEventListener).to.include('WebhookAuthnEventListener');
   });

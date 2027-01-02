@@ -1,9 +1,10 @@
 import * as chai from 'chai';
 import 'mocha';
-import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { runNode } from './support/node-process.js';
 
 const expect = chai.expect;
 
@@ -30,15 +31,6 @@ interface ProbeResult {
   keys: string[];
 }
 
-function probe(body: string): ProbeResult {
-  const env = { ...process.env };
-  delete env.NODE_OPTIONS;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', body], { cwd: PKG_ROOT, encoding: 'utf8', env });
-  if (r.status !== 0) throw new Error(`child node exited with ${r.status}:\n${r.stderr}`);
-  const lines = r.stdout.trim().split(/\r?\n/);
-  return JSON.parse(lines[lines.length - 1]) as ProbeResult;
-}
-
 describe('authn-http contracts (api.ts)', function () {
   this.timeout(60000);
 
@@ -48,8 +40,10 @@ describe('authn-http contracts (api.ts)', function () {
     if (!existsSync(BUILT)) throw new Error(`${BUILT} is missing; run the authn-http pretest`);
   });
 
-  it('importing api.js registers nothing in the root container', () => {
-    const r = probe(
+  it('importing api.js registers nothing in the root container', async () => {
+    const { result: r } = await runNode<ProbeResult>([
+      '--input-type=module',
+      '-e',
       `const snapshot = ${SNAPSHOT};
        const di = await import('@spinajs/di');
        await import('@spinajs/http');
@@ -59,7 +53,7 @@ describe('authn-http contracts (api.ts)', function () {
        const api = await import(${JSON.stringify(pathToFileURL(BUILT).href)});
        const after = snapshot(di);
        console.log(JSON.stringify({ before, after, keys: Object.keys(api).sort() }));`,
-    );
+    ]);
     expect(r.keys).to.deep.eq(['AuthnPrincipalResolver']);
     expect(r.before.registry, 'probe saw an empty registry').to.not.be.empty;
     expect(r.after).to.deep.eq(r.before);

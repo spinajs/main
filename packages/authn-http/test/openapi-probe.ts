@@ -28,6 +28,6 @@ DI.register(ProbeCredentialAdminRule).as(ActionHook);
 await switchHooksOn();
 await startServer();
 const spec = await (await DI.resolve(SwaggerService)).buildSpec();
-process.stdout.write(`<<JSON\n${JSON.stringify(spec)}\nJSON>>\n`);
+console.log(JSON.stringify(spec));
 await stopApp();
 process.exit(0);

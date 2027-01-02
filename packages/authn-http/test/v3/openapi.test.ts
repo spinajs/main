@@ -1,8 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+
+import { TYPESCRIPT, runNode } from '../support/node-process.js';
 
 const SNAPSHOT = resolve(process.cwd(), 'test', '__snapshots__', 'openapi.json');
 // AuthnProbeController belongs to the test app.
@@ -13,25 +14,12 @@ interface OpenApiDocument {
   components: { schemas: Record<string, unknown> };
 }
 
-/** The document @spinajs/http-swagger builds for the authn controllers, from test/openapi-probe.ts in a process of its own. */
-function probeDocument(): OpenApiDocument {
-  const probe = resolve(process.cwd(), 'test', 'openapi-probe.ts');
-  const run = spawnSync(process.execPath, ['--loader', 'ts-node/esm', '--experimental-specifier-resolution=node', probe], {
-    cwd: process.cwd(),
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, TS_NODE_PROJECT: resolve(process.cwd(), 'tsconfig.json') },
-  });
-  const match = /<<JSON\n([\s\S]*?)\nJSON>>/.exec(run.stdout);
-  if (!match) throw new Error(`probe failed (${run.status}):\n${run.stdout.slice(-4000)}\n${run.stderr.slice(-4000)}`);
-  return JSON.parse(match[1]) as OpenApiDocument;
-}
-
 describe('OpenAPI document of the authn routes', function () {
   this.timeout(180000);
 
-  it('matches the committed snapshot; UPDATE_SNAPSHOTS=1 rewrites it', () => {
-    const spec = probeDocument();
+  it('matches the committed snapshot; UPDATE_SNAPSHOTS=1 rewrites it', async () => {
+    // The document @spinajs/http-swagger builds for the authn controllers.
+    const { result: spec } = await runNode<OpenApiDocument>([...TYPESCRIPT, resolve(process.cwd(), 'test', 'openapi-probe.ts')]);
     const paths: OpenApiDocument['paths'] = {};
     for (const [path, item] of Object.entries(spec.paths)) {
       const authn = Object.entries(item).filter(([, operation]) => AUTHN_OPERATION.test(operation.operationId ?? ''));

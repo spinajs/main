@@ -1,13 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const CHILD = join(PKG_ROOT, 'test', 'v3', 'route-groups-app.cjs');
+import { runNode } from '../support/node-process.js';
+
+const CHILD = resolve(dirname(fileURLToPath(import.meta.url)), 'route-groups-app.cjs');
 
 const USER = { login: 'route-groups@example.test', password: 'Route-Groups-Pass-1' };
 const NEW_PASSWORD = 'Brand-New-Pass-1';
@@ -136,6 +136,8 @@ interface Boot {
   whoami: number;
   session: Record<string, Answer>;
   touched: { attempts: string[]; succeeds: string[]; events: string[] };
+  /** The files in the controller cache of this child alone. */
+  cached: string[];
   control: { withoutPassword: Answer; withPassword: Answer; attempts: string[]; events: string[] } | null;
 }
 
@@ -156,35 +158,15 @@ const answers = (routes: { route: string }[], answer: (route: string) => Answer)
 
 const label = (packages: Package[]) => (packages.length === 0 ? 'no strategy package' : packages.length === ALL.length ? 'every strategy package' : packages.join(', '));
 
-const children: ChildProcess[] = [];
-const cacheDirs = new Map<Package[], string>();
-
-function boot(packages: Package[]): Promise<Boot> {
-  const env = { ...process.env };
-  delete env.NODE_OPTIONS;
+async function boot(packages: Package[]): Promise<Boot> {
   const cacheDir = mkdtempSync(join(tmpdir(), 'authn-http-route-groups-'));
-  cacheDirs.set(packages, cacheDir);
   const input: ChildInput = { packages, cacheDir, user: USER, probes: probesOf(packages) };
-  return new Promise((done, fail) => {
-    // The runner's cwd, not PKG_ROOT: @spinajs/configuration loads the shipped configs of every node_modules above the
-    // cwd, so the child has to find the same ones this process found.
-    const child = spawn(process.execPath, [CHILD, JSON.stringify(input)], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
-    children.push(child);
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('error', fail);
-    child.on('close', (code, signal) => {
-      if (code !== 0) return fail(new Error(`${label(packages)}: ${signal ? `killed by ${signal}` : `exit ${code}`}\n${err}`));
-      const lines = out.trim().split(/\r?\n/);
-      try {
-        done(JSON.parse(lines[lines.length - 1]) as Boot);
-      } catch (e) {
-        fail(new Error(`${label(packages)}: no JSON result (${(e as Error).message})\n${out}\n${err}`));
-      }
-    });
-  });
+  try {
+    const { result } = await runNode<Omit<Boot, 'cached'>>([CHILD, JSON.stringify(input)]);
+    return { ...result, cached: readdirSync(cacheDir) };
+  } finally {
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 describe('each route group only with its service', function () {
@@ -199,12 +181,6 @@ describe('each route group only with its service', function () {
     CASES.forEach((packages, i) => boots.set(packages, results[i]));
   });
 
-  after(() => {
-    for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    for (const dir of cacheDirs.values()) rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
-    cacheDirs.clear();
-  });
-
   for (const packages of CASES) {
     describe(label(packages), () => {
       it('mounts the controllers of the packages named and no other, with no users bootstrapper and one session provider', () => {
@@ -212,7 +188,7 @@ describe('each route group only with its service', function () {
         expect(b.bootstrappers).to.not.include('RbacBootstrapper');
         expect(b.sessionProviders).to.deep.eq(['MemorySessionStore']);
         expect(b.controllers).to.have.members([...ALWAYS, ...packages.flatMap((p) => GROUPS[p].controllers)]);
-        expect(readdirSync(cacheDirs.get(packages)!), 'the controller cache of this child alone').to.not.be.empty;
+        expect(b.cached, 'the controller cache of this child alone').to.not.be.empty;
         expect(b.registered).to.deep.eq(Object.fromEntries(ALL.map((p) => [GROUPS[p].service, packages.includes(p)])));
       });
 
