@@ -7,11 +7,13 @@ import { Hooks } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
-import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
+import { DbTokenService, TokenOwnerResolver, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 
 export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly identities: IdentityStore;
+  /** Otherwise the registered TokenOwnerResolver. */
+  readonly owners?: TokenOwnerResolver;
   /** Otherwise the registered TokenProfilePolicy. */
   readonly profiles?: TokenProfilePolicy;
   /** Otherwise an AuthnAudit over the registered listeners. */
@@ -25,10 +27,13 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
 
 /** Built by DI in a fresh child container, so the injected services are these doubles. */
 export async function tokenServiceOver<T extends DbTokenService = DbTokenService>(doubles: TokenServiceDoubles<T>): Promise<T> {
-  const { identities, profiles, auditor, bus } = doubles;
+  const { identities, owners, profiles, auditor, bus } = doubles;
   const type = doubles.type ?? (DbTokenService as unknown as Class<T>);
   const child = DI.child();
   child.register(() => identities).as(IdentityStore);
+  if (owners) {
+    child.register(() => owners).as(TokenOwnerResolver);
+  }
   if (profiles) {
     child.register(() => profiles).as(TokenProfilePolicy);
   }

@@ -1,6 +1,7 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -10,7 +11,7 @@ import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
-import { ALL_CREDENTIALS_TAG, IdentityStore, RoleSource, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, RoleSource, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
 import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, Principal, PrincipalRef, ResourceRef, TokenCreateOptions, TokenCreateResult, TokenKind, TokenRecord, TokenRotateResult, TokenScope, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
@@ -189,7 +190,7 @@ function storedScope(stored: unknown, agent: boolean): TokenScope | undefined | 
 
 /**
  * `TokenService` over `rbac_access_tokens`. Owners map to `user_id` through {@link TokenOwnerResolver};
- * owner status comes from {@link IdentityStore}. A successful validate is served from memory for
+ * owner status comes from {@link IdentityStatusCheck}. A successful validate is served from memory for
  * `authn.token.cache.ttlSeconds`; revocations, rotations and updates evict it and go out on the {@link MessageBus}.
  */
 @Injectable(TokenService)
@@ -225,8 +226,8 @@ export class DbTokenService extends TokenService {
   @Autoinject(TokenProfilePolicy, { check: true })
   protected Profiles: TokenProfilePolicy;
 
-  @Autoinject(IdentityStore, { check: true })
-  protected Identities: IdentityStore;
+  @Autoinject(IdentityStatusCheck)
+  protected Status: IdentityStatusCheck;
 
   @Autoinject(RoleSource, { optional: true })
   protected Roles: RoleSource | undefined;
@@ -617,11 +618,7 @@ export class DbTokenService extends TokenService {
       return fail('invalid_credentials');
     }
 
-    if (owner === null) {
-      return fail('invalid_credentials');
-    }
-    const status = await this.Identities.status(owner);
-    if (!(status.exists && status.active && !status.banned && !status.deleted)) {
+    if (owner === null || (await this.Status.ownerRefusal(owner)) !== null) {
       return fail('invalid_credentials');
     }
     if (token.Profile && !(await this.profileAllowed(owner, token.Profile))) {

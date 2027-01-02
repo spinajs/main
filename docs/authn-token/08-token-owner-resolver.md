@@ -55,7 +55,7 @@ export class ServiceAccountTokenOwnerResolver extends UsersTableTokenOwnerResolv
 }
 ```
 
-Your `IdentityStore.status` must then answer for `service` identities too, since `validate` asks it about every owner.
+Your `IdentityStore.status` must then answer for `service` identities too, since `validate` asks it about every owner. A service account that the store does not know, or reports as banned, deleted or inactive, cannot use its tokens.
 
 `UsersTableTokenOwnerResolver.tokenByHash` names every owner `user` and does not call `refOf`. A subclass that changes how owners are named, like the one above, must also override `tokenByHash`; the simplest override is the base class's two-statement version:
 

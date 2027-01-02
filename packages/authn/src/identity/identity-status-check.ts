@@ -17,7 +17,11 @@ export class IdentityStatusCheck extends AsyncService {
    * refused. `requireVerifiedAddress` also refuses an address the store reports as unverified.
    */
   public async refusal(id: IdentityRef, opts: { readonly requireVerifiedAddress?: boolean } = {}): Promise<string | null> {
-    if (VOUCHED_TYPES.has(id.type)) return null;
+    return VOUCHED_TYPES.has(id.type) ? null : this.ownerRefusal(id, opts);
+  }
+
+  /** As `refusal`, for the owner of a stored credential: a vouched type is asked about too, since this check is what vouches for it. */
+  public async ownerRefusal(id: IdentityRef, opts: { readonly requireVerifiedAddress?: boolean } = {}): Promise<string | null> {
     const status = await this.Identities.status(id);
     if (!status.exists) return 'unknown_identity';
     if (status.deleted) return 'deleted';
