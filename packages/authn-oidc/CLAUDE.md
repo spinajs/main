@@ -36,7 +36,7 @@ From `packages/authn-oidc`, one file or one test:
   answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core (D5)".
 - **An error message names the check or the config key, never a token, a code or a secret.** Messages of
   `OidcProviders` carry no configured value either.
-- **The env comes from `appEnvOf(config)`, not from `Configuration.Env`**, which falls back to development when none is
+- **The env comes from `authnAppEnv(config)` of `@spinajs/authn/env`, not from `Configuration.Env`**, which falls back to development when none is
   set and would allow `http` in production. Test: `test/sr16-env.test.ts`.
 - **Back-channel logout has no rate limit and its hook cannot refuse**: a refused logout token leaves a session alive
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".

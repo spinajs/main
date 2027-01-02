@@ -7,7 +7,7 @@ import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log-common';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { publicOriginOf } from '@spinajs/authn-http';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { deepFreeze, omitUndefined } from '@spinajs/util';
@@ -55,7 +55,7 @@ export class OidcProviders extends AsyncService {
 
   public async resolve(): Promise<void> {
     // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
-    this.env = appEnvOf(this.Configuration);
+    this.env = authnAppEnv(this.Configuration);
     const relaxed = isDevOrTestEnv(this.env);
     for (const [name, provider] of Object.entries(this.Oidc.providers)) {
       this.byName.set(name, new OidcStrategy(await this.Container.resolve(OidcProvider, [this.optionsOf(name, provider), relaxed])));

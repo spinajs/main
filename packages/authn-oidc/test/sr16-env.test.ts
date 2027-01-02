@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { flowCookie } from '../src/flow/cookie.js';
@@ -34,7 +34,7 @@ describe('authn-oidc without any app env (SR-16)', () => {
   });
 
   it('gives the flow cookie the __Host- prefix and Secure', async () => {
-    const env = appEnvOf((await fellBack()).config);
+    const env = authnAppEnv((await fellBack()).config);
     expect(env).to.eq(undefined);
     const cookie = flowCookie({ v: 1, p: 'a', s: 'x'.repeat(43), t: Math.floor(Date.now() / 1000), r: '/', u: 'https://app.example.test/auth/oidc/a/callback', m: 'login' }, env);
     expect(cookie.Name).to.eq('__Host-spinajs-oidc');

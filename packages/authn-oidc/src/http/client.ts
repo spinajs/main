@@ -1,6 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { readCappedText } from '@spinajs/util';
 
@@ -37,7 +37,7 @@ export class FetchOidcHttpClient extends OidcHttpClient {
   protected Configuration: Configuration;
 
   protected allowsHttp(): boolean {
-    return isDevOrTestEnv(appEnvOf(this.Configuration));
+    return isDevOrTestEnv(authnAppEnv(this.Configuration));
   }
 
   public async getJson(url: string, headers: OidcHttpHeaders = {}): Promise<OidcHttpResponse> {

@@ -42,7 +42,6 @@ No live service is needed.
 - **Data keys under `authn:` belong to the issuer.** `set` refuses them, and `Subject`, `State`, `Impersonator` too.
 - **`'*'` never goes into `ISession.Tenant`**, and there is no dependency on `@spinajs/tenancy`: the scope is read by
   name from the shared store. Pinned by `tenant-binding.test.ts` and `revoke-tenant.test.ts`.
-- **In `sessionCookieOptions` the security flags come after the configured keys**, and an absent env means production.
 - **A module that reads `authn.session` imports `./register-schema.js`**, or the key has no default when that module is
   loaded alone. `expiration.maxLifetime` is in the schema of `@spinajs/authn`.
 
@@ -56,11 +55,10 @@ No live service is needed.
 - **A rule for the issuer** needs one in `runSessionIssuerConformance` of `authn-testing`, whose `MemorySessionIssuer`
   must follow it.
 - **The codec**: rows written by an older version must still decode.
-- **A cookie builder**: `authn-http` (middleware, CSRF guard, socket source, `v3/responses.ts`) calls them.
+- **A key of `authn.session.cookie`**: `SessionCookies` of `authn-http` reads it, this package only holds the schema.
 
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend
-them: the functions in `cookie.ts` that take settings and `env`, `peekingSessions` and its module-level store,
-`ambientTenant` and `bindTenant`, the second names `appEnvOf`, `PUBLIC_DEFAULT_COOKIE_SECRET` and `SESSION_*_KEY`, the
-service names in `config/session.ts`.
+them: `peekingSessions` and its module-level store, `ambientTenant` and `bindTenant`, the second names
+`SESSION_*_KEY`, the service names in `config/session.ts`.

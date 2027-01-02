@@ -4,7 +4,7 @@ import { bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IMiddlewareDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
 import { MemoryThrottleStore } from '@spinajs/throttle';
 import { DataValidator } from '@spinajs/validation';
@@ -102,7 +102,7 @@ describe('the shipped rate limits of the OIDC routes', () => {
         config: { authn: { oidc: { redirects: { failure: '/signin-failed' } } } },
       });
       const answer = new OidcThrottledResponse(42).answerFor(request({ 'sec-fetch-mode': 'navigate' }), config);
-      expect(answer).to.deep.eq(failureResponse(true, '/signin-failed', appEnvOf(config), 42));
+      expect(answer).to.deep.eq(failureResponse(true, '/signin-failed', authnAppEnv(config), 42));
       expect([answer.statusCode, locationOf(answer), headerOf(answer, 'Retry-After')]).to.deep.eq([303, '/signin-failed', '42']);
     });
   });

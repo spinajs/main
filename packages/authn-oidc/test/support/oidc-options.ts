@@ -1,4 +1,4 @@
-import { appEnvOf } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import type { Configuration } from '@spinajs/configuration';
 import { NewInstance } from '@spinajs/di';
 
@@ -10,7 +10,7 @@ import { oidcApp } from './oidc-app.js';
 @NewInstance()
 class ProviderReader extends OidcProviders {
   public override async resolve(): Promise<void> {
-    this.env = appEnvOf(this.Configuration);
+    this.env = authnAppEnv(this.Configuration);
   }
 
   public optionsFor(name: string): OidcProviderOptions {

@@ -47,7 +47,6 @@
   "dependencies": {
     "@spinajs/authn": "3.0.23",
     "@spinajs/authn-http": "3.0.23",
-    "@spinajs/authn-session": "3.0.23",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/configuration-common": "3.0.23",
     "@spinajs/di": "3.0.23",
@@ -61,6 +60,7 @@
   },
   "devDependencies": {
     "@spinajs/authn-orm": "3.0.23",
+    "@spinajs/authn-session": "3.0.23",
     "@spinajs/authn-testing": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/log": "3.0.23",
