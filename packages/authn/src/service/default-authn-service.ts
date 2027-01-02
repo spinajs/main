@@ -38,7 +38,7 @@ import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
 import { hookFailure } from '../hooks.js';
 import { fail, policyRefusal } from './answers.js';
 import type { Failure, Success } from './answers.js';
-import { SecondFactor } from './second-factor.js';
+import { AuthnSecondFactor } from './second-factor.js';
 import { AuthnSessionStart } from './session-start.js';
 
 type Verified = Extract<StrategyOutcome, { ok: true }>;
@@ -126,8 +126,8 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(AuthnSessionStart)
   protected Start: AuthnSessionStart;
 
-  @Autoinject(SecondFactor)
-  protected Second: SecondFactor;
+  @Autoinject(AuthnSecondFactor)
+  protected Second: AuthnSecondFactor;
 
   @Autoinject(AuthnExternalIdentities)
   protected External: AuthnExternalIdentities;

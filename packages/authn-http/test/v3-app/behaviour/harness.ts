@@ -252,7 +252,7 @@ async function uncacheCaseServices(): Promise<void> {
   }
   for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.AuthnImpersonationService, authn.AccountLinkService]) DI.uncache(type as Class<unknown>);
   // The parts of AuthnService are not exported, so they go by name.
-  for (const part of ['AuthnExternalIdentities', 'SecondFactor', 'AuthnSessionStart']) DI.uncache(part);
+  for (const part of ['AuthnExternalIdentities', 'AuthnSecondFactor', 'AuthnSessionStart']) DI.uncache(part);
 }
 
 function freshFakes(): CaseFakes {

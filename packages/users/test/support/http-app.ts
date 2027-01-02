@@ -175,7 +175,7 @@ export function resetAuthnCaseServices(): void {
     DI.uncache(base);
   }
   // Holds the throttle and the policy too; not exported by authn.
-  DI.uncache('SecondFactor');
+  DI.uncache('AuthnSecondFactor');
   DI.uncache(FreshAuthCheck);
   DI.uncache(AuthnImpersonationService);
   for (const type of DI.getRegisteredTypes(ImpersonationGuard) ?? []) DI.uncache(type);

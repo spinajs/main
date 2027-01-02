@@ -33,7 +33,7 @@ import { AuthnSessionStart } from './session-start.js';
  * elevates the session to aal2.
  */
 @PerChildInstance()
-export class SecondFactor extends AsyncService {
+export class AuthnSecondFactor extends AsyncService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 
