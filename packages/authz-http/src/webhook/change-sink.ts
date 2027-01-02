@@ -4,7 +4,7 @@ import { AUTHZ_CHANGED_EVENT } from '@spinajs/authz';
 import type { AuthzChange, ChangeBus } from '@spinajs/authz';
 import { Log, Logger } from '@spinajs/log';
 import { errorClassOf } from '@spinajs/exceptions';
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
+import { postSignedWebhook, webhookOrigin } from '@spinajs/util/crypto';
 
 import type { AuthzHttpConfig } from '../http-config.js';
 
@@ -13,15 +13,6 @@ export interface AuthzWebhookTarget {
   readonly url: string;
   readonly secret: { readonly secret: string };
   readonly timeoutMs?: number;
-}
-
-// A URL may carry a token in its query, so only the origin is ever logged.
-function originOf(url: string): string {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return 'invalid-url';
-  }
 }
 
 /**
@@ -52,16 +43,9 @@ export class WebhookChangeSink {
   }
 
   private async post(target: AuthzHttpConfig['webhooks'][number], body: string): Promise<void> {
-    const where = originOf(target.url);
+    const where = webhookOrigin(target.url);
     try {
-      const response = await fetch(target.url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [WEBHOOK_SIGNATURE_HEADER]: signWebhook(target.secret.secret, body) },
-        body,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(target.timeoutMs),
-      });
-      await response.body?.cancel();
+      const response = await postSignedWebhook({ url: target.url, secret: target.secret.secret, timeoutMs: target.timeoutMs }, body);
       if (!response.ok) this.Log.warn({ target: where, status: response.status }, 'authz webhook: ${target} answered HTTP ${status} to a change');
     } catch (err) {
       // An error message can echo the URL, so only the class is logged.

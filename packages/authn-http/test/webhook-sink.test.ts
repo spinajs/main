@@ -74,7 +74,7 @@ function sinkFor(targets: readonly AuthnWebhookTarget[]) {
   return { sink, warn };
 }
 
-const target = (url: string, over: Partial<AuthnWebhookTarget> = {}): AuthnWebhookTarget => ({ url, secret: { secret: SECRET }, ...over });
+const target = (url: string, over: Partial<AuthnWebhookTarget> = {}): AuthnWebhookTarget => ({ url, secret: { secret: SECRET }, timeoutMs: 2000, ...over });
 
 const logged = (warn: sinon.SinonSpy): string => JSON.stringify(warn.args);
 
@@ -269,11 +269,12 @@ describe('WebhookAuthnEventListener', function () {
       const url = rx.url;
       await rx.close();
       open.splice(open.indexOf(rx), 1);
-      const { sink, warn } = sinkFor([target(url)]);
+      const { sink, warn } = sinkFor([target(`${url}?token=url-token-value`)]);
 
       await sink.on(event());
 
       expect(warn.callCount).to.equal(1);
+      expect(warn.args[0][0]).to.deep.equal({ target: new URL(url).origin, eventType: 'login', errorClass: 'TypeError' });
     });
 
     it('does not follow a redirect and counts it as a failure', async () => {
