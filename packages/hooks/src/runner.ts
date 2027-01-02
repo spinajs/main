@@ -3,11 +3,10 @@ import { Autoinject, Container, Injectable, isConstructor } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
-import { isObjectLike, withTimeout } from '@spinajs/util';
+import { deepCopy, isObjectLike, withTimeout } from '@spinajs/util';
 
 import { ActionHook, Hooks } from './contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, InputOf, OutputOf, RunOptions } from './contracts.js';
-import { copyForHooks } from './copy.js';
 import { ActionHookFailed, ActionRefused } from './errors.js';
 import { matches } from './match.js';
 
@@ -31,8 +30,11 @@ function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
   for (const key of mutable) if (Object.hasOwn(input, key)) Reflect.get(input, key);
 }
 
+/** authz freezes the command a hook may replace and knows it by identity, so a frozen mutable value is not copied. */
+const mutableForHooks = (value: unknown): unknown => (Object.isFrozen(value) ? value : deepCopy(value));
+
 /** What the hooks get of an input: each key a copy, frozen unless the action declares it mutable. */
-const inputForHooks = <I>(input: I, mutable: readonly PropertyKey[]): I => Object.fromEntries(Object.entries(input as object).map(([key, value]) => [key, copyForHooks<unknown>(value, !mutable.includes(key))])) as I;
+const inputForHooks = <I>(input: I, mutable: readonly PropertyKey[]): I => Object.fromEntries(Object.entries(input as object).map(([key, value]: [string, unknown]) => [key, mutable.includes(key) ? mutableForHooks(value) : deepCopy(value, { freeze: true })])) as I;
 
 type InputOptions<A extends ActionName> = Pick<RunOptions<A>, 'mutable' | 'refusable'>;
 
@@ -340,7 +342,7 @@ export class DefaultHooks extends Hooks {
     for (const { entry, hook } of await this.phaseHooks(entries, 'after', state)) {
       if (!hook.after) continue;
       try {
-        const ctx: AfterContext<A> = { action: state.action, input, output: copyForHooks(output(), true), bag: state.bag, depth: state.depth };
+        const ctx: AfterContext<A> = { action: state.action, input, output: deepCopy(output(), { freeze: true }), bag: state.bag, depth: state.depth };
         await this.bounded(state.depth, () => hook.after!(ctx));
       } catch (e) {
         this.logFailure(entry.name, state.action, e);
