@@ -6,7 +6,7 @@
 
 1. Importing `@spinajs/authn-local` registers `LocalPasswordService` with `@Injectable(PasswordService)`.
 2. Callers resolve `PasswordService`: authn-http's password routes, `@spinajs/users`' actions, the CLI and your code.
-3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SessionIssuer`, `SecretStore`, `PasswordMailer` and `TokenService` are optional and stay `undefined` when that container has no registration.
+3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SessionIssuer`, `SecretStore` and `TokenService` are optional and stay `undefined` when that container has no registration.
 
 | Collaborator | Injected as | Used by | When missing |
 | --- | --- | --- | --- |
@@ -17,7 +17,8 @@
 | `SessionIssuer` | `Sessions`, optional | change, set, reset, expiry | They throw `InvalidOperation` before a password is stored |
 | `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
 | `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
-| `PasswordMailer` | `Mailer`, optional | reset, invite, expiry mail | No mail, no secret, a warning; `inviteLink()` still answers its link |
+| `AuthnMailDelivery` | `Delivery` | `inviteLink()` | Registered by this package; it takes the optional `PasswordMailer`. Without one: no mail, no secret, a warning; `inviteLink()` still answers its link |
+| `AuthnMailRequests` | `Mails` | every other mail | Registered by this package; it takes the optional [`AuthnMailDispatcher`](13-mail-delivery.md) |
 | `IdentityAddressVerifier` | `Verifier`, optional | address verification | `redeemVerification()` throws `InvalidOperation`, unless an `IdentityAddressChange` is registered |
 | `IdentityAddressChange` | `AddressChange`, optional | email change | `requestAddressChange()` throws `InvalidOperation` |
 | `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke; with `@spinajs/authn-token` installed they [throw](#sessions-and-tokens-that-cannot-be-ended) |
@@ -31,8 +32,7 @@
 | `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
 | `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
-| `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits, and for the dispatched mails. For tests, and at the end of a command. |
-| `dispose()` | Called by the container at a shutdown. Waits for `drain()`, at most 10 seconds, then logs a warning that mails may be lost. |
+| `drain()` | Waits for the deferred reset and code lookups scheduled so far, including those scheduled while it waits, and for the mails they request. The same as [`AuthnMailRequests.drain()`](13-mail-delivery.md), which a shutdown waits for. |
 
 ### Sessions and tokens that cannot be ended
 
@@ -62,7 +62,6 @@ Protected methods meant for a subclass:
 
 | Method | Default |
 | --- | --- |
-| `dispatchMail(id, purpose, ttlSeconds)` | Hands a mail request to the dispatcher; answers `false` without a `PasswordMailer`. |
 | `mailResetAfterExpiry(id)` | Mails a reset to an eligible identity after an expiry; logs failures. |
 | `sendReset(login, ctx)` | The deferred part of `requestReset()`. |
 | `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow`, `requestVerificationNow`, `redeemVerificationNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
@@ -170,9 +169,9 @@ Leave a registration out to test the service without it, for example without a `
 
 ## Important behaviour
 
-- **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `PasswordMailer`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
-- **Secret store, mailer and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
-- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it, at most 10 seconds. A process that exits without `DI.dispose()`, as a command does, calls `drain()` first.
+- **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
+- **Secret store and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
+- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it and for its mail, at most 10 seconds together. A command that requests a reset and exits without `DI.dispose()` calls `drain()` first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
 
 ## Best practices

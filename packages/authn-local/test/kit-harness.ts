@@ -34,6 +34,9 @@ import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import type { AuthnMailPurpose } from '../src/mail/contracts.js';
+import { AuthnMailDelivery } from '../src/mail/delivery.js';
+import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
+import { AuthnMailRequests } from '../src/mail/requests.js';
 import { LocalPasswordPolicy, PasswordBlocklist } from '../src/policy.js';
 import { LocalPasswordService } from '../src/service.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
@@ -303,7 +306,7 @@ const REGISTRATIONS: [Function, Function][] = [
 /** Everything the container may cache for a case: the abstract keys, the fakes and the N3 classes. */
 const CACHED: Function[] = [
   // AuthnAudit holds the listeners it was built with: a cached one would audit to an earlier case's listeners.
-  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AuthenticationStrategy, LocalPasswordStrategy, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
+  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AuthenticationStrategy, LocalPasswordStrategy, AuthnMailDelivery, InlineAuthnMailDispatcher, AuthnMailRequests, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
 ];
 
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
