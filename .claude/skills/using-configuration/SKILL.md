@@ -40,6 +40,8 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 - **A new default goes into the schema, on each key.** A default on a whole object is lost when the app sets one of its
   keys. A shipped file holds only what the schema cannot: a joined list (`system.dirs.*`, permissions, providers), a
   value that depends on the environment, a value read without the schema.
+- **A file in `src/config/` loads in every app that has the package installed**, imported or not. It imports nothing of the
+  package that registers a service or a model.
 - **A package that adds to a list whose default is in the schema replaces that default** (`audit.http.redact`): repeat
   it there.
 - **Paths in a config file** come from `packageLibDirs('<name without scope>', '<dir>')` of `@spinajs/util`.

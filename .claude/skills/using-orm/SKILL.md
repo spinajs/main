@@ -30,6 +30,8 @@ Tests use an in-memory SQLite or PGlite connection: `docs/testing-orm/01-test-da
 
 - Models and migrations register by import, before the Orm resolves. Export both from the package entry; a model
   imported later stays unregistered and its static methods throw.
+- A file of a CLI command imports no model at the top: every `spinajs` run loads all command files, and `migrate-up` then
+  asks for the table of each registered model. Import the model where the command uses it.
 - The timestamped class name of a migration is its identity: never rename a released one. `up()` uses only the driver it
   gets. Rows that need a model go to `data()`, which can run again and must be repeatable.
 - Request data goes to `new Model(data)`, `fill()` or `update()`, never to `hydrate()`, which accepts guarded columns.
