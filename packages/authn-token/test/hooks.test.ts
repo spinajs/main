@@ -2,17 +2,15 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
-import { Log, LogTarget } from '@spinajs/log';
-import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import { LogLevel } from '@spinajs/log-common';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
-import { insertUserRow, useTokenApp } from './v3/app.js';
+import { insertUserRow, logged, useTokenApp } from './v3/app.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const DAY = 86_400_000;
@@ -21,16 +19,6 @@ const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'request' });
 const at = (ms: number): Date => new Date(Date.now() + ms);
 
 type Ok = Extract<TokenCreateResult, { ok: true }>;
-
-@NewInstance()
-@Injectable('TokenHooksRecorder')
-class RecordingTarget extends LogTarget<ICommonTargetOptions> {
-  readonly entries: ILogEntry[] = [];
-
-  public write(entry: ILogEntry): void {
-    this.entries.push(entry);
-  }
-}
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   return p.then(
@@ -53,8 +41,7 @@ describe('DbTokenService action hooks', function () {
     identities = new FakeIdentityStore();
     hook = new ScriptedActionHook();
     events = new RecordingEventListener();
-    const hooks = await kitHooks([hook]);
-    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks });
+    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks: [hook] });
   });
 
   async function owner(): Promise<IdentityRef> {
@@ -245,13 +232,9 @@ describe('DbTokenService action hooks', function () {
       const a = await owner();
       const t = await pat(a);
       hook.refuse('authn.token.selfRevoke', CODE);
-      const log = DI.resolve(Log, ['hooks']);
-      const recorder = log.addTarget({ name: 'Recorder', type: 'TokenHooksRecorder' }, { level: 'warn' }) as RecordingTarget;
-      const revoked = await tokens.revokeByPlaintext(t.plaintext, ctx());
-      await log.removeTarget('Recorder');
-      expect(revoked).to.equal(true);
+      expect(await tokens.revokeByPlaintext(t.plaintext, ctx())).to.equal(true);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(false);
-      expect(recorder.entries.length, 'the refusal is logged').to.be.greaterThan(0);
+      expect(logged(LogLevel.Warn), 'the refusal is logged').to.not.be.empty;
       expect(hook.callsOf('authn.token.selfRevoke').map((c) => c.phase)).to.deep.equal(['before', 'after']);
       expect(JSON.stringify(hook.calls)).to.not.contain(t.plaintext);
     });

@@ -8,12 +8,13 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import { credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
 import { FakeClock, FakeIdentityStore } from '@spinajs/authn-testing';
+import { LogLevel } from '@spinajs/log-common';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
 import type { TokenCacheConfig } from '../src/service/index.js';
-import { connection, insertUserRow, useTokenApp } from './v3/app.js';
+import { connection, insertUserRow, logged, useTokenApp } from './v3/app.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const SECOND = 1000;
@@ -524,14 +525,11 @@ describe('DbTokenService revocation inside an application transaction', function
   it('keeps a committed revocation when the publish fails: refused here, and there once its cache lifetime ends', async () => {
     const p = await processes();
     p.wire.down = true;
-    const errors: { tag?: unknown }[] = [];
-    const log = (p.here as unknown as { Log: object }).Log;
-    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
 
     await p.revokeIn(() => Promise.resolve());
 
     assert.deepStrictEqual(
-      errors.map(({ tag }) => tag),
+      logged(LogLevel.Error).map(({ Variables }) => Variables.tag),
       [p.tag],
       'the failure names the token',
     );
@@ -570,14 +568,11 @@ describe('DbTokenService revocation inside an application transaction', function
   it('names the identity when the publish of an identity change fails', async () => {
     const p = await processes();
     p.wire.down = true;
-    const errors: { tag?: unknown }[] = [];
-    const log = (p.here as unknown as { Log: object }).Log;
-    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { tag?: unknown }) => void errors.push(fields) }) });
 
     await connection().transaction(async () => {
       await p.here.revokeAllFor(p.owner, p.ctx());
     });
 
-    assert.deepStrictEqual(errors.map(({ tag }) => tag), [identityTag(p.owner)]);
+    assert.deepStrictEqual(logged(LogLevel.Error).map(({ Variables }) => Variables.tag), [identityTag(p.owner)]);
   });
 });

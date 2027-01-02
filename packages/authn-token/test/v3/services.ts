@@ -4,9 +4,8 @@ import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
-import { Hooks } from '@spinajs/hooks';
+import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
-import { kitHooks } from '@spinajs/authn-testing';
 
 import { DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy, TokenValidator, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
@@ -21,8 +20,8 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly auditor?: AuthnAuditor;
   /** Otherwise the registered MessageBus. */
   readonly bus?: MessageBus;
-  /** Otherwise a runner without hooks. */
-  readonly hooks?: Hooks;
+  /** The only hooks that run. Default none. */
+  readonly hooks?: readonly ActionHook[];
   readonly type?: Class<T>;
 }
 
@@ -44,8 +43,10 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   if (bus) {
     child.register(() => bus).as(MessageBus);
   }
-  const hooks = doubles.hooks ?? (await kitHooks([]));
-  child.register(() => hooks).as(Hooks);
+  child.register(DefaultHooks).as(Hooks);
+  for (const hook of doubles.hooks ?? []) {
+    child.register(() => hook).as(ActionHook);
+  }
   child.register(type).as(type);
   return (await child.resolve(type)) as T;
 }
