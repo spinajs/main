@@ -1,7 +1,7 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
+import { PrincipalFactory, RoleSource, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
@@ -17,7 +17,6 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -101,7 +100,7 @@ export class AuthnActiveRoleController extends BaseController {
         async () => {
           const next = await onLiveSession(() => sessions.rotate(session.handle));
           rotated = next;
-          await onLiveSession(() => sessions.set(next, ACTIVE_ROLE_KEY, role));
+          await onLiveSession(() => sessions.set(next, SessionKeys.ActiveRole.name, role));
           const now = await sessions.restore(next.id);
           if (!now) throw unauthenticated('the session has ended');
           return (await this.Principals).principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });

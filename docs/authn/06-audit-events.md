@@ -6,7 +6,7 @@ Every authentication fact (a login, a failed code, a throttle refusal, an impers
 
 ## How it works
 
-1. A core service (`DefaultAuthnService`, `AuthnImpersonationService`, `AccountLinkService`) or another authn package (`authn-local`, `authn-token`, `authn-keys`, `authn-totp`) injects `AuthnAudit` and calls `publish(event)`, or `publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent` from the `AuthnContext`. Every emitter goes through `AuthnAudit`; `@spinajs/authn/audit` exports it without registering anything.
+1. A core service (`DefaultAuthnService`, `SessionPrincipals`, `AuthnImpersonationService`, `AccountLinkService`) or another authn package (`authn-local`, `authn-token`, `authn-keys`, `authn-totp`) injects `AuthnAudit` and calls `publish(event)`, or `publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent` from the `AuthnContext`. Every emitter goes through `AuthnAudit`; `@spinajs/authn/audit` exports it without registering anything.
 2. `AuthnAudit` makes one deep-frozen copy of the event (`frozenCopy`).
 3. It delivers the copy to every listener concurrently, each call bounded by `authn.audit.listenerTimeoutMs`.
 4. A listener that throws or times out is logged on the `authn-audit` log by its class name and the event type, never with the error message or event values. A listener never fails a publish unless it is [blocking](#blocking-listeners).

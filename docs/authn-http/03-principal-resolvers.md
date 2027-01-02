@@ -17,9 +17,9 @@ The shipped resolvers:
 | --- | --- | --- | --- |
 | 45 | `KeyPrincipalResolver` | `jws-assertion` and `http-signature` credentials | `AuthnService.authenticate(credentials, ctx)` with purpose `'request'`, then `AuthnService.principalOf(result)`: the key owner (user, service or agent) with the key's scope as ceiling. A failure is `null`. |
 | 50 | `TokenPrincipalResolver` | `bearer` credentials | The same calls. An API token gives its owner with `ceiling.roles` = the token's roles plus its scope; an agent token gives an `agent` principal acting `onBehalfOf` the owner; a JWT gives the linked user. A failure is `null`. |
-| 100 | `SessionPrincipalResolver` | `req.storage.AuthnSession` | Pending: `null`. Active: `AuthnImpersonationService.principalOf(handle, ctx)`, narrowed to `ceiling.roles = [ActiveRole]` after a [role switch](10-active-role-routes.md). No session: `undefined`. |
+| 100 | `SessionPrincipalResolver` | `req.storage.AuthnSession` | Pending: `null`. Active: `SessionPrincipals.principalOf(session, ctx)`, narrowed to `ceiling.roles = [ActiveRole]` after a [role switch](10-active-role-routes.md). No session: `undefined`. |
 
-**Refused accounts end their sessions.** When `SessionPrincipalResolver` gets no principal for an active session, it asks `IdentityStore.status()` for the subject and the impersonator. Each that is missing, deleted, banned or inactive has every session ended through `AuthnImpersonationService.endFor()`. `service` and `agent` identities are not asked.
+**Refused accounts end their sessions.** When an active session yields no principal, [`SessionPrincipals`](../authn/07-principal-and-authz.md#the-principal-of-a-session) asks `IdentityStore.status()` for the subject and the impersonator. Each that is missing, deleted, banned or inactive has every session ended. `service` and `agent` identities are not asked.
 
 `SessionPrincipalResolver.principalOfSession(session, ctx)` does the same without an HTTP request; [socket sessions](18-socket-sessions.md) use it.
 
@@ -29,7 +29,7 @@ The shipped resolvers:
 | --- | --- | --- | --- | --- |
 | `AuthnPrincipalResolver` (abstract, exported) | Registered `.as(AuthnPrincipalResolver)`, resolved by `AuthnMiddleware` as an `Array.ofType` list; the shipped ones are `@PerChildInstance()` | `KeyPrincipalResolver`, `TokenPrincipalResolver`, `SessionPrincipalResolver`, registered at package load | your own | Extend it, set `order`, implement `resolve()`, `DI.register(Mine).as(AuthnPrincipalResolver)` before `HttpServer` resolves. Subclass a shipped one and register it `.as(TheShippedClass)` to change it. |
 | `AuthnService` | resolved per call by the key and token resolvers | `DefaultAuthnService` from `@spinajs/authn` | | See [`@spinajs/authn`](../authn/README.md). |
-| `AuthnImpersonationService`, `IdentityStore`, `PrincipalFactory` | resolved per call by `SessionPrincipalResolver` | from `@spinajs/authn` and `@spinajs/users` | | See [`@spinajs/users`](../users/README.md). |
+| `SessionPrincipals` | resolved per call by `SessionPrincipalResolver` | from `@spinajs/authn`; needs the `IdentityStore` and `PrincipalFactory` of `@spinajs/users` | | See [`@spinajs/users`](../users/README.md). |
 
 Members:
 
