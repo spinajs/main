@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { mock } from 'node:test';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, EmailCodeService, IdentityStore, PasswordCredentialStore, PasswordResetService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { LocalEmailCodeService } from '../../src/email-code/service.js';
@@ -12,13 +12,8 @@ import type { PasswordMail } from '../../src/mailer.js';
 import { AuthnMailRequests } from '../../src/mail/requests.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { LocalPasswordResetService } from '../../src/password-reset.js';
-import { LOGIN, RecordingMailer, ctx, setup } from './support.js';
-
-class DisposeThrottle extends FakeBackoffThrottle {
-  constructor() {
-    super(DEFAULT_THROTTLE);
-  }
-}
+import { RecordingBackoffThrottle, RecordingMailer } from '../support/fakes.js';
+import { LOGIN, ctx, setup } from './support.js';
 
 type Started = Awaited<ReturnType<typeof setup>>;
 
@@ -43,7 +38,7 @@ describe('authn mails on their way at a shutdown', function () {
         c.register(FakeIdentityStore).as(IdentityStore);
         c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
         c.register(MemorySecretStore).as(SecretStore);
-        c.register(DisposeThrottle).as(AuthnThrottle);
+        c.register(RecordingBackoffThrottle).as(AuthnThrottle);
         c.register(MemorySessionIssuer).as(SessionIssuer);
         c.register(SlowMailer).as(PasswordMailer);
       },

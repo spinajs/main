@@ -1,20 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
-import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
-import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
+import { LOGIN, ctx, setup } from './mail/support.js';
+import { RecordingDispatcher, RecordingVerifier } from './support/fakes.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
-
-class RecordingVerifier extends IdentityAddressVerifier {
-  public readonly calls: { id: IdentityRef; at: Date; address?: string }[] = [];
-  public async markVerified(id: IdentityRef, at: Date, address?: string): Promise<void> {
-    this.calls.push({ id, at, address });
-  }
-}
 
 async function verifying() {
   const verifier = new RecordingVerifier();

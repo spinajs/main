@@ -9,11 +9,11 @@ import { renderTemplate } from '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
-import { PasswordMail, PasswordMailer } from '../src/mailer.js';
+import { PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
 import { CredentialRevocation } from '../src/revocation.js';
 import { LocalPasswordService } from '../src/service.js';
@@ -21,29 +21,10 @@ import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
 import { SetUserPassword } from '../src/cli/SetUserPassword.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { MapAgeSource, RecordingBackoffThrottle, RecordingMailer, rejection } from './support/fakes.js';
 
 const OLD = 'Old-Password-1';
 const DAY = 86_400_000;
-
-class CliRecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
-
-class CliAgeSource extends PasswordAgeSource {
-  public readonly setAt = new Map<IdentityRef, Date>();
-  public async passwordsSetBefore(cutoff: Date): Promise<readonly IdentityRef[]> {
-    return [...this.setAt].filter(([, at]) => at.getTime() < cutoff.getTime()).map(([id]) => id);
-  }
-}
-
-class CliBackoffThrottle extends FakeBackoffThrottle {
-  constructor() {
-    super(DEFAULT_THROTTLE);
-  }
-}
 
 class CliTestConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
@@ -68,10 +49,10 @@ describe('authn-local cli commands', function () {
     DI.register(MemorySessionIssuer).as(SessionIssuer);
     DI.register(RecordingTokenService).as(TokenService);
     DI.register(RecordingEventListener).as(AuthnEventListener);
-    DI.register(CliBackoffThrottle).as(AuthnThrottle);
+    DI.register(RecordingBackoffThrottle).as(AuthnThrottle);
     DI.register(MemorySecretStore).as(SecretStore);
-    DI.register(CliRecordingMailer).as(PasswordMailer);
-    DI.register(CliAgeSource).as(PasswordAgeSource);
+    DI.register(RecordingMailer).as(PasswordMailer);
+    DI.register(MapAgeSource).as(PasswordAgeSource);
     await DI.resolve(Configuration);
   });
 
@@ -82,20 +63,20 @@ describe('authn-local cli commands', function () {
     DI.unregister(MemorySessionIssuer);
     DI.unregister(RecordingTokenService);
     DI.unregister(RecordingEventListener);
-    DI.unregister(CliBackoffThrottle);
+    DI.unregister(RecordingBackoffThrottle);
     DI.unregister(MemorySecretStore);
-    DI.unregister(CliRecordingMailer);
-    DI.unregister(CliAgeSource);
+    DI.unregister(RecordingMailer);
+    DI.unregister(MapAgeSource);
     // Singletons are cached under the concrete class name too (task 4 report, decision 8).
     DI.uncache(FakeIdentityStore);
     DI.uncache(MemoryPasswordCredentialStore);
     DI.uncache(MemorySessionIssuer);
     DI.uncache(RecordingTokenService);
     DI.uncache(RecordingEventListener);
-    DI.uncache(CliBackoffThrottle);
+    DI.uncache(RecordingBackoffThrottle);
     DI.uncache(MemorySecretStore);
-    DI.uncache(CliRecordingMailer);
-    DI.uncache(CliAgeSource);
+    DI.uncache(RecordingMailer);
+    DI.uncache(MapAgeSource);
     DI.uncache(Configuration);
     DI.uncache(IdentityStore);
     DI.uncache(PasswordCredentialStore);
@@ -125,8 +106,8 @@ describe('authn-local cli commands', function () {
       const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
       const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
       const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const ages = DI.resolve(PasswordAgeSource) as CliAgeSource;
-      const mailer = DI.resolve(PasswordMailer) as CliRecordingMailer;
+      const ages = DI.resolve(PasswordAgeSource) as MapAgeSource;
+      const mailer = DI.resolve(PasswordMailer) as RecordingMailer;
       const stale = identities.add({ login: 'stale@example.com', email: 'stale@example.com' });
       const recent = identities.add({ login: 'recent@example.com', email: 'recent@example.com' });
       const hash = await hasher.hash(OLD);
@@ -148,7 +129,7 @@ describe('authn-local cli commands', function () {
       const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
       const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
       const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const ages = DI.resolve(PasswordAgeSource) as CliAgeSource;
+      const ages = DI.resolve(PasswordAgeSource) as MapAgeSource;
       const sessions = DI.resolve(SessionIssuer);
       const hash = await hasher.hash(OLD);
       const [broken, stale] = ['broken@example.com', 'stale-2@example.com'].map((login) => identities.add({ login, email: login }));
@@ -223,15 +204,6 @@ describe('authn-local cli commands', function () {
       return { id, hash, passwords, hasher, sink };
     }
 
-    async function rejection(run: () => Promise<void>): Promise<Error> {
-      try {
-        await run();
-      } catch (e) {
-        return e as Error;
-      }
-      throw new Error('the command did not fail');
-    }
-
     it('takes the login as its only argument, no password argument, and refuses excess arguments', () => {
       const args = Reflect.getMetadata(META_ARGUMENT, SetUserPassword) as IArgument[];
       const opts = Reflect.getMetadata(META_OPTION, SetUserPassword) as IOption[];
@@ -299,7 +271,7 @@ describe('authn-local cli commands', function () {
       const x = await seed('ivy@example.com');
       const writes = x.passwords.writes.length;
       const command = await scripted(['Short-7\n']);
-      const error = await rejection(() => command.execute('ivy@example.com', {}));
+      const error = await rejection(command.execute('ivy@example.com', {}));
       expect(error).to.be.instanceOf(InvalidArgument);
       expect(error.message).to.contain('too_short');
       expect(await x.passwords.get(x.id)).to.equal(x.hash);
@@ -317,7 +289,7 @@ describe('authn-local cli commands', function () {
       const command = await scripted([]);
       let error: Error;
       try {
-        error = await rejection(() => command.execute('nora@example.com', { generate: true }));
+        error = await rejection(command.execute('nora@example.com', { generate: true }));
       } finally {
         service.set = original;
       }
@@ -335,7 +307,7 @@ describe('authn-local cli commands', function () {
       class BootBackend extends AsyncService {
         public booted = false;
         public async resolve(): Promise<void> {
-          await new Promise((res) => setTimeout(res, 5));
+          await new Promise((resolve) => setTimeout(resolve, 5));
           this.booted = true;
         }
       }
@@ -400,7 +372,7 @@ describe('authn-local cli commands', function () {
       const command = await scripted(['Valid-Password-5\n']);
       let error: Error;
       try {
-        error = await rejection(() => command.execute('nobody@example.com', {}));
+        error = await rejection(command.execute('nobody@example.com', {}));
       } finally {
         service.set = original;
       }

@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { LOGIN, RESET_URL, RecordingDispatcher, ctx, setup } from './mail/support.js';
+import { LOGIN, RESET_URL, ctx, setup } from './mail/support.js';
+import { RecordingDispatcher } from './support/fakes.js';
 
 describe('LocalPasswordResetService.notifyAccountExists (FEAT-4)', function () {
   this.timeout(60_000);

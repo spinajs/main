@@ -4,12 +4,13 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
+import { GatedHasher, RecordingBackoffThrottle, WatchedPasswordStore } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
@@ -25,34 +26,14 @@ class StoreDownError extends Error {
   public name = 'StoreDownError';
 }
 
-class FailingPasswordStore extends MemoryPasswordCredentialStore {
-  public failSet = false;
-  public readonly gets: IdentityRef[] = [];
-  public readonly sets: { hash: string; expected: string | null | undefined }[] = [];
-  public async get(id: IdentityRef): Promise<string | null> {
-    this.gets.push(id);
-    return super.get(id);
-  }
-  public async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
-    this.sets.push({ hash, expected });
-    if (this.failSet) {
-      // Some ORM paths put the query bindings, i.e. the new hash, into the message.
-      throw new StoreDownError(`insert failed with bindings [${hash}]`);
-    }
-    return super.set(id, hash, expected);
-  }
-}
-
 async function setup(local: Record<string, unknown> = {}) {
   const identities = new FakeIdentityStore();
-  const passwords = new FailingPasswordStore();
+  const passwords = new WatchedPasswordStore();
   const { app, hasher, warnings } = await startLocal({ identities, passwords, local });
   const strategy = await app.resolve(LocalPasswordStrategy);
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(PASSWORD));
-  passwords.writes.length = 0;
-  passwords.gets.length = 0;
-  passwords.sets.length = 0;
+  passwords.forget();
   return { identities, passwords, hasher, warnings, strategy, alice };
 }
 
@@ -201,8 +182,7 @@ describe('LocalPasswordStrategy', function () {
       const { strategy, passwords, hasher, alice } = await setup();
       const old = await hasher.hashWith(PASSWORD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 }, pepper: null });
       await passwords.set(alice, old);
-      passwords.sets.length = 0;
-      passwords.gets.length = 0;
+      passwords.forget();
 
       expect((await strategy.verify(pw(LOGIN, PASSWORD), CTX)).ok).to.equal(true);
       expect(passwords.gets).to.have.length(1);
@@ -215,7 +195,8 @@ describe('LocalPasswordStrategy', function () {
       const { strategy, passwords, hasher, warnings, alice } = await setup();
       const old = await hasher.hashWith(PASSWORD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 }, pepper: null });
       await passwords.set(alice, old);
-      passwords.failSet = true;
+      // Some ORM paths put the query bindings, i.e. the new hash, into the message.
+      passwords.set = (_id, hash) => Promise.reject(new StoreDownError(`insert failed with bindings [${hash}]`));
 
       expect(await strategy.verify(pw(LOGIN, PASSWORD), CTX)).to.deep.equal({ ok: true, identity: alice, method: 'password' });
       expect(await passwords.get(alice)).to.equal(old);
@@ -233,51 +214,11 @@ describe('LocalPasswordStrategy', function () {
     const OLD = 'Old-Password-1';
     const NEW = 'New-Password-2';
 
-    /** Holds the next `hash` until the test opens the gate. */
-    class GatedHasher extends Argon2PasswordHasher {
-      private gate: Promise<void> | null = null;
-      private open!: () => void;
-      private reached!: () => void;
-      public readonly held = new Promise<void>((r) => (this.reached = r));
-
-      public holdNextHash(): () => void {
-        this.gate = new Promise<void>((r) => (this.open = r));
-        return () => this.open();
-      }
-
-      public async hash(password: string): Promise<string> {
-        if (this.gate) {
-          const g = this.gate;
-          this.gate = null;
-          this.reached();
-          await g;
-        }
-        return super.hash(password);
-      }
-    }
-
     const FACTS: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: CTX.now };
-
-    /** Lets a test run another writer inside the store's compare-and-set, after every read the strategy makes. */
-    class InterleavingPasswordStore extends MemoryPasswordCredentialStore {
-      public interleave: (() => Promise<void>) | null = null;
-      public readonly results: boolean[] = [];
-
-      public async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
-        const other = this.interleave;
-        if (expected !== undefined && other) {
-          this.interleave = null;
-          await other();
-        }
-        const wrote = await super.set(id, hash, expected);
-        if (expected !== undefined) this.results.push(wrote);
-        return wrote;
-      }
-    }
 
     async function raceSetup() {
       const identities = new FakeIdentityStore();
-      const passwords = new InterleavingPasswordStore();
+      const passwords = new WatchedPasswordStore();
       const sessions = new MemorySessionIssuer();
       const secrets = new MemorySecretStore();
       const { app, service, resets, warnings, ...built } = await startLocal({
@@ -285,7 +226,7 @@ describe('LocalPasswordStrategy', function () {
         passwords,
         sessions,
         secrets,
-        throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+        throttle: new RecordingBackoffThrottle(),
         register: (c) => c.register(GatedHasher).as(PasswordHasher),
       });
       const hasher = built.hasher as GatedHasher;

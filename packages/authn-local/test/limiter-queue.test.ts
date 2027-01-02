@@ -8,6 +8,7 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
+import { rejection } from './support/fakes.js';
 import { localApp, startLocal } from './support/local-app.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -23,16 +24,6 @@ const CHEAP = { argon2: { memoryCost: 1024, timeCost: 2, parallelism: 1 } };
 const hasherWith = async (settings: Record<string, unknown>) => (await localApp({ hasher: settings })).app.resolve(Argon2PasswordHasher);
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-/** Settles to the error a promise rejects with, or fails when it fulfils. */
-async function rejection(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-  } catch (err) {
-    return err;
-  }
-  throw new Error('expected a rejection');
-}
 
 async function withPoolSize<T>(size: string | undefined, f: () => T | Promise<T>): Promise<T> {
   const before = process.env.UV_THREADPOOL_SIZE;

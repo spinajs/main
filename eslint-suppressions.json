@@ -281,23 +281,10 @@
   "packages/authn-local/test/cli.test.ts": {
     "@typescript-eslint/unbound-method": {
       "count": 1
-    },
-    "promise/param-names": {
-      "count": 1
     }
   },
   "packages/authn-local/test/kit-harness.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
-      "count": 3
-    }
-  },
-  "packages/authn-local/test/reset.test.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
-  "packages/authn-local/test/service.test.ts": {
-    "promise/param-names": {
       "count": 3
     }
   },
@@ -306,9 +293,6 @@
       "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
-    },
-    "promise/param-names": {
       "count": 2
     }
   },

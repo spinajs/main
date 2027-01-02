@@ -1,12 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash, randomUUID } from 'node:crypto';
-import type { AuthnContext, AuthnFacts, IdentityRef, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { randomUUID } from 'node:crypto';
+import type { AuthnContext, AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
+import { sha256 } from '@spinajs/util/crypto';
 
-import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { CountingSecretStore, LeakingMailer, RecordingBackoffThrottle, RecordingMailer } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
 import type { LocalAppOptions } from './support/local-app.js';
 
@@ -18,35 +19,11 @@ const IP = '198.51.100.4';
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'request', ip: IP, userAgent: 'mocha', ...over });
 const later = (seconds: number, over: Partial<AuthnContext> = {}) => ctx({ now: new Date(NOW.getTime() + seconds * 1000), ...over });
 const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-
-class RecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-  public secretFor(id: IdentityRef, purpose: 'reset' | 'invite'): string | null {
-    const m = [...this.mails].reverse().find((x) => x.identity.type === id.type && x.identity.id === id.id && x.purpose === purpose);
-    return m ? m.secret : null;
-  }
-}
-
-class CountingSecretStore extends MemorySecretStore {
-  public readonly redeems: { identity: IdentityRef; purpose: string }[] = [];
-  public async redeem(identity: IdentityRef, purpose: string, raw: string): Promise<boolean> {
-    this.redeems.push({ identity, purpose });
-    return super.redeem(identity, purpose, raw);
-  }
-}
 
 /** findByLogin waits for `release()`. */
 class SlowIdentityStore extends FakeIdentityStore {
-  private gate: Promise<void> = new Promise(() => undefined);
   private open!: () => void;
-  constructor() {
-    super();
-    this.gate = new Promise((res) => (this.open = res));
-  }
+  private readonly gate = new Promise<void>((resolve) => (this.open = resolve));
   public release(): void {
     this.open();
   }
@@ -60,7 +37,7 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
   const identities = (over.identities as FakeIdentityStore | undefined) ?? new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const sessions = new MemorySessionIssuer();
-  const throttle = new FakeBackoffThrottle(DEFAULT_THROTTLE);
+  const throttle = new RecordingBackoffThrottle();
   const events = new RecordingEventListener();
   const tokens = new RecordingTokenService();
   const secrets = new CountingSecretStore();
@@ -84,16 +61,6 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
-
-function recordThrottleKeys(x: Setup): (readonly ThrottleKey[])[] {
-  const seen: (readonly ThrottleKey[])[] = [];
-  const attempt = x.throttle.attempt.bind(x.throttle);
-  x.throttle.attempt = (keys, flow, at) => {
-    seen.push(keys);
-    return attempt(keys, flow, at);
-  };
-  return seen;
-}
 
 const { ip: _ip, ...NO_IP } = ctx();
 
@@ -176,12 +143,11 @@ describe('LocalPasswordResetService', function () {
 
     it('without ctx.ip counts against the fallback ip key, so ip-less requests are throttled across logins', async () => {
       const x = await setup();
-      const keys = recordThrottleKeys(x);
       for (let i = 0; i < 5; i++) {
         expect(await x.resets.requestReset(`user-${i}@example.com`, NO_IP)).to.deep.equal({ status: 'accepted' });
       }
       expect(await x.resets.requestReset('user-5@example.com', NO_IP)).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
-      expect(keys[0]).to.deep.equal([
+      expect(x.throttle.attempts[0].keys).to.deep.equal([
         { kind: 'account', value: 'user-0@example.com' },
         { kind: 'ip', value: 'unknown' },
       ]);
@@ -223,12 +189,7 @@ describe('LocalPasswordResetService', function () {
     });
 
     it('a failing mailer is logged by name and never reaches the caller', async () => {
-      class BrokenMailer extends PasswordMailer {
-        public async send(mail: PasswordMail): Promise<void> {
-          throw new Error(`smtp refused ${mail.secret}`);
-        }
-      }
-      const x = await setup({ mailer: new BrokenMailer() });
+      const x = await setup({ mailer: new LeakingMailer() });
       expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       await x.mails.drain();
       expect(x.warnings).to.have.length(1);
@@ -245,7 +206,7 @@ describe('LocalPasswordResetService', function () {
       expect(requests.map((e) => e.outcome)).to.deep.equal(['success', 'failure']);
       expect(requests[0].identity).to.deep.equal(x.alice);
       const text = JSON.stringify(x.events.all());
-      for (const s of [secret, sha256hex(secret), LOGIN, 'nobody@example.com']) {
+      for (const s of [secret, sha256(secret), LOGIN, 'nobody@example.com']) {
         expect(text).to.not.contain(s);
       }
     });
@@ -264,25 +225,20 @@ describe('LocalPasswordResetService', function () {
       const { secret: _secret, link: _link, ...rest } = x.mailer.mails[0];
       const text = JSON.stringify([rest, x.events.all(), x.warnings]);
       expect(text).to.not.contain(secret);
-      expect(text).to.not.contain(sha256hex(secret));
+      expect(text).to.not.contain(sha256(secret));
       // The secret store keeps the SHA-256 it redeems against, never the secret.
       expect(JSON.stringify([x.secrets.rows(), x.passwords.writes])).to.not.contain(secret);
 
       // A transport that puts the secret into its error message: the log line keeps the error name only.
-      let leaked = '';
-      class LeakingMailer extends PasswordMailer {
-        public async send(mail: PasswordMail): Promise<void> {
-          leaked = mail.secret;
-          throw new Error(`queued for retry: ${mail.secret}`);
-        }
-      }
-      const y = await setup({ mailer: new LeakingMailer() });
+      const mailer = new LeakingMailer();
+      const y = await setup({ mailer });
       await y.resets.requestReset(LOGIN, ctx());
       await y.mails.drain();
-      expect(leaked).to.not.equal('');
+      const leaked = mailer.secretFor(y.alice, 'reset')!;
+      expect(leaked).to.be.a('string');
       const logged = JSON.stringify([y.warnings, y.events.all()]);
       expect(logged).to.not.contain(leaked);
-      expect(logged).to.not.contain(sha256hex(leaked));
+      expect(logged).to.not.contain(sha256(leaked));
     });
   });
 
@@ -337,7 +293,7 @@ describe('LocalPasswordResetService', function () {
       expect(await x.resets.redeemReset(LOGIN, 'not-the-secret', NEW, later(1))).to.deep.equal({ status: 'invalid' });
 
       const expired = randomUUID();
-      x.secrets.seedHash(x.alice, 'reset', sha256hex(expired), new Date(Date.now() - 1000), new Date(Date.now() - 3_601_000));
+      x.secrets.seedHash(x.alice, 'reset', sha256(expired), new Date(Date.now() - 1000), new Date(Date.now() - 3_601_000));
       expect(await x.resets.redeemReset(LOGIN, expired, NEW, later(2))).to.deep.equal({ status: 'invalid' });
 
       const bobs = await x.secrets.issue(bob, 'reset', 3600);
@@ -447,12 +403,11 @@ describe('LocalPasswordResetService', function () {
 
     it('without ctx.ip counts against the fallback ip key, so ip-less redeems are throttled too', async () => {
       const x = await setup();
-      const keys = recordThrottleKeys(x);
       for (let i = 0; i < 5; i++) {
         expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, NO_IP)).to.deep.equal({ status: 'invalid' });
       }
       expect(await x.resets.redeemReset(LOGIN, randomUUID(), NEW, NO_IP)).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
-      expect(keys[0]).to.deep.equal([{ kind: 'ip', value: 'unknown' }]);
+      expect(x.throttle.attempts[0].keys).to.deep.equal([{ kind: 'ip', value: 'unknown' }]);
     });
   });
 
