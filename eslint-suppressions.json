@@ -2596,11 +2596,6 @@
       "count": 2
     }
   },
-  "packages/authz/test/contracts/filter.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authz/test/contracts/model.test.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1

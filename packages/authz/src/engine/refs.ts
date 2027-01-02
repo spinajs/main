@@ -1,15 +1,13 @@
-import { UNSAFE_KEYS } from '@spinajs/util';
 import { FALSE, TRUE, simplify } from '../contracts/filter.js';
 import type { ResourceFilter, Value } from '../contracts/filter.js';
 import { AuthzConfigError } from '../contracts/errors.js';
+import { MISSING, literalOf, readOwn } from '../contracts/ref-value.js';
 import type { Principal, ResourceRef } from '../contracts/principal.js';
 import { GLOBAL } from '../contracts/resource.js';
 
 const MAX_DEPTH = 1024;
-const MISSING = Symbol('missing');
 
 type Node = Record<string, unknown>;
-type Literal = Exclude<Value, null | { readonly ref: string }>;
 
 /** Distinct ref strings left in cmp values, in depth-first order; each shared node is visited once. */
 export function collectRefs(f: ResourceFilter): readonly string[] {
@@ -76,7 +74,7 @@ export function refValues(refs: readonly string[], actor: Principal, attributesB
       continue;
     }
     if (path.length === 0) continue;
-    const v = resolve(from, path);
+    const v = literalOf(readOwn(from, path));
     if (v !== MISSING) out.set(r, v);
   }
   return out;
@@ -146,7 +144,7 @@ function bindCmp(n: Node, missing: ResourceFilter, values: ReadonlyMap<string, V
   let value: unknown = raw;
   if (raw !== null && typeof raw === 'object') {
     const r = refOf(raw);
-    const literal = r === undefined ? (Array.isArray(raw) ? literalList(raw) : MISSING) : literalOf(values.get(r));
+    const literal = r === undefined ? (Array.isArray(raw) ? literalOf(raw) : MISSING) : literalOf(values.get(r));
     if (literal === MISSING) return missing;
     value = literal;
   } else if (raw !== undefined && raw !== null && typeof raw !== 'string' && typeof raw !== 'boolean' && !(typeof raw === 'number' && Number.isFinite(raw))) {
@@ -167,46 +165,5 @@ function refOf(v: unknown): string | undefined {
     return typeof r === 'string' ? r : undefined;
   } catch {
     return undefined;
-  }
-}
-
-function literalOf(v: unknown): Literal | typeof MISSING {
-  if (typeof v === 'string' || typeof v === 'boolean') return v;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : MISSING;
-  return Array.isArray(v) ? literalList(v) : MISSING;
-}
-
-/** A frozen copy of a list of strings and finite numbers, each element read once. */
-function literalList(v: readonly unknown[]): readonly (string | number)[] | typeof MISSING {
-  try {
-    const length = v.length;
-    const out: (string | number)[] = [];
-    for (let i = 0; i < length; i++) {
-      if (!(i in v)) return MISSING;
-      const item = v[i];
-      if (typeof item !== 'string' && !(typeof item === 'number' && Number.isFinite(item))) return MISSING;
-      out.push(item);
-    }
-    return Object.freeze(out);
-  } catch {
-    return MISSING;
-  }
-}
-
-/** Own properties only, each read once; the same leaf rules as the contract `bindRefs`. */
-function resolve(from: unknown, path: readonly string[]): Value | typeof MISSING {
-  try {
-    let v = from;
-    for (const segment of path) {
-      if (UNSAFE_KEYS.has(segment) || v === null || typeof v !== 'object' || !Object.hasOwn(v, segment)) return MISSING;
-      v = (v as Record<string, unknown>)[segment];
-    }
-    if (v instanceof Date) {
-      const t = Date.prototype.getTime.call(v);
-      return Number.isNaN(t) ? MISSING : new Date(t).toISOString();
-    }
-    return literalOf(v);
-  } catch {
-    return MISSING;
   }
 }

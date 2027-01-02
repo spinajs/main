@@ -701,6 +701,8 @@ export type ResourceFilter = {
 export declare const TRUE: ResourceFilter;
 export declare const FALSE: ResourceFilter;
 export declare function simplify(f: ResourceFilter): ResourceFilter;
+/** The first of each group of equal parts, in order. The hash only narrows the search, `sameNode` decides; without a hash a part equals itself only. */
+export declare function distinct(parts: readonly ResourceFilter[], hashOf?: (f: ResourceFilter) => number | null): ResourceFilter[];
 export declare function and(...f: ResourceFilter[]): ResourceFilter;
 export declare function or(...f: ResourceFilter[]): ResourceFilter;
 export declare function not(f: ResourceFilter): ResourceFilter;
@@ -708,13 +710,6 @@ export declare function bindRefs(f: ResourceFilter, scope: {
     principal: Principal;
     env: Readonly<Record<string, unknown>>;
 }): ResourceFilter;
-export declare const filterHashTesting: {
-    hash: (f: ResourceFilter) => number | null;
-    reset(options?: {
-        seed?: number;
-        hash?: (f: ResourceFilter) => number | null;
-    }): void;
-};
 
 // values
 const CORE_FILTER_OPS = Object.freeze([
@@ -734,16 +729,9 @@ const FALSE = Object.freeze({
     op: "false"
 });
 const SIMPLIFIED = new WeakSet<object>();
-const MISSING = Symbol("missing");
-const filterHashTesting = {
-    hash: (f: ResourceFilter): number | null => {
-    },
-    reset(options: {
-        seed?: number;
-        hash?: (f: ResourceFilter) => number | null;
-    } = {}): void {
-    }
-};
+const HASHES = new WeakMap<object, number | null>();
+const SEED = globalThis.crypto?.getRandomValues ? globalThis.crypto.getRandomValues(new Uint32Array(1))[0] : Math.floor(Math.random() * 2 ** 32);
+const BASIS = (2166136261 ^ SEED) >>> 0;
 ```
 
 ## src/contracts/index.ts
@@ -1038,6 +1026,25 @@ export interface ListPlanRequest {
 ```ts
 export { SYSTEM, UNATTENDED, principalKey, ceilingHash } from "@spinajs/principal";
 export type { PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling, ResourceType, ResourceRef, IAuthnPrincipalStorage } from "@spinajs/principal";
+```
+
+## src/contracts/ref-value.ts
+
+```ts
+import type { Value } from "./filter.js";
+/** A ref names no value, or one that a comparison cannot hold. */
+export declare const MISSING: unique symbol;
+type Literal = Exclude<Value, null | {
+    readonly ref: string;
+}>;
+/** The value at `path`: own properties only, each read once. A getter that throws is a missing value. */
+export declare function readOwn(from: unknown, path: readonly string[]): unknown;
+/** A scalar as it is, a Date as ISO text, a list of strings and finite numbers as a frozen copy; anything else is missing. */
+export declare function literalOf(v: unknown): Literal | typeof MISSING;
+export {};
+
+// values
+const MISSING = Symbol("missing");
 ```
 
 ## src/contracts/replay.ts
