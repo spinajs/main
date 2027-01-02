@@ -1,11 +1,11 @@
 import { AuthzConfigError, resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
 import { WriteObserver, upsertKeys } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, RowChange, WriteStatement } from '@spinajs/orm';
 import { idText } from '@spinajs/util';
 
-import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
 import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
@@ -113,8 +113,10 @@ function refuseKeylessDelete(write: CapturedWrite, model: ModelClass): void {
  */
 @Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class AncestorObserver extends WriteObserver {
+  @Logger('authz-orm')
+  protected Log: Log;
+
   private readonly work = new WeakMap<object, Work | null>();
-  private readonly warned = new WeakSet<ModelClass>();
 
   interest(statement: WriteStatement): CaptureInterest | undefined {
     const work = this.workOf(statement);
@@ -221,8 +223,6 @@ export class AncestorObserver extends WriteObserver {
 
   /** An insert whose ids the driver did not report, or an upsert whose rows the capture could not find. */
   private insertWithoutIds(work: Work): void {
-    if (this.warned.has(work.model)) return;
-    this.warned.add(work.model);
-    ormLog().warn({ model: nameOf(work.model), resourceType: work.entry.type }, 'authz-orm: an insert of ${model} did not report the rows it wrote, so authz_resource_ancestor may miss them, or keep the old parent of a row an upsert moved without naming its key; insert one row at a time or supply the keys; authz:ancestors-verify ${resourceType} finds such rows and authz:ancestors-rebuild ${resourceType} repairs them');
+    this.Log.warnOnce(`ancestors-without-ids:${nameOf(work.model)}`, { model: nameOf(work.model), resourceType: work.entry.type }, 'authz-orm: an insert of ${model} did not report the rows it wrote, so authz_resource_ancestor may miss them, or keep the old parent of a row an upsert moved without naming its key; insert one row at a time or supply the keys; authz:ancestors-verify ${resourceType} finds such rows and authz:ancestors-rebuild ${resourceType} repairs them');
   }
 }

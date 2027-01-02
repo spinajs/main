@@ -4,10 +4,10 @@ import { DecisionLogTap, SYSTEM, TRUE, runWithPrincipal } from '@spinajs/authz';
 import type { DecisionRecord, PolicyHashSource, Principal, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { PolicyIR } from '@spinajs/authz-ir';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { DbScopeAttributeStore, scopeAttributeId } from '@spinajs/authz-orm/scope-attributes';
 
+import { logDecisions } from '../support/log-decisions.js';
 import { PAUSE_MS, ROOT, pause, worldOf } from './stack.js';
 import type { Grant, TrailStack } from './stack.js';
 
@@ -74,9 +74,8 @@ async function tapped(ir: PolicyIR, scope: ResourceRef): Promise<string> {
   const node = await attributes.get(scope);
   const records: DecisionRecord[] = [];
   const errors: unknown[] = [];
-  const sink = new DbDecisionLog({ error: (e: unknown) => void errors.push(e) });
   const policy: PolicyHashSource = { policyHash: () => policyHash(ir) };
-  const tap = new DecisionLogTap({ domain: 'root', sink: { write: (r) => (records.push(...r), sink.write(r)) }, mode: 'all', allowSampleRate: 1, captureInputs: true, batch: { size: 1, flushMs: 1000 }, policy, log: { error: () => undefined } });
+  const tap = new DecisionLogTap({ domain: 'root', sink: { write: (r) => (records.push(...r), logDecisions(r)) }, mode: 'all', allowSampleRate: 1, captureInputs: true, batch: { size: 1, flushMs: 1000 }, policy, log: { error: (e: unknown) => void errors.push(e) } });
   const decision = { allowed: true, permission: 'doc:read', resource: D1, principal: { type: 'user', id: 'u0' }, residual: TRUE, fields: { read: [], write: [] }, roles: {}, domain: 'root' };
   tap.onDecision({ principal: U0, permission: 'doc:read', resource: D1, env: {} }, decision, { env: {}, attributes: [{ ref: scope, path: '', value: node }], relations: [], modelVersions: {} }, { cached: false, durationMs: 3 });
   await tap.flush();

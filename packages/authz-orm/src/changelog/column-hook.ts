@@ -1,11 +1,11 @@
 import { AuthzConfigError, changeLog, resourceKey } from '@spinajs/authz';
 import type { ChangeEntry, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
 import { WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, RowChange, WriteStatement } from '@spinajs/orm';
 import { idText } from '@spinajs/util';
 
-import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
 import { changelogColumns, entryOf, isResourceModel, nameOf, tableParents } from '../registry.js';
 import type { ModelClass, RelationColumn, ResourceEntry } from '../registry.js';
@@ -70,8 +70,10 @@ const columnNames = (work: Work): string[] => [...new Set(work.columns.flatMap((
  */
 @Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class ColumnChangeObserver extends WriteObserver {
+  @Logger('authz-orm')
+  protected Log: Log;
+
   private readonly work = new WeakMap<object, Work | null>();
-  private readonly warned = new WeakSet<ModelClass>();
 
   interest(statement: WriteStatement): CaptureInterest | undefined {
     const work = this.workOf(statement);
@@ -105,9 +107,7 @@ export class ColumnChangeObserver extends WriteObserver {
 
   /** An insert whose ids the driver did not report: its relation columns cannot be read back. */
   private insertWithoutIds(work: Work): void {
-    if (this.warned.has(work.model)) return;
-    this.warned.add(work.model);
-    ormLog().warn({ model: nameOf(work.model), resourceType: work.entry.type }, 'authz-orm: an insert of ${model} did not report the ids it wrote, so the changelog misses their relation columns; insert one row at a time or supply the keys');
+    this.Log.warnOnce(`changelog-without-ids:${nameOf(work.model)}`, { model: nameOf(work.model), resourceType: work.entry.type }, 'authz-orm: an insert of ${model} did not report the ids it wrote, so the changelog misses their relation columns; insert one row at a time or supply the keys');
   }
 }
 

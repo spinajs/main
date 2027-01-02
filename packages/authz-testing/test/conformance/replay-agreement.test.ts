@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 import * as fc from 'fast-check';
+import sinon from 'sinon';
 
 import { AuthorizationModel, DecisionLog, DecisionReplay, PolicyHashSource, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import type { AuthzTx, DecisionRecord, Permission, PrincipalRef, ReplayReport, ResourceRef } from '@spinajs/authz';
@@ -12,6 +13,7 @@ import { CHANGE_LOG_TABLE, IRPolicyHashSource } from '@spinajs/authz-orm/changel
 import { arb, fixtureDsl, replayAgreement, replayAgreementRuns, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { HostSetup, OrmModelSpec, ReplayAgreementFixture, ReplayAgreementRun, SetupContext, World } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { e2eHarness } from '../e2e/support/stack.js';
@@ -99,11 +101,12 @@ function world(s: Scenario): World {
 class KeptDecisionLog extends DecisionLog {
   readonly records: DecisionRecord[] = [];
   readonly errors: unknown[] = [];
-  private readonly db = new DbDecisionLog({ error: (e: unknown) => void this.errors.push(e) });
+  private readonly db = new DbDecisionLog();
 
   async write(records: DecisionRecord[]): Promise<void> {
     this.records.push(...records);
-    await this.db.write(records);
+    const error = sinon.stub(DI.resolve<Log>(Log, ['authz-decision-log']), 'error').callsFake((e: unknown) => void this.errors.push(e));
+    await this.db.write(records).finally(() => error.restore());
   }
 }
 
