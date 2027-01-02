@@ -26,6 +26,12 @@ export interface CustomFieldsSpec {
   readonly primaryKey: string;
 }
 
+/** What the definitions belong to, in the form that an authorization check takes as its resource. */
+export interface CustomFieldsScope {
+  readonly type: string;
+  readonly id: string;
+}
+
 interface CustomFieldIndex {
   readonly byModel: ReadonlyMap<object, CustomFieldsSpec>;
   readonly byEntity: ReadonlyMap<string, CustomFieldsSpec>;
@@ -62,6 +68,14 @@ export class CustomFieldModels extends DeclaredModels<CustomFieldsDeclaration, C
 
   public all(): readonly CustomFieldsSpec[] {
     return [...(this.index()?.byModel.values() ?? [])];
+  }
+
+  /**
+   * The scope whose definitions the calling code reads and changes. Undefined when they belong to the whole application,
+   * and when the code runs in no scope.
+   */
+  public definitionsScope(): CustomFieldsScope | undefined {
+    return undefined;
   }
 
   protected declarationOn(descriptor: IModelDescriptor): CustomFieldsDeclaration | undefined {

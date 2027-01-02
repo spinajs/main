@@ -118,7 +118,7 @@ describe('AuthzAdmin', () => {
 
     it('passes the actor, commands and options to execute unchanged', async () => {
       const commands: AuthzCommand[] = [{ kind: 'scope.forget', scope }];
-      const opts: AuthzAdminOptions = { reason: 'r', idempotencyKey: 'k', dryRun: true, consistency: true };
+      const opts: AuthzAdminOptions = { reason: 'r', idempotencyKey: 'k', dryRun: true };
 
       await answering([ok]).executeOrThrow(SYSTEM, commands, opts);
 
@@ -220,11 +220,11 @@ describe('pinned shapes (copies of design 6.6.1 and 5.8)', () => {
 
   type DError = { readonly code: string; readonly message: string; readonly field?: string; readonly detail?: Readonly<Record<string, unknown>> };
 
-  type DResult = { readonly ok: true; readonly kind: DCommand['kind']; readonly id?: string; readonly token?: string; readonly affected: number; readonly consistency?: string; readonly notes?: readonly string[] } | { readonly ok: false; readonly kind: DCommand['kind']; readonly error: DError };
+  type DResult = { readonly ok: true; readonly kind: DCommand['kind']; readonly id?: string; readonly token?: string; readonly affected: number; readonly notes?: readonly string[] } | { readonly ok: false; readonly kind: DCommand['kind']; readonly error: DError };
 
   type DQuery = { readonly kind: 'attributes'; readonly scope: ResourceRef };
 
-  type Opts = { readonly reason?: string; readonly idempotencyKey?: string; readonly dryRun?: boolean; readonly consistency?: boolean };
+  type Opts = { readonly reason?: string; readonly idempotencyKey?: string; readonly dryRun?: boolean };
   type Extra = Readonly<Record<string, unknown>>;
 
   it('pins the maps a model augments', () => {

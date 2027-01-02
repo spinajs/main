@@ -2,8 +2,9 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { CustomFieldDefinitions } from '../src/definitions.js';
+import { CustomFieldValuesUnreadable } from '../src/errors.js';
 import type { CustomFieldInput } from '../src/definition-input.js';
 import { Customer, resetRows, storeValue, storedValues, useCustomFieldsApp } from './fixture.js';
 
@@ -108,7 +109,7 @@ describe('CustomFieldDefinitions writes', () => {
     it('refuses a type that cannot read the values, unless forced to delete them', async () => {
       await definitions.define(ENTITY, color);
       await storeValue({ customer_id: 1 }, 'cf:color', 'string', 'red');
-      await expect(definitions.change(ENTITY, 'color', { type: 'boolean' })).to.be.rejectedWith(InvalidOperation, /1 stored value/);
+      await expect(definitions.change(ENTITY, 'color', { type: 'boolean' })).to.be.rejectedWith(CustomFieldValuesUnreadable, /1 stored value/);
       expect((await definitions.of(ENTITY)).get('color')?.Type).to.eq('string');
       await definitions.change(ENTITY, 'color', { type: 'boolean' }, { force: true });
       expect(await storedValues()).to.deep.eq([]);

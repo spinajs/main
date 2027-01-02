@@ -1,9 +1,10 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { InProcessCredentialChangeBus } from '@spinajs/authn/bus';
-import type { CredentialChange, IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import { credentialTag } from '@spinajs/authn/contracts';
+import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { modelDriver } from '@spinajs/orm';
 
 import { thumbprint } from '../src/jwk/index.js';
@@ -68,7 +69,7 @@ describe('a key revoked inside a transaction', () => {
 
     it('publishes the revoke after the commit, and nothing for one rolled back', async () => {
       const clock = new FakeClock();
-      const bus = new InProcessCredentialChangeBus();
+      const bus = new ProcessBus(new FakeTransport(new FakeWire()));
       const registry = new DefaultKeyRegistry({
         store: new OrmKeyStore(),
         secrets: new MemorySecretStore(),
@@ -85,13 +86,13 @@ describe('a key revoked inside a transaction', () => {
       const committed = await register();
       const rolledBack = await register();
       const driver = modelDriver(AuthnKey);
-      const seen: { change: CredentialChange; inTransaction: boolean }[] = [];
-      bus.subscribe((change) => seen.push({ change, inTransaction: driver.Transactions.Current !== undefined }));
+      const seen: { tags: readonly string[]; inTransaction: boolean }[] = [];
+      bus.subscribe(({ tags }) => seen.push({ tags, inTransaction: driver.Transactions.Current !== undefined }), () => undefined);
 
       await driver.transaction(async () => {
         assert.strictEqual(await registry.revoke(SVC, committed.kid, clock.ctx()), true);
       });
-      assert.deepStrictEqual(seen, [{ change: { kind: 'key', id: committed.kid }, inTransaction: false }]);
+      assert.deepStrictEqual(seen, [{ tags: [credentialTag('key', committed.kid)], inTransaction: false }]);
       assert.ok((await registry.byId(committed.kid))?.revokedAt, 'the committed revoke is served');
 
       await assert.rejects(
@@ -107,7 +108,7 @@ describe('a key revoked inside a transaction', () => {
 
     it('publishes a revoke from a released savepoint after the commit, and nothing for one whose savepoint rolled back', async () => {
       const clock = new FakeClock();
-      const bus = new InProcessCredentialChangeBus();
+      const bus = new ProcessBus(new FakeTransport(new FakeWire()));
       const registry = new DefaultKeyRegistry({
         store: new OrmKeyStore(),
         secrets: new MemorySecretStore(),
@@ -124,8 +125,8 @@ describe('a key revoked inside a transaction', () => {
       const released = await register();
       const rolledBack = await register();
       const driver = modelDriver(AuthnKey);
-      const seen: { change: CredentialChange; inTransaction: boolean }[] = [];
-      bus.subscribe((change) => seen.push({ change, inTransaction: driver.Transactions.Current !== undefined }));
+      const seen: { tags: readonly string[]; inTransaction: boolean }[] = [];
+      bus.subscribe(({ tags }) => seen.push({ tags, inTransaction: driver.Transactions.Current !== undefined }), () => undefined);
 
       await driver.transaction(async () => {
         await driver.transaction(async () => {
@@ -141,7 +142,7 @@ describe('a key revoked inside a transaction', () => {
         assert.deepStrictEqual(seen, [], 'nothing is published before the outermost commit');
       });
 
-      assert.deepStrictEqual(seen, [{ change: { kind: 'key', id: released.kid }, inTransaction: false }]);
+      assert.deepStrictEqual(seen, [{ tags: [credentialTag('key', released.kid)], inTransaction: false }]);
       assert.ok((await registry.byId(released.kid))?.revokedAt, 'the released savepoint committed its revoke');
       assert.strictEqual((await registry.byId(rolledBack.kid))?.revokedAt, undefined, 'the rolled-back savepoint left the key valid');
     });
@@ -162,7 +163,7 @@ class FailingKeyStore extends MemoryKeyStore {
 describe('a key revoke whose store write fails', () => {
   it("gives the caller the store's own error and publishes nothing", async () => {
     const clock = new FakeClock();
-    const bus = new InProcessCredentialChangeBus();
+    const bus = new ProcessBus(new FakeTransport(new FakeWire()));
     const registry = new DefaultKeyRegistry({
       store: new FailingKeyStore(),
       secrets: new MemorySecretStore(),
@@ -173,8 +174,8 @@ describe('a key revoke whose store write fails', () => {
     });
     const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
     assert.ok(r.ok, 'the key is registered');
-    const seen: CredentialChange[] = [];
-    bus.subscribe((change) => seen.push(change));
+    const seen: string[] = [];
+    bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
 
     await assert.rejects(registry.revoke(SVC, r.key.kid, clock.ctx()), /the store write failed/);
     assert.deepStrictEqual(seen, []);

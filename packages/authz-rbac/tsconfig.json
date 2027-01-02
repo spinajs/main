@@ -24,6 +24,9 @@
       "path": "../orm/tsconfig.json"
     },
     {
+      "path": "../principal/tsconfig.json"
+    },
+    {
       "path": "../configuration/tsconfig.json"
     },
     {

@@ -24,7 +24,8 @@ From `packages/authn`, one file or one test:
 - **Put addresses in throttle keys through `ipKey` or `throttleIp`**: an IPv6 client owns a whole prefix.
 - **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
   new field needs its place there, or it is lost when an impersonation ends.
-- **Only `service` and `agent` skip the status check**; an unknown type is refused (`VOUCHED_TYPES`). Test: `D4b`.
+- **Only `service` and `agent` skip the status check**; an unknown type is refused (`IdentityStatusCheck`).
+  Test: `D4b`.
 - **A second factor is another factor than the one of the login**: the step whose `name` is the login's `method` is
   refused (`same_factor`). A recovery code is exempt. `authn.freshAuth.requireMfa: true` needs a step in
   `authn.mfa.steps`. Test: `test/flow/step-up.test.ts`.
@@ -40,11 +41,12 @@ From `packages/authn`, one file or one test:
   `revoke` answered `true`.** That is the only lock between processes. Test: "lets one of two parallel starts ... (M2)".
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
 - **Without a hook on `authn.impersonation.start` every start is refused**; the hook asks the guard. Test: `no_guard`.
-- **`unlink` picks the link from the holder's own list**, inside `oneAtATime`; a refusal answers a bare `{ ok: false }`.
+- **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
+  bare `{ ok: false }`.
 - **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./bus`, `./hooks` and `./register-schema`. A module of
-  another package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
+- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
+  package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
@@ -55,15 +57,16 @@ From `packages/authn`, one file or one test:
   admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
+- **`IdentityStatusCheck`**: `resolvers/session.ts` of `authn-http` ends every session of an identity it refuses.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
-- **`credentialTag`, `identityTag`**: cache tags of the token, key and principal caches, sent between processes.
+- **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older
+  version during a deployment, and applications tag their own cached values with it. Never change it.
 - **Contracts**: run `node scripts/api-snapshot.mjs`. A new entry point needs `exports` and `typesVersions`.
 
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
-the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `restoreHandle`, `statusRefusal`,
-`ipv6PrefixOf`, `identityThrottleKeys`, `canPeek`, `linkingSwitchesOf`, `isCredentialSelector`, `timedThrottle`,
-`FlowLimiter`, `unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle constants, `AuthnAudit.over`,
-`errorClass` (use `errorClassOf` of `@spinajs/exceptions`).
+the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `ipv6PrefixOf`,
+`identityThrottleKeys`, `canPeek`, `timedThrottle`, `FlowLimiter`, throttle limits by constructor, the `DEFAULT_*`
+throttle constants, `AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).

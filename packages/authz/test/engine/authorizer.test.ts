@@ -158,9 +158,15 @@ describe('Authorizer', () => {
       expect(a.domain).to.equal('root');
     });
 
-    it('rejects an invalid modelTimeoutMs', () => {
-      expect(() => make({ config: { modelTimeoutMs: 0 } })).to.throw(AuthzConfigError);
-      expect(() => make({ config: { modelTimeoutMs: Number.NaN } })).to.throw(AuthzConfigError);
+    it('rejects a maxDelegation that is not an integer >= 0', () => {
+      for (const maxDelegation of [Number.NaN, -1, 1.5]) expect(() => make({ config: { maxDelegation } }), String(maxDelegation)).to.throw(AuthzConfigError, /config[.]maxDelegation must be an integer >= 0/);
+    });
+
+    it('rejects a neverRead that is not a list of strings', () => {
+      for (const json of ['{"neverRead":"Password"}', '{"neverRead":[1]}']) {
+        const config = JSON.parse(json) as AuthorizerOptions['config'];
+        expect(() => make({ config }), json).to.throw(AuthzConfigError, /root.*config[.]neverRead/);
+      }
     });
 
     it('validates scopeAttributes: an object of schemas (indexed at construction) and a store with get()', () => {

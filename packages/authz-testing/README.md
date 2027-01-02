@@ -268,11 +268,10 @@ runBehaviour(
   `TestConfiguration` in `beforeAll` unless `testHost.installHost()` already ran, and removes it in
   `afterAll`. A lane that uses the harness has no `Configuration` of its own; it writes config
   through `host.setConfig`.
-- Uncache only what you created: `testHost.registerInRoot` returns its own undo, and
-  `testHost.uninstallHost` uncaches only the root types it found uncached. Never call
-  `DI.clearCache()`.
+- `testHost.registerInRoot` returns its own undo, and `testHost.uninstallHost` puts root back as it
+  was before `installHost`. Never call `DI.clearCache()`.
 - `testHost` also holds the helpers F4's host tests use without the harness: `installHost`,
-  `uninstallHost`, `resetHost`, `config`, `domains`, `rootDomains`, `disposeDomains`, `resetRoot`,
+  `uninstallHost`, `resetHost`, `config`, `setConfig`, `domains`, `rootDomains`, `disposeDomains`, `resetRoot`,
   `registerInRoot`, `instance`.
 
 ## Adding fixtures
@@ -302,4 +301,4 @@ Binding readings of the design that the fixtures rely on. Fixture notes cite the
 - D-F5-10: facet `authn` covers authentication flows (login, MFA completion, role switch, whoami);
   `impersonation` covers the impersonation guard only.
 - D-F5-11: fixture export names are `Bxx` for a rule's own fixture and `BxxPart` in PascalCase for an
-  extension (`B02Lanes`, `B06Rules`).
+  extension (`B02Lanes`, `B27Events`).

@@ -67,14 +67,9 @@ export class StandardModelDehydrator extends ModelDehydrator {
       readColumns(model, obj, options);
     }
 
-    for (const [name, computed] of model.ModelDescriptor!.ComputedProperties) {
-      const isColumn = Reflect.has(obj, name) || model.ModelDescriptor!.Columns?.some((c) => c.Name === name);
-      if (isColumn || options?.omit?.includes(name)) {
-        continue;
-      }
-
-      const v = computed.dehydrate(model);
-      if (v !== undefined && !skipsValue(v, options)) {
+    for (const name of model._alsoOutput ?? []) {
+      const v: unknown = Reflect.get(model, name);
+      if (!options?.omit?.includes(name) && !skipsValue(v, options)) {
         Reflect.set(obj, name, v);
       }
     }

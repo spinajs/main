@@ -178,6 +178,13 @@ class FieldRoutes extends BaseController {
     return new Ok(structuredClone(ROW));
   }
 
+  @Get('alt-raw/:id')
+  @Access('user:read', { domain: D, resource: USER })
+  @Policy(Passes)
+  public alternativeRaw() {
+    return new Ok(structuredClone(ROW));
+  }
+
   @Patch('alt/:id')
   @Access('user:update', { domain: D, resource: USER })
   @Policy(Passes)
@@ -277,6 +284,14 @@ describe('field filters (B17 http)', function () {
 
     it('drops neverRead from a response another policy group admitted', async () => {
       const res = await app.request().get('/fld/alt/u1').set('x-user', 'carol');
+
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.property('salary', 9);
+      expect(res.body).to.not.have.property('Password');
+    });
+
+    it('x-data-transform: authz-fields drops neverRead for a caller without a login that another policy group admitted', async () => {
+      const res = await app.request().get('/fld/alt-raw/u1').set('x-data-transform', 'authz-fields');
 
       expect(res.status).to.eq(200);
       expect(res.body).to.have.property('salary', 9);
@@ -431,6 +446,13 @@ describe('field filters (B17 http)', function () {
 
       expect(res.status).to.eq(200);
       expect(res.body.body).to.deep.eq({ name: 'M', salary: 1 });
+    });
+
+    it('strips neverRead from the body of a caller without a login that another policy group admitted', async () => {
+      const res = await app.request().patch('/fld/alt/u1').send({ name: 'M', Password: 'p' });
+
+      expect(res.status).to.eq(200);
+      expect(res.body).to.deep.eq({ body: { name: 'M' } });
     });
 
     it('checks a primitive-typed parameter by its name even when the value is an object', async () => {

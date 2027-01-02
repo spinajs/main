@@ -1,8 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, changeLogReplay } from '../../src/index.js';
+import { HistoricalTupleSource, StoreUnreadable, TupleSourceGap } from '../../src/index.js';
 import type { CurrentItem, HistoryContributor, HistoryEdge, ObjectRef, PolicyIR, RelationDef, RelationName, TupleSubjectRef } from '../../src/index.js';
+import { changeLogReplay } from '../fixtures/changelog-ports.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 
 const T = new Date('2026-11-17T12:00:00.000Z');
 const NOW = new Date(T.getTime() + 3_600_000);

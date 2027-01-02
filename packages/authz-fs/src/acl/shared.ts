@@ -1,11 +1,12 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import type { PrincipalRef } from '@spinajs/authz';
 import type { AssignmentSubject } from '@spinajs/authz-rbac';
-import { SUBJECT_KEY_MAX_LENGTH, parsePrincipalKey, parsePrincipalSubjectKey, parseSetKey, principalSubjectKey, subjectKeyOf } from '@spinajs/authz-rbac';
+import { SUBJECT_KEY_MAX_LENGTH, parsePrincipalSubjectKey, parseSetKey, principalSubjectKey, subjectKeyOf } from '@spinajs/authz-rbac';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
+import { parsePrincipalKey } from '@spinajs/principal';
 import { _check_arg, _is_string, _non_empty, isValidDate } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 

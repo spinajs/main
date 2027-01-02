@@ -57,6 +57,15 @@ export interface IRouteArgs {
   extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
 }
 
+/** A parameter with the checks that apply to its value. */
+interface ArgBinding {
+  declared: IRouteParameter;
+  /** `declared`, or a copy with the scalar type its schema names. */
+  param: IRouteParameter;
+  schema: any;
+  derived?: DerivedArgCheck;
+}
+
 export abstract class RouteArgs implements IRouteArgs {
   @Autoinject()
   protected Validator: DataValidator;
@@ -66,15 +75,27 @@ export abstract class RouteArgs implements IRouteArgs {
   public abstract extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
 
   protected async tryHydrateParam(arg: any, declaredParameter: IRouteParameter, route: IRoute) {
-    // The original parameter: the derived checks are looked up by it.
-    const { schema, derived } = this.schemasOf(declaredParameter, route);
-    const routeParameter = this.withScalarType(declaredParameter, schema, derived);
+    const binding = this.bindingOf(declaredParameter, route);
 
-    // Filtered first, so an input filter that removes a required value fails the check below.
+    // Filtered first, so an input filter that removes a required value fails the checks of hydrateFiltered.
     if (arg !== null && arg !== undefined) {
-      arg = await this.filterInput(arg, routeParameter, route);
+      arg = await this.filterInput(arg, binding.param, route);
     }
+    return this.hydrateFiltered(arg, binding);
+  }
 
+  /** A whole request part ( `@QueryField()`, `@BodyField()`, ... ) as the class of the parameter. Runs no input filter. */
+  protected async wholePart(value: unknown, param: IRouteParameter, route: IRoute): Promise<unknown> {
+    return extractSchemaFromRuntimeType(param.RuntimeType, this.Validator) ? this.hydrateFiltered(value, this.bindingOf(param, route)) : this.checkDerived(value, param);
+  }
+
+  private bindingOf(declared: IRouteParameter, route: IRoute): ArgBinding {
+    // The original parameter: the derived checks are looked up by it.
+    const { schema, derived } = this.schemasOf(declared, route);
+    return { declared, param: this.withScalarType(declared, schema, derived), schema, derived };
+  }
+
+  private async hydrateFiltered(arg: any, { declared: declaredParameter, param: routeParameter, schema, derived }: ArgBinding): Promise<any> {
     // Enforce presence for params explicitly marked `{ required: true }` BEFORE
     // the null/undefined skip below (absent optional params are intentionally
     // not validated). Params without the flag keep the old optional behavior.
@@ -168,10 +189,10 @@ export abstract class RouteArgs implements IRouteArgs {
     return { ...param, RuntimeType: type, RouteParamSchema: routeParamSchema };
   }
 
-  /** Checks a whole request part ( `@QueryField()`, `@BodyField()`, ... ) against its derived schema, unless its class has a `@Schema`. */
+  /** Checks a whole request part ( `@QueryField()`, `@BodyField()`, ... ) against its derived schema. */
   protected checkDerived<T>(value: T, param: IRouteParameter): T {
     const derived = derivedValidatorOf(param);
-    if (!derived || value === null || value === undefined || extractSchemaFromRuntimeType(param.RuntimeType, this.Validator)) {
+    if (!derived || value === null || value === undefined) {
       return value;
     }
 

@@ -16,7 +16,6 @@ export interface EncodeOptions {
   readonly admit?: (t: WitnessTuple) => boolean;
 }
 
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const label = (o: ObjectRef): string => `${o.type}:${o.id}`;
 const subjectLabel = (s: TupleSubjectRef): string => `${label(s)}${s.relation === undefined ? '' : `#${s.relation}`}${s.caveat === undefined ? '' : `[${s.caveat.name}]`}`;
 const notDefined = (type: TypeName, name: RelationName): Unsupported => new Unsupported(`${type}#${name} is not defined in the IR`);
@@ -62,7 +61,7 @@ export class Encoder {
 
   /** The principal is allowed `permission` on the resource. */
   check(permission: Permission): Formula {
-    if (!own(this.ir.permissions, permission)) return false;
+    if (!Object.hasOwn(this.ir.permissions, permission)) return false;
     const b = this.ir.permissions[permission];
     return b.type === this.universe.resource.type ? this.node(this.universe.resource, b.relation, 0) : false;
   }
@@ -70,11 +69,11 @@ export class Encoder {
   /** `object` is `ancestor` or lies below it along `ir.principal.ancestry`, within `maxDepth` hops. */
   under(object: ObjectRef, ancestor: ObjectRef, depth = 0): Formula {
     if (label(object) === label(ancestor)) return true;
-    const rel = own(this.ir.types, object.type) ? this.ir.types[object.type].relations[this.ir.principal.ancestry] : undefined;
+    const rel = Object.hasOwn(this.ir.types, object.type) ? this.ir.types[object.type].relations[this.ir.principal.ancestry] : undefined;
     if (rel === undefined || depth >= this.options.maxDepth) return false;
     const key = `a:${label(object)}<${label(ancestor)}@${depth}`;
     if (!this.defs.has(key)) {
-      const parents = rel.allowed.map(parseSubjectTypeRef).filter((a) => a.relation === undefined && !a.wildcard && a.caveat === undefined && own(this.universe.objects, a.type));
+      const parents = rel.allowed.map(parseSubjectTypeRef).filter((a) => a.relation === undefined && !a.wildcard && a.caveat === undefined && Object.hasOwn(this.universe.objects, a.type));
       this.defs.set(key, or(...parents.flatMap((a) => this.universe.objects[a.type].map((y) => and(this.tuple(object, this.ir.principal.ancestry, y), this.under(y, ancestor, depth + 1))))));
     }
     return { var: key };
@@ -91,13 +90,13 @@ export class Encoder {
 
   /** The tuple stands only where every object of a `setsWithin` type above its set lies above its object too. */
   private within(name: string, t: WitnessTuple): Formula[] {
-    if (t.subject.relation === undefined || !own(this.ir.types, t.object.type)) return [];
+    if (t.subject.relation === undefined || !Object.hasOwn(this.ir.types, t.object.type)) return [];
     const relations = this.ir.types[t.object.type].relations;
-    const types = own(relations, t.relation) ? (relations[t.relation].setsWithin ?? []) : [];
+    const types = Object.hasOwn(relations, t.relation) ? (relations[t.relation].setsWithin ?? []) : [];
     const set: ObjectRef = { type: t.subject.type, id: t.subject.id };
     const out: Formula[] = [];
     for (const type of types) {
-      for (const top of own(this.universe.objects, type) ? this.universe.objects[type] : []) out.push(or(not({ var: name }), not(this.under(set, top)), this.under(t.object, top)));
+      for (const top of Object.hasOwn(this.universe.objects, type) ? this.universe.objects[type] : []) out.push(or(not({ var: name }), not(this.under(set, top)), this.under(t.object, top)));
     }
     return out;
   }
@@ -123,10 +122,10 @@ export class Encoder {
     if (this.building.has(key)) return false;
     this.building.add(key);
     try {
-      const type = own(this.ir.types, object.type) ? this.ir.types[object.type] : undefined;
+      const type = Object.hasOwn(this.ir.types, object.type) ? this.ir.types[object.type] : undefined;
       let f: Formula = false;
-      if (type !== undefined && own(type.permissions, name)) f = this.rewrite(object, name, type.permissions[name], depth);
-      else if (type !== undefined && own(type.relations, name)) f = this.stored(object, name, depth);
+      if (type !== undefined && Object.hasOwn(type.permissions, name)) f = this.rewrite(object, name, type.permissions[name], depth);
+      else if (type !== undefined && Object.hasOwn(type.relations, name)) f = this.stored(object, name, depth);
       else throw notDefined(object.type, name);
       this.defs.set(key, f);
       return { var: key };
@@ -175,7 +174,7 @@ export class Encoder {
     if (rel.source.kind === 'self') return a.caveat === undefined && a.relation === undefined && !a.wildcard && a.type === object.type && or(...holders.filter((h) => label(h.ref) === label(object)).map((h) => h.present));
     if (rel.source.kind === 'column' && (a.caveat !== undefined || a.relation !== undefined || a.wildcard)) return false;
     if (a.relation !== undefined) {
-      if (!own(this.ir.types, a.type)) throw notDefined(a.type, a.relation);
+      if (!Object.hasOwn(this.ir.types, a.type)) throw notDefined(a.type, a.relation);
       return or(...this.universe.objects[a.type].map((y) => and(this.tuple(object, name, { ...y, relation: a.relation, ...caveat }), when, this.node(y, a.relation!, depth + 1))));
     }
     if (a.wildcard) return and(this.tuple(object, name, { type: a.type, id: '*', ...caveat }), when, or(...holders.map((h) => h.present)));
@@ -199,7 +198,7 @@ export class Encoder {
     if (rel === undefined) throw notDefined(object.type, tupleset);
     const out: Formula[] = [];
     for (const a of rel.allowed.map(parseSubjectTypeRef)) {
-      if (a.relation !== undefined || a.wildcard || !own(this.ir.types, a.type)) continue;
+      if (a.relation !== undefined || a.wildcard || !Object.hasOwn(this.ir.types, a.type)) continue;
       if (rel.source.kind === 'self') {
         if (a.type === object.type && a.caveat === undefined) out.push(this.node(object, computed, depth + 1));
         continue;

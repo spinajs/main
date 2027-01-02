@@ -57,12 +57,34 @@ Each of these becomes a savepoint when you call it inside your own `transaction(
 
 | Driver | Statement |
 | --- | --- |
-| PostgreSQL | `LOCK TABLE <table> IN SHARE MODE` |
+| PostgreSQL | `LOCK TABLE <table> IN SHARE ROW EXCLUSIVE MODE`: one transaction holds it at a time |
 | MySQL | `SELECT COUNT(*) FROM <table> FOR UPDATE`. `LOCK TABLES` would commit the open transaction, so it is a locking read of every row. Exclusive, because InnoDB may count through a secondary index and put shared locks on that index only, where an update of an unindexed column never looks. Plain reads go on; other locking reads (`FOR SHARE`, `FOR UPDATE`) wait too. The next-key locks keep inserts out only under `REPEATABLE READ` (the InnoDB default), and DDL ends the transaction and the lock with it. |
 | MSSQL | `SELECT COUNT(*) FROM <table> WITH (TABLOCK, HOLDLOCK)` |
 | SQLite | `DELETE FROM <table> WHERE 0`, which takes the database's `RESERVED` lock: every other writer waits, on any table |
 
 Outside a transaction it throws `InvalidOperation` (`lockTableShared must run inside a transaction`). A driver whose `Transactions` service does not implement it throws `NotSupported`.
+
+The call waits for the transactions that are writing the table. `limitLockWait(seconds)` before it bounds that wait on PostgreSQL, for every lock waited for from then on until the outermost transaction ends; the error is `LockTimeout`. `seconds` must be above 0; 0 means no limit on PostgreSQL.
+
+```ts sample
+import { LockTimeout, OrmDriver } from '@spinajs/orm';
+
+export async function withTheTable(driver: OrmDriver, table: string, work: () => Promise<void>): Promise<boolean> {
+  try {
+    await driver.transaction(async () => {
+      await driver.Transactions.limitLockWait(5);
+      await driver.Transactions.lockTableShared(table);
+      await work();
+    });
+    return true;
+  } catch (err) {
+    if (err instanceof LockTimeout) return false;
+    throw err;
+  }
+}
+```
+
+MySQL and SQL Server set their limit per session, not per transaction, so `limitLockWait()` changes nothing there: MySQL waits `innodb_lock_wait_timeout` (50 s by default) and then throws `LockTimeout` too. SQLite waits its busy timeout and throws `OrmException`.
 
 ## Configuration
 
@@ -98,6 +120,7 @@ await driver.transaction(async () => reserveStock(orderId), { isolation: 'SERIAL
 | `Transactions.releaseStorage()` | Switches the transaction context off for a closed connection. `Orm.dispose()` calls it; a later transaction turns it on again | `Transactions` | Not overridden. |
 | `OrmDriver.ReroutesEndedTransaction` (protected) | Whether work from an ended transaction's async path takes a transaction of its own (`true`) or stays on the ended one, so the driver's client refuses it (`false`, `orm-mssql`); read by `Transactions` | `true` | Set `false` in a driver subclass whose client refuses a request on a finished transaction. |
 | `Transactions.lockTableShared(table)` | Keeps other writers off `table` until the transaction ends | Base throws `NotSupported`; each shipped engine's subclass implements it | Override in a `Transactions` subclass; call `this.assertInTransaction('lockTableShared')` first. |
+| `Transactions.limitLockWait(seconds)` | A statement that waits longer for one lock throws `LockTimeout`, until the outermost transaction ends | Base checks the transaction and changes nothing; `PostgresTransactions` sends `SET LOCAL lock_timeout` | Override in a `Transactions` subclass, for an engine that can limit the wait of one transaction only |
 | `Transactions.schemaChange(run)` | Runs `run` in a transaction a schema change may rebuild a table in | A plain transaction; `SqliteTransactions` turns enforced foreign keys off around it | Override in a `Transactions` subclass. See [Schema builder](09-schema-builder.md). |
 | `ModelBase.transaction(cb, options?)` | Runs `cb` in a transaction on the model's connection | Static model mixin forwarding to the descriptor's driver | Not overridden. |
 | Transaction primitives `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | Dialect SQL for each step; `_begin` acquires a pooled connection and stores it on `ITransactionContext.connection` | Each dialect driver; `OrmDriver` hands them to `Transactions` as `ITransactionHooks`, the second constructor argument | Implement them as protected members of a driver subclass and declare `SupportedIsolationLevels`. See [Architecture](12-architecture.md) and [`@spinajs/orm-sql`](../orm-sql/README.md). |

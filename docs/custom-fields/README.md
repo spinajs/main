@@ -8,7 +8,7 @@ Custom fields for ORM models: fields that an application defines at run time, no
 npm install @spinajs/custom-fields
 ```
 
-Import the package before the `Orm` resolves, so its model and its migration are registered. Then run `npx spinajs migrate-up`.
+Import the package before the `Orm` resolves, so its model and its migration are registered. The `spinajs` command does not load the imports of the app: also list the module that imports the package in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). Then run `npx spinajs migrate-up`.
 
 ## Quick start
 
@@ -92,12 +92,13 @@ export class CustomerForm {
 - Custom fields are answered under the property `meta`, so a marked model has no column and no relation of that name.
 - The relation is a `@HasMany` of a `MetadataModel` whose table has the columns `Key`, `Type` and `Value`, and it is the only one to that metadata model.
 - Give that table a [unique index](../orm/15-metadata-models.md#best-practices) on the foreign key and `Key`. Without it two saves at the same time can store a value twice, and a sort by the field then repeats the row.
+- When the key of the marked model has `@Uuid()`, put `@Uuid()` on the foreign key of the metadata model too. Without it the values are saved, but no filter finds them on SQLite, and PostgreSQL refuses the write.
 - The model has no member `customFields` of its own, or the mark is refused with `ExtensionMethodCollision`.
 - The line `declare customFields: CustomFieldsRow['customFields'];` in the class types the rows as well as the merged interface.
 - Two models cannot share an entity. A subclass of a marked model uses the fields of its base.
 - A mark that breaks a rule about the table or the relation is refused at the first use of `CustomFieldModels`, because the tables are not read before the boot.
 
-`CustomFieldModels` answers the marked models: `of(Model)`, `byEntity(name)` and `all()` give the entity, the relation, the metadata model and the key columns.
+`CustomFieldModels` answers the marked models: `of(Model)`, `byEntity(name)` and `all()` give the entity, the relation, the metadata model and the key columns. `definitionsScope()` answers the scope that owns the definitions, such as [the current tenant](../tenancy-orm/12-custom-fields.md), and undefined when there is none.
 
 ## Field types
 
@@ -144,17 +145,21 @@ export class CustomerForm {
 
 ## Inserting and updating a row
 
-`new Customer(data)`, `fill(data)` and `update(data)` take the custom fields from `data.meta`:
+Stage the values, then write the row:
 
 ```ts
-const customer = new Customer({ Name: 'Acme', meta: { rating: 5 } });
+const customer = new Customer({ Name: 'Acme' });
+customer.customFields().stage({ rating: 5 });
 await customer.insert(); // the row, { rating: 5 } and the defaults of the other fields
 
-await customer.update({ Name: 'Acme Ltd', meta: { rating: 4 } }); // a column changed: stores both
+customer.customFields().stage({ rating: 4 });
+await customer.update({ Name: 'Acme Ltd' }); // a column changed: stores both
 
-customer.fill({ meta: { rating: 3 } });
+customer.customFields().stage({ rating: 3 });
 await customer.customFields().save(); // no column changed, so update() would store nothing
 ```
+
+`new Customer(data)`, `fill(data)` and `update(data)` stage `data.meta` themselves. `meta` is not in the type of their argument, so TypeScript takes it in a variable, such as a request body, but not in an object literal.
 
 | Write | What happens to the custom fields |
 | --- | --- |
@@ -227,7 +232,7 @@ if (rating !== undefined) {
 
 | Method | What it does | Stored values |
 | --- | --- | --- |
-| `of(entity)` | Reads the fields by `Position`, then `Key` | Not touched |
+| `of(entity)` | Reads the fields by `Position`, then `Key`; refuses an entity that no model uses | Not touched |
 | `define(entity, input)` | Adds a field; without a `position` it goes last | Not touched |
 | `change(entity, key, change, { force })` | Changes what `change` names; a new `key` renames the field | Follow a rename. See below for a new type |
 | `remove(entity, key)` | Deletes the field | Deleted |
@@ -240,8 +245,10 @@ Errors:
 | `ResourceNotFound` | No model uses the entity, or the field does not exist |
 | `ResourceDuplicated` | The key is taken |
 | `InvalidArgument` | The definition breaks a rule; `fieldName` names the member |
-| `InvalidOperation` | The new type cannot read the stored values |
+| `CustomFieldValuesUnreadable`, an `InvalidOperation` | The new type cannot read the stored values |
 | `OptimisticLockError` of `@spinajs/orm` | Another caller changed or removed the field since this call read it. Nothing is written; call again. `@spinajs/http` answers 409 |
+
+[`@spinajs/custom-fields-http`](../custom-fields-http/README.md#definitions) has routes for these methods.
 
 A definition needs a label in at least one language. An `enum` or `multi-enum` field needs 1 to 200 choices, other types take none. A minimum cannot be above its maximum. The default must be a valid value of the type.
 
@@ -278,4 +285,6 @@ The migration creates the table `custom_field_definitions` on the default connec
 
 ## Related packages
 
+- [`@spinajs/custom-fields-http`](../custom-fields-http/README.md): filter, sort and search HTTP lists by custom fields.
 - [`@spinajs/orm`](../orm/README.md): models, and the metadata relation that holds the values.
+- [Add custom fields to a model](../recipes/14-add-custom-fields-to-a-model.md): a recipe from the tables to a filtered list.

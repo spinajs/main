@@ -29,9 +29,10 @@ describe('DbAuthzAdminBackend on Postgres', function () {
       await gate;
       await backend.bumpVersion('pg_d1', tx);
     });
-    let bumped: number | void = undefined;
+    let bumped: number | undefined;
     const fast = backend.transaction('pg_d2', async (tx) => {
-      bumped = await backend.bumpVersion('pg_d2', tx);
+      await backend.bumpVersion('pg_d2', tx);
+      bumped = await backend.readVersion('pg_d2', tx);
       return 'done';
     });
 

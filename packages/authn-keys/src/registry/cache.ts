@@ -1,13 +1,14 @@
-import { credentialChangeTags, credentialTag, identityTag } from '@spinajs/authn/bus';
-import type { CredentialChange, CredentialChangeBus, IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, AUTHN_TAG_PREFIX, credentialTag, identityTag } from '@spinajs/authn/contracts';
+import type { IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
+import type { MessageBus } from '@spinajs/message-bus';
 import { LruTtlCache } from '@spinajs/util';
 
 import type { KeyCacheOptions } from '../options/options.js';
 import { KeyStore } from './store.js';
 
 /**
- * A KeyStore whose `get` is served from memory for `ttlSeconds`. Every write through it and every change the bus
- * delivers evicts; a key revoked in another process is seen within the ttl. Unknown kids are never cached.
+ * A KeyStore whose `get` is served from memory for `ttlSeconds`. Every write through it and every credential tag on the
+ * message bus evicts; a key revoked in a process the bus does not reach is seen within the ttl. Unknown kids are never cached.
  */
 export class CachedKeyStore extends KeyStore {
   private readonly keys: LruTtlCache<string, KeyRecord> | null;
@@ -18,11 +19,17 @@ export class CachedKeyStore extends KeyStore {
   constructor(
     protected readonly inner: KeyStore,
     protected readonly options: KeyCacheOptions,
-    protected readonly bus?: CredentialChangeBus,
+    protected readonly bus?: MessageBus,
   ) {
     super();
     this.keys = options.ttlSeconds > 0 ? new LruTtlCache<string, KeyRecord>({ maxEntries: options.maxEntries, ttlMs: options.ttlSeconds * 1000, expireOnClockRewind: true }) : null;
-    this.unsubscribe = this.keys && bus ? bus.subscribe((change) => this.changed(change)) : undefined;
+    this.unsubscribe =
+      this.keys && bus
+        ? bus.subscribe(
+            ({ tags }) => this.evict(tags),
+            () => this.evict([ALL_CREDENTIALS_TAG]),
+          )
+        : undefined;
   }
 
   public async insert(key: KeyRecord): Promise<'inserted' | 'duplicate'> {
@@ -41,7 +48,7 @@ export class CachedKeyStore extends KeyStore {
     const since = this.epoch;
     const key = await this.inner.get(kid);
     if (key !== null && this.keys !== null && since === this.epoch) {
-      this.keys.set(kid, key, { tags: [credentialTag('key', kid), identityTag(key.owner)] });
+      this.keys.set(kid, key, { tags: [credentialTag('key', kid), identityTag(key.owner), ALL_CREDENTIALS_TAG] });
     }
     return key;
   }
@@ -81,17 +88,11 @@ export class CachedKeyStore extends KeyStore {
     return Promise.resolve();
   }
 
-  private evict(tags: string[]): void {
-    this.epoch++;
-    this.keys?.invalidate(tags);
-  }
-
-  private changed(change: CredentialChange): void {
-    if (change.kind === 'all') {
+  private evict(tags: readonly string[]): void {
+    // The bus carries the tags of every package; one of another must not keep a read in flight from being stored.
+    if (tags.some((tag) => tag.startsWith(AUTHN_TAG_PREFIX))) {
       this.epoch++;
-      this.keys?.clear();
-      return;
+      this.keys?.invalidate(tags);
     }
-    this.evict(credentialChangeTags(change));
   }
 }

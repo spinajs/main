@@ -48,7 +48,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `id` | varchar(36), PK | A UUID the model generates. |
-| `at` | datetime | The instant the entry is written, in UTC. Read back as a luxon `DateTime` in UTC. |
+| `at` | datetime | The instant the entry is recorded, in UTC. Read back as a luxon `DateTime` in UTC. |
 | `kind` | varchar(16) | `deny`, `runAs`, `unscoped`, `explain`, `system` or `admin`. |
 | `principal` | varchar(100) | `type:id` of the principal; for an `explain` asked for by another principal, the caller. |
 | `subject` | varchar(100), null | `type:id` of the principal an `explain` entry explained, when another principal asked (`explain(req, { askedBy })`); null otherwise. |
@@ -99,7 +99,9 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 - **Importing is not selecting.** Without `authz.audit.service`, the host takes the last `DecisionAudit` registered; registering `DbDecisionAudit` without naming it can silently replace the log audit. Name it.
 - **A lost row never fails a check.** Write errors are logged and dropped; monitor the `authz-audit` log.
-- **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row.
+- **An open transaction.** With `authz-audit: default` both tables are on the application's connection. Decision records and audit entries are written outside a transaction that is open where the check runs, so they stay when it rolls back. An `admin` entry joins the transaction and goes with the change it records. PostgreSQL, MySQL and SQL Server take a second connection of the pool for the write. It has to become free within `Pool.AcquireTimeout`, else the row is lost with an error on the log: with a pool of one connection, every row written inside a transaction is. SQLite and PGlite serve one transaction at a time and write once it has ended: inside a transaction there, do not await `DecisionAudit.record()` or `DecisionLog.write()`, and do not dispose the authz service.
+- **A stop loses the audit entries still waiting.** `DI.dispose()` writes the buffered decision records but does not wait for audit entries: the ones that still wait for a connection of the pool are lost, without a log line. End the work first, and give a process that writes many entries at once a pool large enough for them.
+- **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row. A NUL character, which PostgreSQL cannot store, becomes U+FFFD in the audit and in the decision log.
 - **A trace that is not JSON is dropped.** The row is written without `trace`, and a warning is logged.
 - **The audit has its own connection name.** `authz-audit` is separate from `authz`, so the audit trail can live in another database.
 

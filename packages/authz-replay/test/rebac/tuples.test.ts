@@ -6,7 +6,7 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import { DecisionReplay } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
-import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, canonicalize, changeLogReplay, policyHash } from '@spinajs/authz-ir';
+import { HistoricalTupleSource, StoreUnreadable, TupleSourceGap, canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, PolicyIR, ReplayChange, TupleSubjectRef } from '@spinajs/authz-ir';
 import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
@@ -16,6 +16,7 @@ import { DI } from '@spinajs/di';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { HistoryCoverage, historyOf } from '@spinajs/orm-history';
 import { ReplayBudgetExceeded } from '@spinajs/replay';
+import { MemoryChangeReader } from '@spinajs/replay/testing';
 import { useTestApp } from '@spinajs/testing';
 
 import { AuthzChangeReaders, RowContributors, trailReplay } from '../../src/index.js';
@@ -276,18 +277,17 @@ describe('TupleRowContributor and a tuple moved in place', () => {
     expect(() => c.edges(put(13, rowOn('d2'), corrupt))).to.throw(StoreUnreadable, /tuple change seq 13 holds no tuple/);
     expect(() => c.edges(put(14, corrupt, rowOn('d2')))).to.throw(StoreUnreadable, /tuple change seq 14 holds no tuple/);
     // On d2 at T, then two in-place updates after T, as an application's TupleRecord.update({ object_id }) records them.
-    const log = new MemoryChangeLog().cover('tuple', ms(-60 * MIN));
-    await log.append([
-      { kind: 'tuple', op: 'add', key: 'k1', payload: rowOn('d2'), at: ms(-30 * MIN) },
-      { kind: 'tuple', op: 'put', key: 'k1', payload: rowOn('d1'), before: rowOn('d2'), at: ms(20 * MIN) },
-      { kind: 'tuple', op: 'put', key: 'k1', payload: rowOn('d3'), before: rowOn('d1'), at: ms(40 * MIN) },
+    const reader = new MemoryChangeReader().cover(AUTHZ_REBAC_TUPLE_TABLE, ms(-60 * MIN)).append([
+      { entity: AUTHZ_REBAC_TUPLE_TABLE, op: 'add', key: 'k1', image: rowOn('d2'), at: ms(-30 * MIN) },
+      { entity: AUTHZ_REBAC_TUPLE_TABLE, op: 'put', key: 'k1', image: rowOn('d1'), before: rowOn('d2'), at: ms(20 * MIN) },
+      { entity: AUTHZ_REBAC_TUPLE_TABLE, op: 'put', key: 'k1', image: rowOn('d3'), before: rowOn('d1'), at: ms(40 * MIN) },
     ]);
     const rows = new (class extends TupleRowContributor {
       override current(object: ObjectRef): Promise<CurrentItem<TupleSubjectRef>[]> {
         return Promise.resolve(object.id === 'd3' ? [{ key: 'k1', image: rowOn('d3'), subject: user('u1') }] : []);
       }
     })();
-    const ports = changeLogReplay(log);
+    const ports = trailReplay(reader, new Map([['tuple', rows.layout]]));
     const limits = { maxChanges: 1000, maxKeys: 1000, window: { beforeMs: 6_000, afterMs: 1_000 }, now: () => ms(60 * MIN).getTime() };
     const s = new HistoricalTupleSource(VIEWERS, T, [rows], await ports.history(T, ['tuple'], limits), ports.keyState);
     for (const id of ['d1', 'd3']) expect(await failure(idsOf(s.read({ type: 'doc', id }, 'viewer'))), id).to.be.instanceOf(TupleSourceGap);

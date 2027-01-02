@@ -5,7 +5,7 @@ import { ConfigRoleStore, assignmentProblem, compileRoles } from '@spinajs/authz
 import { ConfigVar, ConfigVarProtocol } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Request } from '@spinajs/http';
-import { testHost } from '@spinajs/authz-testing';
+import { bindConfiguration, testHost } from '@spinajs/authz-testing';
 
 import fragment from '../src/config/telemetry.js';
 import { TELEMETRY_CONFIGURATION_SCHEMA, TelemetryTokenSource } from '../src/index.js';
@@ -42,8 +42,8 @@ describe('telemetry configuration and its fragment', () => {
   });
 
   it('defines a telemetry role RBAC can assign at GLOBAL, as serviceRoles needs', async () => {
-    const { config } = await bootChild({ authz: fragment.authz });
-    const { roles, ladders } = await new ConfigRoleStore(config).load();
+    const { child } = await bootChild({ authz: fragment.authz });
+    const { roles, ladders } = await bindConfiguration(new ConfigRoleStore(), child).load();
     expect(assignmentProblem(compileRoles(roles, ladders), 'telemetry', GLOBAL)).to.eq(undefined);
   });
 });

@@ -1,5 +1,6 @@
-import { UNSAFE_KEYS, isStrictPlainObject } from '@spinajs/util';
+import { isStrictPlainObject } from '@spinajs/util';
 import type { Principal, ResourceRef } from './principal.js';
+import { MISSING, literalOf, readOwn } from './ref-value.js';
 
 export type FilterOp = 'true' | 'false' | 'and' | 'or' | 'not' | 'cmp' | 'relation' | 'under' | `native:${string}`;
 
@@ -80,33 +81,41 @@ function built(f: ResourceFilter): ResourceFilter {
 
 function simplifyJunction(f: Junction): ResourceFilter {
   const [unit, zero] = f.op === 'and' ? [TRUE, FALSE] : [FALSE, TRUE];
-  const args: ResourceFilter[] = [];
-  const buckets = new Map<number, ResourceFilter[]>();
-  const unkeyed = new Set<ResourceFilter>();
+  const parts: ResourceFilter[] = [];
 
   for (const raw of f.args) {
     const arg = simplify(raw);
     if (arg === zero) return zero;
     if (arg === unit) continue;
 
-    for (const part of arg.op === f.op ? (arg as Junction).args : [arg]) {
-      const hash = hashOverride ? hashOverride(part) : nodeHash(part);
-      if (hash === null) {
-        if (unkeyed.has(part)) continue;
-        unkeyed.add(part);
-      } else {
-        const bucket = buckets.get(hash);
-        if (bucket === undefined) buckets.set(hash, [part]);
-        else if (bucket.some((x) => sameNode(x, part))) continue;
-        else bucket.push(part);
-      }
-      args.push(part);
-    }
+    for (const part of arg.op === f.op ? (arg as Junction).args : [arg]) parts.push(part);
   }
 
+  const args = distinct(parts);
   if (args.length === 0) return unit;
   if (args.length === 1) return args[0];
   return built({ op: f.op, args: Object.freeze(args) });
+}
+
+/** The first of each group of equal parts, in order. The hash only narrows the search, `sameNode` decides; without a hash a part equals itself only. */
+export function distinct(parts: readonly ResourceFilter[], hashOf: (f: ResourceFilter) => number | null = nodeHash): ResourceFilter[] {
+  const out: ResourceFilter[] = [];
+  const buckets = new Map<number, ResourceFilter[]>();
+  const unkeyed = new Set<ResourceFilter>();
+  for (const part of parts) {
+    const hash = hashOf(part);
+    if (hash === null) {
+      if (unkeyed.has(part)) continue;
+      unkeyed.add(part);
+    } else {
+      const bucket = buckets.get(hash);
+      if (bucket === undefined) buckets.set(hash, [part]);
+      else if (bucket.some((x) => sameNode(x, part))) continue;
+      else bucket.push(part);
+    }
+    out.push(part);
+  }
+  return out;
 }
 
 // Structural equality is JSON with sorted keys, undefined properties left
@@ -115,12 +124,9 @@ function simplifyJunction(f: Junction): ResourceFilter {
 // hash and dedupes by identity only. Hashes are computed once per node,
 // bottom-up; equal hashes are confirmed by sameNode. The per-process seed
 // keeps collisions from being planned offline.
-let HASHES = new WeakMap<object, number | null>();
-const randomSeed = (): number => (globalThis.crypto?.getRandomValues ? globalThis.crypto.getRandomValues(new Uint32Array(1))[0] : Math.floor(Math.random() * 2 ** 32)) >>> 0;
-let seed = randomSeed();
-let hashOverride: ((f: ResourceFilter) => number | null) | undefined;
-
-const basis = (): number => (0x811c9dc5 ^ seed) >>> 0;
+const HASHES = new WeakMap<object, number | null>();
+const SEED = globalThis.crypto?.getRandomValues ? globalThis.crypto.getRandomValues(new Uint32Array(1))[0] : Math.floor(Math.random() * 2 ** 32);
+const BASIS = (0x811c9dc5 ^ SEED) >>> 0;
 const mix = (h: number, x: number): number => Math.imul(h ^ x, 0x01000193) >>> 0;
 
 function mixString(h: number, s: string): number {
@@ -135,7 +141,7 @@ function nodeHash(f: ResourceFilter): number | null {
 
   try {
     if (f.op === 'and' || f.op === 'or') {
-      hash = mixString(basis(), f.op);
+      hash = mixString(BASIS, f.op);
       for (const arg of (f as Junction).args) {
         const h = nodeHash(arg);
         if (h === null) {
@@ -146,9 +152,9 @@ function nodeHash(f: ResourceFilter): number | null {
       }
     } else if (f.op === 'not') {
       const h = nodeHash((f as Negation).arg);
-      hash = h === null ? null : mix(mixString(basis(), 'not'), h);
+      hash = h === null ? null : mix(mixString(BASIS, 'not'), h);
     } else {
-      hash = valueHash(f, basis(), new Set());
+      hash = valueHash(f, BASIS, new Set());
     }
   } catch {
     hash = null;
@@ -258,8 +264,6 @@ export function bindRefs(f: ResourceFilter, scope: { principal: Principal; env: 
   return simplify(bind(f, scope, false));
 }
 
-const MISSING = Symbol('missing');
-
 const isRef = (v: object): v is { ref: string } => isStrictPlainObject(v) && Object.keys(v).length === 1 && Object.hasOwn(v, 'ref') && typeof (v as { ref?: unknown }).ref === 'string';
 
 function bind(f: ResourceFilter, scope: { principal: Principal; env: Readonly<Record<string, unknown>> }, negated: boolean): ResourceFilter {
@@ -273,45 +277,17 @@ function bind(f: ResourceFilter, scope: { principal: Principal; env: Readonly<Re
       // Fail closed (B16): FALSE under an even number of nots, TRUE under an odd one, so a missing ref never widens access.
       const missing = negated ? TRUE : FALSE;
       const value = (f as Comparison).value;
-      if (Array.isArray(value)) return isLiteralList(value) ? f : missing;
+      if (Array.isArray(value)) return literalOf(value) === MISSING ? missing : f;
       if (value === null || typeof value !== 'object') return f;
       if (!isRef(value)) return missing;
 
       const [root, ...path] = (value as { ref: string }).ref.split('.');
       if (root !== 'principal' && root !== 'env') return f;
 
-      const bound = resolve(root === 'principal' ? scope.principal : scope.env, path);
+      const bound = literalOf(readOwn(root === 'principal' ? scope.principal : scope.env, path));
       return bound === MISSING ? missing : { ...(f as Comparison), value: bound };
     }
     default:
       return f;
   }
 }
-
-// filter skips holes, so a sparse array fails the length check
-const isLiteralList = (v: readonly unknown[]): boolean => v.filter((x) => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))).length === v.length;
-
-function resolve(from: unknown, path: readonly string[]): Value | typeof MISSING {
-  let v = from;
-  for (const segment of path) {
-    if (UNSAFE_KEYS.has(segment) || v === null || typeof v !== 'object' || !Object.hasOwn(v, segment)) return MISSING;
-    v = (v as Record<string, unknown>)[segment];
-  }
-
-  if (typeof v === 'string' || typeof v === 'boolean') return v;
-  if (typeof v === 'number') return Number.isFinite(v) ? v : MISSING;
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? MISSING : v.toISOString();
-  if (Array.isArray(v)) return isLiteralList(v) ? [...v] : MISSING;
-  return MISSING;
-}
-
-// Test seam, not part of the contract: fixes the hash seed or replaces the
-// hash, so tests can drive distinct nodes into the equality check.
-export const filterHashTesting = {
-  hash: (f: ResourceFilter): number | null => nodeHash(f),
-  reset(options: { seed?: number; hash?: (f: ResourceFilter) => number | null } = {}): void {
-    seed = options.seed ?? randomSeed();
-    hashOverride = options.hash;
-    HASHES = new WeakMap();
-  },
-};

@@ -242,6 +242,12 @@ export class OrderWorkflow extends WorkflowDefinition<Order, string> {
 
 Read more: [`@spinajs/workflow`](workflow/README.md)
 
+### Custom fields
+
+`@spinajs/custom-fields` lets the users of an app add fields to its models at run time. Mark a model with `@CustomFields()`: a field then has a type, labels per language and rules, and its values are checked when a row is stored. With `@spinajs/custom-fields-http` a list filters, sorts and searches by these fields, and routes read and change them. With `@spinajs/tenancy-orm/custom-fields` each tenant has its own. A new field needs no migration.
+
+Read more: [Add custom fields to a model](recipes/14-add-custom-fields-to-a-model.md)
+
 ### ESM and Node 22
 
 Every package is an ES module and needs Node.js 22 or later; the CommonJS builds of 3.x are gone. Your app needs `"type": "module"` in `package.json`, `.js` at the end of relative imports, and the two `tsconfig.json` options of the sample. In a 3.x app, `spinajs upgrade --to 4` rewrites the old import paths and the CommonJS switch in config files. At middleware hooks and `@HandleException` it only writes a TODO comment: you change that code yourself.

@@ -5,9 +5,10 @@ import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPri
 import * as chai from 'chai';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAdminAssignmentStore, MemoryLinkStore, MemoryRoleStore, RbacModel, RbacService } from '../../src/index.js';
+import { MemoryAdminAssignmentStore, MemoryLinkStore, MemoryRoleStore, RbacModel, RbacService } from '../../src/index.js';
 import type { GrantDef, LadderDef, RoleDef } from '../../src/index.js';
 import { CANVAS_RULES } from '../rules/canvas-rules.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -48,7 +49,7 @@ async function world() {
       { link: { id: 'l3', scope: P2, attributes: { org_only: true } }, token: 'tok-l3', role: 'viewer' },
     ],
   });
-  const model = new RbacModel({ roles: new MemoryRoleStore(ROLES, LADDERS), assignments, rules: new ConfigRuleStore(LINK_RULES), links, log: { warn: () => undefined } });
+  const model = new RbacModel({ roles: new MemoryRoleStore(ROLES, LADDERS), assignments, rules: ruleStoreOf(LINK_RULES), links, log: { warn: () => undefined } });
   const reg = new PermissionRegistryImpl();
   reg.register(PERMISSIONS, 'test');
   reg.freeze();

@@ -105,12 +105,13 @@ describe('host ALS storage', () => {
       expect(store.AuthzCache).to.equal(outerCache);
     });
 
-    it('drops AuthzDecision and Unscoped inside fn and keeps them outside', async () => {
-      const store = { AuthzDecision: { allowed: true }, Unscoped: 'why', requestId: 'r' } as unknown as IAuthzAsyncStorage & Record<string, unknown>;
+    it('drops AuthzDecision, Unscoped and AuthzRowFields inside fn and keeps them outside', async () => {
+      const store = { AuthzDecision: { allowed: true }, Unscoped: 'why', AuthzRowFields: true, requestId: 'r' } as unknown as IAuthzAsyncStorage & Record<string, unknown>;
       await authzStorage().run(store, async () => {
         const inner = await runWithPrincipal(bob, async () => ({ ...authzStorage().getStore()! }));
         expect(inner).to.not.have.property('AuthzDecision');
         expect(inner).to.not.have.property('Unscoped');
+        expect(inner).to.not.have.property('AuthzRowFields');
         expect(inner.requestId).to.equal('r');
         expect(authzStorage().getStore()!.Unscoped).to.equal('why');
       });

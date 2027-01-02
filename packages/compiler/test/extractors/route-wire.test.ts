@@ -47,6 +47,11 @@ describe('route argument wire format', () => {
     });
   });
 
+  it('records the options of @BodyField, as of @Body', () => {
+    const body = wire.routes.find((r) => r.handler === 'fields')!.params.find((p) => p.name === 'b');
+    expect(body?.options).to.deep.equal({ required: true });
+  });
+
   it('url params follow the type rule; @PKey and @Uuid can move to another location', () => {
     expect(wireOf('params')).to.deep.equal({
       id: { in: 'path', name: 'id', shape: 'value' },
