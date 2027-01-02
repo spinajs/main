@@ -3,11 +3,9 @@ import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 import { MemorySessionIssuer, RecordingEventListener, UnsupportedConfig, runAuthnBehaviour, runStrategyConformance } from '@spinajs/authn-testing';
 import type { HarnessContext, StrategySubject } from '@spinajs/authn-testing';
-import type { Credentials } from '@spinajs/authn/contracts';
 
-import { encodeFlow } from '../src/flow/cookie.js';
 import { oidcHarness } from './support/harness.js';
-import { ORIGIN, world } from './support/world.js';
+import { world } from './support/world.js';
 
 const FACETS = ['A02/external', 'A19/oidc', 'A27/oidc'] as const;
 
@@ -24,15 +22,11 @@ describe('authn-oidc under the kit', () => {
 async function oidcSubject(): Promise<StrategySubject> {
   const w = await world();
   await w.links.link({ type: 'user', id: 'conformance-user' }, { provider: 'oidc:corp', subject: 'conf-1' });
-  const credentials = async (tamper?: 'wrong-nonce'): Promise<Credentials> => {
-    const { flow, location } = await w.provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
-    return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims: { sub: 'conf-1' }, ...(tamper ? { tamper } : {}) }) } };
-  };
   const sessions = new MemorySessionIssuer();
   return {
     strategy: w.strategy,
-    valid: () => credentials(),
-    invalid: () => credentials('wrong-nonce'),
+    valid: () => w.credentials({ claims: { sub: 'conf-1' } }),
+    invalid: () => w.credentials({ claims: { sub: 'conf-1' }, tamper: 'wrong-nonce' }),
     // No unknown(): the strategy looks up no account; the core links the external subject.
     secretsOf: (c) => {
       const p = (c as unknown as { payload: { flow: string; query: Record<string, string> } }).payload;

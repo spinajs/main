@@ -9,8 +9,8 @@ path green and lets somebody sign in as another user.
 From `packages/authn-oidc`, one file or one test:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/flow.test.ts --grep "<name>" --bail`.
 
-- No test calls a real provider. `world()` (`test/support/world.ts`) gives the flow over `FakeIdp` and in-memory
-  stores; `FakeIdp` can tamper with a token, fail a URL or hold it. `test/core.test.ts` runs the real `AuthnService`.
+- No test calls a real provider. `world()` (`test/support/world.ts`) gives the flow over `FakeIdp`, the core's own
+  `DefaultAuthnService` and in-memory stores; `FakeIdp` can tamper with a token, fail a URL or hold it.
 - `test/acceptance.test.ts` runs on SQLite, then on Postgres at `127.0.0.1:15432` in a database it creates. Without
   that server the Postgres half is skipped; `N10_REQUIRE_PG=1` makes it a failure.
 - `test/contracts.test.ts` asserts phrases of the doc comments in `src/contracts.ts` and the list of runtime exports.
@@ -41,7 +41,7 @@ From `packages/authn-oidc`, one file or one test:
 - **Back-channel logout has no rate limit and its hook cannot refuse**: a refused logout token leaves a session alive
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
-  the logout extension and `OidcStrategy` are not registered. Test: `test/controller-scan-hooks.test.ts`.
+  the logout extension and `OidcStrategy` are not registered. Test: `test/controller-scan.test.ts`.
 - **An app whose `AuthnService` cannot be built does not start**: no sign-in works without it. Test: "the
   controller does not boot where the AuthnService cannot be built".
 
@@ -52,7 +52,7 @@ From `packages/authn-oidc`, one file or one test:
   migrated. `MAX_CLAIM_LENGTH` in `support.ts` is its column width.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
 - A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `optionsOf()` in `providers.ts`,
-  which copies each member by name, `test/support/oidc-config.ts`, docs page 02. A preset: also `presets.ts`, the schema
+  which copies each member by name, `test/config.test.ts`, docs page 02. A preset: also `presets.ts`, the schema
   branches, `test/fixtures/discovery`, docs page 03.
 - `src/contracts.ts` is in the API snapshot (`etc/authn-oidc.api.md`) and imports only `@spinajs/authn/contracts`.
 
