@@ -93,8 +93,8 @@ export function impersonationSuite(): void {
       const res = await c.post('/auth/reauth', body);
       expect([res.status, (res.body as { error?: unknown }).error], JSON.stringify(res.body)).to.deep.eq([403, 'impersonating']);
     }
-    expect(reauthAttempts(), 'the credential check counts each password first').to.deep.eq([]);
-    expect(events.ofType('reauth'), 'and audits each outcome').to.deep.eq([]);
+    expect(reauthAttempts()).to.deep.eq([]);
+    expect(events.ofType('reauth'), 'the credential check audits each refusal').to.deep.eq([]);
     expect(c.cookie).to.eq(impersonating);
   });
 

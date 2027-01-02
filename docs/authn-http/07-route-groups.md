@@ -38,7 +38,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/mfa/recovery` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
 | `POST` | `/auth/mfa/step-up` | `AuthnMfaController` | `ActiveSessionOnly` | active session |
 | `POST` | `/auth/mfa/challenge` | `AuthnMfaController` | `OwnSessionOnly` | any session, pending included; no impersonation |
-| `POST` | `/auth/reauth` | `AuthnReauthController` | `[ActiveSessionOnly, NoImpersonationPolicy]` | active session |
+| `POST` | `/auth/reauth` | `AuthnReauthController` | `[ActiveSessionOnly, NoImpersonationPolicy]` | active session; no impersonation |
 | `POST` | `/auth/code/request` | `AuthnCodeLoginController` | | none |
 | `POST` | `/auth/code/login` | `AuthnCodeLoginController` | | none |
 | `POST` | `/auth/passkeys/challenge` | `AuthnPasskeyController` | | none; a session of the caller's own for the WebAuthn MFA step |
