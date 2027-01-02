@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { generateKeyPairSync } from 'node:crypto';
 import { AuthenticationFailed, InvalidArgument } from '@spinajs/exceptions';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { JWTHeaderParameters } from 'jose';
@@ -69,14 +70,20 @@ describe('authn-oidc JWKS', () => {
     it('matches the key type, the curve and the alg of the key to the alg of the token', async () => {
       const [p256, p384, pss] = await Promise.all([generateKeyPair('ES256'), generateKeyPair('ES384'), generateKeyPair('PS256')]);
       idp.jwks = {
-        keys: [rsa.publicJwk, { ...(await exportJWK(p256.publicKey)), kid: 'p256' }, { ...(await exportJWK(p384.publicKey)), kid: 'p384' }, { ...(await exportJWK(pss.publicKey)), kid: 'any-rsa' }],
+        keys: [
+          rsa.publicJwk,
+          { ...(await exportJWK(p256.publicKey)), kid: 'p256' },
+          { ...(await exportJWK(p384.publicKey)), kid: 'p384' },
+          { ...(await exportJWK(pss.publicKey)), kid: 'any-rsa' },
+          { ...generateKeyPairSync('ed448').publicKey.export({ format: 'jwk' }), kid: 'ed448' },
+        ],
       };
       await accepted(await signed(p256, { alg: 'ES256', kid: 'p256' }));
       await accepted(await signed(p384, { alg: 'ES384' }));
       await accepted(await signed(pss, { alg: 'PS256', kid: 'any-rsa' }));
 
       await refused(await signed(p256, { alg: 'ES256', kid: 'p384' }), 'no applicable key');
-      await refused(await signed(ed, { alg: 'EdDSA', kid: rsa.kid }), 'no applicable key');
+      for (const kid of [rsa.kid, 'ed448']) await refused(await signed(ed, { alg: 'EdDSA', kid }), 'no applicable key');
       await refused(await signed(pss, { alg: 'PS256', kid: rsa.kid }), 'no applicable key');
     });
 
