@@ -53,6 +53,22 @@ const OLD_CONSOLE = [
   'packages/upload/src/cli/UploadSweep.ts',
 ];
 
+// Files that read `process.env` before the rule existed. The same here: take files out, never add one.
+const OLD_PROCESS_ENV = [
+  'packages/authn/src/service/boot/env.ts',
+  'packages/authn-local/src/defaults.ts',
+  'packages/authz/src/host/env.ts',
+  'packages/authz-convert/src/load.ts',
+  'packages/authz-http/src/access/slot-policy.ts',
+  'packages/authz-orm/src/guard/env.ts',
+  'packages/email/src/index.ts',
+  'packages/http/src/cache.ts',
+  'packages/log/src/bootstrap.ts',
+  'packages/orm-conformance/src/targets.ts',
+  'packages/orm-postgres/src/index.ts',
+  'packages/telemetry-otel/src/export-endpoint.ts',
+];
+
 // Test support and the example app: they ship in `src/` but are no part of an application.
 const TEST_KITS = ['packages/{authn-testing,authz-testing,http-socket-example,simulation,testing,testing-orm}/src/**', 'packages/*/src/testing/**'];
 
@@ -150,6 +166,16 @@ export default defineConfig(
   {
     files: OLD_CONSOLE,
     rules: { 'no-console': 'warn' },
+  },
+  {
+    files: ['packages/*/src/**/*.ts'],
+    // Config files turn variables into settings; the packages are the configuration itself, what it is built on, and the app generator.
+    ignores: [...TEST_KITS, 'packages/*/src/config/**', 'packages/{configuration,configuration-common,create-spinajs,manifest,util}/src/**'],
+    rules: { 'no-restricted-properties': ['error', { object: 'process', property: 'env', message: "Read it with @Config('process.env.NAME')." }] },
+  },
+  {
+    files: OLD_PROCESS_ENV,
+    rules: { 'no-restricted-properties': ['warn', { object: 'process', property: 'env' }] },
   },
   ...LINT_RULES.flatMap(lintRuleConfig),
   {
