@@ -45,7 +45,7 @@ From this directory, no server needed (in-memory sqlite):
 
 - **`src/contracts.ts` is a frozen entry point:** a change needs `node scripts/api-snapshot.mjs --update` from the root,
   which rewrites `etc/authn-webauthn.api.md`.
-- **`PasskeyChallengesFull`:** `AuthnPasskeyController` in authn-http answers it with 503.
+- **`PasskeyChallengesFull`:** a `CodedHttpException` with status 503. `PasskeyChallengesFullAnswer` in authn-http adds `Retry-After`.
 - **The JSON the step takes in `verify`:** `POST /auth/mfa/verify` in authn-http carries it as `code`.
 - **A column:** a new migration, the model, `COLUMNS` in `src/store/orm.ts` and `docs/authn-webauthn/05-stores.md`.
 - **A new method on a store contract** breaks stores of applications. Give it a default.

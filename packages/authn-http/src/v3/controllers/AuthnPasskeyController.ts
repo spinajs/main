@@ -1,7 +1,7 @@
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, NotFound, Ok, Param, Policy, Post, ServiceUnavailable } from '@spinajs/http';
-import type { IController, IRoute, Request } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, CodedHttpExceptionResponse, Conflict, Del, Get, HandleException, NotFound, Ok, Param, Policy, Post, Response } from '@spinajs/http';
+import type { IController, IRoute, ProblemDetails, Request } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, SessionIssuer, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
@@ -37,6 +37,15 @@ export class PasskeyRoutesOn extends serviceRegistered(PasskeyService, 'the pass
     await super.execute(req, action, instance);
     const authn = await this.Container.resolve(AuthnService);
     if (!authn.strategies().some((s) => s.kinds.includes('webauthn'))) throw notFound('not_found', 'the passkey routes are off');
+  }
+}
+
+/** The problem document of the 503, with the wait before the next try. */
+@HandleException(PasskeyChallengesFull)
+@Injectable(Response)
+export class PasskeyChallengesFullAnswer extends CodedHttpExceptionResponse {
+  constructor(error: ProblemDetails | PasskeyChallengesFull) {
+    super(error, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
   }
 }
 
@@ -77,8 +86,6 @@ export class AuthnPasskeyController extends BaseController {
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
 
-  private storeFullLogged = false;
-
   /**
    * Passkey challenge
    * Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active
@@ -109,18 +116,7 @@ export class AuthnPasskeyController extends BaseController {
       const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);
     }
-    try {
-      const ceremony = await passkeys.challenge(ctx, session?.identity);
-      this.storeFullLogged = false;
-      return ceremonyAnswer(ceremony);
-    } catch (err) {
-      if (!(err instanceof PasskeyChallengesFull)) throw err;
-      if (!this.storeFullLogged) {
-        this.storeFullLogged = true;
-        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); challenges are refused until rows expire');
-      }
-      return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
-    }
+    return ceremonyAnswer(await passkeys.challenge(ctx, session?.identity));
   }
 
   /**

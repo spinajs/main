@@ -1,11 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { HTTP_ERROR_MAP } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { AuthnThrottle, PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
-import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
+import { AuthnPasskeyController, PasskeyChallengesFullAnswer } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -80,12 +82,13 @@ function answerOf(res: unknown): Answer {
 
 const request = (body: unknown, extra: object = {}, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip, ...extra } }) as unknown as Request;
 
-function wire<T extends object>(controller: T, services: Map<unknown, unknown>, warnings: string[] = []): T {
+function wire<T extends object>(controller: T, services: Map<unknown, unknown>): T {
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
   Object.assign(controller, { Container: container });
-  Object.defineProperty(controller, '_log', { value: { warn: (m: string) => warnings.push(m) } });
   return bindConfigurationContainer(controller, fakeContainer({}));
 }
+
+const refusalOf = (answer: Promise<unknown>): Promise<unknown> => answer.then(() => expect.fail('the route answered'), (error: unknown) => error);
 
 describe('anonymous routes with an ip throttle', () => {
   describe('POST /auth/verify', () => {
@@ -115,7 +118,7 @@ describe('anonymous routes with an ip throttle', () => {
   });
 
   describe('POST /auth/passkeys/challenge', () => {
-    function world(warnings: string[] = []) {
+    function world() {
       const throttle = new RefusingThrottle();
       const passkeys = new StubPasskeys();
       const controller = wire(
@@ -124,7 +127,6 @@ describe('anonymous routes with an ip throttle', () => {
           [AuthnThrottle, throttle],
           [PasskeyService, passkeys],
         ]),
-        warnings,
       );
       return { controller, throttle, passkeys };
     }
@@ -200,34 +202,23 @@ describe('anonymous routes with an ip throttle', () => {
     });
 
     for (const session of ['a pending session', 'an active session']) {
-      it(`answers 503 with Retry-After to the step challenge of ${session} when the challenge store is full`, async () => {
+      it(`refuses the step challenge of ${session} while the challenge store is full`, async () => {
         const w = world();
         w.passkeys.full = true;
-        const res = answerOf(await challengeOf(w, session, { purpose: 'mfa' }));
-        expect(res.status).to.eq(503);
-        expect(res.retryAfter).to.eq('30');
-        expect(res.body).to.deep.include({ error: 'challenge_store_full' });
+        expect(await refusalOf(challengeOf(w, session, { purpose: 'mfa' }))).to.be.instanceOf(PasskeyChallengesFull);
       });
     }
 
-    it('answers 503 with Retry-After when the challenge store is full, and logs it once', async () => {
-      const warnings: string[] = [];
-      const w = world(warnings);
+    it('answers 503 with Retry-After and the code while the challenge store is full', async () => {
+      const w = world();
       w.passkeys.full = true;
-      for (let i = 0; i < 3; i++) {
-        const res = answerOf(await callRoute(w.controller, 'challenge', request({})));
-        expect(res.status, `call ${i + 1}`).to.eq(503);
-        expect(res.noStore).to.eq(true);
-        expect(res.retryAfter).to.eq('30');
-        expect(res.body).to.deep.include({ error: 'challenge_store_full' });
-      }
-      expect(warnings).to.have.length(1);
+      const error = await refusalOf(callRoute(w.controller, 'challenge', request({})));
+      expect(error).to.deep.include({ status: 503, code: 'challenge_store_full' });
 
-      w.passkeys.full = false;
-      expect(answerOf(await callRoute(w.controller, 'challenge', request({}))).status).to.eq(200);
-      w.passkeys.full = true;
-      await callRoute(w.controller, 'challenge', request({}));
-      expect(warnings, 'logged again after the store recovered').to.have.length(2);
+      expect(DI.get(HTTP_ERROR_MAP)?.get(PasskeyChallengesFull.name)).to.eq(PasskeyChallengesFullAnswer);
+      const res = new PasskeyChallengesFullAnswer(error as PasskeyChallengesFull);
+      expect(res.statusCode).to.eq(503);
+      expect(answerOf(res)).to.include({ noStore: true, retryAfter: '30' });
     });
   });
 });

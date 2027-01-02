@@ -1,3 +1,5 @@
+import { CodedHttpException } from '@spinajs/exceptions';
+
 import type { AuthnContext, IdentityRef } from './credentials.js';
 
 /** WebAuthn options for the browser (`PublicKeyCredential*OptionsJSON`) and the id of the challenge they carry. */
@@ -6,11 +8,10 @@ export interface PasskeyCeremony {
   readonly options: Readonly<Record<string, unknown>>;
 }
 
-/** Thrown by `PasskeyService.challenge` while the stored challenges are at their cap; the login route answers 503. */
-export class PasskeyChallengesFull extends Error {
+/** Thrown by `PasskeyService.challenge` while the stored challenges are at their cap. */
+export class PasskeyChallengesFull extends CodedHttpException<'challenge_store_full'> {
   constructor() {
-    super('the passkey challenge store is full');
-    this.name = 'PasskeyChallengesFull';
+    super(503, 'challenge_store_full', 'the passkey challenge store is full; try again later');
   }
 }
 
