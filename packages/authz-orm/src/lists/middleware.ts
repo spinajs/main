@@ -5,7 +5,7 @@ import { ColumnMethodStatement, DeleteQueryBuilder, GroupByStatement, QueryMiddl
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
-import { AUTHZ_SOURCE, RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
+import { RECURSIVE_QUERY, SUB_QUERY_ROWS, scopeToPrincipal } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
 import { entryOf, isResourceModel, nameOf, requireSingleKey } from '../registry.js';
@@ -16,7 +16,6 @@ import { RowFieldsMiddleware, fieldConditions, fieldsColumn } from './row-fields
 import { planRow } from './row.js';
 
 type Where = IWhereBuilder<unknown>;
-type Statements = { _statements: IQueryStatement[] };
 type Filter = (where: Where) => void;
 type Sync = RelationSyncOrigin;
 type SyncStatement = UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>;
@@ -48,15 +47,15 @@ function denied(domain: string, principal: Principal, permission: Permission, ty
  */
 export function restrict(query: QueryBuilder, apply: (where: Where) => void): void {
   const filters = detached(query, apply);
-  const statements = (query as unknown as Statements)._statements;
+  const where = query as unknown as Where;
+  const statements = where.Statements;
   const callers = statements.filter((s) => s.IsAggregate !== true);
   const aggregates = statements.filter((s) => s.IsAggregate === true);
   statements.length = 0;
-  const where = query as unknown as Where;
   if (callers.length > 0) {
-    where.where(function (this: Where) {
-      (this as unknown as Statements)._statements.push(...callers);
-    } as never);
+    where.where(function () {
+      this.Statements.push(...callers);
+    });
   }
   statements.push(...filters.Statements, ...aggregates);
 }
@@ -193,7 +192,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     if (rows !== undefined && access !== undefined) this.withAccess(rows, run, access);
     if (rows !== undefined && fields !== undefined) this.withFields(rows, fields);
     // The mark methods add the scope too, but every filter passes here.
-    if (!query.Context.principalScopes?.includes(AUTHZ_SOURCE)) query.Context.principalScopes = [...(query.Context.principalScopes ?? []), AUTHZ_SOURCE];
+    scopeToPrincipal(query);
   }
 
   /**
