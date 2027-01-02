@@ -22,6 +22,8 @@ export class SessionTestConfiguration extends FrameworkConfiguration {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
+      // MemorySessionStore refuses a process that names no env.
+      authn: { session: { allowMemoryStore: true } },
     };
     merge(config, structuredClone(overrides));
     return config;

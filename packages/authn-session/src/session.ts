@@ -1,9 +1,8 @@
 import { DateTime } from 'luxon';
-import { Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { Config, Configuration } from '@spinajs/configuration';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { authnAppEnv } from '@spinajs/authn/env';
-import type { AuthnConfigSource } from '@spinajs/authn/env';
-import { isDevOrTestEnv } from '@spinajs/configuration-common';
+import { explicitAppEnv, isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
@@ -58,7 +57,23 @@ function copyOf(session: ISession): ISession {
 export class MemorySessionStore extends SessionProvider<ISession> {
   protected Sessions: Map<string, ISession> = new Map<string, ISession>();
 
+  @Config('authn.session.allowMemoryStore')
+  protected AllowMemoryStore: boolean;
+
+  // Only the Configuration says whether a source named the env, or it fell back to development.
+  @Autoinject(Configuration)
+  protected Configuration: Configuration;
+
   private saves = 0;
+
+  /** Refuses a deployment that is neither development nor test, a deployment that names no env included, unless the flag allows it. */
+  public async resolve(): Promise<void> {
+    const env = explicitAppEnv(this.Configuration);
+    if (this.AllowMemoryStore !== true && !isDevOrTestEnv(env)) {
+      throw new InvalidOption(`MemorySessionStore keeps sessions in process memory, so they vanish on restart and are not shared between instances; outside development and test (env ${JSON.stringify(env ?? 'unset')}) use a shared store such as @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
+    }
+    await super.resolve();
+  }
 
   public async restore(sessionId: string): Promise<ISession | null> {
     const session = this.Sessions.get(sessionId);
@@ -143,13 +158,5 @@ export class MemorySessionStore extends SessionProvider<ISession> {
 
   public async truncate(): Promise<void> {
     this.Sessions = new Map<string, ISession>();
-  }
-
-  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
-    if (booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
-    const env = authnAppEnv(booting);
-    if (!isDevOrTestEnv(env)) {
-      throw new InvalidOption(`MemorySessionStore keeps sessions in process memory, so they vanish on restart and are not shared between instances; outside development and test (env ${JSON.stringify(env ?? 'unset')}) use a shared store such as @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
-    }
   }
 }

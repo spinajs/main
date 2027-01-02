@@ -21,7 +21,7 @@ function restoreScenario(name: string, description: string, service: string, sto
     iterations,
     warmup: iterations / 10,
     setup: async () => {
-      boot = await bootAuthn({ session: { service, expiration: { service: 'SlidingExpiration', ttl: 60 } } });
+      boot = await bootAuthn({ session: { allowMemoryStore: true, service, expiration: { service: 'SlidingExpiration', ttl: 60 } } });
       boot.own(SessionProvider, store, SessionExpirationProvider, SlidingExpiration, DefaultSessionIssuer, SessionIssuer);
       issuer = await boot.resolve(DefaultSessionIssuer);
       handle = await issuer.issue({ type: 'user', id: 'bench-user' }, FACTS);

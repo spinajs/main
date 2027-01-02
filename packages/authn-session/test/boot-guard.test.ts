@@ -53,12 +53,12 @@ class ChildMemoryStore extends MemorySessionStore {}
 
 const strong = (): string => randomBytes(32).toString('hex');
 
-function configurationOf(values: Record<string, unknown>, env: string): Class<Configuration> {
+function configurationOf(values: Record<string, unknown>, env: string | undefined): Class<Configuration> {
   const json = JSON.stringify(values);
   return class BootGuardConfiguration extends FrameworkConfiguration {
     constructor() {
       super();
-      this.Env = env;
+      if (env !== undefined) this.Env = env;
     }
 
     protected loadSources(): void {
@@ -77,7 +77,8 @@ function bind(child: IContainer, base: Class<unknown>, name: string, value: unkn
 }
 
 interface Boot {
-  readonly env: string;
+  /** undefined: nothing names an env. */
+  readonly env: string | undefined;
   readonly store: 'ChildMemoryStore' | 'SharedTestStore';
   readonly allowMemoryStore?: boolean;
 }
@@ -138,6 +139,18 @@ describe('the session store boot guard', function () {
         error = e;
       }
       expect(error, env).to.be.instanceOf(InvalidOption);
+    }
+  });
+
+  it('refuses MemorySessionStore when nothing names an env, although the configuration falls back to development', async () => {
+    const saved = { APP_ENV: process.env.APP_ENV, NODE_ENV: process.env.NODE_ENV };
+    delete process.env.APP_ENV;
+    delete process.env.NODE_ENV;
+    try {
+      const error: unknown = await resolveAuthn({ env: undefined, store: 'ChildMemoryStore' }).catch((e: unknown) => e);
+      expect(error).to.be.instanceOf(InvalidOption).with.property('message').that.includes('"unset"');
+    } finally {
+      for (const [name, value] of Object.entries(saved)) if (value !== undefined) process.env[name] = value;
     }
   });
 
