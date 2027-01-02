@@ -8,30 +8,47 @@ import { generateKeyPair } from '@spinajs/authn-testing';
 import { CLI_ACTOR } from '@spinajs/authn/contracts';
 import { AddKey, ListKeys, RevokeKey } from '../src/cli/index.js';
 import authnKeysConfig from '../src/config/authn-keys.js';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
+import { Log, LogTarget } from '@spinajs/log';
+import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
 import { disposeTestApps } from '@spinajs/testing';
 import { keysParts } from './harness.js';
+
+@NewInstance()
+@Injectable('KeyCliRecorder')
+class Recorder extends LogTarget<ICommonTargetOptions> {
+  public readonly lines: string[] = [];
+
+  public write({ Variables }: ILogEntry): void {
+    this.lines.push(String(Variables.message));
+  }
+}
 
 describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
   let dir: string;
   let printed: string[];
-  const log = console.log;
+  let log: Log | undefined;
+
+  async function keys() {
+    const parts = await keysParts({}, 'sqlite');
+    log = DI.resolve(Log, ['authn-keys']);
+    printed = (log.addTarget({ name: 'KeyCli', type: 'KeyCliRecorder' }, { level: 'info' }) as Recorder).lines;
+    return parts;
+  }
+
   before(() => {
     dir = mkdtempSync(join(tmpdir(), 'authn-keys-cli-'));
   });
   after(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  beforeEach(() => {
-    printed = [];
-    console.log = (line: string) => printed.push(line);
-  });
   afterEach(async () => {
-    console.log = log;
+    await log?.removeTarget('KeyCli');
     await disposeTestApps();
   });
 
   it('adds a service key from inline JWK, lists it and revokes it, recording the CLI as actor', async () => {
-    const p = await keysParts({}, 'memory');
+    const p = await keys();
     const kp = generateKeyPair('EdDSA');
     await (await p.container.resolve(AddKey)).execute('service', 'runner-1', { jwk: JSON.stringify({ ...kp.publicJwk, kid: 'ignored', alg: 'RS256' }), name: 'runner', expires: '2099-01-01T00:00:00Z' });
     assert.deepStrictEqual(printed.splice(0), [`Key registered: kid ${kp.kid}, EdDSA, thumbprint ${kp.kid}`]);
@@ -55,7 +72,7 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
   });
 
   it('reads a PEM public key or a JWK file and refuses private keys', async () => {
-    const p = await keysParts({}, 'memory');
+    const p = await keys();
     const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const pem = join(dir, 'pub.pem');
     writeFileSync(pem, pair.publicKey.export({ format: 'pem', type: 'spki' }));
@@ -75,7 +92,7 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
   });
 
   it('refuses user keys, bad input and duplicates', async () => {
-    const p = await keysParts({}, 'memory');
+    const p = await keys();
     const kp = generateKeyPair('EdDSA');
     const cmd = await p.container.resolve(AddKey);
     await assert.rejects(cmd.execute('user', 'u-1', { jwk: JSON.stringify(kp.publicJwk) }), /invalid_proof/);
