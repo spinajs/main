@@ -24,7 +24,11 @@ const authnHttp = {
   },
   // Config arrays concatenate, so these join the app's own logger.filters.
   logger: {
-    filters: CSRF_REFUSAL_LOG_FILTERS,
+    filters: [
+      ...CSRF_REFUSAL_LOG_FILTERS,
+      // PasskeyChallengesFull: anonymous callers can repeat it, and @spinajs/http logs every refusal as an error.
+      { type: 'RateLimitFilter', logger: 'http', where: { code: 'challenge_store_full' }, limit: 1, intervalSeconds: 60 },
+    ],
   },
 };
 

@@ -403,7 +403,7 @@ describe('CsrfOriginGuard (A22, SR-12)', function () {
       }
 
       it('are in the package config', () => {
-        expect(authnHttpConfig.logger.filters).to.deep.eq(CSRF_REFUSAL_LOG_FILTERS);
+        expect(authnHttpConfig.logger.filters).to.include.members(CSRF_REFUSAL_LOG_FILTERS);
       });
 
       it('keep one line per origin pair a minute; the next one says how many were suppressed', () => {

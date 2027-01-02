@@ -131,10 +131,11 @@ describe('http: the log level of an error answer follows its status', function (
     expect(levelsFor('conflict')).to.deep.eq([LogLevel.Warn]);
   });
 
-  it('logs a coded 5xx at error', async () => {
+  it('logs a coded 5xx at error, with its code', async () => {
     await get('unavailable', 503);
 
     expect(levelsFor('unavailable')).to.deep.eq([LogLevel.Error]);
+    expect(entriesFor('unavailable')[0].Variables.code).to.eq('upstream.down');
   });
 
   it('logs an unmapped error at error, with the exception', async () => {
