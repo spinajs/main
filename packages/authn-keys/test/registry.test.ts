@@ -4,38 +4,23 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { MessageBus } from '@spinajs/message-bus';
 import { AuthnEventListener, KeyRegistry } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import type { JwsVerifier, NonceStore, AuthnContext, KeyChallenge, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
+import type { JwsVerifier, NonceStore, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { signChallenge } from '../src/challenge/index.js';
+import { ADMIN, ALICE, KIT_AUDIENCE, SVC, userClient } from './harness.js';
 import { keysApp } from './support/keys-app.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { StrictJwsVerifier } from '../src/jws/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy } from '../src/strategies/index.js';
 
-const ALICE: KeyOwner & { type: 'user' } = { type: 'user', id: 'alice' };
 const BOB: KeyOwner & { type: 'user' } = { type: 'user', id: 'bob' };
-const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc' };
-const ADMIN = { type: 'user', id: 'admin' };
 
-const AUD = 'https://keys.kit.test';
-
-async function world(keys: Record<string, unknown> = { assertion: { audience: AUD } }) {
-  const clock = new FakeClock();
+async function world(keys: Record<string, unknown> = { assertion: { audience: KIT_AUDIENCE } }) {
   const secrets = new MemorySecretStore();
   const events = new RecordingEventListener();
   const { registry } = await keysApp({ keys }, { secrets, listeners: [events] });
-  const ctx = (): AuthnContext => clock.ctx();
-  const challenge = async (owner = ALICE): Promise<KeyChallenge> => {
-    const r = await registry.challenge({ purpose: 'register', owner }, ctx());
-    assert.ok(r.ok);
-    return r.challenge;
-  };
-  const proofFor = async (kp: KitKeyPair, owner = ALICE, ch?: KeyChallenge, purpose: 'register' | 'login' = 'register') => {
-    const c = ch ?? (await challenge(owner));
-    return { challengeId: c.id, signature: signChallenge(c, purpose, AUD, kp.privateKey, kp.alg) };
-  };
-  return { clock, secrets, events, registry, ctx, challenge, proofFor };
+  return { secrets, events, registry, ...userClient(registry) };
 }
 
 const userReg = (kp: KitKeyPair, proof: unknown, owner = ALICE, over: object = {}): KeyRegistration => ({ owner, jwk: kp.publicJwk, proof, ...over } as unknown as KeyRegistration);
@@ -45,7 +30,7 @@ describe('DefaultKeyRegistry', () => {
 
   it('throttles login challenges on the IPv6 /64 of the client', async () => {
     const throttle = new FakeBackoffThrottle(throttleParams({ authn: { throttle: { login: { ip: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } }));
-    const { registry } = await keysApp({ keys: { assertion: { audience: AUD } } }, { throttle });
+    const { registry } = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { throttle });
     const clock = new FakeClock();
     const at = (ip: string) => clock.ctx({ ip });
     const challenge = (ip: string) => registry.challenge({ purpose: 'login', kid: 'k' }, at(ip));
@@ -56,7 +41,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('refuses a kid outside the grammar and keys outside the configured algorithms', async () => {
-    const w = await world({ algorithms: ['EdDSA'], assertion: { audience: AUD } });
+    const w = await world({ algorithms: ['EdDSA'], assertion: { audience: KIT_AUDIENCE } });
     const kp = generateKeyPair('EdDSA');
     for (const kid of ['', 'a b', 'x'.repeat(65), 'ä']) {
       assert.deepStrictEqual(await w.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, kid }, w.ctx()), { ok: false, code: 'invalid_key' }, kid);
@@ -104,7 +89,7 @@ describe('DefaultKeyRegistry', () => {
     const kp = generateKeyPair('EdDSA');
     const login = await w.registry.challenge({ purpose: 'login', kid: kp.kid }, w.ctx());
     assert.ok(login.ok);
-    assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, login.challenge, 'register')), w.ctx()), { ok: false, code: 'invalid_proof' }, 'login challenge');
+    assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, login.challenge)), w.ctx()), { ok: false, code: 'invalid_proof' }, 'login challenge');
     assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, BOB)), w.ctx()), { ok: false, code: 'invalid_proof' }, "bob's challenge");
 
     w.clock.install();
@@ -127,7 +112,7 @@ describe('DefaultKeyRegistry', () => {
     const w = await world();
     const kp = generateKeyPair('EdDSA');
     const ch = await w.challenge();
-    const bad = { challengeId: ch.id, signature: signChallenge(ch, 'register', AUD, generateKeyPair('EdDSA').privateKey, 'EdDSA') };
+    const bad = { challengeId: ch.id, signature: signChallenge(ch, 'register', KIT_AUDIENCE, generateKeyPair('EdDSA').privateKey, 'EdDSA') };
     assert.deepStrictEqual(await w.registry.register(userReg(kp, bad), w.ctx()), { ok: false, code: 'invalid_proof' });
     assert.ok((await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, ch)), w.ctx())).ok);
     assert.strictEqual(await w.secrets.redeem(ALICE, `key-challenge:${ch.id.split('.')[0]}`, ch.nonce), false, 'redeemed');
@@ -165,7 +150,7 @@ describe('DefaultKeyRegistry', () => {
     const kp = generateKeyPair('ES256');
     const r = await w.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk }, w.ctx());
     assert.ok(r.ok);
-    assert.strictEqual(await w.registry.revoke({ type: 'agent', id: 'svc' }, r.key.kid, w.ctx()), false, 'same id, other type');
+    assert.strictEqual(await w.registry.revoke({ type: 'agent', id: SVC.id }, r.key.kid, w.ctx()), false, 'same id, other type');
     assert.strictEqual(await w.registry.revoke(SVC, 'nope', w.ctx()), false);
     const first = w.clock.now();
     assert.strictEqual(await w.registry.revoke(SVC, r.key.kid, w.ctx(), { actor: ADMIN }), true);
@@ -205,7 +190,7 @@ describe('DefaultKeyRegistry', () => {
     await assert.rejects(noAudience.registry.challenge({ purpose: 'register', owner: ALICE }, noAudience.ctx()), /audience/);
     const kp = generateKeyPair('EdDSA');
     const ch = await (await world()).challenge();
-    for (const proof of [{ challengeId: 'x', signature: 'y' }, { challengeId: ch.id, signature: signChallenge(ch, 'register', AUD, kp.privateKey, kp.alg) }]) {
+    for (const proof of [{ challengeId: 'x', signature: 'y' }, { challengeId: ch.id, signature: signChallenge(ch, 'register', KIT_AUDIENCE, kp.privateKey, kp.alg) }]) {
       assert.deepStrictEqual(await noAudience.registry.register(userReg(kp, proof), noAudience.ctx()), { ok: false, code: 'invalid_proof' });
     }
     class ColonSecrets extends MemorySecretStore {
@@ -214,7 +199,7 @@ describe('DefaultKeyRegistry', () => {
         return 'abc:def:ghi-jkl-mno-pqr-stu';
       }
     }
-    const { registry } = await keysApp({ keys: { assertion: { audience: AUD } } }, { secrets: new ColonSecrets() });
+    const { registry } = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { secrets: new ColonSecrets() });
     await assert.rejects(registry.challenge({ purpose: 'login', kid: 'k' }, new FakeClock().ctx()), /base64url/);
   });
 
@@ -268,7 +253,7 @@ describe('DefaultKeyRegistry', () => {
   it('resolves from DI with its dependencies registered, and the key strategies resolve over it', async () => {
     const events = new RecordingEventListener();
     const nonces = new MemoryNonceStore();
-    const app = await keysApp({ keys: { assertion: { audience: AUD } } }, { nonces, listeners: [events] });
+    const app = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { nonces, listeners: [events] });
     const registry = await app.container.resolve(KeyRegistry);
     assert.strictEqual(registry, app.registry);
     const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx());

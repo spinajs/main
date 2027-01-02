@@ -1,19 +1,17 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import type { AuthnContext, Credentials, KeyOwner, SignedRequest } from '@spinajs/authn/contracts';
-import { FakeClock, contentDigest, generateKeyPair, runStrategyConformance, signHttpRequest } from '@spinajs/authn-testing';
-import type { HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
+import type { SignedRequest } from '@spinajs/authn/contracts';
+import { contentDigest, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
+import type { FakeClock, HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
 import { digestMatches, parseByteSequenceDictionary, parseSignatureInput } from '../src/httpsig/index.js';
 import { signRaw } from '../src/jwk/index.js';
 import { keysApp } from './support/keys-app.js';
 import { HttpSignatureStrategy } from '../src/strategies/index.js';
 import { disposeTestApps } from '@spinajs/testing';
-import { keysParts } from './harness.js';
+import { SVC, keysWorld } from './harness.js';
 import type { KeysParts } from './harness.js';
 
-const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc' };
-const ADMIN = { type: 'user', id: 'admin' };
 const TARGET = 'https://api.kit.test/v1/items?x=1';
 const BODY = Buffer.from('{"a":1}', 'utf8');
 
@@ -49,19 +47,11 @@ describe('structured fields', () => {
   });
 });
 
-async function world(clock = new FakeClock()) {
-  const p = await keysParts({}, 'memory');
-  const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx({ purpose: 'request', ...over });
-  const add = async (kp: KitKeyPair = generateKeyPair('EdDSA')) => {
-    const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk }, ctx());
-    assert.ok(r.ok);
-    return { kp, kid: r.key.kid };
-  };
-  const nowS = () => Math.floor(clock.now().getTime() / 1000);
-  const signed = (kp: KitKeyPair, kid: string, o: HttpSigParams = {}, req?: Parameters<typeof signHttpRequest>[0]): SignedRequest => signHttpRequest(req ?? { method: 'POST', targetUri: TARGET, headers: { 'content-type': 'application/json' }, body: BODY }, kp, kid, { created: nowS(), expires: nowS() + 300, nonce: randomUUID(), ...o });
-  const cred = (request: SignedRequest): Credentials => ({ kind: 'http-signature', request });
-  const strategy = p.strategies.find((s) => s instanceof HttpSignatureStrategy) as HttpSignatureStrategy;
-  return { p, clock, ctx, add, nowS, signed, cred, strategy };
+async function world(clock?: FakeClock) {
+  const w = await keysWorld({ clock });
+  const post = { method: 'POST', targetUri: TARGET, headers: { 'content-type': 'application/json' }, body: BODY };
+  const signed = (kp: KitKeyPair, kid: string, params: HttpSigParams = {}, req: Parameters<typeof w.signed>[3] = post): SignedRequest => w.signed(kp, kid, params, req);
+  return { ...w, signed, strategy: w.p.strategies[1] };
 }
 
 /** The strategy over the same keys and nonces, with other required components. */

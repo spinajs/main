@@ -1,6 +1,7 @@
 import { AuthnEventListener, AuthnThrottle, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, MemorySecretStore, throttleParams } from '@spinajs/authn-testing';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
+import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
@@ -16,6 +17,8 @@ export interface KeysFakes {
   readonly bus?: MessageBus;
   readonly listeners?: readonly AuthnEventListener[];
   readonly hooks?: readonly ActionHook[];
+  /** What else the app needs, for a test of more than the key services. */
+  readonly register?: (container: IContainer) => void;
 }
 
 export interface KeysApp extends TestApp {
@@ -24,7 +27,7 @@ export interface KeysApp extends TestApp {
 
 /** An application with the key services and the given `authn` configuration. Dispose it with `afterEach(disposeTestApps)`. */
 export async function keysApp(authn: Record<string, unknown> = {}, fakes: KeysFakes = {}): Promise<KeysApp> {
-  const { store = new MemoryKeyStore(), secrets = new MemorySecretStore(), throttle = new FakeBackoffThrottle(throttleParams()), nonces = new MemoryNonceStore(), bus, listeners = [], hooks = [] } = fakes;
+  const { store = new MemoryKeyStore(), secrets = new MemorySecretStore(), throttle = new FakeBackoffThrottle(throttleParams()), nonces = new MemoryNonceStore(), bus, listeners = [], hooks = [], register } = fakes;
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
@@ -37,6 +40,7 @@ export async function keysApp(authn: Record<string, unknown> = {}, fakes: KeysFa
       if (bus) container.register(() => bus).as(MessageBus);
       for (const listener of listeners) container.register(() => listener).as(AuthnEventListener);
       for (const hook of hooks) container.register(() => hook).as(ActionHook);
+      register?.(container);
     },
   });
   return Object.assign(app, { registry: await app.resolve(DefaultKeyRegistry) });
