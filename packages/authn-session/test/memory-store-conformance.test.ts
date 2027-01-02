@@ -1,18 +1,11 @@
-import { DI } from '@spinajs/di';
+import { disposeTestApps } from '@spinajs/testing';
 import { runSessionProviderConformance } from '../src/testing/index.js';
-import type { IConformanceExpiration } from '../src/testing/index.js';
-import { RacedStore, uncacheOwned, withSessionConfig } from './support.js';
+import { RacedStore, bootSession } from './support.js';
 
 describe('MemorySessionStore', () => {
-  after(() => {
-    uncacheOwned();
-  });
+  after(disposeTestApps);
 
-  const makeProvider = async (expiration: IConformanceExpiration) => {
-    await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration } } });
-    return DI.resolve(RacedStore);
-  };
-  runSessionProviderConformance(makeProvider, {
+  runSessionProviderConformance(async (expiration) => (await bootSession({ expiration })).resolve(RacedStore), {
     interleave: (store, between) => {
       (store as RacedStore).beforeWrite = [...between];
     },

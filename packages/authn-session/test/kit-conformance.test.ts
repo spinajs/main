@@ -1,24 +1,16 @@
-import { DI } from '@spinajs/di';
-import { SessionIssuer } from '@spinajs/authn/contracts';
 import { runSessionIssuerConformance, sessionKitHarness } from '@spinajs/authn-testing';
-import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
-import type { ISession } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
-
-const rowsOf = (store: MemorySessionStore) => (store as unknown as { Sessions: Map<string, ISession> }).Sessions;
+import { disposeTestApps } from '@spinajs/testing';
+import { bootIssuer, rowsOf } from './support.js';
 
 runSessionIssuerConformance(
   sessionKitHarness('MemorySessionStore', async (session) => {
-    await withSessionConfig({ authn: { session } }, [DefaultSessionIssuer, SessionIssuer]);
-    const issuer = await DI.resolve(DefaultSessionIssuer);
-    const store = await DI.resolve(MemorySessionStore);
-    await store.truncate();
+    const { issuer, store } = await bootIssuer(session);
     return {
       issuer,
       storage: {
         storedKeys: async () => [...rowsOf(store).keys()],
       },
-      dispose: async () => uncacheOwned([DefaultSessionIssuer, SessionIssuer]),
+      dispose: disposeTestApps,
     };
   }),
   { title: 'session issuer conformance (MemorySessionStore)' },
