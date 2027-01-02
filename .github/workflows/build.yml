@@ -31,7 +31,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
 
       # Fails if package.json and package-lock.json are out of sync.
@@ -58,7 +58,7 @@ jobs:
       # dependency-cruiser needs node ^22 || ^24.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
 
       - name: install
@@ -97,13 +97,8 @@ jobs:
     timeout-minutes: 90
 
     concurrency:
-      group: test-${{ github.ref }}-${{ matrix.node }}
+      group: test-${{ github.ref }}
       cancel-in-progress: true
-
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22.x, 24.x]
 
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +107,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24.x
           cache: npm
 
       - run: npm ci
@@ -122,7 +117,7 @@ jobs:
       - run: node scripts/test-all.mjs --ci --concurrency 4
 
       - name: changeset guard
-        if: github.event_name == 'pull_request' && matrix.node == '22.x'
+        if: github.event_name == 'pull_request'
         run: node scripts/changeset-guard.mjs --base origin/${{ github.base_ref }}
 
   # Seeded simulation of the durable engines ( packages/simulation ), and the only seed gate: the test job's package
@@ -152,7 +147,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
 
       - name: install

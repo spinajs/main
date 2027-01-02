@@ -26,19 +26,16 @@ permissions:
 
 jobs:
   pack:
-    name: pack (${{ matrix.os }}, node ${{ matrix.node }})
+    name: pack (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     concurrency:
-      group: docs-mcp-package-${{ github.ref }}-${{ matrix.os }}-${{ matrix.node }}
+      group: docs-mcp-package-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, node: 22.x }
-          - { os: ubuntu-latest, node: 24.x }
-          - { os: windows-latest, node: 22.x }
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         working-directory: docs-platform
@@ -46,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24.x
           cache: npm
           cache-dependency-path: docs-platform/package-lock.json
       - name: install
