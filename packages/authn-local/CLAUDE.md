@@ -32,10 +32,10 @@ From `packages/authn-local`, one file or one test:
   (`reset.test.ts` SR-04).
 - **Requests for mailed second-factor codes count in the `mfa` flow, on the account key alone**, which `completeMfa` and
   `stepUp` clear. On the `ip` key, unanswered requests slow down everyone behind the address. Login codes stay in `reset`.
-- **`assertRevocable()` runs before `set` stores a password and before a reset secret is redeemed.** A process that
-  cannot end the sessions and tokens must change nothing (`revocation-services.test.ts`). Skipped for `set` with
-  `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens, so it needs only the
-  session service.
+- **`CredentialRevocation.assertRevocable()` runs before `set` stores a password and before a reset secret is
+  redeemed.** A process that cannot end the sessions and tokens must change nothing (`revocation-services.test.ts`).
+  Skipped for `set` with `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens,
+  so it needs only the session service.
 - **An aged expiry ends the sessions before it writes the marker; an admin expiry the other way round.** The job skips
   marked identities, so a failed revoke must leave the identity unmarked (`expiry.test.ts`).
 - **The login accepts 8 to 128 characters, whatever `policy.minLength` says**, or raising the setting locks people

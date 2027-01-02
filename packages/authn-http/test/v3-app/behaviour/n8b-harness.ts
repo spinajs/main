@@ -157,6 +157,7 @@ export const passwordPart: LanePart = {
       l.LocalEmailCodeService,
       PasswordService,
       l.LocalPasswordService,
+      l.CredentialRevocation,
       l.PasswordHasher,
       l.Argon2PasswordHasher,
       l.LocalPasswordPolicy,

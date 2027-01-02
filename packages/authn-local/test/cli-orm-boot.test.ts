@@ -21,6 +21,7 @@ import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
+import { CredentialRevocation } from '../src/revocation.js';
 import { LocalPasswordService } from '../src/service.js';
 import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
@@ -145,7 +146,7 @@ describe('authn-local cli commands boot the Orm', function () {
     DI.uncache(OrmMigrator);
     DI.uncache(OrmMigrationGuard);
     DI.uncache(Orm);
-    for (const t of [DbBackedIdentityStore, IdentityStore, DbBackedAgeSource, PasswordAgeSource, PasswordService, LocalPasswordService, AuthnMailDelivery, AuthnMailRequests, AuthnMailDispatcher, InlineAuthnMailDispatcher, PasswordExpirationJob, QuietSetUserPassword, ExpirePasswords]) DI.uncache<unknown>(t);
+    for (const t of [DbBackedIdentityStore, IdentityStore, DbBackedAgeSource, PasswordAgeSource, PasswordService, LocalPasswordService, CredentialRevocation, AuthnMailDelivery, AuthnMailRequests, AuthnMailDispatcher, InlineAuthnMailDispatcher, PasswordExpirationJob, QuietSetUserPassword, ExpirePasswords]) DI.uncache<unknown>(t);
   });
 
   after(() => {
