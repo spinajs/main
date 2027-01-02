@@ -1,4 +1,4 @@
-import { DefaultAuthnService, MemoryNonceStore } from '@spinajs/authn';
+import { MemoryNonceStore } from '@spinajs/authn';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
 import { AuthnService, AuthnEventListener, IdentityLinkStore, IdentityStore, MfaStep, NonceStore, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
@@ -77,8 +77,6 @@ export async function world(o: WorldOptions = {}) {
     (c) => {
       registerOidcStrategies([name], c);
       if (o.mfa) provide(c, MfaStep, o.mfa, 'TestMfaStep');
-      // Named here: another suite of the run may have left a factory for it in the root container.
-      c.register(DefaultAuthnService).as(AuthnService);
     },
   );
   const strategy = (await app.resolve(OidcProviders)).strategy(name);
