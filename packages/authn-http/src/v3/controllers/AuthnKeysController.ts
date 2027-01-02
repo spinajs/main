@@ -88,9 +88,9 @@ export class AuthnKeysController extends BaseController {
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const key = body.key();
     const refusal = newKeyRefusal(key, ctx.now);
-    if (refusal) return refusal;
+    if (refusal) throw refusal;
     const result = await (await this.Keys).register({ ...key, owner: { type: 'user', id: session.identity.id } }, ctx);
-    if (!result.ok) return registerRefusal(result);
+    if (!result.ok) throw registerRefusal(result);
     return new Ok(keyEntry(result.key, new Date()));
   }
 
@@ -106,7 +106,7 @@ export class AuthnKeysController extends BaseController {
   @OnInvalidInput(keyNotFound)
   public async revoke(@Param(KID_PARAM) kid: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
     const revoked = await (await this.Keys).revoke(session.identity, kid, ctx);
-    if (!revoked) return keyNotFound();
+    if (!revoked) throw keyNotFound();
     return new Ok(null);
   }
 

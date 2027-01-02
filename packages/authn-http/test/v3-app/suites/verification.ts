@@ -75,7 +75,7 @@ const ACK = { Ok: true };
 
 function expectInvalidSecret(res: Res): void {
   expect(res.status, JSON.stringify(res.body)).to.eq(400);
-  expect(res.body).to.deep.eq({ error: 'invalid_secret', message: 'the verification link is invalid or has expired' });
+  expect(res.body).to.deep.eq({ type: 'about:blank', title: 'Bad Request', status: 400, detail: 'the verification link is invalid or has expired', instance: '/auth/verify', error: 'invalid_secret' });
   expect(res.headers['cache-control']).to.eq('no-store');
 }
 

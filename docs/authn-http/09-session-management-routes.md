@@ -24,7 +24,7 @@
 | | |
 | --- | --- |
 | 200 | No data. Ending the current session also clears its cookie. |
-| 404 | `{ "error": "session_not_found", "message": "No such session" }` for any handle that is not one of the caller's sessions |
+| 404 | `session_not_found` for any handle that is not one of the caller's sessions |
 
 ### `DELETE /user/sessions`
 

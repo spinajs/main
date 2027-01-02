@@ -8,7 +8,7 @@ import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 import { bindContainer } from '../support/bind-container.js';
-import { callRoute } from '../support/route-call.js';
+import { answerRoute, callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
@@ -73,9 +73,9 @@ interface Answer {
 }
 
 function answerOf(res: unknown): Answer {
-  const r = res as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
+  const r = res as { statusCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
   const headers = r.options?.Headers ?? [];
-  return { status: r._errorCode, body: r.responseData, retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value };
+  return { status: r.statusCode, body: r.responseData, retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value };
 }
 
 const request = (body: unknown, extra: object = {}, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip, ...extra } }) as unknown as Request;
@@ -103,7 +103,7 @@ describe('anonymous routes with an ip throttle', () => {
     it('answers 429 with Retry-After when the service reports a throttled ip, and not invalid_secret', async () => {
       const w = world();
       w.passwords.result = { status: 'throttled', retryAfterSeconds: RETRY_AFTER };
-      const res = answerOf(await callRoute(w.controller, 'verify', request({ secret: 'some.secret' })));
+      const res = answerOf(await answerRoute(w.controller, 'verify', request({ secret: 'some.secret' })));
       expect(res.status).to.eq(429);
       expect(res.retryAfter).to.eq(String(RETRY_AFTER));
       expect(res.body).to.deep.include({ error: 'throttled' });
@@ -111,7 +111,7 @@ describe('anonymous routes with an ip throttle', () => {
 
     it('keeps the one invalid_secret answer for a refused secret', async () => {
       const w = world();
-      const res = answerOf(await callRoute(w.controller, 'verify', request({ secret: 'wrong' })));
+      const res = answerOf(await answerRoute(w.controller, 'verify', request({ secret: 'wrong' })));
       expect(res.status).to.eq(400);
       expect(res.body).to.deep.include({ error: 'invalid_secret' });
     });
@@ -147,7 +147,7 @@ describe('anonymous routes with an ip throttle', () => {
     it('answers 429 with Retry-After to a throttled ip and issues no challenge', async () => {
       const w = world();
       w.throttle.refuse = true;
-      const res = answerOf(await callRoute(w.controller, 'challenge', request({})));
+      const res = answerOf(await answerRoute(w.controller, 'challenge', request({})));
       expect(res.status).to.eq(429);
       expect(res.retryAfter).to.eq(String(RETRY_AFTER));
       expect(w.passkeys.calls).to.have.length(0);
@@ -160,7 +160,7 @@ describe('anonymous routes with an ip throttle', () => {
       'an active session': { handle: { state: 'active' }, identity: USER, facts: { method: 'password' } },
       'an impersonation': { handle: { state: 'active' }, identity: USER, impersonator: { type: 'user', id: 'admin' } },
     };
-    const challengeOf = (w: ReturnType<typeof world>, session: string, body: object) => callRoute(w.controller, 'challenge', request(body, SESSIONS[session] ? { AuthnSession: SESSIONS[session] } : {}));
+    const challengeOf = (w: ReturnType<typeof world>, session: string, body: object) => answerRoute(w.controller, 'challenge', request(body, SESSIONS[session] ? { AuthnSession: SESSIONS[session] } : {}));
 
     for (const [session, body, bound] of [
       ['no session', {}, false],
@@ -185,11 +185,7 @@ describe('anonymous routes with an ip throttle', () => {
     ]) {
       it(`${session} with purpose mfa is refused: ${code}`, async () => {
         const w = world();
-        const err = await challengeOf(w, session, { purpose: 'mfa' }).then(
-          () => null,
-          (e: { error?: string }) => e,
-        );
-        expect(err?.error).to.eq(code);
+        expect(answerOf(await challengeOf(w, session, { purpose: 'mfa' })).body).to.deep.include({ error: code });
         expect(w.passkeys.calls).to.have.length(0);
       });
     }
@@ -218,7 +214,7 @@ describe('anonymous routes with an ip throttle', () => {
       const w = world(warnings);
       w.passkeys.full = true;
       for (let i = 0; i < 3; i++) {
-        const res = answerOf(await callRoute(w.controller, 'challenge', request({})));
+        const res = answerOf(await answerRoute(w.controller, 'challenge', request({})));
         expect(res.status, `call ${i + 1}`).to.eq(503);
         expect(res.retryAfter).to.eq('30');
         expect(res.body).to.deep.include({ error: 'challenge_store_full' });
@@ -226,7 +222,7 @@ describe('anonymous routes with an ip throttle', () => {
       expect(warnings).to.have.length(1);
 
       w.passkeys.full = false;
-      expect(answerOf(await callRoute(w.controller, 'challenge', request({}))).status).to.eq(200);
+      expect(answerOf(await answerRoute(w.controller, 'challenge', request({}))).status).to.eq(200);
       w.passkeys.full = true;
       await callRoute(w.controller, 'challenge', request({}));
       expect(warnings, 'logged again after the store recovered').to.have.length(2);

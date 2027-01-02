@@ -11,7 +11,8 @@ import { OnInvalidInput, byField, bySchema, unknownField } from '../../validatio
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { OnHookRefusal, badRequest } from '../responses.js';
+import { malformed } from '../../policies/v3/errors.js';
+import { OnHookRefusal } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 const TOKEN_ID = TOKEN_ID_PARAM.$id;
@@ -76,7 +77,7 @@ export class AuthnTokensController extends BaseController {
   public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const result = await (await this.Tokens).create(session.identity, body.options(), ctx);
     if (!result.ok) {
-      return result.code === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles, profile or scope are not allowed for this token');
+      throw result.code === 'invalid_expiry' ? invalidExpiry() : malformed('invalid_scope', 'the roles, profile or scope are not allowed for this token');
     }
     return new Ok({ Token: tokenEntry(result.record, new Date()), Plaintext: result.plaintext });
   }
@@ -95,7 +96,7 @@ export class AuthnTokensController extends BaseController {
   @OnInvalidInput(tokenNotFound)
   public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     const revoked = await (await this.Tokens).revoke(session.identity, uuid, ctx);
-    if (!revoked) return tokenNotFound();
+    if (!revoked) throw tokenNotFound();
     return new Ok(null);
   }
 
@@ -122,7 +123,7 @@ export class AuthnTokensController extends BaseController {
     const grace = body?.graceSeconds;
 
     const result = await (await this.Tokens).rotate(session.identity, uuid, ctx, grace === undefined ? undefined : { graceSeconds: grace });
-    if (!result.ok) return tokenNotFound();
+    if (!result.ok) throw tokenNotFound();
     return new Ok({ Token: tokenEntry(result.token, new Date()), Plaintext: result.plaintext });
   }
 
@@ -146,7 +147,7 @@ export class AuthnTokensController extends BaseController {
   public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Body() body?: AuthnTokenUpdateBody) {
     const result = await (await this.Tokens).update(session.identity, uuid, body?.change() ?? {}, ctx);
     if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) });
-    if (result.reason === 'not_found') return tokenNotFound();
-    return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
+    if (result.reason === 'not_found') throw tokenNotFound();
+    throw result.reason === 'invalid_expiry' ? invalidExpiry() : malformed('invalid_scope', 'the roles are not allowed for this token');
   }
 }

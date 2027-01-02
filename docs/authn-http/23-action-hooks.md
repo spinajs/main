@@ -6,7 +6,7 @@ The routes run their own actions through the [`@spinajs/hooks`](../hooks/README.
 
 1. The route runs its own checks first: the session, fresh authentication, the field checks, the throttle. Who may administer whose credentials is a hook too: the `CredentialAdminRule`, the first before hook of `authn.admin.credentials`.
 2. It runs the action with [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction): with no matching hook the action runs alone; otherwise a `before` hook may refuse.
-3. A refusal answers `{ error: 'action_refused', code, message }` with 403, or 400 for a registration. A hook that threw or timed out answers the code `hook_error`. Most refusals are audited (see the table) with the reason `hook:<code>` or `hook_error`.
+3. A refusal answers the [problem document](07-route-groups.md#shared-answers) with `error: 'action_refused'` and the hook's `code`: 403, or 400 for a registration. A hook that threw or timed out answers the code `hook_error`. Most refusals are audited (see the table) with the reason `hook:<code>` or `hook_error`.
 4. A route whose service refused through its own hooks (passwords, tokens, keys, passkeys, TOTP) answers the same way.
 
 In the tables below, 403 `{ code }` stands for that `action_refused` body.

@@ -62,7 +62,7 @@ answer, before any refusal of `login`, `secret` or `oldPassword`:
 | `POST /auth/password/reset` | `{ "login", "secret", "password", "confirmPassword"? }` | `{ "Ok": true }` | 400 `invalid_password`, `password_rejected`, `password_mismatch`; 401 login failure body |
 | `PATCH /user/password` | `{ "oldPassword", "password", "confirmPassword"? }` | no data, rotated session cookie | 400 as above, `invalid_field`; 401; 403 `session_required`, `impersonating` |
 
-The `password_rejected` body is `{ "error": "password_rejected", "message": "...", "violations": [...] }`; the violations name policy rules and say nothing about the account.
+The `password_rejected` body also has `violations`, a list of strings; they name policy rules and say nothing about the account.
 
 ## Services and extension points
 

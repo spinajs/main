@@ -100,7 +100,22 @@ export const AUTHN_HTTP_SCHEMAS: Readonly<Record<string, JsonSchema>> = {
   }),
 
   AuthnFailure: obj(['error', 'message'], { error: obj(['code', 'message'], { code: { type: 'string', enum: ['E_AUTH_FAILED'] }, message: text }), message: text }, 'The one body of a failed authentication (login, MFA, re-authentication)'),
-  AuthnError: obj(['error', 'message'], { error: { ...text, description: 'a stable code: unauthenticated, session_required, fresh_auth_required, fresh_mfa_required, role_not_held, ...' }, message: text }, 'The body of a refused request'),
+  AuthnError: obj(
+    ['error'],
+    {
+      error: { ...text, description: 'a stable code: unauthenticated, session_required, fresh_auth_required, fresh_mfa_required, role_not_held, ...' },
+      type: text,
+      title: text,
+      status: { type: 'integer' },
+      detail: { ...text, description: 'text for people' },
+      instance: text,
+      code: { ...text, description: 'with action_refused: the code of the hook that refused' },
+      violations: { ...texts, description: 'with password_rejected' },
+      field: { ...text, description: 'with invalid_registration' },
+      message: { ...text, description: 'in a 429, in place of detail' },
+    },
+    'The problem document of a refused request',
+  ),
   AuthnUnauthorized: { oneOf: [named('AuthnFailure'), named('AuthnError')] },
 };
 

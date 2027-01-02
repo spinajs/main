@@ -1,24 +1,24 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnImpersonationService, SessionPrincipals } from '@spinajs/authn';
 import { ImpersonationGuard, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Principal, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, AuthnPrincipal, ClientContext, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
-import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
+import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { stampClient } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, MfaSatisfied } from '../index.js';
-import { refused } from '../../policies/v3/errors.js';
+import { malformed, refused } from '../../policies/v3/errors.js';
 import { authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
-const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_target', message: 'target must be a user id or { type, id }' });
+const invalidTarget = invalid('invalid_target', 'target must be a user id or { type, id }');
 
 /**
  * Impersonation over AuthnImpersonationService (A20, design §22.14). Off (404) while no ImpersonationGuard is
@@ -100,7 +100,7 @@ export class AuthnImpersonationController extends BaseController {
   public async stop(@RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     const session = client.session;
     if (!client.principal?.authn?.impersonator || session?.handle.state !== 'active') {
-      return new BadRequestResponse({ error: 'not_impersonating', message: 'no impersonation is active' });
+      throw malformed('not_impersonating', 'no impersonation is active');
     }
     const service = await this.Impersonation;
     const back = await service.stop(session.handle, ctx);

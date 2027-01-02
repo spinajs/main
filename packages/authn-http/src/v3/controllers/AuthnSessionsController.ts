@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Del, Get, Middleware, NoStore, NotFound, Ok, Param, Policy } from '@spinajs/http';
+import { BaseController, BasePath, Del, Get, Middleware, NoStore, Ok, Param, Policy } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, Session } from '@spinajs/authn/contracts';
@@ -10,10 +10,11 @@ import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { SESSION_HANDLE_PARAM } from '../../dto/sessions.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { hookRefused, notFound } from '../../policies/v3/errors.js';
+import { authnClearedSessionCookie } from '../responses.js';
 import '../../hooks.js';
 
-const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });
+const sessionNotFound = () => notFound('session_not_found', 'No such session');
 
 /**
  * The caller's own sessions: list them, end one, end all others (A08; design §22.11). Needs a session principal; a
@@ -75,7 +76,7 @@ export class AuthnSessionsController extends BaseController {
     } catch (err) {
       return this.refused(ctx, err, session.identity);
     }
-    if (ended === 0) return sessionNotFound();
+    if (ended === 0) throw sessionNotFound();
     await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'owner', identity: { type: session.identity.type, id: session.identity.id }, session: handle });
     const current = handle === session.facts.sessionHandle;
     return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [] });
@@ -105,10 +106,10 @@ export class AuthnSessionsController extends BaseController {
     return runHookedAction(this.Hooks, 'authn.sessions.revoke', { subject: { type: subject.type, id: subject.id }, handle, ctx }, revoke, { mutable: [] });
   }
 
-  protected async refused(ctx: AuthnContext, err: unknown, subject: IdentityRef) {
+  protected async refused(ctx: AuthnContext, err: unknown, subject: IdentityRef): Promise<never> {
     const refusal = hookRefusalOf(err, 'authn.sessions.revoke');
     if (!refusal) throw err;
     await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'failure', reason: refusal.reason, identity: { type: subject.type, id: subject.id } });
-    return hookRefusedAnswer(refusal.code);
+    throw hookRefused(refusal.code);
   }
 }

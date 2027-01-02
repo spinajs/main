@@ -8,7 +8,7 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 
 1. `@Policy(...)` on a class adds a group to the controller scope, on a method to the route scope. One `@Policy([A, B])` is A AND B; stacked `@Policy` decorators are OR; the controller and route scopes are AND. See [Policies in `@spinajs/http`](../http/13-policies.md).
 2. Per request, the policy gate calls `execute(req, route, controller)` on every policy of the route **in parallel**.
-3. A policy throws to refuse. The error becomes the answer: 401 `{ "error": "unauthenticated", "message": ... }`, or 403 `{ "error": "<code>", "message": ... }`. Outside production the body also carries `stack` (see [Error handling](../http/11-error-handling.md)).
+3. A policy throws to refuse. The error becomes the answer: 401 with `"error": "unauthenticated"`, or 403 with `"error": "<code>"`, both as the [problem document](07-route-groups.md#shared-answers) every refusal of a route has. With `http.errors.includeStack`, outside production, the body also carries `stack` (see [Error handling](../http/11-error-handling.md)).
 
 ## Decorators
 

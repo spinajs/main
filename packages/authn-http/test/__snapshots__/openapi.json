@@ -3920,18 +3920,49 @@
     },
     "AuthnError": {
       "type": "object",
-      "description": "The body of a refused request",
+      "description": "The problem document of a refused request",
       "required": [
-        "error",
-        "message"
+        "error"
       ],
       "properties": {
         "error": {
           "type": "string",
           "description": "a stable code: unauthenticated, session_required, fresh_auth_required, fresh_mfa_required, role_not_held, ..."
         },
-        "message": {
+        "type": {
           "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "detail": {
+          "type": "string",
+          "description": "text for people"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "description": "with action_refused: the code of the hook that refused"
+        },
+        "violations": {
+          "type": "array",
+          "description": "with password_rejected",
+          "items": {
+            "type": "string"
+          }
+        },
+        "field": {
+          "type": "string",
+          "description": "with invalid_registration"
+        },
+        "message": {
+          "type": "string",
+          "description": "in a 429, in place of detail"
         }
       }
     },

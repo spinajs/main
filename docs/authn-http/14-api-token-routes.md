@@ -93,7 +93,7 @@ Any other key, `kind`, `profile` and `scope` included, answers 400 `invalid_fiel
 | | |
 | --- | --- |
 | 200 | No data; the token stops working on its next request |
-| 404 | `{ "error": "token_not_found", "message": "No such token" }` for any id that is not a live token of the caller |
+| 404 | `token_not_found` for any id that is not a live token of the caller |
 
 ### `POST /auth/tokens/revoke`
 

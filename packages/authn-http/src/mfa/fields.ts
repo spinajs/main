@@ -1,11 +1,10 @@
 import type { IContainer } from '@spinajs/di';
-import { Conflict, ForbiddenResponse, Unauthorized } from '@spinajs/http';
-import type { Response } from '@spinajs/http';
+import type { Unauthorized } from '@spinajs/http';
 import { FreshAuthCheck } from '@spinajs/authn';
 import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
-import { authnFailed } from '../policies/v3/errors.js';
-import { PASSWORD_HARD_CAP } from '../policies/v3/fresh-auth.js';
+import { authnFailed, conflict, unauthenticated } from '../policies/v3/errors.js';
+import { PASSWORD_HARD_CAP, freshAuthRefusal } from '../policies/v3/fresh-auth.js';
 import { authnFailureResponse } from '../v3/responses.js';
 
 // The re-authentication and the answers of the 3.0 MFA enrolment routes. No answer but the one that hands it out, no error message
@@ -35,24 +34,23 @@ const CONFLICTS: Readonly<Record<string, [string, string]>> = {
 };
 
 /**
- * The answer to a TotpService refusal. A wrong code and a failed re-authentication give the login failure body (A02);
- * a throttled code check adds Retry-After, as MFA verify does: the mfa throttle keys name the caller's own identity,
+ * The answer to a TotpService refusal: the login failure body (A02) for a wrong code and a failed re-authentication, a
+ * thrown error for the rest. A throttled code check adds Retry-After, as MFA verify does: the mfa throttle keys name the caller's own identity,
  * so the header tells the owner nothing new. A throttled re-authentication sends none (N3): TotpService reports it as
  * `not_fresh`, without retry information.
  */
-export function totpRefusal(code: TotpRefusal, o: { reauthTried: boolean; retryAfterSeconds?: number }): Response {
+export function totpRefusal(code: TotpRefusal, o: { reauthTried: boolean; retryAfterSeconds?: number }): Unauthorized {
   switch (code) {
     case 'no_session':
-      return new Unauthorized({ error: 'unauthenticated', message: 'the session has ended' });
+      throw unauthenticated('the session has ended');
     case 'not_fresh':
-      return o.reauthTried ? authnFailureResponse() : new ForbiddenResponse({ error: 'fresh_auth_required', message: 'this route needs a recent login or the password' });
+      if (o.reauthTried) return authnFailureResponse();
+      throw freshAuthRefusal('fresh_auth_required');
     case 'invalid_code':
       return authnFailureResponse();
     case 'throttled':
       return authnFailureResponse(o.retryAfterSeconds);
-    default: {
-      const [error, message] = CONFLICTS[code];
-      return new Conflict({ error, message });
-    }
+    default:
+      throw conflict(...CONFLICTS[code]);
   }
 }
