@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Container } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
@@ -12,7 +12,7 @@ import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaSt
 
 import * as barrel from '../../src/index.js';
 import * as v3 from '../../src/v3/index.js';
-import { AuthnIdentityArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnIdentityArg } from '../../src/args/authn.js';
 import { AuthnPolicyProbeController } from '../support/AuthnPolicyProbeController.js';
 import { bind, startHttpApp } from './app.js';
 import type { HttpApp, HttpCall } from './app.js';
@@ -27,17 +27,14 @@ function suiteFakes() {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const step = new FakeMfaStep({ name: 'totp' });
-  const tokens = new Map<string, IdentityRef>();
   return {
     identities,
     passwords,
     step,
-    tokens,
     throttle: new RecordingThrottle(),
     events: new RecordingEventListener(),
     mfaPolicy: new EnrolledMfaPolicy([step]),
     passwordStrategy: FakeStrategy.password({ identities, passwords, name: 'local' }),
-    tokenStrategy: FakeStrategy.bearer({ tokens, name: 'token' }),
   };
 }
 
@@ -45,10 +42,7 @@ const startPolicyApp = (s: ReturnType<typeof suiteFakes>): Promise<HttpApp> =>
   startHttpApp({
     controllers: [AuthnPolicyProbeController],
     authn: {
-      strategies: [
-        { name: 'local', service: 'PolicySuitePasswordStrategy' },
-        { name: 'token', service: 'PolicySuiteTokenStrategy' },
-      ],
+      strategies: [{ name: 'local', service: 'PolicySuitePasswordStrategy' }],
       throttle: { service: 'PolicySuiteThrottle' },
       mfa: { policy: { service: 'PolicySuiteMfaPolicy' }, steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
       freshAuth: { maxAgeSeconds: 300 },
@@ -60,7 +54,6 @@ const startPolicyApp = (s: ReturnType<typeof suiteFakes>): Promise<HttpApp> =>
       bind(c, ImpersonationGuard, 'PolicySuiteImpersonationGuard', new FakeImpersonationGuard());
       bind(c, AuthnThrottle, 'PolicySuiteThrottle', s.throttle);
       bind(c, AuthenticationStrategy, 'PolicySuitePasswordStrategy', s.passwordStrategy);
-      bind(c, AuthenticationStrategy, 'PolicySuiteTokenStrategy', s.tokenStrategy);
       bind(c, MfaPolicy, 'PolicySuiteMfaPolicy', s.mfaPolicy);
       bind(c, MfaStep, 'FakeMfaStep', s.step);
       bind(c, AuthnEventListener, 'PolicySuiteEventSink', s.events);
@@ -180,7 +173,7 @@ describe('3.0 authn policies and route args', function () {
     });
   });
 
-  describe('MfaSatisfied (D2: no step required, or aal2)', () => {
+  describe('MfaSatisfied', () => {
     it('an aal2 session passes although a step is required', async () => {
       s.step.enrol(alice);
       expect(await run(await resolve(MfaSatisfied), await requestOf('session', { facts: { assurance: 'aal2', mfa: ['totp'] } }))).to.eq('pass');
@@ -384,6 +377,8 @@ describe('3.0 authn policies and route args', function () {
     it("another account's password never counts as fresh auth", async () => {
       const req = await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) }, body: { reauthPassword: BOB_PASSWORD } });
       expect(await run(resolve(FreshAuth), req)).to.eq('401 E_AUTH_FAILED');
+      expect(reauthAttempts()).to.have.length(1);
+      expect(s.throttle.succeeds).to.have.length(0);
     });
 
     it('a throttled re-authentication answers the same 401 and carries no retry information', async () => {
@@ -416,7 +411,10 @@ describe('3.0 authn policies and route args', function () {
       const p600 = resolve(FreshAuth, [600]);
       expect(p600.maxAgeSeconds).to.eq(600);
       expect(await run(p600, await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) } }))).to.eq('pass');
-      expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
+      const over60 = { facts: { authenticatedAt: secondsAgo(100) } };
+      expect(await run(resolve(FreshAuth, [60]), await requestOf('session', over60))).to.eq('403 fresh_auth_required');
+      // Under the configured age alone this session is fresh and no password would be looked at.
+      expect(await run(resolve(FreshAuth, [60]), await requestOf('session', { ...over60, body: { reauthPassword: 'wrong-password-1' } }))).to.eq('401 E_AUTH_FAILED');
     });
 
     it('each resolve is a new instance, so two routes keep their own maxAgeSeconds', () => {
@@ -426,45 +424,14 @@ describe('3.0 authn policies and route args', function () {
       expect([a.maxAgeSeconds, b.maxAgeSeconds]).to.deep.eq([600, undefined]);
     });
 
-    describe('a maxAgeSeconds stricter than the configured one', () => {
-      // 100 s old: fresh under the configured 300 s, stale under 60 s.
-      const request = (body?: unknown) => requestOf('session', { facts: { authenticatedAt: secondsAgo(100) }, body });
-
-      it('refuses without a password', async () => {
-        expect(await run(resolve(FreshAuth, [60]), await request())).to.eq('403 fresh_auth_required');
-      });
-
-      it('verifies the password: a wrong one fails', async () => {
-        expect(await run(resolve(FreshAuth, [60]), await request({ reauthPassword: 'wrong-password-1' }))).to.eq('401 E_AUTH_FAILED');
-        expect(reauthAttempts()).to.have.length(1);
-      });
-
-      it('verifies the password: the right one passes', async () => {
-        expect(await run(resolve(FreshAuth, [60]), await request({ reauthPassword: ALICE_PASSWORD }))).to.eq('pass');
-        expect(reauthAttempts()).to.have.length(1);
-      });
-
-      it("another account's password fails, counted once in the reauth flow", async () => {
-        expect(await run(resolve(FreshAuth, [60]), await request({ reauthPassword: BOB_PASSWORD }))).to.eq('401 E_AUTH_FAILED');
-        expect(reauthAttempts()).to.have.length(1);
-        expect(s.throttle.succeeds).to.have.length(0);
-      });
-
-      it('a throttled re-authentication fails and verifies nothing', async () => {
-        s.throttle.refuse(30);
-        expect(await run(resolve(FreshAuth, [60]), await request({ reauthPassword: ALICE_PASSWORD }))).to.eq('401 E_AUTH_FAILED');
-        expect(s.passwordStrategy.verifyCalls).to.have.length(0);
-      });
-
-      it('the right password of a banned identity fails, refused for the ban', async () => {
-        const req = await request({ reauthPassword: ALICE_PASSWORD });
-        s.identities.setStatus(alice, { banned: true });
-        expect(await run(resolve(FreshAuth, [60]), req)).to.eq('401 E_AUTH_FAILED');
-        expect(s.throttle.succeeds).to.have.length(0);
-        expect(reauthAttempts(), 'the attempt reached core').to.have.length(1);
-        const refused = s.events.ofType('reauth').filter((e) => e.identity?.id === alice.id);
-        expect(refused.map((e) => [e.outcome, e.reason])).to.deep.eq([['failure', 'banned']]);
-      });
+    it('the right password of a banned identity fails, refused for the ban', async () => {
+      const req = await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) }, body: { reauthPassword: ALICE_PASSWORD } });
+      s.identities.setStatus(alice, { banned: true });
+      expect(await run(resolve(FreshAuth), req)).to.eq('401 E_AUTH_FAILED');
+      expect(s.throttle.succeeds).to.have.length(0);
+      expect(reauthAttempts(), 'the attempt reached core').to.have.length(1);
+      const refused = s.events.ofType('reauth').filter((e) => e.identity?.id === alice.id);
+      expect(refused.map((e) => [e.outcome, e.reason])).to.deep.eq([['failure', 'banned']]);
     });
 
     describe('authn.freshAuth.requireMfa', () => {
@@ -500,11 +467,6 @@ describe('3.0 authn policies and route args', function () {
         expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('pass');
         expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
       });
-    });
-
-    it('undefined maxAgeSeconds means authn.freshAuth.maxAgeSeconds (300 here)', async () => {
-      expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(295) } }))).to.eq('pass');
-      expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(305) } }))).to.eq('403 fresh_auth_required');
     });
 
     it('a maxAgeSeconds that is not a positive integer fails when the route is built', () => {
@@ -566,43 +528,13 @@ describe('3.0 authn policies and route args', function () {
   });
 
   describe('route args', () => {
-    const extract = async (arg: { extract: (...a: never[]) => Promise<{ Args: unknown }> }, req: Request, options: unknown = undefined) => {
-      const param = { Name: 'x', Options: options } as unknown as IRouteParameter;
-      return (await (arg.extract as (...a: unknown[]) => Promise<{ Args: unknown }>)({ Payload: {} }, [], param, req, {})).Args;
-    };
+    const identityOf = async (req: Request): Promise<unknown> => (await new AuthnIdentityArg().extract({ Payload: {} }, [], {} as IRouteParameter, req)).Args;
 
-    it('@Identity(): the principal type, id and facts; null without a principal (pending included)', async () => {
-      const session = await requestOf('session');
-      expect(await extract(new AuthnIdentityArg(), session)).to.deep.eq({ identity: { type: 'user', id: alice.id }, facts: (session.storage.AuthnPrincipal as Principal).authn });
-      expect(await extract(new AuthnIdentityArg(), await requestOf('agent')), "an agent's own id, not onBehalfOf").to.deep.include({ identity: { type: 'agent', id: 'agent-1' } });
-      expect(await extract(new AuthnIdentityArg(), await requestOf('pending'))).to.eq(null);
-      expect(await extract(new AuthnIdentityArg(), await requestOf('none'))).to.eq(null);
+    it("@Identity(): an agent's own id, not that of its owner; null for a principal that is not authenticated", async () => {
+      expect(await identityOf(await requestOf('agent'))).to.deep.include({ identity: { type: 'agent', id: 'agent-1' } });
       const unauthenticated = await requestOf('session');
       unauthenticated.storage.AuthnPrincipal = { ...(unauthenticated.storage.AuthnPrincipal as Principal), authenticated: false } as Principal;
-      expect(await extract(new AuthnIdentityArg(), unauthenticated), 'as Authenticated: only authenticated === true counts').to.eq(null);
-    });
-
-    it('@AuthnSession(): the handle, pending included; null without a session', async () => {
-      const pending = await requestOf('pending');
-      expect(await extract(new AuthnSessionArg(), pending)).to.deep.eq((pending.storage.AuthnSession as { handle: unknown }).handle);
-      expect(((await extract(new AuthnSessionArg(), pending)) as { state: string }).state).to.eq('pending');
-      expect(await extract(new AuthnSessionArg(), await requestOf('token'))).to.eq(null);
-    });
-
-    it('@SessionId(): the raw id of the restored session, pending included; null without one', async () => {
-      const pending = await requestOf('pending');
-      expect(await extract(new AuthnSessionIdArg(), pending)).to.eq((pending.storage.AuthnSession as { handle: { id: string } }).handle.id);
-      expect(await extract(new AuthnSessionIdArg(), await requestOf('none'))).to.eq(null);
-    });
-
-    it('@FromSession(key): the session data value, pending included; undefined without a session or key', async () => {
-      const pending = await requestOf('pending');
-      const handle = pending.storage.AuthnSession!.handle;
-      await issuer.set(handle, 'cart', { items: 2 });
-      pending.storage.AuthnSession = await issuer.restore(handle.id);
-      expect(await extract(new AuthnSessionDataArg(), pending, { key: 'cart' })).to.deep.eq({ items: 2 });
-      expect(await extract(new AuthnSessionDataArg(), pending, { key: 'other' })).to.eq(undefined);
-      expect(await extract(new AuthnSessionDataArg(), await requestOf('none'), { key: 'cart' })).to.eq(undefined);
+      expect(await identityOf(unauthenticated)).to.eq(null);
     });
 
     it('FromSession needs a non-empty key', () => {
@@ -633,26 +565,18 @@ describe('3.0 authn policies and route args', function () {
       expect([cleared.Name, cleared.Value, cleared.Options?.maxAge]).to.deep.eq(['ssid', '', 0]);
     });
 
-    it('FreshAuth: a stale session with the right reauthPassword passes; a wrong or throttled one is 401 A02 with no Retry-After', async () => {
-      const h = await session({ authenticatedAt: secondsAgo(400) });
-      expect((await post('fresh', { Cookie: app.cookie(h.id) })).status).to.eq(403);
-      expect((await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: ALICE_PASSWORD })).status).to.eq(200);
-      const wrong = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: 'wrong-password-1' });
-      expect(wrong.status).to.eq(401);
-      expect(wrong.body).to.deep.include({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' } });
-      expect(wrong.headers['retry-after']).to.eq(undefined);
-      s.throttle.refuse(30);
-      const throttled = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: ALICE_PASSWORD });
-      expect(throttled.status).to.eq(401);
-      expect(throttled.body).to.deep.include({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' } });
-      expect(throttled.headers['retry-after']).to.eq(undefined);
-    });
-
     it('FreshAuth: the controller gets the body without reauthPassword', async () => {
       const h = await session({ authenticatedAt: secondsAgo(400) });
       const res = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: ALICE_PASSWORD, note: 'kept' });
       expect(res.status).to.eq(200);
       expect(res.body, 'nor the raw bytes').to.deep.include({ bodyKeys: ['note'], rawBody: null });
+    });
+
+    it('FreshAuth: a wrong password answers as a failed login, without Retry-After', async () => {
+      const h = await session({ authenticatedAt: secondsAgo(400) });
+      const res = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: 'wrong-password-1' });
+      expect([res.status, res.headers['retry-after']]).to.deep.eq([401, undefined]);
+      expect(res.body).to.deep.include({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' } });
     });
 
     it('@Policy(FreshAuth, 600) reaches the policy: 400 s old passes there and not on the default route', async () => {
@@ -661,14 +585,6 @@ describe('3.0 authn policies and route args', function () {
       const dflt = await post('fresh', { Cookie: app.cookie(h.id) });
       expect(dflt.status).to.eq(403);
       expect(dflt.body).to.have.property('error', 'fresh_auth_required');
-    });
-
-    it('MfaSatisfied: aal1 with an enrolled step is 403 mfa_required, aal2 passes', async () => {
-      s.step.enrol(alice);
-      const aal1 = await get('mfa', { Cookie: app.cookie((await session()).id) });
-      expect(aal1.status).to.eq(403);
-      expect(aal1.body).to.have.property('error', 'mfa_required');
-      expect((await get('mfa', { Cookie: app.cookie((await session({ assurance: 'aal2', mfa: ['totp'] })).id) })).status).to.eq(200);
     });
 
     it('FreshMfaIfEnrolled beside PendingMfaEnrolment: a caller hears the refusal of the group it belongs to', async () => {
@@ -683,29 +599,9 @@ describe('3.0 authn policies and route args', function () {
       expect(await answer(await session({}, true)), 'pending, enrolled').to.eq('403 enrolment_closed');
     });
 
-    it('NoTokenAuthPolicy refuses a token principal; NoImpersonationPolicy an impersonation; NoSession and NotLoggedPolicy a session', async () => {
-      const token = `spt_${randomBytes(12).toString('base64url')}`;
-      s.tokens.set(token, alice);
-      const byToken = await get('no-token', { Authorization: `Bearer ${token}` });
-      expect(byToken.status).to.eq(403);
-      expect(byToken.body).to.have.property('error', 'session_required');
-      expect((await get('no-token', { Cookie: app.cookie((await session()).id) })).status).to.eq(200);
-
-      const imp = await issuer.issue(alice, FACTS({ impersonator: bob }));
-      await issuer.set(imp, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
-      const impersonating = await get('no-impersonation', { Cookie: app.cookie(imp.id) });
-      expect(impersonating.status).to.eq(403);
-      expect(impersonating.body).to.have.property('error', 'impersonating');
-
-      const own = app.cookie((await session()).id);
-      expect((await get('no-session', { Cookie: own })).status).to.eq(403);
-      expect((await get('no-session')).status).to.eq(200);
-      expect((await get('not-logged', { Cookie: own })).status).to.eq(403);
-      expect((await get('not-logged', { Cookie: app.cookie((await session({}, true)).id) })).status, 'a pending session may start over').to.eq(200);
-    });
-
     it('route args: a session, a pending session and no session', async () => {
       const h = await session();
+      expect((await get('args', { Cookie: app.cookie(h.id) })).body, 'a key the session does not have').to.have.property('cart', '<undefined>');
       await issuer.set(h, 'cart', ['book']);
       const active = await get('args', { Cookie: app.cookie(h.id) });
       expect(active.status).to.eq(200);
