@@ -25,7 +25,7 @@
 | `revokeAll(subject, { except?, includeImpersonations? })` | Ends every session of an identity and returns the count. `includeImpersonations` also ends sessions where it is the impersonator |
 | `revokeHandle(subject, handle)` | Ends one listed session, only when its subject is `subject` |
 | `revokeByExternal(provider, sid)` | Ends every session issued from `provider` with the identity provider's session id `sid` (`AuthnFacts.external`) and returns the count |
-| `revokeTenant(tenant)` | For the deletion of a tenant: ends every session bound to it, also outside the tenant scope of the call, and returns the count. Throws `InvalidArgument` for `'*'` or any other value that is no tenant id. An issuer that binds no session to a tenant rejects, which stops the deletion |
+| `revokeTenant(tenant)` | For the deletion of a tenant: ends every session bound to it, also outside the tenant scope of the call, and returns the count. Throws `InvalidArgument` for `'*'` and for an empty value. An issuer that binds no session to a tenant rejects, which stops the deletion |
 | `list(subject, { current? })` | The subject's sessions by hashed handle, with creation, last-seen time, IP and user agent. Includes sessions in which someone impersonates the subject |
 
 Impersonation start and stop rely on `revoke`'s single `true`: only the call that ended the old session keeps its new one.

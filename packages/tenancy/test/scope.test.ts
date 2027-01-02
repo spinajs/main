@@ -4,6 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { TenantContext } from '@spinajs/principal';
 import { TenantRequired, TenantSwitchDenied, applyTenantScope, currentTenant, onTenantScopeChange, requireTenant, runAcrossTenants, runInTenant, tenantRef, tenantScope } from '../src/index.js';
 import type { ITenantAsyncStorage, TenantScope } from '../src/index.js';
 import { establishTenantScope } from '../src/scope.js';
@@ -38,6 +39,15 @@ describe('tenant scope', () => {
       await expect(runInTenant(bad, async () => undefined)).to.be.rejectedWith(InvalidArgument);
     }
     expect(tenantRef('a_b-9')).to.deep.eq({ id: 'a_b-9' });
+  });
+
+  it('answers the tenant of the scope to the packages that do not know tenancy', async () => {
+    const context = DI.resolve(TenantContext);
+
+    expect(context.current()).to.eq(undefined);
+    expect(await runInTenant('acme', async () => context.current())).to.eq('acme');
+    expect(await runAcrossTenants('nightly billing', async () => context.current())).to.eq('*');
+    expect(store().run({ Tenant: { kind: 'tenant', tenant: { id: 'Not A Tenant' } } }, () => context.current())).to.eq(undefined);
   });
 
   it('lets a tenant be entered again from inside itself', async () => {
