@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import type { PasswordPolicyContext } from '@spinajs/authn/contracts';
 
 import type { AuditLog } from './audit.js';
