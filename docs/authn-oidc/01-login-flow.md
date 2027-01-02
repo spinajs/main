@@ -219,7 +219,7 @@ const oidc: OidcConfig = {
 
 export default {
   authn: {
-    strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
+    strategies: [{ name: 'oidc:corp', service: 'OidcStrategy' }],
     oidc,
   },
 };

@@ -8,7 +8,7 @@ import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityS
 import type { Response } from '@spinajs/http';
 
 import { OidcHttpClient } from '../../src/http/client.js';
-import { OidcProviders } from '../../src/providers.js';
+import { OidcStrategy } from '../../src/strategy.js';
 import { OidcLogin } from '../../src/login.js';
 import { oidcApp, provide } from './oidc-app.js';
 import { recordingLog } from './recording-log.js';
@@ -72,7 +72,7 @@ export async function world(o: WorldOptions = {}) {
       [SessionIssuer, sessions],
     ],
   );
-  const strategy = (await app.resolve(OidcProviders)).strategy(name);
+  const strategy = await app.container.resolve(OidcStrategy, [{ name: `oidc:${name}` }]);
   const provider = strategy.provider;
   const options = provider.options;
   const events = new RecordingEventListener();

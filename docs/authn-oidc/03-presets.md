@@ -105,8 +105,8 @@ console.log(OIDC_PRESET_IDS.join(', ')); // google, entra, keycloak, auth0, okta
 export default {
   authn: {
     strategies: [
-      { name: 'oidc:google', service: 'oidc:google' },
-      { name: 'oidc:github', service: 'oidc:github' },
+      { name: 'oidc:google', service: 'OidcStrategy' },
+      { name: 'oidc:github', service: 'OidcStrategy' },
     ],
     oidc,
   },

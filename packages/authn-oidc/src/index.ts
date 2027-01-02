@@ -17,5 +17,4 @@ export type { AuthnOidcRateLimitName, AuthnOidcSessionRateLimitName } from './ra
 export { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 export { OidcLogoutExtension } from './logout-extension.js';
 export * from './providers.js';
-export * from './bootstrap.js';
 export type { AuthnLogoutBackchannelInput } from './hooks.js';

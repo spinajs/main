@@ -63,7 +63,7 @@ export default {
   authn: {
     strategies: [
       { name: 'local', service: 'LocalPasswordStrategy' },
-      { name: 'oidc:corp', service: 'oidc:corp' },
+      { name: 'oidc:corp', service: 'OidcStrategy' },
     ],
     linking: { jit: false, byVerifiedEmail: true },
     oidc,

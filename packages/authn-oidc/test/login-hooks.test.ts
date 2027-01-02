@@ -17,7 +17,7 @@ import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/
 import { encodeFlow } from '../src/flow/cookie.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
-import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
+import { OidcProviders } from '../src/providers.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { BackchannelForm } from '../src/dto.js';
 import { OidcLogin } from '../src/login.js';
@@ -103,7 +103,7 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
   child.register(
     configurationOf({
       authn: {
-        strategies: [{ name: STRATEGY, service: STRATEGY }],
+        strategies: [{ name: STRATEGY, service: 'OidcStrategy' }],
         throttle: { service: 'MemoryAuthnThrottle' },
         mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
         linking: { jit: false, byVerifiedEmail: false },
@@ -121,7 +121,6 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
   bind(child, AuthnEventListener, 'KitEvents', new RecordingEventListener());
   bind(child, OidcHttpClient, 'KitIdp', idp);
   bind(child, NonceStore, 'KitNonces', new MemoryNonceStore());
-  registerOidcStrategies(['corp'], child);
   // Hooks are read when the runner resolves, so they go in before anything that injects it.
   child.register(LoggedHooks).as(Hooks);
   hooks(sessions).forEach((h, i) => bind(child, ActionHook, `TestActionHook${i}`, h));
@@ -131,7 +130,7 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
   const controller = await child.resolve(Probe);
 
   const login = async (sub: string, sid?: string): Promise<SessionHandle> => {
-    const { flow, location } = await providers.strategy('corp').provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
+    const { flow, location } = await providers.provider('corp').begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
     const query = idp.authorize(location, { claims: { sub, ...(sid !== undefined ? { sid } : {}) } });
     const r = await service.authenticate({ kind: 'external', provider: STRATEGY, payload: { flow: encodeFlow(flow), query } }, { now: new Date(), purpose: 'login', ip: '192.0.2.10' });
     if (r.status !== 'success' || !r.session) throw new Error(`login of ${sub} failed: ${JSON.stringify(r)}`);

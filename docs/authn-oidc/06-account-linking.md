@@ -17,7 +17,7 @@ A signed-in user adds or removes a sign-in provider on their own account. Linkin
 1. `OidcLogin.callback()` sees a flow in `link` mode and calls `linkCallback()`.
 2. The session cookie is `SameSite=Strict` by default, so it does not come with the cross-site arrival from the IdP. When there is no session, the `state` matches the flow, and the request is a browser navigation, the answer is a same-site page that reloads the callback with `bounce=1`. Nothing is consumed yet. The second request carries the session cookie.
 3. No active session gets the failure answer.
-4. `OidcStrategy.verifyLink()` checks that the flow is a link flow of this provider, bound to this session. It then runs the same `OidcProvider.complete()` checks as a login: state, single-use claim, code exchange, ID token, userinfo, mapping. No linking switch applies.
+4. The flow must be bound to this session. `OidcProvider.complete()` then runs the same checks as for a login, the flow of this provider included: state, single-use claim, code exchange, ID token, userinfo, mapping. No linking switch applies.
 5. `AccountLinkService.link(session, external, ctx)` runs with `purpose: 'link'`.
 6. A refusal gets the failure answer. Success clears the flow cookie and moves on to `authn.oidc.redirects.success` (same-site page for a browser, else 303). The session cookie is not changed.
 
@@ -34,7 +34,7 @@ sequenceDiagram
   participant B as Browser
   participant C as OidcLogin
   participant I as IdP
-  participant S as OidcStrategy
+  participant P as OidcProvider
   participant K as AccountLinkService
   B->>C: POST /auth/oidc/corp/link (session cookie)
   C-->>B: 302 to IdP + flow cookie (mode link, session binding)
@@ -43,8 +43,8 @@ sequenceDiagram
   B->>C: GET callback (no Strict session cookie)
   C-->>B: 200 same-site page -> callback?…&bounce=1
   B->>C: GET callback (session cookie)
-  C->>S: verifyLink(credentials, binding)
-  S-->>C: OidcExternalSubject
+  C->>P: complete(flow, query, now)
+  P-->>C: OidcExternalSubject
   C->>K: link(session, external, { purpose: 'link' })
   K-->>C: { ok: true, link }
   C-->>B: 200 page (or 303) to redirects.success

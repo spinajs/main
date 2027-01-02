@@ -73,7 +73,7 @@ const oidc: OidcConfig = {
 };
 
 // config/authn.ts
-export default { authn: { strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }], oidc } };
+export default { authn: { strategies: [{ name: 'oidc:corp', service: 'OidcStrategy' }], oidc } };
 ```
 
 5. Check the mapping without a provider. `mapClaims()` is the function the callback uses; feed it a claim set copied from a real token.

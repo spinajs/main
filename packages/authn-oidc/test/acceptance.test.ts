@@ -26,7 +26,7 @@ import { Orm, OrmDriver, QueryContext, modelDriver, OrmMigrationGuard, OrmMigrat
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { PostgresOrmDriver } from '@spinajs/orm-postgres';
-import { AuthenticationStrategy, AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { ExternalSubject, IdentityRef } from '@spinajs/authn/contracts';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
@@ -40,7 +40,7 @@ import { OidcHttpClient } from '../src/http/client.js';
 import { OidcRequestArg } from '../src/args.js';
 import { OidcLogin } from '../src/login.js';
 import { OidcProviders } from '../src/providers.js';
-import { OidcBootstrapper } from '../src/bootstrap.js';
+import { OidcStrategy } from '../src/strategy.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 
 type DbKind = 'sqlite' | 'postgres';
@@ -179,13 +179,8 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
       DI.uncache(DefaultHooks);
       DI.uncache(Hooks);
 
-      // What the app's boot does: bootstrappers, then the core lists 'oidc:corp' among authn.strategies (N1's registry
-      // instantiates the registered factory of that name).
-      await (await DI.resolve(OidcBootstrapper)).bootstrap();
-      const factory = (DI.getRegisteredTypes(AuthenticationStrategy) ?? []).find((t) => (t as { name?: string }).name === 'oidc:corp') as unknown as (c: IContainer) => Promise<AuthenticationStrategy>;
-      expect(factory, 'the bootstrapper registers the oidc:corp strategy service').to.be.a('function');
-      const strategy = await factory(DI.RootContainer);
-      expect(strategy.name).to.eq('oidc:corp');
+      await DI.resolve(Configuration);
+      const strategy = await DI.resolve(OidcStrategy, [{ name: 'oidc:corp' }]);
 
       const service = new FakeAuthnService({
         strategies: [strategy],
@@ -204,7 +199,7 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
       register(OidcController, BaseController);
 
       for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
-        if (!(b instanceof OidcBootstrapper)) await b.bootstrap();
+        await b.bootstrap();
       }
       await DI.resolve(fsService);
       await DI.resolve(Controllers);

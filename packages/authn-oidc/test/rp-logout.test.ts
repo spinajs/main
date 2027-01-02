@@ -45,7 +45,7 @@ async function loggedIn(w: World, claims: Record<string, unknown> = CLAIMS): Pro
 
 const extensionFor = (w: World, trust: { own?: unknown; shared?: unknown; publicOrigin?: string } = {}): OidcLogoutExtension => {
   const providers = bindConfigurationContainer(new OidcProviders(), fakeContainer({ 'authn.http.trustProxy': trust.own ?? null, 'http.trustProxy': trust.shared ?? null, 'authn.http.publicOrigin': trust.publicOrigin ?? null }));
-  Object.assign(providers, { env: 'test', strategies: () => new Map([[w.name, w.strategy]]) });
+  Object.assign(providers, { env: 'test', providers: () => new Map([[w.name, w.provider]]) });
   const ext = new OidcLogoutExtension();
   Object.defineProperty(ext, 'Providers', { value: providers });
   return ext;

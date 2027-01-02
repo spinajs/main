@@ -7,7 +7,7 @@ import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityS
 import type { ICookie, Response } from '@spinajs/http';
 
 import { OidcHttpClient } from '../../src/http/client.js';
-import { OidcProviders } from '../../src/providers.js';
+import { OidcStrategy } from '../../src/strategy.js';
 import { OidcLogin } from '../../src/login.js';
 import { encodeFlow } from '../../src/flow/cookie.js';
 import { oidcApp, provide } from './oidc-app.js';
@@ -62,7 +62,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     [IdentityLinkStore, links],
     [SessionIssuer, sessions],
   ]);
-  const strategy = (await app.resolve(OidcProviders)).strategy(KIT_PROVIDER);
+  const strategy = await app.container.resolve(OidcStrategy, [{ name: `oidc:${KIT_PROVIDER}` }]);
   const events = new RecordingEventListener();
   const principals = new RecordingPrincipalFactory();
   const service = new FakeAuthnService({

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const PKG_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * An app that never imported the package root, so OidcBootstrapper never ran: the Configuration resolves, then the
+ * An app that never imported the package root: the Configuration resolves, then the
  * controller dir scan imports OidcController, and a request reaches `GET /auth/oidc/:provider`.
  */
 const APP_PROCESS = `
@@ -33,7 +33,7 @@ const APP_PROCESS = `
     const response = await controller.begin('corp', {}, request);
     const { OidcProviders } = await import('./lib/providers.js');
     const providers = await DI.resolve(OidcProviders);
-    console.log(JSON.stringify({ status: response.statusCode, providers: providers.strategies().size }));
+    console.log(JSON.stringify({ status: response.statusCode, providers: providers.providers().size }));
   } catch (e) {
     console.log(JSON.stringify({ error: e.constructor.name, message: e.message, paths: (e.violations ?? []).map((v) => v.path) }));
   }
@@ -49,7 +49,7 @@ function appProcess(values: Record<string, unknown>): Record<string, any> {
   return JSON.parse(out[out.length - 1]) as Record<string, any>;
 }
 
-describe('OidcController found by a directory scan in an app where OidcBootstrapper never ran', function () {
+describe('OidcController found by a directory scan in an app that never imported the package root', function () {
   this.timeout(120000);
 
   it('answers with the authn.oidc schema defaults: an unknown provider gets the login failure answer, not a 500', () => {

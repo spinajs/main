@@ -10,7 +10,7 @@ It does **not** issue sessions, store links or decide who may sign in: `@spinajs
 npm install @spinajs/authn-oidc
 ```
 
-It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-http`. Import `@spinajs/authn-oidc` in the app entry: its bootstrapper registers the `oidc:<name>` strategies. The app also needs:
+It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-http`. Import `@spinajs/authn-oidc` in the app entry: it registers `OidcStrategy`. The app also needs:
 
 - `NonceStore` and `IdentityLinkStore`, contracts of `@spinajs/authn`. The package does not depend on `@spinajs/authn-orm`: import it in the app, and it registers `DbNonceStore` and `DbIdentityLinkStore` (tables `authn_nonce`, `authn_identity`).
 - `AuthnService` (`@spinajs/authn`) and `SessionIssuer` (`@spinajs/authn-session`).
@@ -22,7 +22,7 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 | Feature | What it does |
 | --- | --- |
 | [Login flow](01-login-flow.md) | `GET /auth/oidc/:provider` and its callback: flow cookie, state, nonce, PKCE, token exchange, ID token, userinfo, session, answers |
-| [Provider configuration](02-provider-configuration.md) | Every `authn.oidc.*` key, the boot checks, and how `OidcBootstrapper` registers one strategy per provider |
+| [Provider configuration](02-provider-configuration.md) | Every `authn.oidc.*` key, the boot checks, and how a provider becomes a strategy |
 | [Presets](03-presets.md) | `google`, `entra`, `keycloak`, `auth0`, `okta`, `github`: issuer or endpoints, scopes, mapping, client auth |
 | [Claims mapping](04-claims-mapping.md) | Claim paths to subject, email, verified flag, name and groups; `requiredClaims` |
 | [Identity linking](05-identity-linking.md) | Map a `(provider, subject)` to a local identity: stored link, verified email, JIT, both switches |
@@ -61,7 +61,7 @@ export default {
   authn: {
     strategies: [
       { name: 'local', service: 'LocalPasswordStrategy' },
-      { name: 'oidc:corp', service: 'oidc:corp' },
+      { name: 'oidc:corp', service: 'OidcStrategy' },
     ],
     oidc,
   },

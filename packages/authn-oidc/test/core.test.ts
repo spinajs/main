@@ -15,7 +15,7 @@ import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, R
 import { encodeFlow } from '../src/flow/cookie.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
-import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
+import { OidcProviders } from '../src/providers.js';
 import { OidcLogin } from '../src/login.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
@@ -72,7 +72,7 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
   child.register(
     configurationOf({
       authn: {
-        strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
+        strategies: [{ name: 'oidc:corp', service: 'OidcStrategy' }],
         throttle: { service: 'MemoryAuthnThrottle' },
         mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
         linking,
@@ -91,7 +91,6 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
   bind(child, AuthnEventListener, 'KitEvents', events);
   bind(child, OidcHttpClient, 'KitIdp', idp);
   bind(child, NonceStore, 'KitNonces', new MemoryNonceStore());
-  registerOidcStrategies(['corp'], child);
   // The runner reads its hooks when it resolves, before the service that injects it.
   child.register(DefaultHooks).as(Hooks);
   hooks(sessions).forEach((h, i) => bind(child, ActionHook, `CoreActionHook${i}`, h));
@@ -100,7 +99,7 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
   const service = await child.resolve(AuthnService);
   const providers = await child.resolve(OidcProviders);
   const credentials = async (sub: string, extra: Record<string, unknown> = {}): Promise<Credentials> => {
-    const { flow, location } = await providers.strategy('corp').provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
+    const { flow, location } = await providers.provider('corp').begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
     return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: idp.authorize(location, { claims: { sub, ...extra } }) } };
   };
   return { child, service, idp, identities, links, sessions, events, credentials };

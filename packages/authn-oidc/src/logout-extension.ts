@@ -44,22 +44,22 @@ export class OidcLogoutExtension extends AuthnLogoutExtension {
    */
   protected async endSessionUrl(session: Session, origin: string | undefined): Promise<string | undefined> {
     const external = session.facts.external;
-    const strategy = external === undefined ? undefined : [...this.Providers.strategies().values()].find((s) => s.name === external.provider);
-    const discovery = strategy?.provider.discovery;
-    if (strategy === undefined || external === undefined || discovery === null || discovery === undefined) return undefined;
+    const provider = external === undefined ? undefined : [...this.Providers.providers().values()].find((p) => p.options.strategy === external.provider);
+    const discovery = provider?.discovery;
+    if (provider === undefined || external === undefined || discovery === null || discovery === undefined) return undefined;
 
     let endpoint: string | undefined;
     try {
       endpoint = (await discovery.metadata()).end_session_endpoint;
     } catch (err) {
-      this.Log.warn({ provider: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: no logout redirect for ${provider}, its discovery failed: ${errorName}');
+      this.Log.warn({ provider: provider.options.strategy, errorName: errorClassOf(err) }, 'authn-oidc: no logout redirect for ${provider}, its discovery failed: ${errorName}');
       return undefined;
     }
     if (endpoint === undefined) return undefined;
 
     const url = new URL(endpoint);
-    url.searchParams.set('client_id', strategy.provider.options.clientId);
-    const postLogout = postLogoutRedirectOf(strategy.provider.options, origin);
+    url.searchParams.set('client_id', provider.options.clientId);
+    const postLogout = postLogoutRedirectOf(provider.options, origin);
     if (postLogout !== undefined) url.searchParams.set('post_logout_redirect_uri', postLogout);
     if (external.sid !== undefined) url.searchParams.set('logout_hint', external.sid);
     const idToken = session.get(OIDC_ID_TOKEN_KEY);

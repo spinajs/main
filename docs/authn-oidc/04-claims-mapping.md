@@ -118,7 +118,7 @@ const oidc: OidcConfig = {
   },
 };
 
-export default { authn: { strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }], oidc } };
+export default { authn: { strategies: [{ name: 'oidc:corp', service: 'OidcStrategy' }], oidc } };
 ```
 
 ### Map claims in a unit test

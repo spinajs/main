@@ -17,7 +17,7 @@ Configure two identity providers from the shipped presets, list them as login st
 ## Steps
 
 1. Register one client per provider. The callback URL is `<origin>/auth/oidc/<name>/callback`, where `<name>` is the key you give the provider in step 3: `https://app.example.com/auth/oidc/google/callback` and `https://app.example.com/auth/oidc/microsoft/callback`. The provider compares it exactly, scheme and path included.
-2. Import the packages in the app entry. Importing `@spinajs/authn-oidc` runs `OidcBootstrapper`, which registers one strategy `oidc:<name>` per provider; the controller scan finds the routes on its own, but without the import the callback finds no strategy.
+2. Import the packages in the app entry. Importing `@spinajs/authn-oidc` registers `OidcStrategy`, which `authn.strategies` names for each provider; the controller scan finds the routes on its own.
 
 ```ts sample
 import '@spinajs/authn-http';
@@ -57,8 +57,8 @@ export default {
   authn: {
     strategies: [
       { name: 'local', service: 'LocalPasswordStrategy' },
-      { name: 'oidc:google', service: 'oidc:google' },
-      { name: 'oidc:microsoft', service: 'oidc:microsoft' },
+      { name: 'oidc:google', service: 'OidcStrategy' },
+      { name: 'oidc:microsoft', service: 'OidcStrategy' },
     ],
     http: { publicOrigin: 'https://app.example.com' },
     oidc,

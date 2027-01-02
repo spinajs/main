@@ -1,9 +1,8 @@
-import { Autoinject, AsyncService, Container, DI, PerChildInstance } from '@spinajs/di';
+import { Autoinject, AsyncService, Container, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import '@spinajs/authn-http/register-schema';
-import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log-common';
@@ -16,7 +15,6 @@ import type { OidcClaimPath, OidcClaimsMapping, OidcPreset } from './contracts.j
 import type { ConfiguredOidc, ConfiguredProvider, OidcProviderOptions } from './options/options.js';
 import { GENERIC_PRESET, OIDC_PRESETS, resolveEndpoints, resolveIssuer } from './presets.js';
 import { OidcProvider } from './provider.js';
-import { OidcStrategy } from './strategy.js';
 import { checkedUrl, redacted } from './support.js';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
 
@@ -27,8 +25,8 @@ const lastSegment = (p: OidcClaimPath): string => (typeof p === 'string' ? p : p
 
 /**
  * The configured providers (`authn.oidc`) of a container's Configuration, read and checked at boot, each with its
- * OidcProvider (one discovery and one JWKS cache while the container lives) and its OidcStrategy. One per container,
- * as the core's services (D11). Boot fails on any invalid provider.
+ * OidcProvider (one discovery and one JWKS cache while the container lives). One per container, as the core's services.
+ * Boot fails on any invalid provider.
  */
 @PerChildInstance()
 export class OidcProviders extends AsyncService {
@@ -51,14 +49,14 @@ export class OidcProviders extends AsyncService {
   protected PublicOrigin: string | null | undefined;
 
   public env: string | undefined;
-  protected readonly byName = new Map<string, OidcStrategy>();
+  protected readonly byName = new Map<string, OidcProvider>();
 
   public async resolve(): Promise<void> {
     // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
     this.env = appEnvOf(this.Configuration);
     const relaxed = isDevOrTestEnv(this.env);
     for (const [name, provider] of Object.entries(this.Oidc.providers)) {
-      this.byName.set(name, new OidcStrategy(await this.Container.resolve(OidcProvider, [this.optionsOf(name, provider), relaxed])));
+      this.byName.set(name, await this.Container.resolve(OidcProvider, [this.optionsOf(name, provider), relaxed]));
     }
     this.warnRequestOrigins();
     await super.resolve();
@@ -146,8 +144,8 @@ export class OidcProviders extends AsyncService {
    */
   protected warnRequestOrigins(): void {
     if (isDevOrTestEnv(this.env) || publicOriginOf(this.PublicOrigin) !== undefined) return;
-    for (const [name, { provider }] of this.strategies()) {
-      if (provider.options.redirectUri !== null) continue;
+    for (const [name, { options }] of this.providers()) {
+      if (options.redirectUri !== null) continue;
       this.Log.warn(
         { provider: name },
         'authn-oidc: provider ${provider} builds its redirect_uri (and the default post_logout_redirect_uri) from the request Host; set authn.http.publicOrigin or authn.oidc.providers.${provider}.redirectUri',
@@ -175,35 +173,17 @@ export class OidcProviders extends AsyncService {
     return { origin, ownOrigin };
   }
 
-  public strategies(): ReadonlyMap<string, OidcStrategy> {
+  public providers(): ReadonlyMap<string, OidcProvider> {
     return this.byName;
   }
 
-  /** The strategy of a provider name; throws for an unknown one. */
-  public strategy(name: string): OidcStrategy {
-    const s = this.byName.get(name);
-    if (!s) throw new InvalidArgument(`authn-oidc: no provider named ${JSON.stringify(name)} in authn.oidc.providers`);
-    return s;
+  /** The provider of a name; throws for an unknown one. */
+  public provider(name: string): OidcProvider {
+    const provider = this.byName.get(name);
+    if (!provider) {
+      const configured = [...this.byName.keys()].join(', ') || 'none';
+      throw new InvalidArgument(`authn-oidc: no provider named ${JSON.stringify(name)} in authn.oidc.providers (configured: ${configured})`);
+    }
+    return provider;
   }
-}
-
-/**
- * Registers one AuthenticationStrategy factory per provider name, named 'oidc:<name>', so `authn.strategies` lists
- * `{ name: 'oidc:<name>', service: 'oidc:<name>' }` (D4). The core's registry finds services by registration name, and
- * one class cannot carry several names, hence one factory per provider. A name already registered in `container` is
- * left as it is.
- */
-export function registerOidcStrategies(names: Iterable<string>, container: IContainer = DI.RootContainer): void {
-  for (const name of names) {
-    const service = `oidc:${name}`;
-    if ((container.getRegisteredTypes(AuthenticationStrategy, false) ?? []).some((t) => (t as { name?: unknown }).name === service)) continue;
-    const factory = async (c: IContainer) => (await c.resolve(OidcProviders)).strategy(name);
-    Object.defineProperty(factory, 'name', { value: service });
-    container.register(factory).as(AuthenticationStrategy);
-  }
-}
-
-/** The provider names of an `authn.oidc` value the schema has validated. */
-export function providerNamesOf(config: { readonly providers?: Readonly<Record<string, unknown>> } | undefined): string[] {
-  return Object.keys(config?.providers ?? {});
 }

@@ -14,7 +14,7 @@ import { encodeFlow } from '../src/flow/cookie.js';
 import { mapClaims } from '../src/claims.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
-import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
+import { OidcProviders } from '../src/providers.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { OidcBackchannelLogout } from '../src/backchannel-logout.js';
 import { BACKCHANNEL_LOGOUT_EVENT } from '../src/token/logout-token.js';
@@ -80,7 +80,7 @@ async function world(): Promise<World> {
   child.register(
     configurationOf({
       authn: {
-        strategies: [{ name: STRATEGY, service: STRATEGY }],
+        strategies: [{ name: STRATEGY, service: 'OidcStrategy' }],
         throttle: { service: 'MemoryAuthnThrottle' },
         mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
         linking: { jit: false, byVerifiedEmail: false },
@@ -98,7 +98,6 @@ async function world(): Promise<World> {
   bind(child, AuthnEventListener, 'KitEvents', new RecordingEventListener());
   bind(child, OidcHttpClient, 'KitIdp', idp);
   bind(child, NonceStore, 'KitNonces', nonces);
-  registerOidcStrategies(['corp'], child);
   child.register(DefaultAuthnService).as(AuthnService);
   const service = await child.resolve(AuthnService);
   const providers = await child.resolve(OidcProviders);
@@ -106,7 +105,7 @@ async function world(): Promise<World> {
   const controller = await child.resolve(Probe);
 
   const login = async (sub: string, sid?: string): Promise<SessionHandle> => {
-    const { flow, location } = await providers.strategy('corp').provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
+    const { flow, location } = await providers.provider('corp').begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
     const query = idp.authorize(location, { claims: { sub, ...(sid !== undefined ? { sid } : {}) } });
     const r = await service.authenticate({ kind: 'external', provider: STRATEGY, payload: { flow: encodeFlow(flow), query } }, { now: new Date(), purpose: 'login', ip: '192.0.2.10' });
     if (r.status !== 'success' || !r.session) throw new Error(`login of ${sub} failed: ${JSON.stringify(r)}`);
