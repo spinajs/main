@@ -1,9 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
+import { RecordingThrottle } from '@spinajs/authn-testing';
+import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { expectFailureBody, rateLimitHeaders } from './answers.js';
-import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp, throttle } from './app.js';
-import type { HttpResponse } from '@spinajs/authn-testing';
+import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp } from './app.js';
 
 const KEY = 'authn.http.rateLimit.login';
 const LIMIT = 4;
@@ -17,7 +18,8 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
   afterEach(stopApp);
 
   it("a login over the configured limit gets the answer of the throttle: 401, the one failure body, Retry-After, no X-RateLimit-*, nothing verified", async () => {
-    await startApp({ config: { [KEY]: { limit: LIMIT, windowSeconds: WINDOW } } });
+    const throttle = new RecordingThrottle();
+    await startApp({ fakes: { throttle }, config: { [KEY]: { limit: LIMIT, windowSeconds: WINDOW } } });
     const u = await seedUser();
     const seen: HttpResponse[] = [];
     for (let i = 1; i < LIMIT; i++) seen.push(await new Client().post('/auth/login', { login: u.login }));

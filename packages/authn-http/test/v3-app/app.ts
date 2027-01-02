@@ -15,12 +15,10 @@ import { fsService } from '@spinajs/fs';
 import { MemoryTarget } from '@spinajs/log';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaStep, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
-import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
-import type {} from '@spinajs/authn/hooks';
+import type { IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import { getOwnPath, isPlainObject } from '@spinajs/util';
-import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
 import type { HttpPort, HttpRequest, HttpResponse, SetCookie } from '@spinajs/authn-testing';
@@ -123,21 +121,6 @@ class V3AppResponseExtension extends AuthnResponseExtension {
   }
 }
 
-/** A before hook on authn.session.start that sets the ceiling `answer` gives (none by default, the 3.0.1 behaviour) and records the calls. */
-class SessionStartHook extends ActionHook<'authn.session.start'> {
-  public answer: ((kind: 'login' | 'mfa', principal: Principal) => Ceiling | undefined) | undefined;
-  public readonly calls: { kind: 'login' | 'mfa'; session: SessionHandle; principal: Principal }[] = [];
-
-  readonly actions: readonly ActionPattern[] = ['authn.session.start'];
-
-  public before(ctx: BeforeContext<'authn.session.start'>): void {
-    const { kind, session, principal } = ctx.input;
-    this.calls.push({ kind, session, principal });
-    const ceiling = this.answer?.(kind, principal);
-    if (ceiling !== undefined) ctx.input.ceiling = ceiling;
-  }
-}
-
 export const identities = new FakeIdentityStore();
 export const passwords = new MemoryPasswordCredentialStore();
 export const throttle = new RecordingThrottle();
@@ -163,7 +146,6 @@ export const codeStrategy = new FakeStrategy({
   },
 });
 export const events = new RecordingEventListener();
-export const sessionStartHook = new SessionStartHook();
 
 /** The instances the registrations of an app answer with. */
 export interface AppFakes {
@@ -208,7 +190,6 @@ function registerApp(c: IContainer, f: AppFakes, roleRoutes: boolean): void {
   bind(c, AuthenticationStrategy, 'V3AppCodeStrategy', () => codeStrategy);
   bind(c, MfaStep, 'V3AppMfaStep', () => f.step);
   c.register(V3AppResponseExtension).as(AuthnResponseExtension);
-  bind(c, ActionHook, 'V3AppSessionStartHook', () => sessionStartHook);
   // The impersonation start check, as users registers it.
   const startHook = new FakeImpersonationStartHook(() => f.guard);
   bind(c, ActionHook, 'V3AppImpersonationStartHook', () => startHook);
@@ -448,8 +429,6 @@ export function resetRecorders(): void {
   throttle.attempts.length = 0;
   throttle.succeeds.length = 0;
   passwordStrategy.verifyCalls.length = 0;
-  sessionStartHook.calls.length = 0;
-  sessionStartHook.answer = undefined;
   events.clear();
 }
 
