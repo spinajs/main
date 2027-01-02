@@ -8,7 +8,7 @@ A user who forgot their password asks for a reset link, then redeems the secret 
 
 `POST /auth/password/reset-request` in [`@spinajs/authn-http`](../authn-http/12-password-routes.md) calls it.
 
-1. A login that is empty or longer than 128 characters answers `{ status: 'accepted' }` and does nothing else.
+1. A login that is empty or longer than 1024 characters answers `{ status: 'accepted' }` and does nothing else.
 
    `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, an IPv6 address by its prefix, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
 
