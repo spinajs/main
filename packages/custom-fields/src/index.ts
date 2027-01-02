@@ -6,5 +6,7 @@ export * from './definition-input.js';
 export * from './definitions.js';
 export * from './values.js';
 export * from './row.js';
+export * from './hydrator.js';
+export * from './hook.js';
 export * from './models/CustomFieldDefinition.js';
 export * from './migrations/CustomFields_2026_12_31_00_00_00.js';

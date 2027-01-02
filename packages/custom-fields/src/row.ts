@@ -16,7 +16,7 @@ export interface CustomFieldsRow {
   _customFields?: CustomFieldValues;
 }
 
-const isCustomFieldsRow = (row: ModelBase): row is ModelBase & CustomFieldsRow => row.ModelDescriptor?.CustomFields !== undefined;
+export const isCustomFieldsRow = (row: ModelBase): row is ModelBase & CustomFieldsRow => row.ModelDescriptor?.CustomFields !== undefined;
 
 const CUSTOM_FIELDS: ModelMembers = {
   onRow(this: ModelBase): CustomFieldValues {

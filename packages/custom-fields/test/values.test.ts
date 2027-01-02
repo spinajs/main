@@ -10,7 +10,7 @@ import type { CustomFieldInput } from '../src/definition-input.js';
 import { CustomFieldDefinitions } from '../src/definitions.js';
 import { CustomFields, registerCustomFields } from '../src/row.js';
 import type { CustomFieldsRow } from '../src/row.js';
-import { Customer, CustomerMetadata, resetRows, storeValue, storedValues, useCustomFieldsApp } from './fixture.js';
+import { Customer, CustomerMetadata, failingValues, resetRows, storeValue, storedValues, useCustomFieldsApp } from './fixture.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -105,10 +105,8 @@ describe('row.customFields()', () => {
   });
 
   it('undoes a removal when a later write fails, and keeps the changes', async () => {
-    const customer = await Customer.getOrFail(1);
-    const values = await customer.customFields().load();
-    await values.set('color', 'red').save();
-    customer.Metadata.update = () => Promise.reject(new Error('the next statement failed'));
+    await (await loaded()).set('color', 'red').save();
+    const values = failingValues(await Customer.getOrFail(1));
     await expect(values.set('color', null).set('rate', 1).save()).to.be.rejectedWith(/the next statement failed/);
     expect(await storedValues()).to.deep.eq(['customer 1 cf:color string']);
     expect([...values.Changes]).to.deep.eq([['color', null], ['rate', 1]]);
@@ -129,7 +127,9 @@ describe('row.customFields()', () => {
     expect(customer.Metadata['newsletter:opt-in']).to.eq(true);
     expect(values.toObject()).to.deep.eq({ tier: 'basic' });
     await values.set('color', 'blue').save();
-    expect(await storedValues()).to.deep.eq(['customer 1 2fa:token string', 'customer 1 cf:color string', 'customer 1 newsletter:opt-in boolean']);
+    expect(await storedValues()).to.deep.eq(['customer 1 2fa:token string', 'customer 1 cf:color string']);
+    await customer.Metadata.update();
+    expect(await storedValues()).to.include('customer 1 newsletter:opt-in boolean').and.have.length(3);
   });
 
   it('keeps a saved value when the metadata loaded before is synchronized', async () => {
