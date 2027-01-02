@@ -11,7 +11,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
 import { KeyChallengeService } from '../challenge/service.js';
 import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
@@ -156,14 +156,13 @@ export class DefaultKeyRegistry extends KeyRegistry {
       ...(createdBy ? { createdBy } : {}),
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt.getTime()) } : {}),
     } as KeyRecord;
-    try {
-      return await this.Hooks.run('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.key.register');
-      if (!refusal) throw err;
-      await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, reason: refusal.reason });
-      return { ok: false, code: 'refused', refusal: refusal.code };
-    }
+    return this.Hooks.run('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), {
+      mutable: [],
+      onRefused: async (refusal): Promise<KeyRegisterResult> => {
+        await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, ...hookFailure(refusal) });
+        return { ok: false, code: 'refused', refusal: refusal.code };
+      },
+    });
   }
 
   /** Stores the key the checks of register passed. */
@@ -186,14 +185,14 @@ export class DefaultKeyRegistry extends KeyRegistry {
       return false;
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
-    try {
-      return await this.Hooks.run('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.key.revoke');
-      if (!refusal) throw err;
-      await this.publish(ctx, { type: 'key.revoke', outcome: 'failure', identity: owner, ...actor, reason: refusal.reason, data: { kid } });
-      return false;
-    }
+    return this.Hooks.run('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), {
+      mutable: [],
+      onRefused: async (refusal) => {
+        const { reason, data } = hookFailure(refusal);
+        await this.publish(ctx, { type: 'key.revoke', outcome: 'failure', identity: owner, ...actor, reason, data: { kid, ...data } });
+        return false;
+      },
+    });
   }
 
   protected async revokeKey(owner: IdentityRef, kid: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {

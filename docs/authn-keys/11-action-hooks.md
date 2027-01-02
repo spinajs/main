@@ -22,7 +22,7 @@ No input key is mutable.
 
 `refusal` is the hook's code, or `hook_error` for a `before` hook that threw, timed out or failed to resolve. `KeyRegisterResult` carries this member, `{ ok: false; code: 'refused'; refusal: string }`, so an exhaustive match on `code` needs a branch for it.
 
-A refusal publishes `key.register` or `key.revoke` with outcome `failure`, the owner as `identity` and the reason `hook:<code>` or `hook_error`. A refused revoke adds its `actor` and `data: { kid }`.
+A refusal publishes `key.register` or `key.revoke` with outcome `failure`, the owner as `identity` and the reason `hook:<code>` or `hook_error`. A `hook_error` has the class of the hook and why it failed in `data: { hook, failure }`. A refused revoke adds its `actor`, and the `kid` to `data`.
 
 `POST /user/keys` of [`@spinajs/authn-http`](../authn-http/23-action-hooks.md) answers a refused registration with 403 `{ error: 'action_refused', code, message }`.
 
