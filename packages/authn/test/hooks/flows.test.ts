@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import sinon from 'sinon';
+import { ALICE, BOB, IP_A, pw } from '@spinajs/authn-testing';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 import { LogLevel } from '@spinajs/log-common';
@@ -9,7 +10,7 @@ import { AccountLinkService, AuthnImpersonationService } from '../../src/index.j
 import type { AuthnContext, AuthnFacts, ExternalSubject, SessionHandle } from '../../src/index.js';
 import type { CoreParts } from '../behaviour/harness.js';
 import { useRecordedLog } from '../support/recorded-log.js';
-import { ALICE, BOB, INVALID, IP, aliceSession, countOf, ctx, pendingAlice, pw, reasonsOf, seed, useHooked, verifyCalls } from './hooked.js';
+import { INVALID, aliceSession, countOf, ctx, pendingAlice, reasonsOf, seed, useHooked, verifyCalls } from './hooked.js';
 
 const SECOND = 1000;
 const T0 = new Date('2026-10-03T10:00:00Z');
@@ -134,7 +135,7 @@ describe('action hooks: authn flows', function () {
   describe('impersonation', () => {
     const logged = useRecordedLog();
     const ADMIN: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: T0 };
-    const ictx = (now: Date = at(10 * SECOND)): AuthnContext => ({ now, ip: IP, purpose: 'login' });
+    const ictx = (now: Date = at(10 * SECOND)): AuthnContext => ({ now, ip: IP_A, purpose: 'login' });
 
     async function bootImpersonation(hooks: readonly ActionHook[]) {
       const p = await boot(hooks, { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
@@ -173,7 +174,7 @@ describe('action hooks: authn flows', function () {
   });
 
   describe('account linking', () => {
-    const lctx = (session: SessionHandle, now: Date = new Date()): AuthnContext => ({ now, session, ip: IP, purpose: 'link' });
+    const lctx = (session: SessionHandle, now: Date = new Date()): AuthnContext => ({ now, session, ip: IP_A, purpose: 'link' });
 
     function spyLinks(p: CoreParts) {
       return ['find', 'list', 'link', 'unlink'].map((m) => sinon.spy(p.links, m as 'find'));

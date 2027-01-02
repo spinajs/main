@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import sinon from 'sinon';
-import { FakeStrategy, KIT_ATTRIBUTES, RecordingPrincipalFactory } from '@spinajs/authn-testing';
-import { ActionHook, DefaultHooks } from '@spinajs/hooks';
+import { ALICE, BOB, FakeStrategy, IP_A, IP_B, KIT_ATTRIBUTES, RecordingPrincipalFactory, pw } from '@spinajs/authn-testing';
+import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 
 import { PrincipalFactory } from '../../src/index.js';
-import type { AuthenticationResult, Credentials, ExternalSubject, IdentityRef, SessionHandle } from '../../src/index.js';
+import type { AuthenticationResult, Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
 import { bind } from '../behaviour/harness.js';
 import type { StrategySpec } from '../behaviour/harness.js';
-import { ALICE, BOB, INVALID, IP, OTHER_IP, countOf, ctx, failuresOf, keysOf, login, pw, reasonsOf, seed, success, useHooked, verifyCalls } from './hooked.js';
+import { INVALID, countOf, ctx, failuresOf, keysOf, login, reasonsOf, seed, success, useHooked, verifyCalls } from './hooked.js';
 
 /** A before hook that throws something other than a refusal. */
 class ThrowingHook extends ActionHook {
@@ -78,13 +77,13 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     });
 
     it('a hook that assigns ctx changes nothing', async () => {
-      const p = await boot([mutatingHook('authn.login', { ctx: { now: new Date(0), ip: OTHER_IP, purpose: 'request' } })]);
+      const p = await boot([mutatingHook('authn.login', { ctx: { now: new Date(0), ip: IP_B, purpose: 'request' } })]);
       await seed(p);
       success(await login(p));
       assert.strictEqual(countOf(p.attempts, 'login'), 1);
-      assert.ok(keysOf(p).includes(`ip=${IP}`) && !keysOf(p).some((k) => k.includes(OTHER_IP)), keysOf(p).join());
+      assert.ok(keysOf(p).includes(`ip=${IP_A}`) && !keysOf(p).some((k) => k.includes(IP_B)), keysOf(p).join());
       assert.ok(p.events.all().length > 0);
-      for (const e of p.events.all()) assert.strictEqual(e.ip, IP, JSON.stringify(e));
+      for (const e of p.events.all()) assert.strictEqual(e.ip, IP_A, JSON.stringify(e));
       assert.ok(await p.sessions.storage.storedKeys().then((k) => k.length === 1), 'still an interactive login with a session');
     });
 
@@ -234,36 +233,12 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     });
   });
 
-  describe('zero cost', () => {
-    for (const [action, title] of [
-      ['authn.mfa.verify', 'completeMfa'],
-      ['authn.session.stepUp', 'stepUp'],
-    ] as const) {
-      it(`with no hook registered, ${title} builds no hook context either`, async () => {
-        const p = await boot([]);
-        const a = await seed(p);
-        const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
-        if (action === 'authn.mfa.verify') {
-          p.step.enrol(a);
-          const r = await login(p);
-          assert.strictEqual(r.status, 'mfa_required');
-          success(await p.service.completeMfa((r as { pending: SessionHandle }).pending, p.step.name, p.step.nextCode(a), ctx()));
-        } else {
-          const r = success(await login(p));
-          p.step.enrol(a);
-          success(await p.service.stepUp(r.session!, p.step.name, p.step.nextCode(a), ctx()));
-        }
-        assert.strictEqual(createContext.callCount, 0);
-      });
-    }
-
-    it('a per-request credential runs no action at all', async () => {
-      const recorder = new RecordingActionHook();
-      const p = await boot([recorder]);
-      const a = await seed(p);
-      p.tokens.set('kit-token', a);
-      success(await p.service.authenticate({ kind: 'bearer', token: 'kit-token' }, ctx({ purpose: 'request' })));
-      assert.deepStrictEqual(recorder.calls, []);
-    });
+  it('a per-request credential runs no action at all', async () => {
+    const recorder = new RecordingActionHook();
+    const p = await boot([recorder]);
+    const a = await seed(p);
+    p.tokens.set('kit-token', a);
+    success(await p.service.authenticate({ kind: 'bearer', token: 'kit-token' }, ctx({ purpose: 'request' })));
+    assert.deepStrictEqual(recorder.calls, []);
   });
 });

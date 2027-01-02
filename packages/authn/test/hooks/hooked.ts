@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
-import { FakeStrategy, fakeHash } from '@spinajs/authn-testing';
+import { ALICE, FakeStrategy, IP_A, fakeSeedPort, pw } from '@spinajs/authn-testing';
+import type { KitUser } from '@spinajs/authn-testing';
 import type { ActionHook } from '@spinajs/hooks';
+import { disposeTestApps } from '@spinajs/testing';
 
-import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnThrottle, Credentials, IdentityRef, SessionHandle, ThrottleFlow } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnThrottle, IdentityRef, SessionHandle, ThrottleFlow } from '../../src/index.js';
 import { buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
-export const IP = '192.0.2.10';
-export const OTHER_IP = '203.0.113.9';
-export const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
-export const BOB = { login: 'bob@example.test', password: 'Bob-Pass-2345x' };
 /** What a wrong password or a wrong code answers. */
 export const INVALID = { status: 'failure', reason: 'invalid_credentials' };
 
@@ -23,28 +21,20 @@ export interface Hooked extends CoreParts {
 
 /** Starts the services of the harness with `hooks`; the case's stubs and container go after it. */
 export function useHooked(): (hooks: readonly ActionHook[], opts?: CoreOptions) => Promise<Hooked> {
-  let parts: CoreParts | undefined;
-
   afterEach(async () => {
     sinon.restore();
-    await parts?.dispose();
-    parts = undefined;
+    await disposeTestApps();
   });
 
   return async (hooks, opts = {}) => {
-    parts = await buildCore({}, { hooks, ...opts });
+    const parts = await buildCore({}, { hooks, ...opts });
     return { ...parts, attempts: sinon.spy(parts.throttle, 'attempt'), succeeds: sinon.spy(parts.throttle, 'succeed') };
   };
 }
 
-export const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: IP, purpose: 'login', ...over });
-export const pw = (login: string, password: string): Credentials => ({ kind: 'password', login, password });
+export const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: IP_A, purpose: 'login', ...over });
 
-export async function seed(p: CoreParts, u: { login: string; password: string } = ALICE): Promise<IdentityRef> {
-  const id = p.identities.add({ login: u.login, email: u.login });
-  await p.passwords.set(id, fakeHash(u.password));
-  return id;
-}
+export const seed = (p: CoreParts, u: KitUser = ALICE): Promise<IdentityRef> => fakeSeedPort(p.identities, p.passwords).user({ login: u.login, email: u.login, password: u.password });
 
 export const login = (p: CoreParts): Promise<AuthenticationResult> => p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
 
