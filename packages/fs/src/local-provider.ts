@@ -1,4 +1,3 @@
-/* eslint-disable security/detect-non-literal-fs-filename */
 import { IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 import { constants, createReadStream, createWriteStream, existsSync, readFileSync, Stats, WriteStream } from 'fs';
 import { rm, stat, readdir, rename, mkdir, access, open, appendFile, readFile, copyFile, lstat, realpath } from 'node:fs/promises';

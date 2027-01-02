@@ -17,7 +17,6 @@ const GLOB_CACHE = new Map<string, RegExp>();
 function globFor(pattern: string): RegExp {
   let re = GLOB_CACHE.get(pattern);
   if (!re) {
-    // eslint-disable-next-line security/detect-non-literal-regexp
     re = GlobToRegExp(pattern);
     GLOB_CACHE.set(pattern, re);
   }

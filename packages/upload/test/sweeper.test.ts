@@ -19,14 +19,12 @@ import { overrideConfig } from './support/override.js';
 import { StrictFs } from './support/strict-fs.js';
 
 // Paths under TEST_ROOT only, built by pathIn().
-/* eslint-disable security/detect-non-literal-fs-filename */
 const present = (path: string): boolean => existsSync(path);
 
 function place(path: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, 'abcd');
 }
-/* eslint-enable security/detect-non-literal-fs-filename */
 
 describe('UploadSweeper', () => {
   let service: UploadService;

@@ -1,4 +1,3 @@
-/* eslint-disable security/detect-non-literal-fs-filename */
 import 'mocha';
 import { once } from 'node:events';
 import * as chai from 'chai';

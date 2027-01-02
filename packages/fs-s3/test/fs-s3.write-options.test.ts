@@ -53,7 +53,6 @@ function stubbed(reply: (command: unknown) => unknown, logger: unknown = quiet) 
 
 async function localFile(dir: string, name: string, content: Buffer): Promise<string> {
   const path = join(dir, name);
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp path of this test
   await writeFile(path, content);
   return path;
 }

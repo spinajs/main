@@ -6,12 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-/* eslint-disable security/detect-non-literal-fs-filename -- this package's own manifest, src and build */
 const read = (file: string): string => readFileSync(file, 'utf8');
 const present = (file: string): boolean => existsSync(file);
 const sources = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []));
-/* eslint-enable security/detect-non-literal-fs-filename */
 
 // from '…', require('…') and import('…'), in either quote style.
 const REFERENCE = /['"]@spinajs\/scheduler['"]/;

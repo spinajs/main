@@ -136,7 +136,6 @@ export class LogArchiveService extends AsyncService {
 
     const prefix = `${ARCHIVE_PREFIX}${name}_`;
     // prefix is escaped via escapeRegExp before interpolation
-    // eslint-disable-next-line security/detect-non-literal-regexp
     const seqReg = new RegExp(`^${escapeRegExp(prefix)}(\\d+)`);
 
     let max = 0;
