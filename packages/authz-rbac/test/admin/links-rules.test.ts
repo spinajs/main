@@ -183,6 +183,16 @@ describe('RBAC link, rule, reader and forget commands', function () {
       expect([...d.bus.published.at(-1)!.tags].sort()).to.deep.equal([`link:${link.id}`, `subject:link:${link.id}`]);
     });
 
+    it('a new role keeps the expiry of the link', async () => {
+      const at = (hours: number) => new Date(START.getTime() + hours * HOUR);
+      const { link } = await d.admin.createLink(alice, { scope: P1, role: 'viewer', expiresAt: at(1) });
+      const grants = async () => (await d.assignments.forSubjects([{ type: 'link', id: link.id }], START)).map((a) => [a.role, a.expiresAt]);
+      ok(await d.admin.execute(alice, [{ kind: 'link.update', id: link.id, role: 'editor' }]));
+      expect(await grants()).to.deep.equal([['editor', at(1)]]);
+      ok(await d.admin.execute(alice, [{ kind: 'link.update', id: link.id, role: 'viewer', expiresAt: at(2) }]));
+      expect(await grants()).to.deep.equal([['viewer', at(2)]]);
+    });
+
     it('link.update refuses unknown links, roles at the wrong scope type and actors without the permission at the link scope', async () => {
       const { link } = await d.admin.createLink(alice, { scope: P2, role: 'viewer' });
       expect(failure(await d.admin.execute(alice, [{ kind: 'link.update', id: 'nope', role: 'viewer' }]))).to.deep.equal({ at: 0, code: 'not_found', field: 'id' });

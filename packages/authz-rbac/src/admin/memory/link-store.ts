@@ -1,12 +1,13 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { AuthzAdminFailure, AuthzConfigError, SYSTEM, memoryTx } from '@spinajs/authz';
+import { Inject } from '@spinajs/di';
 import { sha256 } from '@spinajs/util/crypto';
 import type { AuthzTx, MemoryTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 
-import type { LinkDef } from '../../contracts.js';
-import { AdminLinkStore } from '../ports.js';
-import type { AdminAssignmentStore, ListResult, Page } from '../ports.js';
+import type { Assignment, LinkDef } from '../../contracts.js';
+import { AdminAssignmentStore, AdminLinkStore } from '../ports.js';
+import type { ListResult, Page } from '../ports.js';
 import { copyDate, copyPrincipalRef, copyRef, deepFreeze, sameRef, sortedTags } from '../rows.js';
 import { MemoryAdminAssignmentStore } from './assignment-store.js';
 import { ListingOrder } from './listing-order.js';
@@ -41,6 +42,7 @@ export interface MemoryLinkStoreOptions {
  * Links in a map, keyed by id, holding only the SHA-256 of each token. A link's grant is a normal assignment
  * of subject link:<id> in the assignment store given here, written in the same transaction. Not registered.
  */
+@Inject(AdminAssignmentStore)
 export class MemoryLinkStore extends AdminLinkStore {
   readonly name: string;
   private readonly rows = new Map<string, Row>();
@@ -58,7 +60,7 @@ export class MemoryLinkStore extends AdminLinkStore {
       const row = copy(link);
       this.rows.set(row.id, { link: row, hash: hashOf(token) });
       this.order.note(row.id);
-      assignments.seed({ subject: { type: 'link', id: row.id }, role, scope: row.scope, tags: sortedTags(tags), expiresAt: null }, row.createdBy ?? copyPrincipalRef(SYSTEM));
+      assignments.seed({ subject: { type: 'link', id: row.id }, role, scope: row.scope, tags: sortedTags(tags), expiresAt: row.expiresAt ?? null }, row.createdBy ?? copyPrincipalRef(SYSTEM));
     }
   }
 
@@ -81,7 +83,7 @@ export class MemoryLinkStore extends AdminLinkStore {
     const token = randomBytes(32).toString('base64url');
     const link = copy({ id: randomUUID(), scope: l.scope, expiresAt: l.expiresAt ?? null, attributes: l.attributes ?? {}, createdBy: actor });
     this.write(undo, link.id, { link, hash: hashOf(token) });
-    await this.assignments.assign({ subject: { type: 'link', id: link.id }, role: grant.role, scope: link.scope, tags: grant.tags, expiresAt: null }, actor, tx);
+    await this.assignments.assign({ subject: { type: 'link', id: link.id }, role: grant.role, scope: link.scope, tags: grant.tags, expiresAt: link.expiresAt ?? null }, actor, tx);
     return { link: copy(link), token };
   }
 
@@ -92,12 +94,13 @@ export class MemoryLinkStore extends AdminLinkStore {
     await this.dropGrants(id, actor, tx);
   }
 
-  async update(id: string, patch: { readonly expiresAt?: Date | null; readonly attributes?: Readonly<Record<string, unknown>> }, _actor: PrincipalRef, tx: AuthzTx): Promise<LinkDef> {
+  async update(id: string, patch: { readonly expiresAt?: Date | null; readonly attributes?: Readonly<Record<string, unknown>> }, actor: PrincipalRef, tx: AuthzTx): Promise<LinkDef> {
     const undo = memoryTx(tx);
     const row = this.rows.get(id);
     if (!row) throw new AuthzAdminFailure('not_found', `no link ${JSON.stringify(id)}`, 'id');
     const link = copy({ ...row.link, ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}), ...(patch.attributes !== undefined ? { attributes: patch.attributes } : {}) });
     this.write(undo, id, { link, hash: row.hash });
+    if (patch.expiresAt !== undefined) for (const a of await this.grantsOf(id)) await this.assignments.update(a.id, { expiresAt: patch.expiresAt }, actor, tx);
     return copy(link);
   }
 
@@ -121,8 +124,11 @@ export class MemoryLinkStore extends AdminLinkStore {
   }
 
   private async dropGrants(id: string, actor: PrincipalRef, tx: AuthzTx): Promise<void> {
-    const { items } = await this.assignments.find({ subject: { type: 'link', id }, includeExpired: true, at: new Date(0) });
-    for (const a of items) await this.assignments.revoke(a.id, actor, tx);
+    for (const a of await this.grantsOf(id)) await this.assignments.revoke(a.id, actor, tx);
+  }
+
+  private async grantsOf(id: string): Promise<readonly Assignment[]> {
+    return (await this.assignments.find({ subject: { type: 'link', id }, includeExpired: true, at: new Date(0) })).items;
   }
 
   private write(undo: MemoryTx, id: string, row: Row | undefined): void {
