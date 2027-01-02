@@ -103,7 +103,7 @@ A refused request, whether a policy, the body check or the action refuses it, ge
 }
 ```
 
-Some codes add a field: `password_rejected` has `violations`, `invalid_registration` may have `field`, `action_refused` has the `code` of the hook. Two answers have a body of their own: the login failure and the 429.
+Some codes add a field: `password_rejected` has `violations`, `invalid_registration` may have `field`, `action_refused` has the `code` of the hook. Four answers have a body of their own: the login failure, the 403 of the CSRF origin guard, the 429, and the 503 of a full passkey challenge store.
 
 | Status | Body | When |
 | --- | --- | --- |
@@ -114,6 +114,7 @@ Some codes add a field: `password_rejected` has `violations`, `invalid_registrat
 | 400, 404, 409 | problem document, `"error": "<code>"` | A refused body, an unknown id or a conflict; each route page lists its codes. |
 | 404 | the answer of a path no route serves | A switched-off group or route. |
 | 429 | `{ "error": "throttled", "message": "..." }` | A throttled or [rate-limited](25-rate-limits.md) password reset request, code request, verification, registration, key challenge or passkey challenge, or a throttled token revocation (no rate limit ships there); with `Retry-After`. |
+| 503 | `{ "error": "challenge_store_full", "message": "..." }` | `POST /auth/passkeys/challenge` while the challenge store is full; with `Retry-After`. |
 
 With `http.errors.includeStack`, outside production, a problem document also carries `stack`; see [Error handling](../http/11-error-handling.md). The login failure body is built as a response and never carries it.
 
