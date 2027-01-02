@@ -130,7 +130,7 @@ describe('JwtBearerStrategy', function () {
       const s = await make([]);
       const token = sign(kp1);
       expect(s.accepts(bearer(token))).to.equal(false);
-      expect(s.throttleKeys(bearer(token), ctx())).to.deep.equal([]);
+      expect(s.throttleKeys(bearer(token))).to.deep.equal([]);
       expect(await s.verify(bearer(token), ctx())).to.deep.equal({ ok: false, reason: 'unsupported_credentials' });
     });
 
@@ -313,7 +313,7 @@ describe('JwtBearerStrategy', function () {
         const before = jwks.hits();
         const creds = c() as Credentials;
         expect(s.accepts(creds)).to.equal(false);
-        expect(s.throttleKeys(creds, ctx(NOW, { ip: '192.0.2.1' }))).to.deep.equal([]);
+        expect(s.throttleKeys(creds)).to.deep.equal([]);
         expect(await s.verify(creds, ctx())).to.deep.equal({ ok: false, reason: 'unsupported_credentials' });
         expect(jwks.hits() - before).to.equal(0);
       });
@@ -339,29 +339,21 @@ describe('JwtBearerStrategy', function () {
   });
 
   describe('throttle keys', () => {
-    it('answers account and account-ip keys from a domain-separated hash of the token', async () => {
+    it('answers an account key from a domain-separated hash of the token', async () => {
       const s = await make([remote()]);
       const token = sign(kp1);
       const id = throttleId(token);
       expect(id).to.match(/^jwt:[0-9a-f]{32}$/);
-      expect(s.throttleKeys(bearer(token), ctx(NOW, { ip: '192.0.2.1' }))).to.deep.equal([
-        { kind: 'account', value: id },
-        { kind: 'account-ip', value: `${id}|192.0.2.1` },
-      ]);
-      expect(s.throttleKeys(bearer(token), ctx())).to.deep.equal([
-        { kind: 'account', value: id },
-        { kind: 'account-ip', value: `${id}|` },
-      ]);
+      expect(s.throttleKeys(bearer(token))).to.deep.equal([{ kind: 'account', value: id }]);
     });
 
     it('is stable, differs per token and carries neither the token, its parts, its SHA-256 nor its claims', async () => {
       const s = await make([remote()]);
       const token = sign(kp1);
       const other = sign(kp1, { jti: 'other' });
-      const c = ctx(NOW, { ip: '192.0.2.1' });
-      const keys = s.throttleKeys(bearer(token), c);
-      expect(s.throttleKeys(bearer(token), c)).to.deep.equal(keys);
-      expect(s.throttleKeys(bearer(other), c)).to.not.deep.equal(keys);
+      const keys = s.throttleKeys(bearer(token));
+      expect(s.throttleKeys(bearer(token))).to.deep.equal(keys);
+      expect(s.throttleKeys(bearer(other))).to.not.deep.equal(keys);
       for (const key of keys) {
         for (const secret of [token, ...token.split('.'), sha256(token), sha256(token).slice(0, 32), ISSUER, SUBJECT]) {
           expect(key.value).to.not.contain(secret);
@@ -372,7 +364,7 @@ describe('JwtBearerStrategy', function () {
     it('never fetches the JWKS', async () => {
       const s = await make([remote()]);
       const before = jwks.hits();
-      s.throttleKeys(bearer(sign(kp1)), ctx());
+      s.throttleKeys(bearer(sign(kp1)));
       expect(jwks.hits() - before).to.equal(0);
     });
   });
@@ -525,6 +517,13 @@ describe('JwtBearerStrategy', function () {
         for (const typ of ['spinajs-client+jwt', 'SpinaJS-Client+JWT', 'application/spinajs-client+jwt']) {
           await refused(s, sign(kp1, {}, { typ }));
         }
+      });
+
+      it('the client assertion typ of authn.keys.assertion.typ', async () => {
+        app().config.set(['authn', 'keys', 'assertion', 'typ'], 'Acme-Client+jwt');
+        const s = await make([remote()]);
+        await refused(s, sign(kp1, {}, { typ: 'acme-client+jwt' }));
+        expect((await s.verify(bearer(sign(kp1)), ctx())).ok).to.equal(true);
       });
 
       it('a missing, non-string, empty or 256-character subject; 255 characters pass', async () => {

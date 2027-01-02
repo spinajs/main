@@ -2,7 +2,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { ActionRefused } from '@spinajs/hooks';
+import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
@@ -32,6 +32,7 @@ describe('DbTokenService action hooks', function () {
   let identities: FakeIdentityStore;
   let hook: ScriptedActionHook;
   let warnings: unknown[][];
+  let events: RecordingEventListener;
   let tokens: DbTokenService;
 
   useTokenApp();
@@ -40,8 +41,9 @@ describe('DbTokenService action hooks', function () {
     identities = new FakeIdentityStore();
     hook = new ScriptedActionHook();
     warnings = [];
+    events = new RecordingEventListener();
     const hooks = await kitHooks([hook], { log: { warn: (...args: unknown[]) => void warnings.push(args) } });
-    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([new RecordingEventListener()]), hooks });
+    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks });
   });
 
   async function owner(): Promise<IdentityRef> {
@@ -186,6 +188,38 @@ describe('DbTokenService action hooks', function () {
       hook.mutate('authn.token.update', { opts: { expiresAt: at(2 * DAY) } });
       expect({ ...(await tokens.update(a, t.token.id, { expiresAt: at(DAY / 2) }, ctx())) }).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
     });
+  });
+
+  describe('a stopped action is audited as a failure of its event', () => {
+    const ACTOR = { type: 'user', id: 'admin-1' };
+    const actions: Record<string, { readonly run: (o: IdentityRef, id: string) => Promise<unknown>; readonly rest: (id: string) => Record<string, unknown> }> = {
+      create: { run: (o) => tokens.create(o, opts(), ctx()), rest: () => ({ data: {} }) },
+      revoke: { run: (o, id) => tokens.revoke(o, id, ctx(), { actor: ACTOR }), rest: (id) => ({ actor: ACTOR, data: { token: id } }) },
+      rotate: { run: (o, id) => tokens.rotate(o, id, ctx()), rest: (id) => ({ data: { token: id } }) },
+      update: { run: (o, id) => tokens.update(o, id, { name: 'renamed' }, ctx()), rest: (id) => ({ data: { token: id } }) },
+    };
+    const audited = () => events.all().map(({ type, outcome, reason, identity, actor, data }) => ({ type, outcome, reason, identity, ...(actor ? { actor } : {}), data }));
+
+    for (const [name, { run, rest }] of Object.entries(actions)) {
+      it(`${name}: a refusal`, async () => {
+        const a = await owner();
+        const { id } = (await pat(a)).token;
+        events.clear();
+        hook.refuse(`authn.token.${name}`, CODE);
+        expect(await rejection(run(a, id))).to.be.instanceOf(ActionRefused);
+        expect(audited()).to.deep.equal([{ type: `token.${name}`, outcome: 'failure', reason: `hook:${CODE}`, identity: a, ...rest(id) }]);
+      });
+
+      it(`${name}: a hook that fails, with its class and why`, async () => {
+        const a = await owner();
+        const { id } = (await pat(a)).token;
+        events.clear();
+        hook.fail(`authn.token.${name}`);
+        expect(await rejection(run(a, id))).to.be.instanceOf(ActionHookFailed);
+        const { data, ...event } = rest(id);
+        expect(audited()).to.deep.equal([{ type: `token.${name}`, outcome: 'failure', reason: 'hook_error', identity: a, ...event, data: { ...(data as object), hook: 'ScriptedActionHook', failure: 'error' } }]);
+      });
+    }
   });
 
   describe('self-revocation and revokeAllFor', () => {

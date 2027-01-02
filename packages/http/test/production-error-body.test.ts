@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { Intl } from '@spinajs/intl';
 import { Log, LogLevel, MemoryTarget } from '@spinajs/log';
 import type { ILogEntry } from '@spinajs/log';
-import { Forbidden, UnexpectedServerError } from '@spinajs/exceptions';
+import { Exception, Forbidden, UnexpectedServerError } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
@@ -14,11 +14,20 @@ const MEMORY = 'ProductionErrorBodyMemory';
 const SECRET = 'secret detail';
 const QUERY = 'SELECT password FROM users WHERE id = 42';
 
+class CodedFailure extends Exception {
+  public readonly code = 'hook_error';
+}
+
 @BasePath('production-error')
 class ProductionErrorController extends BaseController {
   @Get()
   public unmapped() {
     throw Object.assign(new Error(SECRET), { query: QUERY });
+  }
+
+  @Get()
+  public coded() {
+    throw new CodedFailure(SECRET);
   }
 
   @Get()
@@ -108,6 +117,13 @@ describe('http: a production 500 body', function () {
     expectLoggedOnceWithStack(SECRET);
   });
 
+  it('keeps the code of an unmapped framework exception out of the body', async () => {
+    const res = await req().get('production-error/coded').set('Accept', 'application/json');
+
+    expect(res.status).to.eq(500);
+    expectRedactedProblem(res.body);
+  });
+
   it('keeps the detail out of the HTML answer too', async () => {
     const res = await req().get('production-error/unmapped').set('Accept', 'text/html');
 
@@ -158,6 +174,12 @@ describe('http: a 500 body outside production', function () {
 
     expect(res.status).to.eq(500);
     expect(res.body).to.include({ status: 500, detail: SECRET });
+  });
+
+  it('carries the code of an unmapped framework exception', async () => {
+    const res = await req().get('production-error/coded').set('Accept', 'application/json');
+
+    expect(res.body).to.include({ status: 500, code: 'hook_error' });
   });
 
   it('still carries the message in an event stream', async () => {
