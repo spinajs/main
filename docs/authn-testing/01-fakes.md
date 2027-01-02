@@ -84,6 +84,7 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 - It does not check the class registered as `Session`. `DefaultSessionIssuer` refuses a shared instance and a class that is no `Session`, so test your own class with that issuer.
 - `elevate()` refuses an active session; `set()` refuses the reserved keys `Subject`, `Impersonator`, `State` and `authn:facts`.
 - `revoke()` answers `true` only for the call that removed the row.
+- `revokeTenant()` rejects with `NotSupported`: the fake binds no session to a tenant. Use `DefaultSessionIssuer` with `MemorySessionStore` in a test of a tenant deletion.
 
 ### `FakeMfaStep` and `EnrolledMfaPolicy`
 

@@ -1,7 +1,7 @@
 import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { isNonEmptyString } from '@spinajs/util';
 import { Session, SessionIssuer, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
@@ -210,6 +210,11 @@ export class MemorySessionIssuer extends SessionIssuer {
       }
     }
     return count;
+  }
+
+  /** `issue` binds no session to a tenant here. */
+  async revokeTenant(): Promise<number> {
+    throw new NotSupported('MemorySessionIssuer binds no session to a tenant');
   }
 
   async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly { handle: string; createdAt: Date; lastSeenAt: Date; ip?: string; userAgent?: string; current?: boolean }[]> {
