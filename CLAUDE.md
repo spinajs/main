@@ -60,6 +60,7 @@ To edit a package, read its own `CLAUDE.md`, or `docs/<package>/` when it has no
 - `refactoring`: a change of structure in one or more packages, and the briefs for agents that build or review it.
 - `update-docs`: pages in `docs/<package>/`, new or after a code change.
 - `release-docs`: the docs before a minor or major release.
+- `spinajs-write-reviewer`: the files in `.github/reviewers/`, the briefs of agents that check a pull request.
 
 ## Briefs for other agents
 
