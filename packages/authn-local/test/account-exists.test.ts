@@ -4,7 +4,6 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { LOGIN, RESET_URL, RecordingDispatcher, ctx, setup } from './mail/support.js';
 
-
 describe('LocalPasswordService.notifyAccountExists (FEAT-4)', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { SecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -21,6 +21,7 @@ const ticketPurpose = (n: number) => `${EMAIL_CODE_PURPOSE}-try-${n}`;
  * store a chosen value is refused: a random secret would never match a code the user types.
  */
 @Injectable()
+@PerChildInstance()
 export class EmailCodes {
   // Optional: LocalPasswordService injects this class also in apps that send no codes and have no store.
   @Autoinject(SecretStore, { optional: true })

@@ -8,7 +8,6 @@ import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
 
-
 const code = (login: unknown, value: unknown): Credentials => ({ kind: 'email-code', login, code: value });
 const INVALID = { ok: false, reason: 'invalid_credentials' };
 

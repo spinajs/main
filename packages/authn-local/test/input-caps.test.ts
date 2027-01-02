@@ -18,7 +18,6 @@ class NoopVerifier extends IdentityAddressVerifier {
   }
 }
 
-
 describe('authn-local input caps (VAL V9)', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);

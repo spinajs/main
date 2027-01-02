@@ -1,4 +1,4 @@
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { errorClassOf, InvalidOperation } from '@spinajs/exceptions';
@@ -32,6 +32,7 @@ function linkOf(base: string, secret: string, email: string): string {
 
 /** Issues the secret of an authn mail and sends the mail through the `PasswordMailer` at once, so no secret waits anywhere. */
 @Injectable()
+@PerChildInstance()
 export class AuthnMailDelivery {
   @Config('authn.local.reset.url')
   protected ResetUrl: string;

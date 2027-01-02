@@ -1,4 +1,4 @@
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { TaskTracker } from '@spinajs/util';
@@ -12,6 +12,7 @@ import { AuthnMailDelivery } from './delivery.js';
  * logged by its error name and never reaches the caller; nothing retries it.
  */
 @Injectable()
+@PerChildInstance()
 export class InlineAuthnMailDispatcher extends AuthnMailDispatcher {
   @Logger('authn-local')
   protected Log: Log;

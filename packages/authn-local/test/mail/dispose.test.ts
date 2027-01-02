@@ -6,10 +6,11 @@ import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService,
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
-import '../../src/service.js';
 import { PasswordMailer } from '../../src/mailer.js';
 import type { PasswordMail } from '../../src/mailer.js';
+import { AuthnMailRequests } from '../../src/mail/requests.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../../src/schema.js';
+import { LocalPasswordService } from '../../src/service.js';
 import { LOGIN, RecordingMailer, ctx, setup } from './support.js';
 
 class DisposeThrottle extends FakeBackoffThrottle {
@@ -55,28 +56,53 @@ describe('authn mails on their way at a shutdown', function () {
     expect(mailer.mails.map((m) => m.purpose)).to.deep.equal(['reset']);
   });
 
-  for (const [what, start] of [
-    ['a mail on its way', async (x: Started, stuck: Promise<void>) => {
-      x.mailer.send = () => stuck;
-      await x.mails.request(x.alice, 'reset', 3600);
-      return x.mails;
-    }],
-    ['a deferred lookup', async (x: Started, stuck: Promise<void>) => {
-      x.identities.findByLogin = () => stuck.then(() => null);
-      await x.service.requestReset(LOGIN, ctx());
-      return x.service;
-    }],
+  it('a child container with its own stores and mailer mails from them, and waits for those mails when it is disposed', async () => {
+    const root = await setup();
+    const child = root.app.container.child();
+    const identities = new FakeIdentityStore();
+    const secrets = new MemorySecretStore();
+    const mailer = new SlowMailer();
+    child.register(() => identities).as(IdentityStore);
+    child.register(() => secrets).as(SecretStore);
+    child.register(() => mailer).as(PasswordMailer);
+    child.register(LocalPasswordService).as(PasswordService);
+    const id = identities.add({ login: 'tenant@example.com', email: 'tenant@example.com' });
+
+    const service = await child.resolve(PasswordService);
+    await service.requestReset('tenant@example.com', ctx());
+    await service.requestCode!('tenant@example.com', ctx({ ip: '203.0.113.77' }));
+    expect(await child.resolve(AuthnMailRequests)).to.not.equal(root.mails);
+    await child.dispose();
+
+    expect(mailer.mails.map((m) => [m.purpose, m.identity]).sort()).to.deep.equal([['code', id], ['reset', id]]);
+    expect(secrets.rows().length).to.be.greaterThan(0);
+    expect([root.mailer.mails.length, root.secrets.rows().length]).to.deep.equal([0, 0]);
+  });
+
+  const mail = async (x: Started, stuck: Promise<void>) => {
+    x.mailer.send = () => stuck;
+    await x.mails.request(x.alice, 'reset', 3600);
+  };
+  const lookup = async (x: Started, stuck: Promise<void>) => {
+    x.identities.findByLogin = () => stuck.then(() => null);
+    await x.service.requestReset(LOGIN, ctx());
+  };
+
+  for (const [what, hang] of [
+    ['a mail on its way', [mail]],
+    ['a deferred lookup', [lookup]],
+    ['a mail and a lookup together', [mail, lookup]],
   ] as const) {
     it(`gives up on ${what} after 10 seconds and logs that mails may be lost`, async () => {
       let release!: () => void;
       const stuck = new Promise<void>((resolve) => (release = resolve));
       const x = await setup();
-      const waiting = await start(x, stuck);
+      for (const start of hang) await start(x, stuck);
 
       mock.timers.enable({ apis: ['setTimeout'] });
       try {
         let disposed = false;
-        const stopping = waiting.dispose().then(() => (disposed = true));
+        const stopping = x.mails.dispose().then(() => (disposed = true));
         mock.timers.tick(9_999);
         await new Promise((resolve) => setImmediate(resolve));
         expect(disposed).to.equal(false);
