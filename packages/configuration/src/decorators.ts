@@ -114,6 +114,8 @@ async function resolveOwnConfiguration(container: IContainer): Promise<Configura
  *    When the entry is exposed it also seeds the db row (`Value` and `Default`).
  *  - `required` - marks the entry as required. Persisted to the `Required` column of
  *    the exposed db row (informational, for admin UIs); the getter does not enforce it.
+ *  - `branches` - `false` answers the shared value also while a configuration branch is active, for a value
+ *    that serves every unit of work.
  *  - `expose` - (db source) when `true` the entry is persisted in the `configuration`
  *    table so it can be administered at runtime. Only rows with the `Exposed` flag are
  *    loaded back into the config. Requires `@spinajs/configuration-db-source` and a
@@ -176,7 +178,8 @@ export function Config(path: string, options?: IConfigEntryOptions) {
           throw new InvalidOperation(`Cannot read configuration path ${path}: the Configuration of the container is not resolved`);
         }
 
-        return config.get(path, options ? options.defaultValue ?? undefined : undefined);
+        const read = (): unknown => config.get(path, options ? options.defaultValue ?? undefined : undefined);
+        return options?.branches === false ? config.withoutBranches(read) : read();
       },
       enumerable: false,
       configurable: false,
