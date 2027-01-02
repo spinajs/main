@@ -6,7 +6,7 @@
 
 1. An interactive login calls `SessionIssuer.issue(identity, facts, opts)`. It returns a `SessionHandle`: the raw id and the state, `pending` or `active`. The raw id lives only in memory and in the cookie.
 2. Each request restores the session with `SessionIssuer.restore(rawId)`, which returns a `Session` or `null`.
-3. The issuer builds the `Session` with `resolveSession(container, init)`: the class registered as `Session` in the container, or `Session` itself.
+3. The issuer builds the `Session`: the class registered as `Session` in its container, or `Session` itself.
 4. Code reads typed data with `session.get(key)`, where `key` is a `SessionKey` made by `sessionKey(name, decode)`.
 5. `SessionIssuer.set(handle, key, value)` writes data; `rotate`, `elevate`, `reissue` and `revoke` change the session itself.
 
@@ -15,7 +15,7 @@
 | Method | Obligation |
 | --- | --- |
 | `issue(identity, facts, { pending? })` | A new session. With `pending: { steps }`, a pre-MFA session that yields no principal and expires after `authn.session.pendingTtlSeconds` |
-| `restore(rawId)` | Looks the session up by `sha256(rawId)` only, so a stored hash never works as an id. Answers `null` for an unknown or expired session and for an id that is not a non-empty string; it does not reject |
+| `restore(rawId)` | Looks the session up by `sha256(rawId)` only, so a stored hash never works as an id. Answers a new instance of the class registered as `Session`, or `null` for an unknown or expired session and for an id that is not a non-empty string; it does not reject |
 | `rotate(handle)` | New id, same data |
 | `elevate(handle, facts)` | `pending` to `active` at `aal2`, with a new id. Stores `facts.mfaAt`, the time of the verified step. Refuses an active session |
 | `reissue(handle, change)` | An active session under a new id with `change` (`assurance: 'aal2'`, `mfa`, `authenticatedAt`, `mfaAt`) merged into its facts; data, subject and impersonator kept. Refuses a pending session. A revocation during the move stays in force |
@@ -76,7 +76,7 @@ DI.register(TenantSession).as(Session);
 
 Write the value with `SessionIssuer.set(handle, TenantId.name, tenantId)`. Every restore then hands out a `TenantSession`.
 
-`resolveSession` throws when the registered class is not a `Session`, when it resolves to a `Promise` (it depends on an `AsyncService`), or when DI hands out one instance twice (a singleton). Keep the subclass `@NewInstance()` and free of async dependencies.
+`DefaultSessionIssuer.restore` throws when the registered class is not a `Session`, when it resolves to a `Promise` (it depends on an `AsyncService`), or when DI hands out one instance twice (a singleton). Keep the subclass `@NewInstance()` and free of async dependencies.
 
 ## Important behaviour
 

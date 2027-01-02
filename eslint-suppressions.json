@@ -627,11 +627,6 @@
       "count": 2
     }
   },
-  "packages/authn/src/contracts/session-state.ts": {
-    "promise/catch-or-return": {
-      "count": 1
-    }
-  },
   "packages/authn/src/service/boot/check-config.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -690,11 +685,6 @@
   "packages/authn/test/contracts/password.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
-    }
-  },
-  "packages/authn/test/contracts/session-state.test.ts": {
-    "promise/param-names": {
-      "count": 2
     }
   },
   "packages/authn/test/contracts/strategy.test.ts": {

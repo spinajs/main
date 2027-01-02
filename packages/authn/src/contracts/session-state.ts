@@ -1,6 +1,5 @@
 import { NewInstance } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { isNonEmptyString, isPlainObject, isThenable } from '@spinajs/util';
+import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 import type { IdentityRef } from './credentials.js';
 import type { AuthnFacts, PrincipalRef } from './principal.js';
@@ -115,28 +114,4 @@ export class Session {
   public get<T>(key: SessionKey<T>): T | undefined {
     return this.data.has(key.name) ? key.decode(this.data.get(key.name)) : undefined;
   }
-}
-
-const handedOut = new WeakSet<Session>();
-
-const describe = (value: unknown): string => (value as { constructor?: { name?: string } } | null | undefined)?.constructor?.name ?? typeof value;
-
-/**
- * `value` itself when it is a Session, else the class registered as Session in `container` (Session when none is),
- * built from `value`. A registered class must be @NewInstance() and must not depend on an AsyncService.
- */
-export function resolveSession(container: IContainer, value: Session | SessionInit): Session {
-  if (value instanceof Session) return value;
-  const session: unknown = container.resolve(Session, [value]);
-  if (!(session instanceof Session)) {
-    // An AsyncService dependency makes the resolve return a Promise; nobody awaits it here.
-    if (isThenable(session)) session.then(undefined, () => undefined);
-    throw new Error(`authn: the class registered as Session resolved to ${describe(session)}, which is not a Session (an AsyncService dependency resolves to a Promise)`);
-  }
-  // A singleton registration hands back the session it built first.
-  if (handedOut.has(session)) {
-    throw new Error(`authn: declare @NewInstance() on ${session.constructor.name}; a shared instance would hand one session to every request`);
-  }
-  handedOut.add(session);
-  return session;
 }

@@ -1151,7 +1151,6 @@ export declare abstract class PrincipalFactory {
 ## src/contracts/session-state.ts
 
 ```ts
-import type { IContainer } from "@spinajs/di";
 import type { IdentityRef } from "./credentials.js";
 import type { AuthnFacts, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
@@ -1204,11 +1203,6 @@ export declare class Session {
     has(key: SessionKey<unknown>): boolean;
     get<T>(key: SessionKey<T>): T | undefined;
 }
-/**
- * `value` itself when it is a Session, else the class registered as Session in `container` (Session when none is),
- * built from `value`. A registered class must be @NewInstance() and must not depend on an AsyncService.
- */
-export declare function resolveSession(container: IContainer, value: Session | SessionInit): Session;
 
 // values
 const SessionKeys = Object.freeze({
@@ -1218,7 +1212,6 @@ const SessionKeys = Object.freeze({
     UserAgent: sessionKey("UserAgent", nonEmpty),
     PendingSteps: sessionKey("authn:pendingSteps", pendingSteps)
 });
-const handedOut = new WeakSet<Session>();
 ```
 
 ## src/contracts/session.ts
@@ -1263,8 +1256,9 @@ export declare abstract class SessionIssuer {
         };
     }): Promise<SessionHandle>;
     /**
-     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
-     * for an unknown or expired session and for an id that is not a non-empty string.
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Every call answers a new
+     * instance of the class registered as Session; null, never a rejection, for an unknown or expired session and for an id
+     * that is not a non-empty string.
      */
     abstract restore(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */

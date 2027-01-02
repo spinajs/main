@@ -19,7 +19,7 @@ Protected members of `DefaultSessionIssuer`:
 | Member | What it does | Override to |
 | --- | --- | --- |
 | `Store: SessionProvider` | The store, injected from `authn.session` | Read rows directly in your own methods |
-| `Container: IContainer` | The container `resolveSession` builds sessions in | |
+| `Container: IContainer` | The container `restore` builds the `Session` in | |
 | `PendingTtlSeconds: number` | `authn.session.pendingTtlSeconds` | |
 | `refresh(session)` | Records last-seen and calls `Store.touch`, only once last-seen or the expiry moves by `authn.session.touchThresholdSeconds`; runs on every non-peeking `restore` of an active session | Do more when a session is renewed. The call writes the last-seen entry only: store an entry of your own with `Store.touch(session, key)` |
 | `publicData(session)` | The entries `Session.data` gets: all except `authn:` ones, plus the pending steps | Hide or add entries |
