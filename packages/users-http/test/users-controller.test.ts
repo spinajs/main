@@ -9,7 +9,7 @@ import { renderTemplate } from '@spinajs/log';
 import { SortOrder } from '@spinajs/orm';
 import { DefaultQueueService } from '@spinajs/queue';
 import { Ok } from '@spinajs/http';
-import { FreshAuth } from '@spinajs/authn-http';
+import { FreshAuthentication } from '@spinajs/authn-http';
 import { SecretStore } from '@spinajs/authn/contracts';
 import { MemorySecretStore, ScriptedActionHook } from '@spinajs/authn-testing';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
@@ -29,7 +29,7 @@ import { globalAssignmentRoles, globalRolesOf, rootAdmin } from './support/authz
 import { testHasher } from './support/hasher.js';
 import { ADMIN2_UUID, ADMIN_UUID, INACTIVE_UUID, USER_UUID, bootAdminWorld, byUuid, registerAdminWorld, signedInPrincipalOf } from './support/admin-world.js';
 import { ownedCache } from './support/owned-cache.js';
-import { NO_REQUEST, passLifecycleGates } from './support/lifecycle-gates.js';
+import { NO_CALLER, passLifecycleGates } from './support/lifecycle-gates.js';
 import { withHook } from './support/hooks.js';
 import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 
@@ -279,7 +279,7 @@ describe('Admin user controllers', function () {
 
     it('lists soft-deleted accounts when the request filters on DeletedAt', async () => {
       passLifecycleGates();
-      await usersController.removeUser(await admin(), USER_UUID, NO_REQUEST);
+      await usersController.removeUser(await admin(), USER_UUID);
 
       const live = await usersController.list(await admin(), BY_CREATED, []);
       expect((await body<any[]>(live)).map((u: any) => u.Login)).to.not.include('user');
@@ -524,7 +524,7 @@ describe('Admin user controllers', function () {
     // driver error instead of one.
     it('reports a conflict for a login held by a soft-deleted account', async () => {
       passLifecycleGates();
-      await usersController.removeUser(await admin(), USER_UUID, NO_REQUEST);
+      await usersController.removeUser(await admin(), USER_UUID);
 
       await expect(usersController.addUser(await admin(), { Login: 'user', Email: 'reused@spinajs.pl', Role: 'user' } as any)).to.be.rejectedWith(/already in use/);
     });
@@ -535,11 +535,11 @@ describe('Admin user controllers', function () {
 
     // Handlers called directly have no request; fresh auth for e-mail and login changes is pinned over http (identity-change-guard).
     beforeEach(() => {
-      freshAuth = sinon.stub(FreshAuth.prototype, 'execute').resolves();
+      freshAuth = sinon.stub(FreshAuthentication.prototype, 'confirm').resolves();
     });
 
     it('updates login, email and role', async () => {
-      const result = await usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed', Email: 'renamed@spinajs.pl', Role: 'admin' } as any, undefined as any);
+      const result = await usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed', Email: 'renamed@spinajs.pl', Role: 'admin' } as any, ...NO_CALLER);
       expect(result).to.be.instanceOf(Ok);
       expect(freshAuth.calledOnce, 'an e-mail or login change of another account asks fresh auth').to.eq(true);
 
@@ -551,13 +551,13 @@ describe('Admin user controllers', function () {
 
     it('drops reauthPassword from the DTO, so no later code can copy it into the model', async () => {
       for (const data of [{ Email: 'reauth@spinajs.pl', reauthPassword: 'secret' }, { Role: ['user'], reauthPassword: 'secret' }]) {
-        await usersController.updateUser(await admin(), USER_UUID, data as any, undefined as any);
+        await usersController.updateUser(await admin(), USER_UUID, data as any, ...NO_CALLER);
         expect(data).to.not.have.property('reauthPassword');
       }
     });
 
     it('replaces the whole role list when one is sent', async () => {
-      await usersController.updateUser(await admin(), USER_UUID, { Role: ['user', 'guest'] } as any, undefined as any);
+      await usersController.updateUser(await admin(), USER_UUID, { Role: ['user', 'guest'] } as any, ...NO_CALLER);
 
       expect(await globalRolesOf(USER_UUID)).to.have.members(['user', 'guest']);
       expect(freshAuth.called, 'a role-only change needs no fresh auth').to.eq(false);
@@ -565,15 +565,15 @@ describe('Admin user controllers', function () {
 
     // The list is a REPLACEMENT, so dropping an entry is a revocation.
     it('revokes the roles a shorter list leaves out', async () => {
-      await usersController.updateUser(await admin(), USER_UUID, { Role: ['user', 'guest'] } as any, undefined as any);
+      await usersController.updateUser(await admin(), USER_UUID, { Role: ['user', 'guest'] } as any, ...NO_CALLER);
 
-      await usersController.updateUser(await admin(), USER_UUID, { Role: ['guest'] } as any, undefined as any);
+      await usersController.updateUser(await admin(), USER_UUID, { Role: ['guest'] } as any, ...NO_CALLER);
 
       expect(await globalRolesOf(USER_UUID)).to.deep.equal(['guest']);
     });
 
     it('keeps existing values for fields that are not sent', async () => {
-      await usersController.updateUser(await admin(), USER_UUID, { Login: 'onlylogin' } as any, undefined as any);
+      await usersController.updateUser(await admin(), USER_UUID, { Login: 'onlylogin' } as any, ...NO_CALLER);
 
       const updated = await byUuid(USER_UUID);
       expect(updated.Login).to.eq('onlylogin');
@@ -582,16 +582,16 @@ describe('Admin user controllers', function () {
     });
 
     it('rejects a login already taken by another account', async () => {
-      await expect(usersController.updateUser(await admin(), USER_UUID, { Login: 'admin' } as any, undefined as any)).to.be.rejectedWith(/already in use/);
+      await expect(usersController.updateUser(await admin(), USER_UUID, { Login: 'admin' } as any, ...NO_CALLER)).to.be.rejectedWith(/already in use/);
     });
 
     it('accepts a no-op update to the account s own login', async () => {
-      const result = await usersController.updateUser(await admin(), USER_UUID, { Login: 'user', Email: 'user@spinajs.pl' } as any, undefined as any);
+      const result = await usersController.updateUser(await admin(), USER_UUID, { Login: 'user', Email: 'user@spinajs.pl' } as any, ...NO_CALLER);
       expect(result).to.be.instanceOf(Ok);
     });
 
     it('does not touch other users', async () => {
-      await usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, undefined as any);
+      await usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, ...NO_CALLER);
 
       const adminUser = await byUuid(ADMIN_UUID);
       expect(adminUser.Login).to.eq('admin');
@@ -607,7 +607,7 @@ describe('Admin user controllers', function () {
         u.EmailVerifiedAt = VERIFIED_AT;
         await u.update();
       };
-      const patch = async (data: Parameters<Users['updateUser']>[2]) => usersController.updateUser(await admin(), USER_UUID, data, NO_REQUEST);
+      const patch = async (data: Parameters<Users['updateUser']>[2]) => usersController.updateUser(await admin(), USER_UUID, data, ...NO_CALLER);
       const asked = () => passwordCalls.filter((c) => c.method === 'requestVerification').map((c) => c.id);
 
       it('is unverified, and its new address is mailed a verify link when the old one was verified', async () => {
@@ -710,7 +710,7 @@ describe('Admin user controllers', function () {
 
       it('runs the hooks: a hook can change data', async () => {
         const hook = patchLogin('hooked');
-        await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, undefined as any));
+        await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, ...NO_CALLER));
 
         expect((await byUuid(USER_UUID)).Login).to.eq('hooked');
         expect(hook.calls('users.update').map((c) => c.phase)).to.deep.eq(['before', 'after']);
@@ -718,7 +718,7 @@ describe('Admin user controllers', function () {
 
       it('checks the login a hook set against the other accounts', async () => {
         const hook = patchLogin('admin');
-        const err = await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, undefined as any).catch((e: unknown) => e));
+        const err = await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, ...NO_CALLER).catch((e: unknown) => e));
 
         expect(err).to.be.instanceOf(Error).and.have.property('message').that.matches(/already in use/);
         expect((await byUuid(USER_UUID)).Login).to.eq('user');
@@ -727,7 +727,7 @@ describe('Admin user controllers', function () {
       it('answers a refusal with 403 action_refused and its code, and changes nothing', async () => {
         const hook = new ScriptedActionHook();
         hook.refuse('users.update', REFUSED);
-        const err = await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, undefined as any).catch((e: unknown) => e));
+        const err = await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, ...NO_CALLER).catch((e: unknown) => e));
 
         expect(err).to.be.instanceOf(Forbidden);
         expect(err).to.include({ error: 'action_refused', code: REFUSED });
@@ -740,7 +740,7 @@ describe('Admin user controllers', function () {
     beforeEach(passLifecycleGates);
 
     it('soft deletes the account', async () => {
-      const result = await usersController.removeUser(await admin(), USER_UUID, NO_REQUEST);
+      const result = await usersController.removeUser(await admin(), USER_UUID);
       expect(result).to.be.instanceOf(Ok);
 
       const deleted = await User.query().withDeleted().where('Uuid', USER_UUID).first();
@@ -749,7 +749,7 @@ describe('Admin user controllers', function () {
     });
 
     it('restores a deleted account without activating it', async () => {
-      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      await usersController.removeUser(await admin(), INACTIVE_UUID);
 
       const result = await usersController.restoreUser(await admin(), INACTIVE_UUID);
       expect(result).to.be.instanceOf(Ok);
@@ -768,7 +768,7 @@ describe('Admin user controllers', function () {
     });
 
     it('restores for a service principal that holds users:delete on every user, and records it as the actor', async () => {
-      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      await usersController.removeUser(await admin(), INACTIVE_UUID);
       const service: Principal = { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} };
       const [granted] = await (await rootAdmin()).execute(SYSTEM, [{ kind: 'assignment.grant', subject: { type: 'service', id: 'svc' }, role: 'clerk', scope: GLOBAL }], { reason: 'test seed' });
       expect(granted.ok, 'the service holds users:delete').to.eq(true);
@@ -783,7 +783,7 @@ describe('Admin user controllers', function () {
     });
 
     it('refuses to restore for a service without users:delete and a missing caller', async () => {
-      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      await usersController.removeUser(await admin(), INACTIVE_UUID);
       const callers: [string, Principal | undefined][] = [
         ['a service without a grant', { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} }],
         ['no caller', undefined],
@@ -798,7 +798,7 @@ describe('Admin user controllers', function () {
     it('refuses to delete the caller s own account', async () => {
       const actor = await admin();
 
-      await expect(usersController.removeUser(actor, ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(/your own account/);
+      await expect(usersController.removeUser(actor, ADMIN_UUID)).to.be.rejectedWith(/your own account/);
     });
   });
 
@@ -806,7 +806,7 @@ describe('Admin user controllers', function () {
     beforeEach(passLifecycleGates);
 
     it('allows removing an administrator while another one remains', async () => {
-      const result = await securityController.deactivateUser(await admin(), ADMIN2_UUID, NO_REQUEST);
+      const result = await securityController.deactivateUser(await admin(), ADMIN2_UUID);
       expect(result).to.be.instanceOf(Ok);
     });
   });
@@ -823,23 +823,23 @@ describe('Admin user controllers', function () {
     };
 
     it('deactivate, activate, ban, unban, delete and restore answer 403 action_refused with the code, and change nothing', async () => {
-      await refused('users.deactivate', async () => securityController.deactivateUser(await admin(), USER_UUID, NO_REQUEST));
+      await refused('users.deactivate', async () => securityController.deactivateUser(await admin(), USER_UUID));
       expect((await byUuid(USER_UUID)).IsActive).to.eq(true);
 
       await refused('users.activate', async () => securityController.activateUser(await admin(), INACTIVE_UUID));
       expect((await byUuid(INACTIVE_UUID)).IsActive).to.eq(false);
 
-      await refused('users.ban', async () => securityController.banUser(await admin(), USER_UUID, { reason: 'spam', duration: 3600 }, NO_REQUEST));
+      await refused('users.ban', async () => securityController.banUser(await admin(), USER_UUID, { reason: 'spam', duration: 3600 }));
       expect((await byUuid(USER_UUID)).IsBanned).to.eq(false);
 
-      await securityController.banUser(await admin(), USER_UUID, { reason: 'spam', duration: 3600 }, NO_REQUEST);
+      await securityController.banUser(await admin(), USER_UUID, { reason: 'spam', duration: 3600 });
       await refused('users.unban', async () => securityController.unbanUser(await admin(), USER_UUID));
       expect((await byUuid(USER_UUID)).IsBanned).to.eq(true);
 
-      await refused('users.delete', async () => usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST));
+      await refused('users.delete', async () => usersController.removeUser(await admin(), INACTIVE_UUID));
       expect((await byUuid(INACTIVE_UUID)).DeletedAt).to.not.be.ok;
 
-      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      await usersController.removeUser(await admin(), INACTIVE_UUID);
       await refused('users.restore', async () => usersController.restoreUser(await admin(), INACTIVE_UUID));
       expect((await User.query().withDeleted().where('Uuid', INACTIVE_UUID).firstOrFail()).DeletedAt).to.be.ok;
     });
@@ -849,7 +849,7 @@ describe('Admin user controllers', function () {
     beforeEach(passLifecycleGates);
 
     it('deactivates an active account', async () => {
-      const result = await securityController.deactivateUser(await admin(), USER_UUID, NO_REQUEST);
+      const result = await securityController.deactivateUser(await admin(), USER_UUID);
       expect(result).to.be.instanceOf(Ok);
 
       expect((await byUuid(USER_UUID)).IsActive).to.eq(false);
@@ -858,7 +858,7 @@ describe('Admin user controllers', function () {
     it('refuses to deactivate the caller s own account', async () => {
       const actor = await admin();
 
-      await expect(securityController.deactivateUser(actor, ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(/your own account/);
+      await expect(securityController.deactivateUser(actor, ADMIN_UUID)).to.be.rejectedWith(/your own account/);
     });
 
     it('activates an inactive account', async () => {
@@ -869,7 +869,7 @@ describe('Admin user controllers', function () {
     });
 
     it('bans and unbans an account', async () => {
-      const banned = await securityController.banUser(await admin(), USER_UUID, { reason: 'spam', duration: 3600 } as any, NO_REQUEST);
+      const banned = await securityController.banUser(await admin(), USER_UUID, { reason: 'spam', duration: 3600 } as any);
       expect(banned).to.be.instanceOf(Ok);
 
       let user = await byUuid(USER_UUID);
@@ -888,7 +888,7 @@ describe('Admin user controllers', function () {
     it('refuses to ban the caller s own account', async () => {
       const actor = await admin();
 
-      await expect(securityController.banUser(actor, ADMIN_UUID, {} as any, NO_REQUEST)).to.be.rejectedWith(/your own account/);
+      await expect(securityController.banUser(actor, ADMIN_UUID, {} as any)).to.be.rejectedWith(/your own account/);
     });
   });
 

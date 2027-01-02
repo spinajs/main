@@ -73,7 +73,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **Session cookie rules**: `restoreSession` (http) and `SessionSocketPrincipalSource.sessionId` (sockets) must agree.
 - **Policies exported by `./socket`** must not read `AuthnSession`: a socket call has none.
 - **`AuthnSession`, `publicOriginOf`, `stampClient`, `AuthnLogoutExtension`**: authn-oidc.
-  **`FreshAuth`, `responses.ts`**: users-http.
+  **`FreshCredentials`, `FreshAuthentication`, `OnReauthFailed`**: users-http.
 
 ## Old patterns
 
