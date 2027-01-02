@@ -176,7 +176,7 @@ describe('JwsAssertionStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const strategy = await w.p.app.resolve(Counting);
+    const strategy = await w.p.container.resolve(Counting);
     const verify = (kp: KitKeyPair, kid: string) => strategy.verify(w.assertion(kp, kid), w.ctx());
     const known = await w.add();
     await verify(generateKeyPair('EdDSA'), known.kid);
@@ -220,9 +220,9 @@ runStrategyConformance(
       unknown: async () => w.assertion(other, other.kid),
       sameId: async () => w.assertion(kp, kid),
       secretsOf: (c) => [String((c as { jws?: unknown }).jws)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
-      dispose: () => w.p.app.dispose(),
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: JwsAssertionStrategy conformance' },

@@ -2,7 +2,7 @@
 
 In-memory implementations of the `@spinajs/authn` contracts. Use them to test code that needs identities, passwords, sessions, MFA or a throttle without a database, and as the ports you do not own when you run the [behaviour rules](04-behaviour-runner.md).
 
-Every fake extends the contract class from `@spinajs/authn/contracts` (`ScriptedActionHook`: `ActionHook` from `@spinajs/hooks`), so it fits wherever that contract is expected. The kit registers nothing in DI: you construct the fakes and wire them yourself.
+Every fake extends the contract class from `@spinajs/authn/contracts` (`ScriptedActionHook`: `ActionHook` from `@spinajs/hooks`), so it fits wherever that contract is expected. The kit registers no authn service in DI: you construct the fakes and wire them yourself.
 
 ## How it works
 

@@ -106,7 +106,7 @@ describe('KeyChallengeStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const s = await w.p.app.resolve(Counting);
+    const s = await w.p.container.resolve(Counting);
     const { kp, kid } = await w.add();
     await s.verify(w.login(kid, await w.challenge(kid), generateKeyPair('EdDSA')), w.ctx());
     assert.strictEqual(work, 0);
@@ -143,9 +143,9 @@ runStrategyConformance(
       invalid: async () => w.login(kid, await w.challenge(kid), other),
       unknown: async () => w.login(other.kid, await w.challenge(other.kid), other),
       secretsOf: (c) => [String((c as { signature?: unknown }).signature), String((c as { challengeId?: unknown }).challengeId)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
-      dispose: () => w.p.app.dispose(),
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: KeyChallengeStrategy conformance' },

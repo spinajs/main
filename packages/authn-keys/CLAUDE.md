@@ -7,10 +7,10 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 
 - The command of the root `CLAUDE.md` works as it is. No server is needed: the database is in-memory sqlite.
 - `keysApp(authn, fakes)` (`test/support/keys-app.ts`) resolves the registry in a child container with the given
-  `authn` configuration; `keysParts()` (`test/harness.ts`) adds the strategies and a fake core, and
-  `keysWorld()` a service that registers keys and signs its requests with them. End the describe with
-  `afterEach(disposeTestApps)`. `bootSqlite()` (`test/db.ts`) starts an app in the root container over a new database:
-  call it in each test, before `keysApp()`.
+  `authn` configuration; `keysParts()` (`test/harness.ts`) boots the real login service with the registry and the
+  strategies over one store, and `keysWorld()` adds a service that registers keys and signs its requests with them. End
+  the describe with `afterEach(disposeTestApps)`. `bootSqlite()` (`test/db.ts`) starts an app in the root container over
+  a new database: call it in each test, before `keysApp()`.
 - `late-schema`, `cli-orm-boot` and `signer-entry` start processes over the built `lib/`: build this package first.
 
 ## Invariants

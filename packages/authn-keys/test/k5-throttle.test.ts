@@ -1,41 +1,20 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import '@spinajs/authn';
-import { AuthnService, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Credentials } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { generateKeyPair, throttleParams } from '@spinajs/authn-testing';
 import type { ConfigOverrides, KitKeyPair } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
-import { KIT_AUDIENCE, serviceClient } from './harness.js';
-import { keysApp } from './support/keys-app.js';
+import { keysParts, serviceClient } from './harness.js';
 
 // K5: the real DefaultAuthnService over the real per-request key strategies and MemoryAuthnThrottle.
 
 const IP = '192.0.2.10';
 
 async function world(config: ConfigOverrides = {}) {
-  const app = await keysApp(
-    {
-      keys: { assertion: { audience: KIT_AUDIENCE } },
-      strategies: [
-        { name: 'keys-jws', service: 'JwsAssertionStrategy' },
-        { name: 'keys-httpsig', service: 'HttpSignatureStrategy' },
-      ],
-      throttle: { service: 'MemoryAuthnThrottle', ...throttleParams(config) },
-    },
-    {
-      listeners: [new RecordingEventListener()],
-      register: (container) => {
-        container.register(() => new FakeIdentityStore()).as(IdentityStore);
-        container.register(() => new RecordingPrincipalFactory()).as(PrincipalFactory);
-        container.register(() => new MemorySessionIssuer()).as(SessionIssuer);
-      },
-    },
-  );
-  const service = await app.container.resolve(AuthnService);
-  const client = serviceClient(app.registry);
+  const p = await keysParts(config, 'memory');
+  const client = serviceClient(p.registry);
   const signed = (kp: KitKeyPair, kid: string): Credentials => client.cred(client.signed(kp, kid));
-  const auth = (c: Credentials, over: Partial<AuthnContext> = {}) => service.authenticate(c, client.ctx({ ip: IP, ...over }));
+  const auth = (c: Credentials, over: Partial<AuthnContext> = {}) => p.service.authenticate(c, client.ctx({ ip: IP, ...over }));
   return { ...client, signed, auth };
 }
 

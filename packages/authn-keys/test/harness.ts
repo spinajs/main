@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { AuthnContext, AuthnEventListener, Credentials, KeyChallenge, KeyOwner, KeyRegistry, NonceStore, SignedRequest } from '@spinajs/authn/contracts';
+import { KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, KeyChallenge, KeyOwner, SignedRequest } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DbNonceStore } from '@spinajs/authn-orm';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
+import { FakeClock, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, generateKeyPair, signCompactJws, signHttpRequest } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
+import type { TestAuthn } from '@spinajs/authn-testing/core';
+import { ActionHook } from '@spinajs/hooks';
 import { disposeTestApps } from '@spinajs/testing';
 import { signChallenge } from '../src/challenge/index.js';
 import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
 import type { PrivateJwk } from '../src/jws/index.js';
-import { keysApp } from './support/keys-app.js';
-import type { KeysApp } from './support/keys-app.js';
-import { MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
-import type { DefaultKeyRegistry, KeyStore } from '../src/registry/index.js';
+import { KeyStore, MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy, assertionIssuer } from '../src/strategies/index.js';
 import { bootSqlite } from './db.js';
 
@@ -41,66 +42,61 @@ export const privateJwkOf = (kp: KitKeyPair, kid = kp.kid): PrivateJwk => {
   return { kty: j.kty, crv: j.crv, kid, x: j.x, ...(j.y ? { y: j.y } : {}), d: j.d };
 };
 
-export interface KeysParts {
-  readonly app: KeysApp;
+export interface KeysParts extends TestAuthn {
   readonly store: KeyStore;
   readonly nonces: NonceStore;
   readonly secrets: MemorySecretStore;
-  readonly throttle: FakeBackoffThrottle;
-  readonly events: RecordingEventListener;
-  readonly listeners: AuthnEventListener[];
   readonly identities: FakeIdentityStore;
-  readonly sessions: MemorySessionIssuer;
-  readonly registry: DefaultKeyRegistry;
+  readonly registry: KeyRegistry;
   readonly verifier: StrictJwsVerifier;
   readonly strategies: readonly [JwsAssertionStrategy, HttpSignatureStrategy, KeyChallengeStrategy];
-  readonly service: FakeAuthnService;
   /** Present when the parts were built with hooks. */
   readonly hook?: ScriptedActionHook;
 }
 
 /**
- * Everything one case needs, sharing one identity store, throttle and sink list. With `hooks`, the
- * registry runs one ScriptedActionHook on every action.
+ * The login service over the strategies, the registry and the verifier of this package. With `hooks`, one
+ * ScriptedActionHook runs on every action. The file that calls this disposes the apps (`disposeTestApps`).
  */
 export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks = false): Promise<KeysParts> {
   checkConfig(config);
-  let store: KeyStore;
-  let nonces: NonceStore;
+  const assertion = { audience: KIT_AUDIENCE, ...config.authn?.keys?.assertion };
   if (kind === 'sqlite') {
     await bootSqlite();
-    store = new OrmKeyStore();
-    nonces = new DbNonceStore();
-  } else {
-    store = new MemoryKeyStore();
-    nonces = new MemoryNonceStore();
   }
+  const store = kind === 'sqlite' ? new OrmKeyStore() : new MemoryKeyStore();
+  const nonces = kind === 'sqlite' ? new DbNonceStore() : new MemoryNonceStore();
   const secrets = new MemorySecretStore();
-  const params = throttleParams(config);
-  const throttle = new FakeBackoffThrottle(params);
-  const events = new RecordingEventListener();
-  const listeners: AuthnEventListener[] = [events];
   const identities = new FakeIdentityStore();
-  const sessions = new MemorySessionIssuer();
   const hook = hooks ? new ScriptedActionHook() : undefined;
-  const keys = { assertion: { audience: KIT_AUDIENCE, ...config.authn?.keys?.assertion } };
-  const app = await keysApp({ keys }, { store, secrets, throttle, nonces, listeners, hooks: hook ? [hook] : [] });
-  const registry = app.registry;
-  const verifier = await app.resolve(StrictJwsVerifier);
-  const strategies = [await app.resolve(JwsAssertionStrategy), await app.resolve(HttpSignatureStrategy), await app.resolve(KeyChallengeStrategy)] as const;
-  const service = new FakeAuthnService({
-    strategies,
-    throttle,
+
+  const authn = await createTestAuthn({
+    strategies: [
+      { name: 'keys-jws', service: JwsAssertionStrategy.name },
+      { name: 'keys-httpsig', service: HttpSignatureStrategy.name },
+      { name: 'keys-challenge', service: KeyChallengeStrategy.name },
+    ],
     identities,
-    links: new MemoryLinkStore(),
-    linking: { jit: false, byVerifiedEmail: false },
-    policy: new EnrolledMfaPolicy([]),
-    steps: [],
-    sessions,
-    listeners,
-    principals: new RecordingPrincipalFactory(),
+    config: { authn: { ...config.authn, keys: { ...config.authn?.keys, assertion } } },
+    register: (container) => {
+      container.register(() => store).as(KeyStore);
+      container.register(() => nonces).as(NonceStore);
+      container.register(() => secrets).as(SecretStore);
+      if (hook) container.register(() => hook).as(ActionHook);
+    },
   });
-  return { app, store, nonces, secrets, throttle, events, listeners, identities, sessions, registry, verifier, strategies, service, ...(hook ? { hook } : {}) };
+  const { container } = authn;
+  return {
+    ...authn,
+    store,
+    nonces,
+    secrets,
+    identities,
+    registry: await container.resolve(KeyRegistry),
+    verifier: await container.resolve(StrictJwsVerifier),
+    strategies: [await container.resolve(JwsAssertionStrategy), await container.resolve(HttpSignatureStrategy), await container.resolve(KeyChallengeStrategy)] as const,
+    ...(hook ? { hook } : {}),
+  };
 }
 
 export const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'runner-1' };
@@ -153,7 +149,7 @@ export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory
     service: p.service,
     seed: fakeSeedPort(p.identities, new MemoryPasswordCredentialStore()),
     sessions: p.sessions,
-    throttle: { throttle: p.throttle, params: throttleParams(ctx.config) },
+    throttle: p.throttle,
     events: p.events,
     secrets: p.secrets,
     keys: p.registry,
@@ -161,6 +157,7 @@ export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory
     assertion: { audience: KIT_AUDIENCE, issuerOf: assertionIssuer },
     jws: { verifier: p.verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) },
     ...(p.hook ? { flowHooks: p.hook } : {}),
+    // The sqlite database is an app of its own, in the root container.
     dispose: disposeTestApps,
   };
 }

@@ -214,9 +214,9 @@ runStrategyConformance(
       unknown: async () => w.cred(w.signed(other, other.kid)),
       sameId: async () => w.cred(w.signed(kp, kid)),
       secretsOf: (c) => [String((c as { request?: SignedRequest }).request?.headers.signature)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
-      dispose: () => w.p.app.dispose(),
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: HttpSignatureStrategy conformance' },

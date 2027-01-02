@@ -33,12 +33,12 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
   it('adds a service key from inline JWK, lists it and revokes it, recording the CLI as actor', async () => {
     const p = await keysParts({}, 'memory');
     const kp = generateKeyPair('EdDSA');
-    await (await p.app.resolve(AddKey)).execute('service', 'runner-1', { jwk: JSON.stringify({ ...kp.publicJwk, kid: 'ignored', alg: 'RS256' }), name: 'runner', expires: '2099-01-01T00:00:00Z' });
+    await (await p.container.resolve(AddKey)).execute('service', 'runner-1', { jwk: JSON.stringify({ ...kp.publicJwk, kid: 'ignored', alg: 'RS256' }), name: 'runner', expires: '2099-01-01T00:00:00Z' });
     assert.deepStrictEqual(printed.splice(0), [`Key registered: kid ${kp.kid}, EdDSA, thumbprint ${kp.kid}`]);
     const [key] = await p.registry.list({ type: 'service', id: 'runner-1' });
     assert.deepStrictEqual({ createdBy: key.createdBy, name: key.name, expiresAt: key.expiresAt?.toISOString() }, { createdBy: CLI_ACTOR, name: 'runner', expiresAt: '2099-01-01T00:00:00.000Z' });
 
-    const list = await p.app.resolve(ListKeys);
+    const list = await p.container.resolve(ListKeys);
     await list.execute('service', 'runner-1');
     const [line, ...more] = printed.splice(0);
     assert.deepStrictEqual(more, []);
@@ -46,7 +46,7 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
     await list.execute('service', 'nobody');
     assert.deepStrictEqual(printed.splice(0), ['No keys']);
 
-    const revoke = await p.app.resolve(RevokeKey);
+    const revoke = await p.container.resolve(RevokeKey);
     await assert.rejects(revoke.execute('agent', 'runner-1', kp.kid), /no key/, 'another owner type');
     await revoke.execute('service', 'runner-1', kp.kid);
     assert.deepStrictEqual(printed, [`Key ${kp.kid} revoked`]);
@@ -59,7 +59,7 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
     const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const pem = join(dir, 'pub.pem');
     writeFileSync(pem, pair.publicKey.export({ format: 'pem', type: 'spki' }));
-    const add = await p.app.resolve(AddKey);
+    const add = await p.container.resolve(AddKey);
     await add.execute('agent', 'a-1', { file: pem, kid: 'agent-key-1' });
     assert.ok(printed[0].startsWith('Key registered: kid agent-key-1, ES256'));
 
@@ -77,7 +77,7 @@ describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
   it('refuses user keys, bad input and duplicates', async () => {
     const p = await keysParts({}, 'memory');
     const kp = generateKeyPair('EdDSA');
-    const cmd = await p.app.resolve(AddKey);
+    const cmd = await p.container.resolve(AddKey);
     await assert.rejects(cmd.execute('user', 'u-1', { jwk: JSON.stringify(kp.publicJwk) }), /invalid_proof/);
     await assert.rejects(cmd.execute('group', 'g', { jwk: JSON.stringify(kp.publicJwk) }), /a user, a service or an agent/);
     await assert.rejects(cmd.execute('service', 's', {}), /exactly one of --jwk or --file/);

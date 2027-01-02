@@ -2,7 +2,7 @@
 
 `FakeAuthnService` runs the authentication flow (login, MFA completion, re-authentication, principal building) over the contracts you hand it. Use it to log a test user in when your code needs a session, a result or a `Principal`, and as the `service` port of a behaviour harness for a package that does not own `AuthnService`.
 
-It is a test double. It is **not** the `AuthnService` that `@spinajs/authn` registers, and it reads no config: everything comes from its constructor.
+It is a test double: for the real service in a test, use [`createTestAuthn`](09-test-login-service.md). It is **not** the `AuthnService` that `@spinajs/authn` registers, and it reads no config: everything comes from its constructor.
 
 ## How it works
 
