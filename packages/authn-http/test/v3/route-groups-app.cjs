@@ -182,7 +182,7 @@ async function main() {
       await load('@spinajs/authn-totp/service');
       // TotpMfaStep needs its stores for login's enrolment check; nobody is enrolled here.
       bind(contracts.MfaSecretStore, 'RouteGroupsMfaStore', { get: async () => null });
-      bind(contracts.RecoveryCodeStore, 'RouteGroupsRecoveryCodes', {});
+      bind(contracts.RecoveryCodeStore, 'RouteGroupsRecoveryCodes', new kit.MemoryRecoveryCodeStore());
     } else throw new Error(`unknown package ${p}`);
   }
 
