@@ -18,7 +18,7 @@ import { contextOf } from '../context.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
-import { badRequest, instant, refusedByHook } from '../responses.js';
+import { OnHookRefusal, badRequest, instant } from '../responses.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
@@ -163,15 +163,11 @@ export class AuthnPasskeyController extends BaseController {
   @Post('user/passkeys')
   @AuthnSessionRateLimit('passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
+  @OnHookRefusal('authn.passkey.register')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, challengeId: invalidResponse, response: invalidResponse, name: invalidName }, unknownField))
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const { challengeId, response, name } = body;
-    let result: Awaited<ReturnType<PasskeyService['register']>>;
-    try {
-      result = await (await this.Passkeys).register(session.identity, { challengeId, response, ...(name !== undefined ? { name } : {}) }, ctx);
-    } catch (err) {
-      return refusedByHook(err, 'authn.passkey.register');
-    }
+    const result = await (await this.Passkeys).register(session.identity, { challengeId, response, ...(name !== undefined ? { name } : {}) }, ctx);
     if (!result.ok) {
       if (result.code === 'duplicate') return new Conflict({ error: 'passkey_taken', message: 'this passkey is already registered' });
       return badRequest('invalid_response', 'the registration does not verify against a registration challenge of this user');
@@ -201,14 +197,10 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Del('user/passkeys/:id')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
+  @OnHookRefusal('authn.passkey.revoke')
   @OnInvalidInput(passkeyNotFound)
   public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
-    let removed: boolean;
-    try {
-      removed = await (await this.Passkeys).remove(session.identity, id, ctx);
-    } catch (err) {
-      return refusedByHook(err, 'authn.passkey.revoke');
-    }
+    const removed = await (await this.Passkeys).remove(session.identity, id, ctx);
     if (!removed) return passkeyNotFound();
     return new Ok(null);
   }

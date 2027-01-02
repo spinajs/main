@@ -1,6 +1,7 @@
 import type { Configuration } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
-import { BadRequestResponse, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, Ok, Unauthorized } from '@spinajs/http';
+import { BadRequestResponse, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, Ok, OnError, Unauthorized } from '@spinajs/http';
+import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ICookie, IResponseHeader } from '@spinajs/http';
@@ -24,14 +25,19 @@ export function hookRefusedAnswer(code: string, status: 400 | 403 = 403): Forbid
 }
 
 /**
- * The answer to a refusal by `action`'s own hooks; any other error, a nested action's refusal included, is rethrown.
- * `action` is a string: the service packages that declare most of these actions are not dependencies of this one.
+ * Answers a refusal by `action`'s own hooks with 403 `action_refused`; any other error, a nested action's refusal
+ * included, goes on. `action` is a string: the service packages that declare most of these actions are not dependencies
+ * of this one.
  */
-export function refusedByHook(err: unknown, action: string, status: 400 | 403 = 403): ForbiddenResponse | BadRequestResponse {
-  const refusal = hookRefusalOf(err, action as ActionName);
-  if (!refusal) throw err;
-  return hookRefusedAnswer(refusal.code, status);
-}
+export const OnHookRefusal = (action: string): ReturnType<typeof OnError> =>
+  OnError(
+    [ActionRefused, ActionHookFailed],
+    (err) => {
+      const refusal = hookRefusalOf(err, action as ActionName);
+      return refusal ? hookRefusedAnswer(refusal.code) : undefined;
+    },
+    { stages: ['action'] },
+  );
 
 /** An instant to the second, as the credential tables keep it; null for none and for an invalid Date (a stored value no converter read). */
 export const instant = (d: Date | undefined): string | null => (d && !Number.isNaN(d.getTime()) ? new Date(Math.floor(d.getTime() / 1000) * 1000).toISOString() : null);

@@ -544,6 +544,36 @@ describe('action hooks on the 3.0 routes', function () {
       expectRefused(await callRoute(controller, 'begin', w.request()), 403);
     });
 
+    const refusing = (method: string, action: string) => ({
+      [method]: async () => {
+        throw new ActionRefused(action, CODE);
+      },
+    });
+
+    for (const [route, method, action, body] of [
+      ['confirm', 'confirm', 'authn.mfa.enrol.confirm', { code: '123456' }],
+      ['disable', 'disable', 'authn.mfa.disable', { code: '123456' }],
+      ['recoveryCodes', 'regenerateRecoveryCodes', 'authn.mfa.recovery.regenerate', {}],
+    ] as const) {
+      it(`the MFA enrolment route ${route} answers 403 { code } for a refused ${action}`, async () => {
+        const w = await world();
+        const controller = w.wire(new AuthnMfaEnrolmentController());
+        Object.assign(controller, { MfaEnrolment: refusing(method, action) });
+        expectRefused(await callRoute(controller, route, w.request(body)), 403);
+      });
+    }
+
+    for (const [route, action, body] of [
+      ['rotate', 'authn.token.rotate', {}],
+      ['update', 'authn.token.update', { name: 'ci' }],
+    ] as const) {
+      it(`the token route ${route} answers 403 { code } for a refused ${action}`, async () => {
+        const w = await world();
+        w.services.set(TokenService, refusing(route, action));
+        expectRefused(await callRoute(w.wire(new AuthnTokensController()), route, withParams(w.request(body), { uuid: 'token-1' })), 403);
+      });
+    }
+
     it('POST /authn/admin/users/:uuid/mfa-reset answers { reset: false } when the TotpService refused it', async () => {
       const w = await world([new AllowAll()]);
       const controller = w.wire(new AuthnCredentialAdminController());
