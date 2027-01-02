@@ -19,13 +19,14 @@ import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
 import '../../../dto/invite-link-schema.js';
+import { UserActor } from '../../../args/user-actor.js';
 import { ReauthPasswordDto } from '../../../dto/reauth-password-dto.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { AccountGuard } from '../../../services/AccountGuard.js';
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
 import '../../../services/account-disable-hook.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
-import { asHttpRefusal, userActor } from '../../../services/actor.js';
+import { asHttpRefusal } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { NO_STORE } from '../../../services/session-callers.js';
 import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
@@ -437,8 +438,8 @@ export class Users extends BaseController {
    */
   @Get('roles')
   @Access('users:read')
-  public async assignableRoles(@CurrentPrincipal() caller: Principal) {
-    return new Ok(await assignableRoles(userActor(caller)));
+  public async assignableRoles(@UserActor() by: Principal) {
+    return new Ok(await assignableRoles(by));
   }
 
   /**
@@ -503,8 +504,7 @@ export class Users extends BaseController {
   @Post('/')
   @UsersRateLimit('create')
   @Access('users:create')
-  public async addUser(@CurrentPrincipal() caller: Principal, @Body() data: CreateUserDto) {
-    const by = userActor(caller);
+  public async addUser(@UserActor() by: Principal, @Body() data: CreateUserDto) {
     await requireEveryUser(by, 'users:create');
     const roles = roleList(data.Role);
 
@@ -560,8 +560,7 @@ export class Users extends BaseController {
   @Patch(':user')
   @Access('users:update')
   @OnReauthFailed()
-  public async updateUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) data: UpdateUserDto, @ClientContext() client: AuthnClientContext, @RequestContext('request') ctx: AuthnContext) {
-    const by = userActor(caller);
+  public async updateUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) data: UpdateUserDto, @ClientContext() client: AuthnClientContext, @RequestContext('request') ctx: AuthnContext) {
     const target = await userRowFor(by, 'users:update', () => userModel().query().where('Uuid', user).populate('Metadata').first());
     const renamed = !!data.Login && data.Login !== target.Login;
 
@@ -684,8 +683,7 @@ export class Users extends BaseController {
   @Del(':user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async removeUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
-    const by = userActor(caller);
+  public async removeUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await userRowFor(by, 'users:delete', () => userModel().query().where('Uuid', user).populate('Metadata').first());
 
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.delete'], () => deleteUser(target, by)));
@@ -713,8 +711,7 @@ export class Users extends BaseController {
   @Post(':user/invite')
   @UsersRateLimit('security')
   @Access('users:update')
-  public async inviteUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) data: InviteUserDto, @RequestContext('request', { session: false }) ctx: AuthnContext, @FreshCredentials() _credentials?: Credentials) {
-    const by = userActor(caller);
+  public async inviteUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) data: InviteUserDto, @RequestContext('request', { session: false }) ctx: AuthnContext, @FreshCredentials() _credentials?: Credentials) {
     const passwords = this.Passwords;
     if (!passwords?.inviteLink) {
       throw withProblemFields(new ResourceNotFound('the invite route is off: the PasswordService hands out no invitation links'), { error: 'not_found' });

@@ -8,7 +8,7 @@ Every controller of this package is an ordinary DI class. Subclass it, register 
 2. `Controllers.resolve()` resolves each listed class through DI. `DI.register(Mine).as(UserController)` makes that resolve return `Mine`: the last registration under a key wins.
 3. Only the subclass is mounted. Its routes are the inherited ones plus any it declares.
 4. Route rules are inherited: an action you override keeps the base class's `@Access(...)` and route decorators, whether you redeclare `@Get(...)` without `@Access`, or override the method body with no decorator at all.
-5. Parameters are inherited by position. An override that declares its own takes `@FreshCredentials()` too where the base action has it: another decorator at its position replaces it, and the route then asks for no recent login. An override that replaces only the body keeps it.
+5. Parameters are inherited by position. An override that declares its own takes `@UserActor()` and `@FreshCredentials()` too where the base action has them: another decorator at their position replaces them, and the route then checks no signed-in user or asks for no recent login. An override that replaces only the body keeps it.
 
 ## Services and extension points
 

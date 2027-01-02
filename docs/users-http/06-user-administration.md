@@ -52,7 +52,7 @@ The list sorts by `CreatedAt` by default, for every caller, so any caller may al
 
 ### Create: `POST /users`
 
-1. `userActor(caller)` refuses anything but a signed-in user principal (`403`); `requireEveryUser(users:create)` refuses a conditional grant (`403`).
+1. [`@UserActor()`](02-current-user.md#the-signed-in-user-as-an-actor) refuses anything but a signed-in user principal (`401 unauthenticated` without a login, a service principal included, else `403`); `requireEveryUser(users:create)` refuses a conditional grant (`403`).
 2. `roleList()` (from `@spinajs/users`) normalises `Role` (one name or a list) to unique, trimmed names.
 3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordService`. One refused role refuses the request, with the statuses of [step 6 of the update](#update-patch-usersuuid); nothing is created.
 4. `UserAlreadyExists` becomes `409` with `parameter: [{ instancePath: '/Email', keyword: 'duplicate', ... }]` naming the clashing fields.
@@ -63,7 +63,7 @@ The list sorts by `CreatedAt` by default, for every caller, so any caller may al
 
 For an account whose owner has not set a password yet: an application without mail, a mail that got lost, or a link that expired. The answer holds the link once; the administrator passes it on.
 
-1. Fresh authentication, then `userActor()`. A `PasswordService` that hands out no links (`inviteLink()` is optional in the contract; `@spinajs/authn-local` has it) answers `404 not_found`.
+1. `@UserActor()`, then fresh authentication. A `PasswordService` that hands out no links (`inviteLink()` is optional in the contract; `@spinajs/authn-local` has it) answers `404 not_found`.
 2. `userRowFor(users:update)`, then `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, with the refusals of [step 3 of the update](#update-patch-usersuuid). The link lets its holder set the password, so the route asks what authn-http's admin password reset asks.
 3. [`PasswordService.inviteLink()`](../authn-local/06-reset-and-invite.md) makes the link with the caller as actor. It voids every earlier invitation of the account, mailed or not. With `mail: true` the owner is also sent the same link, and `mailed` tells whether that worked.
 4. An account that does not wait for an invitation answers `400`, with one message for an active, a banned and a switched-off account. An `authn.password.invite` hook that refuses answers `403 action_refused` with its `code`.
@@ -79,7 +79,7 @@ The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'lin
 
 ### Update: `PATCH /users/:uuid`
 
-1. `userActor()`, then `userRowFor(users:update)`: the row is loaded as `SYSTEM` with its metadata and a conditional grant is decided on it.
+1. `@UserActor()`, then `userRowFor(users:update)`: the row is loaded as `SYSTEM` with its metadata and a conditional grant is decided on it.
 2. A new `Login` must not be reserved (`assertLoginNotReserved`, `400`). A `Role` that normalises to `[]` answers `400`.
 3. When `Email` or `Login` actually changes:
    1. for the caller's own `Email`, a recent second factor when the caller is enrolled in a step of `authn.mfa.steps`: one verified within `authn.freshAuth.maxAgeSeconds`, else `403 fresh_mfa_required`, whatever `authn.freshAuth.requireMfa` says;
@@ -138,7 +138,7 @@ This needs a `PasswordService` with `requestAddressChange()`, such as `@spinajs/
 
 ### Delete and restore
 
-1. `DELETE /users/:uuid`: `userActor()`, fresh authentication, `userRowFor(users:delete)`, then `withCredentialAdmin(..., 'sessions')` runs `deleteUser(target, caller)` of `@spinajs/users` as its effect. The `users.delete` action asks `AccountDisableHook` first ([Account guard](08-account-guard.md)); then `DeletedAt` is stamped and every session of the account ends.
+1. `DELETE /users/:uuid`: `@UserActor()`, fresh authentication, `userRowFor(users:delete)`, then `withCredentialAdmin(..., 'sessions')` runs `deleteUser(target, caller)` of `@spinajs/users` as its effect. The `users.delete` action asks `AccountDisableHook` first ([Account guard](08-account-guard.md)); then `DeletedAt` is stamped and every session of the account ends.
 2. `PATCH /users/:uuid/restore`: any caller with an unconditional `users:delete`, a service or an agent principal included, as for activate and unban. `everyUserRow(users:delete)` reads the row including deleted ones, then `restoreUser(target, caller)` of `@spinajs/users`: not deleted answers `400`; else the `users.restore` hooks run, `DeletedAt` is cleared and `UserRestored` is emitted. `IsActive` is not changed: restoring is not activating. The sessions and tokens the deletion ended stay ended.
 
 ### Assignable roles: `GET /users/roles`

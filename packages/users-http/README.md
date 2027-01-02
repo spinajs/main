@@ -24,7 +24,7 @@ A conditional grant (for example `{ permission: 'users:update', relation: 'self'
 record: `GET`, `PATCH` and `DELETE` of one user decide it again on that user's row, and the list, create, restore and
 the lifecycle routes (activate, deactivate, ban, unban) need a grant on every user. The routes that act through
 AuthzAdmin or the account guard (create, update, delete, deactivate, ban, assignable roles) need a signed-in user as the
-caller; a service principal is refused there.
+caller; a service principal is refused there with `401 unauthenticated`.
 
 Delete, deactivate and ban end every session of the target and keep it out, which is what `@spinajs/authn-http`'s
 forced logout `DELETE /authn/admin/users/:uuid/sessions` does. So they ask what it asks, in this order, before the

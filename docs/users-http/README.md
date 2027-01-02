@@ -17,7 +17,7 @@ Installing is enough. The package's config fragment adds its controller director
 | Feature | What it does |
 | --- | --- |
 | [Setup and access](01-setup-and-access.md) | The shipped config fragment, the `users:*`, `user:read` and `user.metadata:*` permissions, how a route decides a conditional grant, and every config key the package reads |
-| [Current user argument](02-current-user.md) | `@CurrentUser()` / `CurrentUserArg`: the signed-in user's row in any controller action; replace or extend it |
+| [Current user argument](02-current-user.md) | `@CurrentUser()` / `CurrentUserArg`: the signed-in user's row in any controller action; replace or extend it. `@UserActor()`: the principal of that user, as the actor of an admin command |
 | [Own account routes](03-own-account.md) | `UserController`: `GET /user`, and the roles and profiles a new API token may carry |
 | [User metadata routes](04-user-metadata-routes.md) | `UserMetadataController`: CRUD of key-value metadata, own (`/user/metadata`) and of another user (`/user/:uuid/metadata`), reserved keys hidden |
 | [Metadata service](05-metadata-service.md) | `UserMetadataService` and `MetadataScope`: reuse them in your own routes, subclass or replace them |

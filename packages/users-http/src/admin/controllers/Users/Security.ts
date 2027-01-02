@@ -12,10 +12,10 @@ import { Schema } from '@spinajs/validation';
 
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
 import '../../../services/account-disable-hook.js';
+import { UserActor } from '../../../args/user-actor.js';
 import { ReauthPasswordDto } from '../../../dto/reauth-password-dto.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
-import { userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { NO_STORE, SESSION_CALLER } from '../../../services/session-callers.js';
 import { everyUserRow, userRowFor } from '../../../services/users-access.js';
@@ -120,8 +120,7 @@ export class Security extends BaseController {
   @Post('deactivate/:user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async deactivateUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
-    const by = userActor(caller);
+  public async deactivateUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await lifecycleTarget(by, 'users:delete', user);
 
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.deactivate'], () => deactivate(target, by)));
@@ -163,8 +162,7 @@ export class Security extends BaseController {
   @Post('ban/:user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async banUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) dto: BanUserDto, @FreshCredentials() _credentials?: Credentials) {
-    const by = userActor(caller);
+  public async banUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) dto: BanUserDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await lifecycleTarget(by, 'users:delete', user);
 
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.ban'], () => ban(target, dto?.reason, dto?.duration, by)));
@@ -205,9 +203,9 @@ export class Security extends BaseController {
    */
   @Get('sessions/:user')
   @Access('users:read', { also: SESSION_CALLER })
-  public async listSessions(@CurrentPrincipal() caller: Principal, @Param() user: string): Promise<Ok<IAdminSessionEntry[]>> {
+  public async listSessions(@UserActor() by: Principal, @Param() user: string): Promise<Ok<IAdminSessionEntry[]>> {
     const issuer = await sessionIssuer();
-    const rows = await onSessionsOf(userActor(caller), 'users:read', user, (subject) => issuer.list(subject));
+    const rows = await onSessionsOf(by, 'users:read', user, (subject) => issuer.list(subject));
     const entries: IAdminSessionEntry[] = [...rows]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .map((r) => ({
@@ -236,8 +234,7 @@ export class Security extends BaseController {
   @Del('sessions/:user/:handle')
   @UsersRateLimit('security')
   @Access('users:update', { also: SESSION_CALLER })
-  public async revokeSession(@CurrentPrincipal() caller: Principal, @Param() user: string, @Param() handle: string, @RequestContext('request') ctx: AuthnContext, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
-    const by = userActor(caller);
+  public async revokeSession(@UserActor() by: Principal, @Param() user: string, @Param() handle: string, @RequestContext('request') ctx: AuthnContext, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const issuer = await sessionIssuer();
 
     // revokeHandle is owner-bound: a handle of another user's session through this uuid ends nothing.
