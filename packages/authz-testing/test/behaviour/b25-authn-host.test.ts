@@ -18,7 +18,7 @@ const PROTECTED_ROLES = ['admin'];
 const accessOf = async (authz: AuthzService, p: Principal): Promise<unknown> => JSON.parse(JSON.stringify(await authz.summary(p)));
 
 /**
- * B25.authn on the kit's host harness with authz-rbac's RbacModel over the world's roles and assignments. The authn and
+ * B25.authn and B25.rbac on the kit's host harness with authz-rbac's RbacModel over the world's roles and assignments. The authn and
  * http handles are stubs that only prove each flow is satisfiable with real rights; they do not re-implement authn.
  */
 function rbacHostHarness(): BehaviourHarness {
@@ -77,8 +77,8 @@ function rbacHostHarness(): BehaviourHarness {
   });
 }
 
-describe('B25.authn on a real RBAC host world (RFC C3-2)', function () {
+describe('B25 on a real RBAC host world', function () {
   this.timeout(60000);
 
-  runBehaviour(['B25.authn'], rbacHostHarness, { strict: true });
+  runBehaviour(['B25.authn', 'B25.rbac'], rbacHostHarness, { strict: true });
 });

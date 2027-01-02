@@ -302,4 +302,4 @@ Binding readings of the design that the fixtures rely on. Fixture notes cite the
 - D-F5-10: facet `authn` covers authentication flows (login, MFA completion, role switch, whoami);
   `impersonation` covers the impersonation guard only.
 - D-F5-11: fixture export names are `Bxx` for a rule's own fixture and `BxxPart` in PascalCase for an
-  extension (`B02Lanes`, `B06Rules`).
+  extension (`B02Lanes`, `B27Events`).
