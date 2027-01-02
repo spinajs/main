@@ -306,7 +306,7 @@ export function credentialAdminRoutesSuite(): void {
           expectRefused(await a.c.send({ ...request(route, { type: 'user', id: 'x' }, wrong), path: pathOf(route, 'not-a-uuid') }), 404, 'not_found');
           expectRefused(await a.c.send(request(route, a.ref, { ...wrong, unknown: 1 })), 400, 'invalid_field');
         }
-        await laneMfaConfig({ encryptionKey: undefined });
+        config().set('authn.mfa.encryptionKey', undefined);
         expectNoRoute(await a.c.send(request('adminMfaReset', a.ref, wrong)));
       });
       expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
