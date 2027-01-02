@@ -8,10 +8,11 @@ import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { TenantContext } from '@spinajs/principal';
 import { AuditConfigError, AuditContext, AuditStore, AuditWriteFailed, audit, trailConfig } from '../src/index.js';
 import type { AuditAppend, AuditInput } from '../src/index.js';
 import { MemoryAuditStore, TestAuditContext } from '../src/testing.js';
-import { inTenant } from './support/tenant.js';
+import { TestTenantContext, inTenant } from './support/tenant.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -166,6 +167,23 @@ describe('audit().record', function () {
       ['b', 'globex'],
       ['c', '*'],
       ['d', undefined],
+    ]);
+  });
+
+  it('asks for the tenant at each event, so a TenantContext registered after the first one counts', async () => {
+    const write = (action: string) => inTenant('acme', () => audit().record({ kind: 'action', action }));
+    DI.unregister(TenantContext, TestTenantContext);
+    try {
+      await write('before');
+    } finally {
+      DI.register(TestTenantContext).as(TenantContext);
+    }
+    await write('after');
+
+    await audit().flush();
+    expect(MemoryAuditStore.events().map((e) => [e.action, e.tenant])).to.deep.eq([
+      ['before', undefined],
+      ['after', 'acme'],
     ]);
   });
 

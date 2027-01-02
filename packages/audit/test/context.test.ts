@@ -67,10 +67,6 @@ describe('AmbientAuditContext', () => {
     expect(run(request, () => ctx.tenant())).to.eq(undefined);
   });
 
-  it('has no tenant without a TenantContext', () => {
-    expect(inTenant('acme', () => new AmbientAuditContext().tenant())).to.eq(undefined);
-  });
-
   it('takes the id of the allowing decision authz left on the store', () => {
     const id = '0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b';
     expect(run({ AuthzDecision: { id, allowed: true } }, () => ctx.decisionId())).to.eq(id);
