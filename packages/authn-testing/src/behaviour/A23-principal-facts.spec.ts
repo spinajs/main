@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import type { ProbeBody } from '../harness/http.js';
-import { ALICE, KIT_ATTRIBUTES, auth, expectMfaRequired, expectSuccess, probe, pw, routes, seedUser, send } from './steps.js';
+import { activeLogin, httpLogin, pendingLogin, probePrincipal, sessionOf } from './setup.js';
+import { ALICE, KIT_ATTRIBUTES, auth, expectSuccess, seedUser } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule } from './types.js';
 
@@ -23,10 +23,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
     facet: 'A23/core',
     needs: ['service', 'seed'],
     async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-      expectSuccess(r);
-      assert.ok(r.session, 'an interactive login issues a session');
+      const { a, r, session } = await activeLogin(h, k);
       const p = await h.service.principalOf(r);
       assert.strictEqual(p.id, a.id);
       assert.ok(p.authn, 'the principal carries authn facts');
@@ -35,7 +32,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
       assert.strictEqual(p.authn.assurance, 'aal1');
       assert.deepStrictEqual([...p.authn.mfa], []);
       assert.strictEqual(p.authn.authenticatedAt.getTime(), k.clock.now().getTime());
-      assert.ok(typeof p.authn.sessionHandle === 'string' && p.authn.sessionHandle !== r.session.id, 'a handle that is not the raw id');
+      assert.ok(typeof p.authn.sessionHandle === 'string' && p.authn.sessionHandle !== session.id, 'a handle that is not the raw id');
       assert.strictEqual(p.authn.impersonator, undefined);
     },
   }),
@@ -44,10 +41,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
     facet: 'A23/core',
     needs: ['service', 'seed', 'mfa'],
     async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      await h.mfa.enrol(a);
-      const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-      expectMfaRequired(r);
+      const { a, r } = await pendingLogin(h, k);
       const s = await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx());
       expectSuccess(s);
       const p = await h.service.principalOf(s);
@@ -60,12 +54,9 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
     facet: 'A23/core',
     needs: ['service', 'seed', 'sessions'],
     async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-      expectSuccess(r);
-      assert.ok(r.session, 'an interactive login issues a session');
+      const { a, r, session } = await activeLogin(h, k);
       const p = await h.service.principalOf(r);
-      const listed = (await h.sessions.list(a, { current: r.session })).find((x) => x.current);
+      const listed = (await h.sessions.list(a, { current: session })).find((x) => x.current);
       assert.ok(listed, 'the current session is listed');
       assert.strictEqual(p.authn?.sessionHandle, listed.handle);
     },
@@ -75,9 +66,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
     facet: 'A23/core',
     needs: ['service', 'seed', 'principals'],
     async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-      expectSuccess(r);
+      const { a, r } = await activeLogin(h, k);
       await h.service.principalOf(r);
       const c = h.principals.calls().at(-1);
       assert.ok(c, 'PrincipalFactory was called');
@@ -107,9 +96,7 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const r = await auth(h, k, await h.attributed.credentials('interactive', a));
-      expectSuccess(r);
-      assert.ok(r.session, 'an interactive login issues a session');
-      const stored = await h.sessions.restore(r.session.id);
+      const stored = await h.sessions.restore(sessionOf(r).id);
       assert.ok(stored, 'the session restores');
       assert.ok(!containsDeep(stored.data, 'kit-p'), 'no session data holds the attribute value');
     },
@@ -121,8 +108,8 @@ export const A23: AuthnRule = defineRule('A23', 'a success becomes a principal w
     async run(h, k) {
       await seedUser(h, ALICE);
       const jar = k.jar();
-      assert.strictEqual((await send(h, routes(h).login(ALICE.login, ALICE.password), jar)).status, 200);
-      const authn = ((await send(h, probe(h, 'GET'), jar)).body as ProbeBody).principal?.authn;
+      await httpLogin(h, jar);
+      const authn = (await probePrincipal(h, jar))?.authn;
       assert.ok(authn, 'the probe principal carries authn facts');
       assert.strictEqual(typeof authn.method, 'string');
       assert.strictEqual(typeof authn.strategy, 'string');

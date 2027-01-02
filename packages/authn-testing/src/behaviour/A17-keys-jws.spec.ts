@@ -5,11 +5,11 @@ import type { Harness, KitKeyPair } from '../harness/ports.js';
 import { b64urlDecode, generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
 import { backoffDelayMs } from '@spinajs/util';
 import { encodeB64url } from '@spinajs/util/crypto';
+import { SECOND } from './setup.js';
 import { ALICE, auth, expectFail, expectSuccess, probe, send, seedUser, sessionCookieOf } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
-const SECOND = 1000;
 const SERVICE_OWNER: KeyOwner = { type: 'service', id: 'kit-svc' };
 const ADMIN = { type: 'user', id: 'kit-admin' } as const;
 

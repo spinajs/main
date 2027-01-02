@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { activeLogin } from './setup.js';
 import { ALICE, IP_B, NOBODY, WRONG, auth, expectMfaRequired, expectSuccess, pw, seedUser } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule } from './types.js';
@@ -68,16 +69,13 @@ export const A21: AuthnRule = defineRule('A21', 'every event reaches every sink 
     facet: 'A21/core',
     needs: ['service', 'seed', 'events', 'sessions'],
     async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-      expectSuccess(r);
-      assert.ok(r.session, 'an interactive login issues a session');
+      const { a, session } = await activeLogin(h, k);
       const e = h.events.all().filter((x) => x.type === 'session.issue')[0];
       assert.ok(e, 'a session.issue event');
-      const listed = (await h.sessions.list(a, { current: r.session })).find((x) => x.current);
+      const listed = (await h.sessions.list(a, { current: session })).find((x) => x.current);
       assert.ok(listed, 'the current session is listed');
       assert.strictEqual(e.session, listed.handle);
-      assert.ok(e.session !== r.session.id, 'the event holds no raw id');
+      assert.ok(e.session !== session.id, 'the event holds no raw id');
     },
   }),
   defineCase({

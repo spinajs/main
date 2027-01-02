@@ -1,19 +1,9 @@
 import assert from 'node:assert/strict';
 import type { ExternalSubject } from '@spinajs/authn/contracts';
+import { FRESH_AUTH_300, activeLogin, sessionOf } from './setup.js';
 import { ALICE, BOB, auth, expectFailure, expectSuccess, factsAal1, pw, seedUser } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
-
-const FRESH_300 = { authn: { freshAuth: { maxAgeSeconds: 300 } } };
-
-/** ALICE's active session from a password login. */
-async function aliceSession(h: HarnessWith<'service' | 'seed'>, k: CaseKit) {
-  const a = await seedUser(h, ALICE);
-  const r = await auth(h, k, pw(ALICE.login, ALICE.password));
-  expectSuccess(r);
-  assert.ok(r.session, 'an interactive login issues a session');
-  return { a, session: r.session };
-}
+import type { AuthnRule } from './types.js';
 
 const FRESHNESS_ROWS = [
   { label: 'fresh', ok: true, staleSeconds: 0, pending: false },
@@ -89,7 +79,7 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
       name: `A19 linking needs the identity's own fresh session: ${row.label}`,
       facet: 'A19/core',
       needs: ['accountLinks', 'links', 'service', 'seed', 'sessions', 'fakeDate'],
-      config: FRESH_300,
+      config: FRESH_AUTH_300,
       async run(h, k) {
         let a;
         let session;
@@ -97,7 +87,7 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
           a = await seedUser(h, ALICE);
           session = await h.sessions.issue(a, factsAal1(k), { pending: { steps: ['totp'] } });
         } else {
-          ({ a, session } = await aliceSession(h, k));
+          ({ a, session } = await activeLogin(h, k));
         }
         k.clock.tick(row.staleSeconds * 1000);
         const r = await h.accountLinks.link(session, { provider: 'kit-g', subject: 'g-new' }, k.ctx({ purpose: 'link', session }));
@@ -118,7 +108,7 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
     async run(h, k) {
       const b = await seedUser(h, BOB);
       await h.links.link(b, { provider: 'kit-g', subject: 'taken' });
-      const { session } = await aliceSession(h, k);
+      const { session } = await activeLogin(h, k);
       const r = await h.accountLinks.link(session, { provider: 'kit-g', subject: 'taken' }, k.ctx({ purpose: 'link', session }));
       assert.strictEqual(r.ok, false);
       assert.deepStrictEqual((await h.links.find('kit-g', 'taken'))?.identity, b, 'the subject stays with its owner');
@@ -137,9 +127,8 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
           links.push(await h.links.link(a, s));
         }
         const r = await auth(h, k, row.password ? pw(ALICE.login, ALICE.password) : await h.external.credentialsFor(subjects[0]));
-        expectSuccess(r);
-        assert.ok(r.session, 'an interactive login issues a session');
-        const out = await h.accountLinks.unlink(r.session, links[0].id, k.ctx({ purpose: 'link', session: r.session }));
+        const session = sessionOf(r);
+        const out = await h.accountLinks.unlink(session, links[0].id, k.ctx({ purpose: 'link', session }));
         assert.strictEqual(out.ok, row.ok);
         const left = await h.links.find(subjects[0].provider, subjects[0].subject);
         if (row.ok) {

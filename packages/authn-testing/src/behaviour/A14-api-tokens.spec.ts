@@ -1,27 +1,12 @@
 import assert from 'node:assert/strict';
-import type { IdentityRef, TokenCreateOptions } from '@spinajs/authn/contracts';
-import type { Harness } from '../harness/ports.js';
 import { idBits } from '../helpers/index.js';
 import { sha256 } from '@spinajs/util/crypto';
+import { DAY, SECOND, after, mintPat, probePrincipal } from './setup.js';
 import { ALICE, probe, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit } from './types.js';
+import type { AuthnRule } from './types.js';
 
-type WithTokens = Harness & Required<Pick<Harness, 'tokens' | 'seed'>>;
-type Pat = Extract<TokenCreateOptions, { kind: 'pat' | 'service' }>;
-
-const SECOND = 1000;
-const DAY = 86_400 * SECOND;
 const MAX_TTL_DAYS = 90;
-
-const after = (k: CaseKit, ms: number): Date => new Date(k.clock.now().getTime() + ms);
-
-/** A valid personal token of `owner`, one day ahead. */
-async function mint(h: WithTokens, k: CaseKit, owner: IdentityRef, over: Partial<Pat> = {}) {
-  const t = await h.tokens.create(owner, { name: 'kit', kind: 'pat', expiresAt: after(k, DAY), ...over }, k.ctx());
-  assert.ok(t.ok, `the token is minted: ${JSON.stringify(t)}`);
-  return t;
-}
 
 const bearer = (plaintext: string) => ({ authorization: `Bearer ${plaintext}` });
 
@@ -43,7 +28,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
     needs: ['tokens', 'seed'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      const t = await mint(h, k, a);
+      const t = await mintPat(h, k, a);
       assert.ok(t.plaintext.startsWith('spt_'), 'prefix spt_');
       assert.ok(idBits(t.plaintext.slice(4)) >= 256, `${idBits(t.plaintext.slice(4))} bits`);
     },
@@ -67,7 +52,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
     config: { authn: { token: { maxTtlDays: MAX_TTL_DAYS } } },
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      await mint(h, k, a, { expiresAt: after(k, MAX_TTL_DAYS * DAY) });
+      await mintPat(h, k, a, { expiresAt: after(k, MAX_TTL_DAYS * DAY) });
     },
   }),
   defineCase({
@@ -76,7 +61,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
     needs: ['tokens', 'seed'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      const t = await mint(h, k, a);
+      const t = await mintPat(h, k, a);
       const listed = await h.tokens.list(a);
       assert.strictEqual(listed.length, 1);
       assert.ok(!JSON.stringify(listed).includes(sha256(t.plaintext)));
@@ -89,7 +74,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
       needs: ['tokens', 'seed'],
       async run(h, k) {
         const a = await seedUser(h, ALICE);
-        const t = await mint(h, k, a);
+        const t = await mintPat(h, k, a);
         const request = () => h.tokens.validate(t.plaintext, k.ctx({ purpose: 'request' }));
         await h.seed.setStatus(a, row.status);
         assert.strictEqual((await request()).ok, false, `a ${row.label} owner`);
@@ -105,10 +90,8 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
       needs: ['http', 'tokens', 'seed'],
       async run(h, k) {
         const a = await seedUser(h, ALICE);
-        const t = await mint(h, k, a);
-        const res = await send(h, { ...probe(h, 'GET'), headers: row.headers(t.plaintext) });
-        const body = res.body as { principal?: { id?: string } | null };
-        assert.strictEqual(body.principal?.id, a.id);
+        const t = await mintPat(h, k, a);
+        assert.strictEqual((await probePrincipal(h, k.jar(), row.headers(t.plaintext)))?.id, a.id);
       },
     }),
   ),
@@ -118,7 +101,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
     needs: ['http', 'tokens', 'seed'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      const t = await mint(h, k, a);
+      const t = await mintPat(h, k, a);
       assert.strictEqual(await h.tokens.revoke(a, t.record.id, k.ctx()), true);
       const res = await send(h, { ...probe(h, 'GET'), headers: bearer(t.plaintext) });
       // The probe has no policy, so a 401 from the middleware is as good as a null principal.

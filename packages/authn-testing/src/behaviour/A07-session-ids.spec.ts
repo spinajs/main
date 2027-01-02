@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { AppEnv } from '../harness/config.js';
 import { sha256 } from '@spinajs/util/crypto';
 import { idBits } from '../helpers/ids.js';
+import { httpLogin } from './setup.js';
 import { ALICE, factsAal1, in4xx, routes, seedUser, send, sessionCookieOf, sessionJar } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule } from './types.js';
@@ -109,11 +110,8 @@ export const A07: AuthnRule = defineRule('A07', 'session ids are strong, hashed 
       const R = routes(h);
       await seedUser(h, ALICE);
       const jar = k.jar();
-      await send(h, R.login(ALICE.login, ALICE.password), jar);
-      const v1 = jar.get(h.http.sessionCookie);
-      await send(h, R.login(ALICE.login, ALICE.password), jar);
-      const v2 = jar.get(h.http.sessionCookie);
-      assert.ok(v1 && v2, 'both logins set the session cookie');
+      const v1 = await httpLogin(h, jar);
+      const v2 = await httpLogin(h, jar);
       assert.ok(v1 !== v2, 'a new id');
       assert.strictEqual((await send(h, R.whoami(), sessionJar(h, v2))).status, 200);
     },
@@ -129,9 +127,7 @@ export const A07: AuthnRule = defineRule('A07', 'session ids are strong, hashed 
         let P = 'kit-planted';
         if (planted === 'the cookie of a live pending session') {
           await h.mfa.enrol(a);
-          const jar = k.jar();
-          await send(h, R.login(ALICE.login, ALICE.password), jar);
-          P = jar.get(h.http.sessionCookie) ?? assert.fail('the pending login sets a session cookie');
+          P = await httpLogin(h, k.jar());
           await h.mfa.step.disable(a);
         }
         const res = await send(h, R.login(ALICE.login, ALICE.password), sessionJar(h, P));

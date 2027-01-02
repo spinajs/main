@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import type { TokenCreateOptions } from '@spinajs/authn/contracts';
+import { MINUTE, after } from './setup.js';
 import { ALICE, auth, expectSuccess, seedUser } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit } from './types.js';
-
-const MINUTE = 60_000;
-
-const after = (k: CaseKit, ms: number): Date => new Date(k.clock.now().getTime() + ms);
+import type { AuthnRule } from './types.js';
 
 const TTL_ROWS = [
   { label: '1440 minutes', minutes: 1440, code: null },
