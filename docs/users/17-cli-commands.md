@@ -16,7 +16,7 @@ Five `spinajs` commands manage users from a shell: create, find, activate or dea
 | `rbac:user-create` | `-e, --email <email>` (required), `-l, --login <login>` (required), `-p, --password <password>`, `-r, --roles <roles>` (comma separated) | `create({ Email, Login, Password }, roles, SYSTEM)` inside `AuthzService.runAs(SYSTEM, 'cli', ...)`. No `--roles`: `authz.rbac.defaultRoles`. No `--password`: the user is invited by mail. |
 | `rbac:user-find` | `-i, --identifier <identifier>` (required): id, UUID, email or login | `getUser()`; logs `Id`, `Uuid`, email, login, active, `CreatedAt`, `LastLoginAt`. |
 | `rbac:user-activate` | `<idOrUuid> <active>`; `active` is `true` or anything else (false) | `activate()` or `deactivate()`. |
-| `rbac:user-ban` | `<idOrUuid> <ban> [duration] [reason]`; `ban` is `true` or anything else (false, unban); `duration` in minutes, default `1440` | `ban(idOrUuid, reason, duration * 60)` or `unban(idOrUuid)`. |
+| `rbac:user-ban` | `<idOrUuid> <ban> [duration] [reason]`; `ban` is `true` or `false` (unban); `duration` in whole minutes, default `1440` | `ban(idOrUuid, reason, duration * 60)` or `unban(idOrUuid)`. |
 | `rbac:user-delete` | `<idOrUuid>` | `deleteUser()`: a soft delete (`DeletedAt`); sessions and tokens end. |
 
 `idOrUuid` accepts anything `getUser()` does: id, UUID, email or login.
@@ -77,7 +77,8 @@ export class ReinviteUser extends RbacCliCommand {
 - `rbac:user-create` without a password reports success when the invite is dispatched. With [`authn.local.mail.delivery`](../authn-local/13-mail-delivery.md) `'queue'` the consumer of `AuthnMailJob` sends it. The connection that ships delivers nothing: in development and test it drops the mail, elsewhere the command fails and creates no user. With `'inline'` the command sends the mail before it ends, and logs a warning when that fails.
 - `rbac:user-find`, `-activate`, `-ban` and `-delete` do not run as `SYSTEM`. With an `@AccessResource` [user model](02-custom-user-model.md) their lookups are scoped to the CLI's principal.
 - `rbac:user-ban`, `rbac:user-activate <user> false` and `rbac:user-delete` end sessions and API tokens only when a module in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) imports `@spinajs/authn-session` with its session store and `@spinajs/authn-token`. Otherwise they log a warning: the blocked account is refused on every request, but its unexpired tokens, and sessions not used in the meantime, work again after the ban ends or the account is activated or restored.
-- `rbac:user-ban` and `rbac:user-activate` parse only the literal `true` (any case) as ban or activate.
+- `rbac:user-ban` refuses any other word than `true` or `false`, and a `duration` such as `2h`: the command fails and changes nothing.
+- `rbac:user-activate` parses only the literal `true` (any case) as activate.
 - `rbac:user-ban` takes `duration` in minutes; `ban()` itself takes seconds.
 
 ## Best practices

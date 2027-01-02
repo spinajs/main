@@ -3,6 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { Bootstrapper, DI } from '@spinajs/di';
+import { Cli } from '@spinajs/cli';
 import { SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import { Log } from '@spinajs/log';
 import { Configuration } from '@spinajs/configuration';
@@ -140,6 +141,40 @@ describe('rbac cli commands', function () {
       } finally {
         DI.unregister(PasswordService, passwords);
         DI.uncache(PasswordService);
+      }
+    });
+
+    describe('a command line', () => {
+      /** Runs `spinajs <args>` without the work of the command, and answers what its `execute` got. */
+      async function runLine(command: typeof BanUser, ...args: string[]): Promise<unknown[]> {
+        const execute = sinon.stub(command.prototype, 'execute').resolves();
+        sinon.stub(command.prototype, 'resolve').resolves();
+        const argv = () => ['node', 'spinajs', ...args];
+        DI.get(Configuration)!.set('system.dirs.cli', [dir('../src/cli')]);
+        DI.register(argv).as('__cli_argv_provider__');
+        try {
+          await DI.resolve(Cli);
+          return execute.firstCall.args;
+        } finally {
+          DI.unregister('__cli_argv_provider__', argv);
+        }
+      }
+
+      it('rbac:user-ban bans on true and unbans on false', async () => {
+        expect((await runLine(BanUser, 'rbac:user-ban', 'ada', 'true', '90', 'spam')).slice(0, 4)).to.deep.eq(['ada', true, 90, 'spam']);
+        sinon.restore();
+        DI.uncache(Cli);
+        expect((await runLine(BanUser, 'rbac:user-ban', 'ada', 'false')).slice(0, 3)).to.deep.eq(['ada', false, 1440]);
+      });
+
+      for (const [line, message] of [
+        [['ada', 'yes'], /Allowed choices are true, false/],
+        [['ada', 'true', '2h'], /whole number of minutes/],
+        [['ada', 'true', '0'], /whole number of minutes/],
+      ] as const) {
+        it(`rbac:user-ban ${line.join(' ')} is refused`, async () => {
+          await expect(runLine(BanUser, 'rbac:user-ban', ...line)).to.be.rejectedWith(message);
+        });
       }
     });
 
