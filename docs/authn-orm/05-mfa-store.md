@@ -1,6 +1,6 @@
 # MFA store
 
-`DbMfaStore` keeps the MFA enrolments of identities in `authn_mfa` and their recovery codes in `authn_recovery_code`. It stores cipher text it is given, decides replay and single use in SQL, and never encrypts or decrypts. `TotpMfaStep` of `@spinajs/authn-totp` uses it as its `MfaSecretStore`; this package's `DbMfaEnrolments` and `DbMfaEnrolmentMarks` build on it.
+`DbMfaStore` keeps the MFA enrolments of identities in `authn_mfa`, `DbRecoveryCodeStore` their recovery codes in `authn_recovery_code`. `DbMfaStore` stores cipher text it is given, decides replay in SQL, and never encrypts or decrypts. `TotpMfaStep` of `@spinajs/authn-totp` uses it as its `MfaSecretStore`; this package's `DbMfaEnrolments` and `DbMfaEnrolmentMarks` build on it.
 
 ## Where it runs in the authn flow
 
@@ -42,15 +42,6 @@ Every method first builds the identity key with `identityKey(id)` (`<type>:<id>`
 2. `confirmedSteps(id)` resolves with the names of the identity's confirmed steps.
 3. `confirmedStepNames()` resolves with each step name that has a confirmed row of any identity, once. Duplicates are removed in Node, so `totp` and `TOTP` stay apart on a case-blind collation.
 4. `remove(id, step)` deletes the enrolment.
-
-### Recovery code methods of `DbMfaStore`
-
-No step of the framework calls them: the steps use the [recovery code store](#recovery-code-store).
-
-1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. In one transaction it deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
-2. `redeemRecoveryCode(id, raw)` resolves `false` for a `raw` that is not a non-empty string of at most 1024 characters. Otherwise one `UPDATE` sets `used_at` = now where the identity and hash match and `used_at IS NULL`; it resolves `true` for exactly one caller.
-3. `countRecoveryCodes(id)` resolves with the number of unused codes.
-4. `removeRecoveryCodes(id)` deletes every code of the identity.
 
 ### Recovery code store
 
@@ -108,7 +99,7 @@ See [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md).
 | `id` | `varchar(36)`, primary key | Random UUID. |
 | `identity` | `varchar(100)` | `<type>:<id>` of the owner. |
 | `code_hash` | `varchar(64)` | Hex SHA-256 of the raw code. Unsalted. |
-| `used_at` | `datetime`, nullable | Set by the one successful `redeem` or `redeemRecoveryCode`. |
+| `used_at` | `datetime`, nullable | Set by the one successful `redeem`. |
 
 Index `authn_recovery_code_owner` covers `identity`.
 
@@ -122,27 +113,27 @@ Index `authn_recovery_code_owner` covers `identity`.
 
 ### MFA store: custom implementation
 
-Subclass `DbMfaStore`, override the methods you need, call `super`, and register the subclass as `DbMfaStore`. Everyone who injects `DbMfaStore` or `MfaSecretStore` then gets it.
+Subclass `DbMfaStore`, override the methods you need, call `super`, and register the subclass as `DbMfaStore`. Everyone who injects `DbMfaStore` or `MfaSecretStore` then gets it. `DbRecoveryCodeStore` works the same way, as the sample below shows.
 
 Register the store in the root container: `TotpMfaStep` is a singleton of the root and uses the store of the root. For a store of its own in a child container, register `TotpMfaStep` as `MfaStep` and the store in that child; a subclass of `DbMfaStore` goes there under `MfaSecretStore` and `DbMfaStore`.
 
 ```ts sample
-import { DbMfaStore } from '@spinajs/authn-orm';
+import { DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 /** Refuses a recovery-code set too small to cover a lost device. */
-export class MinimumCodesMfaStore extends DbMfaStore {
-  public override async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
-    if (rawCodes.length > 0 && rawCodes.length < 8) {
+export class MinimumRecoveryCodeStore extends DbRecoveryCodeStore {
+  public override async issue(id: IdentityRef, count: number): Promise<readonly string[]> {
+    if (count > 0 && count < 8) {
       throw new InvalidArgument('an MFA enrolment needs at least 8 recovery codes');
     }
-    await super.replaceRecoveryCodes(id, rawCodes);
+    return await super.issue(id, count);
   }
 }
 
-DI.register(MinimumCodesMfaStore).as(DbMfaStore);
+DI.register(MinimumRecoveryCodeStore).as(DbRecoveryCodeStore);
 ```
 
 ## The stored secret
@@ -155,39 +146,13 @@ The store keeps the cipher text and the key id it is given. A step makes both wi
 
 [Store a pending authenticator secret, encrypted](#store-a-pending-authenticator-secret-encrypted) shows the call.
 
-## Recovery code format
-
-Three functions make, show and read codes of the [recovery code store](#recovery-code-store) format for the methods of `DbMfaStore`. They are exported from the package and from `@spinajs/authn-orm/recovery-codes`, which loads no store, model or migration.
-
-| Export | Meaning |
-| --- | --- |
-| `newRecoveryCodeSet(count)` | `count` distinct codes, each 10 random bytes (80 bits) as 16 unpadded base32 characters (`A-Z`, `2-7`). This is the form stored and redeemed. |
-| `showRecoveryCode(code)` | The form shown to the owner: `XXXX-XXXX-XXXX-XXXX`. |
-| `normaliseRecoveryCode(input)` | The stored form of an entered code: upper case, dashes and ASCII whitespace removed. `null` for a non-string, for non-ASCII input (refused before upper-casing, so `ß` cannot become `SS`), and unless exactly 16 base32 characters remain. |
-
-```ts sample
-import { RecoveryCodeStore } from '@spinajs/authn/contracts';
-import { Autoinject, Injectable } from '@spinajs/di';
-
-@Injectable()
-export class LostDevice {
-  @Autoinject(RecoveryCodeStore)
-  protected Codes: RecoveryCodeStore;
-
-  /** Spends a code the user typed, of whichever step issued it. */
-  public async spend(userUuid: string, entered: string): Promise<boolean> {
-    return await this.Codes.redeem({ type: 'user', id: userUuid }, entered);
-  }
-}
-```
-
 ## Important behaviour
 
 - `acceptStep` stops code replay in SQL: of parallel calls with one time step, one resolves `true`.
 - `put` never overwrites a confirmed enrolment; a confirmation that lands first always wins.
-- `issue` and `replaceRecoveryCodes` delete and insert in one transaction, so a failure keeps the old set. Two parallel calls for one identity can leave both sets, because neither sees the rows the other has not committed; the next call removes both. On MySQL two calls at the same moment can also end in a deadlock: one throws `TransactionAborted` and stores nothing, so call it again.
-- Recovery codes are unsalted SHA-256, so a step must generate codes of at least 80 bits. Callers normalise a code (case, dashes) before they pass it.
-- On MySQL and MSSQL the default collations ignore case. `get`, `confirmedSteps` and `countRecoveryCodes` check identity and step exactly in Node, but the writes match by the collation; give the identity columns a binary collation there.
+- `issue` deletes and inserts in one transaction, so a failure keeps the old set. Two parallel calls for one identity can leave both sets, because neither sees the rows the other has not committed; the next call removes both. On MySQL two calls at the same moment can also end in a deadlock: one throws `TransactionAborted` and stores nothing, so call it again.
+- Recovery codes are unsalted SHA-256, which is enough because each has 80 random bits.
+- On MySQL and MSSQL the default collations ignore case. `get` and `confirmedSteps` check identity and step exactly in Node, but the writes match by the collation; give the identity columns a binary collation there.
 - `get` throws `UnexpectedServerError` when `last_step` does not read as a safe integer.
 - `put` throws `UnexpectedServerError` when a parallel `remove` deletes the row 8 times in a row.
 
@@ -210,20 +175,21 @@ const confirmed = await mfa.confirm(user, 'totp', pendingSecretEnc);
 
 ## Examples
 
-### Warn a user who is running out of recovery codes
+### Spend a recovery code outside the login
 
 ```ts sample
-import { DbMfaStore } from '@spinajs/authn-orm';
-import { DI } from '@spinajs/di';
+import { RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { Autoinject, Injectable } from '@spinajs/di';
 
-export async function recoveryCodesRunningLow(userUuid: string): Promise<boolean> {
-  const mfa = await DI.resolve(DbMfaStore);
-  const user = { type: 'user', id: userUuid };
+@Injectable()
+export class LostDevice {
+  @Autoinject(RecoveryCodeStore)
+  protected Codes: RecoveryCodeStore;
 
-  const totp = await mfa.get(user, 'totp');
-  if (!totp?.confirmedAt) return false;
-
-  return (await mfa.countRecoveryCodes(user)) < 3;
+  /** Spends a code the user typed, of whichever step issued it. */
+  public async spend(userUuid: string, entered: string): Promise<boolean> {
+    return await this.Codes.redeem({ type: 'user', id: userUuid }, entered);
+  }
 }
 ```
 
@@ -248,6 +214,6 @@ export async function startAuthenticatorEnrolment(userUuid: string, plainSecret:
 ## Related
 
 - [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md): the policy, the TOTP step and its owner-side service.
-- [`@spinajs/authn-totp`](../authn-totp/README.md): `TotpMfaStep` and the encryption keys.
+- [`@spinajs/authn-totp`](../authn-totp/README.md): `TotpMfaStep`, the encryption keys, and how to [count the codes a user has left](../authn-totp/04-recovery-codes.md#warn-a-user-with-fewer-than-three-recovery-codes-left).
 - [Authentication internals: MFA step](../authn/04-mfa-policy-and-steps.md): where `acceptStep` and recovery codes run in a login.
 - [Models and schema](07-models-and-schema.md#authn_mfa): the `AuthnMfa` and `AuthnRecoveryCode` models.

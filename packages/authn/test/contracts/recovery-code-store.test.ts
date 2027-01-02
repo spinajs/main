@@ -1,6 +1,6 @@
 import * as chai from 'chai';
 import 'mocha';
-import { sha256 } from '@spinajs/util/crypto';
+import { base32Encode, sha256 } from '@spinajs/util/crypto';
 
 import type { IdentityRef } from '../../src/contracts/credentials.js';
 import { RecoveryCodeStore } from '../../src/contracts/mfa.js';
@@ -34,6 +34,12 @@ describe('RecoveryCodeStore', () => {
     expect(store.hashes).to.deep.eq(codes.map((code) => sha256(code.replaceAll('-', ''))));
     expect(await store.issue(alice, 0)).to.deep.eq([]);
     expect(store.hashes).to.deep.eq([]);
+  });
+
+  // Codes already stored in authn_recovery_code came from the steps' own encoder, which gave these strings.
+  it('encodes a code as the codes stored so far', () => {
+    expect(base32Encode(Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))).to.eq('AAAQEAYEAUDAOCAJ');
+    expect(base32Encode(Buffer.from([0xff, 0xfe, 0xfd, 0xfc, 0xfb, 0xfa, 0xf9, 0xf8, 0xf7, 0xf6]))).to.eq('777P37H37L47R57W');
   });
 
   it('reads a code in lower case, with spaces and without dashes', async () => {

@@ -126,17 +126,15 @@ for (const d of DIALECTS) {
       expect(driver.executed.map(sql)).to.deep.eq([d.noncePurge]);
     });
 
-    it('DbMfaStore.acceptStep and redeemRecoveryCode decide in one guarded update', async () => {
+    it('DbMfaStore.acceptStep decides in one guarded update', async () => {
       const driver = orm.driver;
       driver.respond = () => ({ RowsAffected: 1 });
       const store = new DbMfaStore();
 
       expect(await store.acceptStep(ALICE, 'totp', 58_000_000)).to.eq(true);
-      expect(await store.redeemRecoveryCode(ALICE, 'code-1')).to.eq(true);
 
-      expect(driver.executed.map(sql)).to.deep.eq([d.acceptStep, d.redeemCode]);
+      expect(driver.executed.map(sql)).to.deep.eq([d.acceptStep]);
       expect(driver.executed[0].params).to.deep.eq([58_000_000, `user:${ALICE.id}`, 'totp', 58_000_000]);
-      expect(driver.executed[1].params.slice(1)).to.deep.eq([`user:${ALICE.id}`, sha256hex('code-1')]);
     });
 
     it('DbRecoveryCodeStore.redeem decides in one guarded update, and a malformed code runs none', async () => {
@@ -269,16 +267,9 @@ for (const d of DIALECTS) {
       expect((await new DbIdentityLinkStore().list(ALICE)).map((l) => l.id)).to.deep.eq(['l2']);
     });
 
-    it('DbMfaStore.get and countRecoveryCodes keep only rows of exactly that identity and step', async () => {
-      const driver = orm.driver;
-      const other = `user:${ALICE.id.toUpperCase()}`;
-      driver.respond = (stmt) =>
-        stmt.includes('authn_recovery_code')
-          ? [{ identity: other }, { identity: `user:${ALICE.id}` }]
-          : [{ identity: other, step: 'totp', secret_enc: 'v1.x', key_id: 'k', last_step: null, confirmed_at: null, created_at: NOW_TEXT }];
-      const store = new DbMfaStore();
-      expect(await store.get(ALICE, 'totp')).to.eq(null);
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(1);
+    it('DbMfaStore.get keeps only a row of exactly that identity and step', async () => {
+      orm.driver.respond = () => [{ identity: `user:${ALICE.id.toUpperCase()}`, step: 'totp', secret_enc: 'v1.x', key_id: 'k', last_step: null, confirmed_at: null, created_at: NOW_TEXT }];
+      expect(await new DbMfaStore().get(ALICE, 'totp')).to.eq(null);
     });
 
     it('DbMfaStore.confirmedSteps keeps only confirmed rows of exactly that identity', async () => {
@@ -303,12 +294,6 @@ for (const d of DIALECTS) {
       ];
       expect(await new DbMfaStore().confirmedStepNames()).to.deep.eq(['totp', 'TOTP']);
       expect(driver.executed.map(sql)).to.deep.eq([d.confirmedStepNames]);
-    });
-
-    it('DbMfaStore.redeemRecoveryCode refuses an over-long input without a query', async () => {
-      const driver = orm.driver;
-      expect(await new DbMfaStore().redeemRecoveryCode(ALICE, 'x'.repeat(1025))).to.eq(false);
-      expect(driver.executed).to.have.length(0);
     });
 
     it('DbIdentityLinkStore.find refuses a subject that matched only under a case-blind collation', async () => {

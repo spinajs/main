@@ -6,8 +6,6 @@ import type { ConformanceOptions } from './run.js';
 
 /** An `MfaSecretStore` and what the cases need of it besides the contract. */
 export interface MfaStorePort extends MfaSecretStore {
-  /** Everything the store holds for the identity as one text, for the checks that read storage. */
-  dump?(id: IdentityRef): Promise<string>;
   dispose?(): Promise<void>;
 }
 
@@ -16,7 +14,6 @@ const BOB: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-0000000000
 const STEP = 'totp';
 const SECRET_ENC = 'v1:b64:Zm9vYmFyLWNpcGhlcnRleHQ';
 const KEY_ID = 'k-conf-1';
-const CODES = ['conf-code-aaaa1111', 'conf-code-bbbb2222', 'conf-code-cccc3333'];
 
 async function rejects(p: Promise<unknown>): Promise<boolean> {
   try {
@@ -32,7 +29,7 @@ async function enrolled(store: MfaStorePort, id: IdentityRef = ALICE, step: stri
   assert.strictEqual(await store.confirm(id, step, SECRET_ENC), true);
 }
 
-/** Each case gets a store from `make` that holds no steps and no recovery codes. */
+/** Each case gets a store from `make` that holds no steps. */
 export function runMfaStoreConformance(name: string, make: () => Promise<MfaStorePort>, opts: ConformanceOptions = {}): void {
   conformanceSuite(name, make, opts, true, (kase) => {
     kase('put stores the cipher text verbatim, unconfirmed, with no accepted step', async (store, clock) => {
@@ -129,76 +126,6 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
       assert.notStrictEqual(await store.get(ALICE, 'other'), null);
       assert.notStrictEqual(await store.get(BOB, STEP), null);
       assert.strictEqual(await store.put(ALICE, STEP, SECRET_ENC, KEY_ID), true, 'a removed confirmed step can be enrolled again');
-    });
-
-    kase('a recovery code is single use', async (store) => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 3);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[0]), true);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[0]), false);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 2);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'conf-code-unknown'), false);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, ''), false);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 2);
-    });
-
-    kase('a recovery code works for its own identity only', async (store) => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      assert.strictEqual(await store.redeemRecoveryCode(BOB, CODES[0]), false);
-      assert.strictEqual(await store.countRecoveryCodes(BOB), 0);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 3);
-    });
-
-    kase('of 10 parallel redeems of one recovery code exactly one wins', async (store) => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      const results = await burst(10, () => store.redeemRecoveryCode(ALICE, CODES[1]));
-      assert.strictEqual(results.rejected().length, 0);
-      assert.strictEqual(results.count((won) => won), 1);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 2);
-    });
-
-    kase('replaceRecoveryCodes voids the old set, used or not', async (store) => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[0]), true);
-      await store.replaceRecoveryCodes(ALICE, ['conf-code-dddd4444', 'conf-code-eeee5555']);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 2);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[1]), false, 'an unused old code');
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'conf-code-dddd4444'), true);
-      await store.replaceRecoveryCodes(ALICE, [CODES[0]]);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[0]), true, 'a spent code is fresh in a new set');
-    });
-
-    kase('replaceRecoveryCodes refuses repeated and empty codes and keeps the old set', async (store) => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      assert.ok(await rejects(store.replaceRecoveryCodes(ALICE, ['conf-code-x', 'conf-code-x'])), 'repeated');
-      assert.ok(await rejects(store.replaceRecoveryCodes(ALICE, ['conf-code-x', ''])), 'empty');
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 3);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[2]), true);
-    });
-
-    kase('removeRecoveryCodes leaves none and replace with no codes empties the set', async (store) => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      await store.replaceRecoveryCodes(BOB, CODES);
-      await store.removeRecoveryCodes(ALICE);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, CODES[0]), false);
-      assert.strictEqual(await store.countRecoveryCodes(BOB), 3, 'another identity keeps its codes');
-      await store.replaceRecoveryCodes(BOB, []);
-      assert.strictEqual(await store.countRecoveryCodes(BOB), 0);
-    });
-
-    kase('the stored data never holds a raw recovery code', async (store) => {
-      if (!store.dump) {
-        return;
-      }
-      await enrolled(store);
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      await store.redeemRecoveryCode(ALICE, CODES[0]);
-      const stored = await store.dump(ALICE);
-      assert.ok(stored.length > 0, 'dump is empty, so this check proves nothing');
-      for (const code of CODES) {
-        assert.ok(!stored.includes(code), 'the storage holds ' + code);
-      }
     });
   });
 }

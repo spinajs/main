@@ -54,4 +54,4 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 ## Old patterns
 
 They break the rules of `using-di` and "Use what the framework has". Do not copy or extend them:
-the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
+the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`.

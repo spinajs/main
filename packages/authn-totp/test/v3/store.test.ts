@@ -1,24 +1,20 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { IdentityRef, MfaSecretStore } from '@spinajs/authn/contracts';
-import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
+import { DbMfaStore } from '@spinajs/authn-orm';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import { bootSqlite, clearMfaTables, rawQuery } from './support/sqlite.js';
+import { bootSqlite, clearMfaTables } from './support/sqlite.js';
 import type { SqliteDb } from './support/sqlite.js';
 
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const BOB: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000002' };
-const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 interface StoreKind {
   readonly name: string;
   before?(): Promise<void>;
   after?(): Promise<void>;
   make(): Promise<MfaSecretStore>;
-  /** What the store holds for the identity's recovery codes. */
-  codeHashes(store: MfaSecretStore, id: IdentityRef): Promise<readonly string[]>;
 }
 
 let sqlite: SqliteDb | undefined;
@@ -27,7 +23,6 @@ const KINDS: StoreKind[] = [
   {
     name: 'MemoryMfaSecretStore',
     make: async () => new MemoryMfaSecretStore(),
-    codeHashes: async (store, id) => (store as MemoryMfaSecretStore).recoveryCodeHashes(id),
   },
   {
     name: 'DbMfaStore (sqlite)',
@@ -41,7 +36,6 @@ const KINDS: StoreKind[] = [
       await clearMfaTables(sqlite!.driver);
       return new DbMfaStore();
     },
-    codeHashes: async (_store, id) => ((await rawQuery(sqlite!.driver, 'SELECT code_hash FROM authn_recovery_code WHERE identity = ?', [identityKey(id)])) as { code_hash: string }[]).map((r) => r.code_hash),
   },
 ];
 
@@ -163,12 +157,10 @@ for (const kind of KINDS)
       }
     });
 
-    it('remove deletes the row only', async () => {
+    it('remove deletes the row, and twice is no fault', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      await store.replaceRecoveryCodes(ALICE, ['AAAA']);
       await store.remove(ALICE, 'totp');
       assert.strictEqual(await store.get(ALICE, 'totp'), null);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
       await store.remove(ALICE, 'totp');
     });
 
@@ -177,53 +169,6 @@ for (const kind of KINDS)
       await assert.rejects(store.put(ALICE, 'totp', 'v1.a.b.c', ''), InvalidArgument);
       await assert.rejects(store.put(ALICE, '', 'v1.a.b.c', 'kid'), InvalidArgument);
       await assert.rejects(store.put({ type: 'u:x', id: '1' }, 'totp', 'v1.a.b.c', 'kid'), InvalidArgument);
-    });
-
-    it('stores recovery codes as SHA-256 hex only', async () => {
-      const codes = ['AAAABBBBCCCCDDDD', 'EEEEFFFFGGGGHHHH'];
-      await store.replaceRecoveryCodes(ALICE, codes);
-      const stored = await kind.codeHashes(store, ALICE);
-      assert.deepStrictEqual([...stored].sort(), codes.map(sha256).sort());
-      for (const code of codes) {
-        assert.ok(!stored.some((s) => s.includes(code)));
-      }
-      assert.deepStrictEqual(await kind.codeHashes(store, BOB), []);
-    });
-
-    it('redeemRecoveryCode is single use', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 2);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), true);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), false);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
-      assert.strictEqual(await store.redeemRecoveryCode(BOB, 'BBBB'), false, "another identity's code");
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'CCCC'), false);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, ''), false);
-    });
-
-    it('replaceRecoveryCodes voids the old set', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      await store.replaceRecoveryCodes(ALICE, ['CCCC']);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), false);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
-      await store.replaceRecoveryCodes(ALICE, []);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);
-    });
-
-    it('replaceRecoveryCodes refuses empty or repeated codes and keeps the old set', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA']);
-      await assert.rejects(store.replaceRecoveryCodes(ALICE, ['BBBB', '']), InvalidArgument);
-      await assert.rejects(store.replaceRecoveryCodes(ALICE, ['BBBB', 'BBBB']), InvalidArgument);
-      await assert.rejects(store.replaceRecoveryCodes(ALICE, 'AAAA' as unknown as string[]), InvalidArgument);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), true);
-    });
-
-    it('removeRecoveryCodes deletes every code of the identity', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      await store.replaceRecoveryCodes(BOB, ['AAAA']);
-      await store.removeRecoveryCodes(ALICE);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);
-      assert.strictEqual(await store.countRecoveryCodes(BOB), 1);
     });
 
     it('parallel puts leave one pending row holding one of the texts', async () => {
@@ -265,12 +210,5 @@ for (const kind of KINDS)
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
       const results = await Promise.all(Array.from({ length: 20 }, () => store.acceptStep(ALICE, 'totp', 58_000_000)));
       assert.strictEqual(results.filter((r) => r).length, 1);
-    });
-
-    it('exactly one of parallel redeems of one recovery code wins', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      const results = await Promise.all(Array.from({ length: 20 }, () => store.redeemRecoveryCode(ALICE, 'AAAA')));
-      assert.strictEqual(results.filter((r) => r).length, 1);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
     });
   });

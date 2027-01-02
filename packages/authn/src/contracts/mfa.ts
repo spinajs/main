@@ -96,7 +96,7 @@ export interface MfaRecord {
   readonly createdAt: Date;
 }
 
-/** The secrets and recovery codes of MFA steps, by identity and step name; DbMfaStore in authn-orm. */
+/** The secrets of MFA steps, by identity and step name; DbMfaStore in authn-orm. */
 export abstract class MfaSecretStore {
   abstract get(id: IdentityRef, step: string): Promise<MfaRecord | null>;
   /**
@@ -112,13 +112,6 @@ export abstract class MfaSecretStore {
   /** True once per time step, never for a step at or below the last accepted one; false without a row. */
   abstract acceptStep(id: IdentityRef, step: string, timeStep: number): Promise<boolean>;
   abstract remove(id: IdentityRef, step: string): Promise<void>;
-  /** Voids the old set and stores SHA-256 hex of each code; empty or repeated codes throw. */
-  abstract replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void>;
-  /** Single use: true for exactly one caller. */
-  abstract redeemRecoveryCode(id: IdentityRef, raw: string): Promise<boolean>;
-  /** Unused codes. */
-  abstract countRecoveryCodes(id: IdentityRef): Promise<number>;
-  abstract removeRecoveryCodes(id: IdentityRef): Promise<void>;
 }
 
 /** 80 bits: the floor for codes stored as unsalted SHA-256. */

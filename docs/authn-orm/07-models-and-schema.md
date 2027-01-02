@@ -30,7 +30,7 @@ The models use these `@spinajs/orm` decorators:
 | `AuthnIdentity` | `authn_identity` | `id` | [`DbIdentityLinkStore`](03-identity-links.md) |
 | `AuthnNonce` | `authn_nonce` | `k` | [`DbNonceStore`](04-nonce-store.md) |
 | `AuthnMfa` | `authn_mfa` | `(identity, step)` | [`DbMfaStore`](05-mfa-store.md), and through it `DbMfaEnrolments` |
-| `AuthnRecoveryCode` | `authn_recovery_code` | `id` | [`DbRecoveryCodeStore`](05-mfa-store.md#recovery-code-store) and [`DbMfaStore`](05-mfa-store.md) |
+| `AuthnRecoveryCode` | `authn_recovery_code` | `id` | [`DbRecoveryCodeStore`](05-mfa-store.md#recovery-code-store) |
 
 ## Configuration
 
@@ -144,7 +144,7 @@ Index `authn_recovery_code_owner`: `identity`.
 
 ## Important behaviour
 
-- Each decision of a store is one conditional statement, without a transaction; the pages of each store name the races that remain. Only `DbRecoveryCodeStore.issue` and `DbMfaStore.replaceRecoveryCodes` open one, for their delete and insert.
+- Each decision of a store is one conditional statement, without a transaction; the pages of each store name the races that remain. Only `DbRecoveryCodeStore.issue` opens one, for its delete and insert.
 - A store call made inside your own `transaction()` on the `default` driver joins that transaction and rolls back with it, as every model statement does. See [`@spinajs/orm` Transactions](../orm/08-transactions.md).
 - Time comes from Node: `ctx.now`, or `Date` at call time. Every claim, expiry and compare-and-set compares in SQL against a bound value; SQL `now()` is never used.
 - Datetimes are written as UTC, as ISO-8601 text on SQLite. A `Date` outside the years 1000 to 9999 throws `InvalidArgument` before any statement, because SQLite compares those columns as text.

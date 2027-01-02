@@ -33,12 +33,12 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **Refuse, never cut.** `checkedText` and `identityKey` throw on a value longer than its column: a cut key would belong
   to someone else.
 - **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle row key. Existing rows
-  stop matching when one changes. Pinned by `recovery-codes`, `recovery-code-store` and, for the throttle row key,
-  `throttle-config`.
+  stop matching when one changes. Pinned by `recovery-code-store`, `contracts/mfa.test.ts` of authn and, for the
+  throttle row key, `throttle-config`.
 - **A secret with a `value` of the caller is hashed with its identity and purpose** (`valueHash`): `secret_hash` is
   unique, and several identities may hold the same short code.
-- **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
-  them, and importing the root registers a migration, tables and default services.
+- **`/identity` imports no store, model or migration.** Packages with memory stores load it, and importing the root
+  registers a migration, tables and default services.
 - **Register a store with `@Injectable(Contract)`.** `DbMfaStore` and `DbRecoveryCodeStore` are the only exceptions:
   they ask `hasImplementation` first. `DbMfaStore` needs it: released versions left that contract to the application, and
   the last registration wins, so the import would replace its store without a message. An application with its own secret
