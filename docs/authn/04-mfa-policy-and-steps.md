@@ -22,7 +22,7 @@ A password login can end in a pending session that needs a second factor. The `M
 4. No step configured: `[]`.
 5. `authn.mfa.policy.force`, or a role from `authn.mfa.policy.forceForRoles`, requires the first configured step. The pending session can then only enrol. The roles come from `PrincipalFactory` and `RoleSource.rolesOf`; when they cannot be read, the step is required and a warning on the `authn-mfa` log names the error class.
 
-`isMfaStepNotListed(e)`, `isMfaEnrolmentMismatch(e)` and `mfaEnrolmentRefusal(e)` recognise both errors by name, so an error of another copy of the module counts too. Both carry `e.steps`. The audit reasons are `mfa_step_not_listed` and `mfa_enrolment_mismatch`.
+Both errors carry `steps`. `mfaEnrolmentRefusal(e)` gives the audit reason of either, `mfa_step_not_listed` or `mfa_enrolment_mismatch`, with its steps.
 
 ### The factor of the login
 
@@ -85,7 +85,7 @@ The schema refuses `force`, a non-empty `forceForRoles` or `authn.freshAuth.requ
 | `MfaStep` | `MfaStep`, listed by name in `authn.mfa.steps` | None listed | `TotpMfaStep` ([`@spinajs/authn-totp`](../authn-totp/README.md)) | `@Injectable(MfaStep)` on your class, then list it |
 | `MfaEnrolments` | `MfaEnrolments`, every registration of the lineage (`Array.chainOf`) | None | `DbMfaEnrolments` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | `@Injectable(MfaEnrolments)`, before the authn services resolve; implement `stepsOf(id)` and `stepNames()` |
 
-`ConfiguredMfaPolicy` lists the steps of `authn.mfa.steps` when the policy resolves, by class name in the container and its ancestors, nearest first. It keeps that list for the life of the instance. Boot fails on an unknown service (`ServiceNotFound`), an entry name that differs from the step's `name`, and a service that is not an `MfaStep`.
+`ConfiguredMfaPolicy` lists the steps of `authn.mfa.steps` when the policy resolves, by class name in the container and its ancestors, nearest first. It keeps that list for the life of the instance. Boot fails on an unknown service (`ServiceNotFound`) and an entry name that differs from the step's `name`.
 
 Login, `completeMfa` and the enrolment routes all take the steps from `MfaPolicy.steps()`, so they see one list.
 

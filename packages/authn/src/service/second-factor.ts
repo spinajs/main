@@ -1,6 +1,6 @@
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 
@@ -18,7 +18,6 @@ import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
-import { errorClass } from '../support/guards.js';
 import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
 import { aboutOf, fail, policyRefusal, throttled } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
@@ -114,7 +113,7 @@ export class AuthnSecondFactor extends AsyncService {
       refused = await this.Status.refusal(identity);
       if (refused) await this.Sessions.revoke(handle);
     } catch (err) {
-      return this.mfaFailed(ctx, { reason: 'store_error', data: { error: errorClass(err) } }, about);
+      return this.mfaFailed(ctx, { reason: 'store_error', data: { error: errorClassOf(err) } }, about);
     }
     if (refused) return this.mfaFailed(ctx, { reason: refused }, about, login ? 'login' : 'mfa.verify');
 
@@ -128,7 +127,7 @@ export class AuthnSecondFactor extends AsyncService {
       success = restored;
       await this.Throttle.succeed(keys, 'mfa');
     } catch (err) {
-      return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClass(err) } }, about);
+      return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClassOf(err) } }, about);
     }
     const done = aboutOf(identity, success.facts);
     const ended = login ? await this.Start.runHooks('mfa', success, ctx, done) : null;

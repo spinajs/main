@@ -17,23 +17,13 @@ export const RECOVERY_STEP = 'recovery';
  * An MfaPolicy whose steps are those of `authn.mfa.steps`, keyed by name in list order and looked up by service name
  * across the container lineage (nearest first). Listed as the policy resolves, so a bad list fails the boot, and kept
  * for the life of the instance: a later Configuration.set changes nothing until the policy is resolved anew. Fails on
- * an unknown service (ServiceNotFound), an entry name that differs from the step's own `name` and a service that is
- * not an MfaStep (InvalidOption). Extend it to give a custom policy the configured steps.
+ * an unknown service (ServiceNotFound) and an entry name that differs from the step's own `name`. Extend it to give a
+ * custom policy the configured steps.
  */
 export abstract class ConfiguredMfaPolicy extends MfaPolicy {
   // Undefined for an instance a factory returns: only DI injects it.
   @AutoinjectNamedServices('authn.mfa.steps', MfaStep, { lineage: true, keyBy: 'name' })
   protected Steps: Map<string, MfaStep> | undefined;
-
-  public async resolve(): Promise<void> {
-    // Duck-typed: steps built against another copy of the contracts (cjs/mjs, the kit) fail instanceof.
-    for (const [name, step] of this.Steps ?? []) {
-      if (typeof step.verify !== 'function' || typeof step.enrolled !== 'function') {
-        throw new InvalidOption(`authn.mfa.steps entry ${JSON.stringify(name)}: the service is not an MfaStep`);
-      }
-    }
-    await super.resolve();
-  }
 
   public async steps(): Promise<ReadonlyMap<string, MfaStep>> {
     if (!this.Steps) throw new InvalidOperation(`${this.constructor.name} was not created by DI and has no container to list authn.mfa.steps from`);

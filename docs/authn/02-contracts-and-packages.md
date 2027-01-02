@@ -96,7 +96,7 @@ A machine-only service still needs an `IdentityStore`, a `PrincipalFactory` and 
 ## Important behaviour
 
 - Strategies and MFA steps are found by class name among the registrations of `AuthenticationStrategy` and `MfaStep`, in the container and its ancestors. Registered but unlisted ones never run.
-- The core checks strategies, steps and throttles by shape, not by `instanceof`: an implementation built against another copy of the contracts (the CJS and the ESM build) still passes.
+- A strategy whose `interactive` is not a boolean fails the boot: a missing one would read as `false`, the path that never asks for a second factor.
 - Packages ship no `authn.strategies` and no `authn.mfa.steps` entry: a config file loads whether or not its package is imported. The app lists them.
 
 ## Related
