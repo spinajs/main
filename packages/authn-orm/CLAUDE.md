@@ -50,7 +50,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 ## Where a change reaches further
 
-- A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
+- A column or table: a new migration, `migration.test.ts` and `docs/authn-orm/07-…`.
 - `DbMfaStore` is the `MfaSecretStore` of `TotpMfaStep` (authn-totp), `DbRecoveryCodeStore` the `RecoveryCodeStore` of
   `TotpMfaStep` and `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own
   (`mfa-store-registration.test.ts`).

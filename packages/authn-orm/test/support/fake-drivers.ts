@@ -1,8 +1,9 @@
 /** MySQL and MSSQL drivers that record the SQL they are given instead of running it: no server needed. */
-import { DI, NewInstance } from '@spinajs/di';
-import { CatalogReader, IColumnDescriptor, OrmDriver, QueryContext } from '@spinajs/orm';
-import { MsSqlCatalogReader, MsSqlOrmDriver } from '@spinajs/orm-mssql';
-import { MySqlCatalogReader, MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { NewInstance } from '@spinajs/di';
+import { CatalogReader } from '@spinajs/orm';
+import type { IColumnDescriptor, OrmDriver, QueryContext } from '@spinajs/orm';
+import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
+import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 export interface Executed {
   stmt: string;
@@ -15,6 +16,16 @@ export type Respond = (stmt: string, context: QueryContext) => unknown;
 export interface Recording {
   executed: Executed[];
   respond: Respond;
+}
+
+/** The columns a recording driver reports per table. Register an instance before the Orm resolves. */
+export class DescribedTables extends Map<string, IColumnDescriptor[]> {}
+
+@NewInstance()
+class DescribedCatalog extends CatalogReader {
+  public tableInfo(name: string): Promise<IColumnDescriptor[]> {
+    return Promise.resolve(this.driver.Container.resolve(DescribedTables).get(name)!);
+  }
 }
 
 export class FakeMySql extends MySqlOrmDriver implements Recording {
@@ -38,21 +49,9 @@ export class FakeMySql extends MySqlOrmDriver implements Recording {
     return this;
   }
 
-  public tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
-    return Promise.resolve([]);
-  }
-
   public resolve(): void {
     super.resolve();
-    this.Container.register(FakeMySqlCatalog).as(CatalogReader);
-  }
-}
-
-/** Answers schema().tableInfo() from the fake's own tableInfo(). */
-@NewInstance()
-export class FakeMySqlCatalog extends MySqlCatalogReader<FakeMySql> {
-  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return this.driver.tableInfo(name, schema);
+    this.Container.register(DescribedCatalog).as(CatalogReader);
   }
 }
 
@@ -77,26 +76,10 @@ export class FakeMsSql extends MsSqlOrmDriver implements Recording {
     return this;
   }
 
-  public tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
-    return Promise.resolve([]);
-  }
-
   public resolve(): void {
     super.resolve();
-    this.Container.register(FakeMsSqlCatalog).as(CatalogReader);
-  }
-}
-
-/** Answers schema().tableInfo() from the fake's own tableInfo(). */
-@NewInstance()
-export class FakeMsSqlCatalog extends MsSqlCatalogReader<FakeMsSql> {
-  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return this.driver.tableInfo(name, schema);
+    this.Container.register(DescribedCatalog).as(CatalogReader);
   }
 }
 
 export const sql = (e: Executed): string => e.stmt.replace(/\s+/g, ' ').trim();
-
-export async function fake(type: typeof FakeMySql | typeof FakeMsSql, name: string): Promise<OrmDriver & Recording> {
-  return (await DI.child().resolve<OrmDriver>(type, [{ Name: name, Driver: name, Database: 'test' }])) as OrmDriver & Recording;
-}
