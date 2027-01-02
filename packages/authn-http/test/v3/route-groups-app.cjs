@@ -105,7 +105,6 @@ async function main() {
   await load('@spinajs/log');
   const { fsService } = await load('@spinajs/fs');
   const contracts = await load('@spinajs/authn/contracts');
-  const authnHooks = await load('@spinajs/authn/hooks');
   const kit = await load('@spinajs/authn-testing');
   const express = (await load('express')).default ?? (await load('express'));
   const cookieParser = (await load('cookie-parser')).default ?? (await load('cookie-parser'));
@@ -170,13 +169,12 @@ async function main() {
     else if (p === 'keys') await load('@spinajs/authn-keys');
     // users' AuthzCredentialAdminRule needs @spinajs/users; any rule class switches the group on.
     else if (p === 'admin') {
-      const { ActionHook } = await load('@spinajs/hooks');
-      class RouteGroupsCredentialAdminRule extends authnHooks.CredentialAdminRule {
+      class RouteGroupsCredentialAdminRule extends contracts.CredentialAdminRule {
         async allowed() {
           return { ok: false, code: 'forbidden' };
         }
       }
-      DI.register(RouteGroupsCredentialAdminRule).as(ActionHook);
+      DI.register(RouteGroupsCredentialAdminRule).as(contracts.CredentialAdminRule);
     }
     else if (p === 'totp') {
       await load('@spinajs/authn-totp/service');
@@ -252,7 +250,7 @@ async function main() {
     TotpService: DI.RootContainer.hasRegistered('TotpService'),
     TokenService: DI.RootContainer.hasRegistered(contracts.TokenService),
     KeyRegistry: DI.RootContainer.hasRegistered(contracts.KeyRegistry),
-    CredentialAdminRule: authnHooks.credentialAdminRuleRegistered(DI.RootContainer),
+    CredentialAdminRule: DI.RootContainer.hasRegistered(contracts.CredentialAdminRule),
   };
 
   await server.stop();

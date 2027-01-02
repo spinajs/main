@@ -1,5 +1,6 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { Log, Logger } from '@spinajs/log-common';
 import { TimeSpan, isNonEmptyString, isPlainObject, isValidDate } from '@spinajs/util';
@@ -7,7 +8,7 @@ import { TimeSpan, isNonEmptyString, isPlainObject, isValidDate } from '@spinajs
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
 import type { AuthnContext, Credentials, IdentityRef } from '../contracts/credentials.js';
-import { errorClass, isRef } from '../support/guards.js';
+import { isRef } from '../support/guards.js';
 import { beyondLifetime } from '../support/lifetime.js';
 import { ImpersonationGuard } from '../contracts/impersonation.js';
 import { sameRef } from '../contracts/principal.js';
@@ -199,13 +200,13 @@ export class AuthnImpersonationService extends AsyncService {
   private async failed(attempt: Attempt, err: unknown): Promise<null> {
     if (attempt.issued) {
       // No client holds the session, which lives until it expires; the error that led here is answered as it is.
-      await this.Sessions.revoke(attempt.issued).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClass(revokeErr) }, 'authn: a session issued by an impersonation that did not complete could not be revoked (${errorClass})'));
+      await this.Sessions.revoke(attempt.issued).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClassOf(revokeErr) }, 'authn: a session issued by an impersonation that did not complete could not be revoked (${errorClass})'));
     }
     if (err instanceof AuthnListenerFailed) {
       await this.refuse(attempt, 'listener_failed');
       throw err;
     }
-    return this.refuse(attempt, attempt.issued ? 'session_error' : 'store_error', { error: errorClass(err) });
+    return this.refuse(attempt, attempt.issued ? 'session_error' : 'store_error', { error: errorClassOf(err) });
   }
 
   private async startRefusal(stored: Session, target: IdentityRef, ctx: AuthnContext, reauth?: Credentials): Promise<Denial | null> {
@@ -267,7 +268,7 @@ export class AuthnImpersonationService extends AsyncService {
       if (isPlainObject(answer) && answer.ok === true) return null;
       return { reason: isPlainObject(answer) && isNonEmptyString(answer.code) ? answer.code : 'forbidden' };
     } catch (err) {
-      return { reason: 'guard_error', data: { error: errorClass(err) } };
+      return { reason: 'guard_error', data: { error: errorClassOf(err) } };
     }
   }
 

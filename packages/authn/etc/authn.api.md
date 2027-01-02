@@ -75,6 +75,40 @@ const CLI_ACTOR = Object.freeze({
 });
 ```
 
+## src/contracts/credential-admin.ts
+
+```ts
+import type { IdentityRef } from "./credentials.js";
+import type { CredentialAdminAction } from "./hooks.js";
+import type { Principal } from "./principal.js";
+/** `not_found` answers 404, the others 403. */
+export type CredentialAdminRefusal = "forbidden" | "protected_role" | "escalation" | "not_found";
+export type CredentialAdminVerdict = {
+    readonly ok: true;
+} | {
+    readonly ok: false;
+    readonly code: CredentialAdminRefusal;
+};
+export declare const CREDENTIAL_ADMIN_REFUSALS: ReadonlySet<string>;
+/**
+ * Who may administer whose credentials. AuthnCredentialAdminService asks it before the hooks of `authn.admin.credentials`;
+ * users registers AuthzCredentialAdminRule with authz. Every registered rule must admit an action, so a second rule only
+ * narrows. Without a rule nobody may act, and the credential admin routes of authn-http are off (404).
+ */
+export declare abstract class CredentialAdminRule {
+    /** Any answer but `ok: true` refuses. `not_found` is for a target the rule does not know: it answers as an id that names no user. */
+    abstract allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict>;
+}
+
+// values
+const CREDENTIAL_ADMIN_REFUSALS = new Set<CredentialAdminRefusal>([
+    "forbidden",
+    "protected_role",
+    "escalation",
+    "not_found"
+]);
+```
+
 ## src/contracts/credential-tags.ts
 
 ```ts
@@ -186,6 +220,16 @@ export type AuthenticationResult = {
     readonly reason: AuthnFailure;
     /** Set only when reason is 'throttled'; the HTTP layer sends it as Retry-After (A02, A06). */
     readonly retryAfterSeconds?: number;
+};
+/** The answer of AuthnService.reauthenticateSession; `session_ended`: the session ended while it was issued again. */
+export type SessionReauthentication = (Extract<AuthenticationResult, {
+    status: "success";
+}> & {
+    readonly session: SessionHandle;
+}) | Extract<AuthenticationResult, {
+    status: "failure";
+}> | {
+    readonly status: "session_ended";
 };
 /** Goes to audit only; HTTP answers one shape for all of them (A02). */
 export type AuthnFailure = "invalid_credentials" | "throttled" | "unsupported_credentials" | "expired" | "revoked" | "not_linked" | "unverified_address";
@@ -310,7 +354,7 @@ export declare abstract class RoleSource {
         requirePassword: boolean;
     }[]>;
 }
-/** The credential admin routes of authn-http (A25); the `action` of `authn.admin.credentials` (CredentialAdminRule, `@spinajs/authn/hooks`). */
+/** The credential admin routes of authn-http (A25); the `action` a CredentialAdminRule judges and the hooks of `authn.admin.credentials` get. */
 export type CredentialAdminAction = "password-reset" | "mfa-reset" | "sessions" | "tokens";
 ```
 
@@ -430,6 +474,7 @@ export * from "./mfa.js";
 export * from "./secrets.js";
 export * from "./audit.js";
 export * from "./impersonation.js";
+export * from "./credential-admin.js";
 export * from "./password.js";
 export * from "./token.js";
 export * from "./keys.js";
@@ -1112,7 +1157,7 @@ export declare abstract class SecretStore {
 
 ```ts
 import { AsyncService } from "@spinajs/di";
-import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef } from "./credentials.js";
+import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, SessionReauthentication } from "./credentials.js";
 import type { AuthnFacts, Ceiling, Principal } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 import type { AuthenticationStrategy } from "./strategy.js";
@@ -1126,6 +1171,11 @@ export declare abstract class AuthnService extends AsyncService {
      * A throttled re-authentication returns false; the route answers like any failed re-authentication.
      */
     abstract reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean>;
+    /**
+     * `reauthenticate`, and on success the session under a new id with `authenticatedAt` = ctx.now, so the fresh authentication
+     * lasts. Every failure answers invalid_credentials, a throttled one too and without a wait.
+     */
+    abstract reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication>;
     /**
      * Step-up of an active aal1 session, or the second factor asked again at aal2: verifies `step` (an enrolled step of the
      * MFA policy, or 'recovery' for a recovery code) with `response`; success reissues the session at aal2 under a new id.

@@ -1,10 +1,10 @@
-import { DI, LazyInject } from '@spinajs/di';
+import { Autoinject, DI, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, NotFound, Ok, Param, Post, withProblemFields } from '@spinajs/http';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { activate, ban, deactivate, unban, userModel, userRef } from '@spinajs/users';
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
-import { AuthnAudit } from '@spinajs/authn';
+import { AuthnAudit, AuthnCredentialAdminService } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { FreshCredentials, RequestContext } from '@spinajs/authn-http';
@@ -70,9 +70,9 @@ async function sessionIssuer(): Promise<SessionIssuer> {
  * `DELETE /authn/admin/users/:uuid/sessions`. The subject is the stored Uuid, so it names exactly the identity the
  * session store keys by.
  */
-async function onSessionsOf<T>(by: Principal, permission: 'users:read' | 'users:update', uuid: string, work: (subject: IdentityRef) => Promise<T>): Promise<T> {
+async function onSessionsOf<T>(admin: AuthnCredentialAdminService, by: Principal, permission: 'users:read' | 'users:update', uuid: string, work: (subject: IdentityRef) => Promise<T>): Promise<T> {
   const row = await userRowFor(by, permission, () => userModel().query().where('Uuid', uuid).first());
-  return withCredentialAdmin(by, row.Uuid, 'sessions', () => work(userRef(row.Uuid)));
+  return withCredentialAdmin(admin, by, row.Uuid, 'sessions', () => work(userRef(row.Uuid)));
 }
 
 /** The user `uuid` with its metadata (the ban lives there), for a caller holding `permission` on every user. */
@@ -105,6 +105,9 @@ export class Security extends BaseController {
   @LazyInject(AuthnAudit)
   protected Audit: Promise<AuthnAudit>;
 
+  @Autoinject(AuthnCredentialAdminService)
+  protected CredentialAdmin: AuthnCredentialAdminService;
+
   /**
    * Deactivate user account (admin)
    * Marks the user account as inactive and destroys its sessions, preventing login without
@@ -123,7 +126,7 @@ export class Security extends BaseController {
   public async deactivateUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await lifecycleTarget(by, 'users:delete', user);
 
-    await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.deactivate'], () => deactivate(target, by)));
+    await withCredentialAdmin(this.CredentialAdmin, by, target.Uuid, 'sessions', () => asActionRefusal(['users.deactivate'], () => deactivate(target, by)));
 
     return new Ok();
   }
@@ -165,7 +168,7 @@ export class Security extends BaseController {
   public async banUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) dto: BanUserDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await lifecycleTarget(by, 'users:delete', user);
 
-    await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.ban'], () => ban(target, dto?.reason, dto?.duration, by)));
+    await withCredentialAdmin(this.CredentialAdmin, by, target.Uuid, 'sessions', () => asActionRefusal(['users.ban'], () => ban(target, dto?.reason, dto?.duration, by)));
 
     return new Ok();
   }
@@ -205,7 +208,7 @@ export class Security extends BaseController {
   @Access('users:read', { also: SESSION_CALLER })
   public async listSessions(@UserActor() by: Principal, @Param() user: string): Promise<Ok<IAdminSessionEntry[]>> {
     const issuer = await sessionIssuer();
-    const rows = await onSessionsOf(by, 'users:read', user, (subject) => issuer.list(subject));
+    const rows = await onSessionsOf(this.CredentialAdmin, by, 'users:read', user, (subject) => issuer.list(subject));
     const entries: IAdminSessionEntry[] = [...rows]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .map((r) => ({
@@ -238,7 +241,7 @@ export class Security extends BaseController {
     const issuer = await sessionIssuer();
 
     // revokeHandle is owner-bound: a handle of another user's session through this uuid ends nothing.
-    const { subject, ended } = await onSessionsOf(by, 'users:update', user, async (subject) => ({ subject, ended: typeof handle === 'string' && handle !== '' && (await issuer.revokeHandle(subject, handle)) }));
+    const { subject, ended } = await onSessionsOf(this.CredentialAdmin, by, 'users:update', user, async (subject) => ({ subject, ended: typeof handle === 'string' && handle !== '' && (await issuer.revokeHandle(subject, handle)) }));
     if (!ended) {
       return new NotFound({ error: 'session_not_found', message: 'No such session' }, { Headers: [NO_STORE] });
     }

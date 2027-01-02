@@ -58,6 +58,11 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   exported. The `AuthnContext` comes from `@RequestContext(purpose)`, with `session: false` on a public route, not from
   `contextOf(client, ...)`. A password check in an action gets that context: one request has one time in the audit and
   the throttle.
+- **A route refuses by throwing**, with the errors of `policies/v3/errors.ts` (`malformed`, `refused`, `notFound`,
+  `conflict`, `hookRefused`), so a refusal of a policy, a body and an action has one body: the problem document with a
+  code in `error`. A `new BadRequest({ error, message })` has another one. `withProblemFields` puts more fields in.
+- **A refusal by the hooks of a service is answered with `@OnHookRefusal('<action>')`**, not with a `catch`. It names the
+  action, so a refusal of an action inside it stays an error.
 - **A route ends a session through `SessionEnder`** (`v3/session-ender.ts`), never through `SessionIssuer.revoke*`, which
   runs no hook and audits nothing. The refusal of a hook is audited there; the route only answers it. One
   exception: the impersonation route takes back a session it has just issued.
@@ -78,5 +83,5 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: `pendingSessionKey`,
-a `catch` with `refusedByHook`, the own 429 response class.
+They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: `pendingSessionKey` and the
+own 429 response class.

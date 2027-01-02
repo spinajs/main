@@ -480,6 +480,17 @@ export function tokenRoutesSuite(): void {
       expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
     });
 
+    it('a policy, an argument and the action refuse with one body: a problem document with the code in error', async () => {
+      const c = await login(await user());
+      const refusals = [await rotate(new LaneClient(h), randomUUID()), await rotate(c, randomUUID(), { graceSeconds: -1 }), await rotate(c, randomUUID())];
+      expect(refusals.map((res) => [res.status, body(res).error])).to.deep.eq([
+        [401, 'unauthenticated'],
+        [400, 'invalid_grace'],
+        [404, 'token_not_found'],
+      ]);
+      for (const res of refusals) expect(body(res)).to.have.all.keys('type', 'title', 'status', 'detail', 'instance', 'error');
+    });
+
     it('a foreign, an unknown and a malformed uuid answer one 404 on both routes and change nothing', async () => {
       const alice = await user();
       const bob = await user();
@@ -495,7 +506,8 @@ export function tokenRoutesSuite(): void {
       ];
       for (const res of answers) {
         expectRefused(res, 404, 'token_not_found');
-        expect(res.body).to.deep.eq(answers[0].body);
+        // `instance` is the path of the route as declared.
+        expect({ ...body(res), instance: '' }).to.deep.eq({ ...body(answers[0]), instance: '' });
       }
       expect((await principalOf(bobs.plaintext))?.id).to.eq(bob.ref.id);
       expect(tokenEvents('token.rotate')).to.deep.eq([]);

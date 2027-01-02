@@ -1,5 +1,5 @@
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Del, Get, NotFound, Ok, Param, Policy } from '@spinajs/http';
+import { BaseController, BasePath, Del, Get, Middleware, NoStore, Ok, Param, Policy } from '@spinajs/http';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 import { fieldSchema, sessionHandleField } from '@spinajs/authn/schemas';
@@ -7,12 +7,13 @@ import { fieldSchema, sessionHandleField } from '@spinajs/authn/schemas';
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, authnClearedSessionCookie, refusedByHook } from '../responses.js';
+import { notFound } from '../../policies/v3/errors.js';
+import { OnHookRefusal, authnClearedSessionCookie } from '../responses.js';
 import { SessionEnder } from '../session-ender.js';
 
 const SESSION_HANDLE_PARAM = fieldSchema('authn.param.sessionHandle', sessionHandleField);
 
-const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });
+const sessionNotFound = () => notFound('session_not_found', 'No such session');
 
 /**
  * The caller's own sessions: list them, end one, end all others (A08; design §22.11). Needs a session principal; a
@@ -22,6 +23,7 @@ const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found
  * @tags Sessions
  */
 @BasePath('user')
+@Middleware(NoStore)
 @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
 export class AuthnSessionsController extends BaseController {
   @Autoinject(SessionIssuer)
@@ -50,7 +52,7 @@ export class AuthnSessionsController extends BaseController {
         ...(r.userAgent !== undefined ? { UserAgent: r.userAgent } : {}),
         Current: r.current === true,
       }));
-    return new Ok(entries, { Headers: [NO_STORE] });
+    return new Ok(entries);
   }
 
   /**
@@ -62,15 +64,12 @@ export class AuthnSessionsController extends BaseController {
    * @security cookieAuth
    */
   @Del('sessions/:handle')
+  @OnHookRefusal('authn.sessions.revoke')
   @OnInvalidInput(sessionNotFound)
   public async revoke(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Param(SESSION_HANDLE_PARAM) handle: string) {
-    try {
-      if (!(await this.Ender.revokeOwn(session.identity, handle, ctx))) return sessionNotFound();
-    } catch (err) {
-      return refusedByHook(err, 'authn.sessions.revoke');
-    }
+    if (!(await this.Ender.revokeOwn(session.identity, handle, ctx))) throw sessionNotFound();
     const current = handle === session.facts.sessionHandle;
-    return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [], Headers: [NO_STORE] });
+    return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [] });
   }
 
   /**
@@ -82,11 +81,8 @@ export class AuthnSessionsController extends BaseController {
    * @security cookieAuth
    */
   @Del('sessions')
+  @OnHookRefusal('authn.sessions.revoke')
   public async revokeOthers(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
-    try {
-      return new Ok({ Revoked: await this.Ender.revokeOthers(session, ctx) }, { Headers: [NO_STORE] });
-    } catch (err) {
-      return refusedByHook(err, 'authn.sessions.revoke');
-    }
+    return new Ok({ Revoked: await this.Ender.revokeOthers(session, ctx) });
   }
 }

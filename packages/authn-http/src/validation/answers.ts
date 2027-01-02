@@ -5,7 +5,7 @@ import { unescapeJsonPointer } from '@spinajs/util';
 import { ValidationFailed } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
 
-import { badRequest } from '../v3/responses.js';
+import { malformed } from '../policies/v3/errors.js';
 
 /** What argument extraction throws for an input its schema refuses: a schema violation, or a body that is no JSON object. */
 export const INVALID_INPUT: readonly ErrorClass[] = [ValidationFailed, InvalidArgument];
@@ -88,10 +88,10 @@ export function OnInvalidInput(answer: InputAnswer): ReturnType<typeof OnError> 
 }
 
 /** 400 `invalid_field`: the body holds a field the route does not take. */
-export const unknownField: InputAnswer = () => badRequest('invalid_field', 'the body has a field this route does not take');
+export const unknownField: InputAnswer = () => malformed('invalid_field', 'the body has a field this route does not take');
 
-/** A fixed 400 `{ error: code, message }` with no-store. */
+/** A fixed 400 with `code` in `error`. */
 export const invalid =
   (code: string, message: string): InputAnswer =>
   () =>
-    badRequest(code, message);
+    malformed(code, message);

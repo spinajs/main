@@ -25,7 +25,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | API tokens | a registered `TokenService` ([`@spinajs/authn-token`](../authn-token/README.md)) | [API token routes](14-api-token-routes.md) |
 | Keys | a registered `KeyRegistry` ([`@spinajs/authn-keys`](../authn-keys/README.md)) and `authn.keys.challenge.audience` or `authn.keys.assertion.audience` set | [Key routes](15-key-routes.md) |
 | JWKS | a registered `JwsSigner` (`authn.keys.signer` of [`@spinajs/authn-keys`](../authn-keys/10-signing-keys.md)) | [JWKS route](20-jwks-route.md) |
-| Credential admin | a `CredentialAdminRule` class registered as an `ActionHook` (`AuthzCredentialAdminRule` of `@spinajs/users`); each route also needs its own service | [Credential admin routes](16-credential-admin-routes.md) |
+| Credential admin | a registered `CredentialAdminRule` (`AuthzCredentialAdminRule` of `@spinajs/users`); each route also needs its own service | [Credential admin routes](16-credential-admin-routes.md) |
 
 ## Every route
 
@@ -38,7 +38,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/mfa/recovery` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
 | `POST` | `/auth/mfa/step-up` | `AuthnMfaController` | `ActiveSessionOnly` | active session |
 | `POST` | `/auth/mfa/challenge` | `AuthnMfaController` | `OwnSessionOnly` | any session, pending included; no impersonation |
-| `POST` | `/auth/reauth` | `AuthnReauthController` | `ActiveSessionOnly` | active session |
+| `POST` | `/auth/reauth` | `AuthnReauthController` | `[ActiveSessionOnly, NoImpersonationPolicy]` | active session; no impersonation |
 | `POST` | `/auth/code/request` | `AuthnCodeLoginController` | | none |
 | `POST` | `/auth/code/login` | `AuthnCodeLoginController` | | none |
 | `POST` | `/auth/passkeys/challenge` | `AuthnPasskeyController` | | none; a session of the caller's own for the WebAuthn MFA step |
@@ -90,18 +90,35 @@ The credential admin paths above mount under `authn.http.admin.basePath` (defaul
 
 ## Shared answers
 
+A refused request, whether a policy, the body check or the action refuses it, gets one body: the problem document of [`@spinajs/http`](../http/11-error-handling.md) (`application/problem+json`) with a stable code in `error`. Compare `error`, and `code` for `action_refused`; `detail` is text for people and may change.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Resource Not Found",
+  "status": 404,
+  "detail": "No such token",
+  "instance": "/user/tokens/:uuid",
+  "error": "token_not_found"
+}
+```
+
+Some codes add a field: `password_rejected` has `violations`, `invalid_registration` may have `field`, `action_refused` has the `code` of the hook. Four answers have a body of their own: the login failure, the 403 of the CSRF origin guard, the 429, and the 503 of a full passkey challenge store.
+
 | Status | Body | When |
 | --- | --- | --- |
 | 401 | `{ "error": { "code": "E_AUTH_FAILED", "message": "login or password incorrect" }, "message": "login or password incorrect" }` | Every failed authentication: login, MFA code, re-authentication password, reset secret, old password. `Retry-After` only for a throttled or [rate-limited](25-rate-limits.md) login (password, code, key or passkey), MFA code or reset redemption, never for a re-authentication. See [the shared 401 body](17-answers-and-response-extensions.md#the-shared-401-body). |
-| 401 | `{ "error": "unauthenticated", "message": "..." }` | No authenticated principal, or the session ended during the request. |
-| 403 | `{ "error": "<code>", "message": "..." }` | A policy or route refused an authenticated caller. Codes: `session_required`, `impersonating`, `fresh_auth_required`, `fresh_mfa_required`, `mfa_required`, `already_authenticated`, `session_exists`, `role_not_held`, `impersonation_refused`, `mfa_not_pending`, `forbidden`, `protected_role`, `escalation`. |
+| 401 | problem document, `"error": "unauthenticated"` | No authenticated principal, or the session ended during the request. |
+| 403 | problem document, `"error": "<code>"` | A policy or route refused an authenticated caller. Codes: `session_required`, `impersonating`, `fresh_auth_required`, `fresh_mfa_required`, `mfa_required`, `already_authenticated`, `session_exists`, `role_not_held`, `impersonation_refused`, `mfa_not_pending`, `forbidden`, `protected_role`, `escalation`. |
 | 403 | `{ "error": { "code": "E_CSRF_ORIGIN", ... } }` | [CSRF origin guard](04-csrf-origin-guard.md). |
+| 400, 404, 409 | problem document, `"error": "<code>"` | A refused body, an unknown id or a conflict; each route page lists its codes. |
 | 404 | the answer of a path no route serves | A switched-off group or route. |
 | 429 | `{ "error": "throttled", "message": "..." }` | A throttled or [rate-limited](25-rate-limits.md) password reset request, code request, verification, registration, key challenge or passkey challenge, or a throttled token revocation (no rate limit ships there); with `Retry-After`. |
+| 503 | `{ "error": "challenge_store_full", "message": "..." }` | `POST /auth/passkeys/challenge` while the challenge store is full; with `Retry-After`. |
 
-Bodies of thrown errors (`unauthenticated`, policy 403s) also carry `stack` outside production; see [Error handling](../http/11-error-handling.md). The login failure body is built as a response and never carries `stack`.
+With `http.errors.includeStack`, outside production, a problem document also carries `stack`; see [Error handling](../http/11-error-handling.md). The login failure body is built as a response and never carries it.
 
-Answers about an account, its session or its credentials carry `Cache-Control: no-store`.
+Every route but `GET /.well-known/jwks.json` has the middleware [`NoStore`](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore): each answer after the policies carries `Cache-Control: no-store` and `Pragma: no-cache`.
 
 ## Services and extension points
 

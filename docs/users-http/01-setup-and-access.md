@@ -53,7 +53,7 @@ Keys of other packages this one reads:
 | `authz.admin.guard.privilegedPermission` | `string` | `'users:update'` (authz-rbac fragment) | a permission | The permission that makes an account privileged. Required while either switch above is on. |
 | `authz.http.access.domain` | `string` | `'root'` (authz-http fragment) | a live authz domain name, or `'root'` | The domain whose `authz.token` rules `GET /user/tokens/roles` applies. |
 | `authz.token.excludedRoles`, `authz.token.rolePolicy` | see `@spinajs/authz-rbac` | | | Roles a token loses at check time; read from the access domain's `Configuration`. |
-| `authz.credentials.permission` | `string` | `'users:credentials'` | a permission | Read by users' `AuthzCredentialAdminRule`, the rule of the `authn.admin.credentials` action that the session, lifecycle and identity-change routes run. |
+| `authz.credentials.permission` | `string` | `'users:credentials'` | a permission | Read by users' `AuthzCredentialAdminRule`, asked before the `authn.admin.credentials` action that the session, lifecycle and identity-change routes run. |
 | `authn.freshAuth.maxAgeSeconds` | `number` | `300` (authn fragment) | seconds | How recent a login counts as fresh authentication. |
 | `authn.freshAuth.requireMfa` | `boolean` | `false` | | Fresh authentication also asks an administrator enrolled in an MFA step for a recent one: `403 fresh_mfa_required`. See [Fresh authentication](../authn-http/05-policies.md#fresh-authentication). |
 | `users.user.profile` | `string` | `'BasicProfileProvider'` | a registered `UserProfileProvider` name | The provider `GET /users/profile/:login` asks. See [Admin profile route](09-admin-profile.md). |

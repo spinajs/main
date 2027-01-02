@@ -9,7 +9,7 @@ import { AuthnEventListener, AuthnListenerFailed } from '@spinajs/authn/contract
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemorySessionIssuer, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
-import { WEBHOOK_SIGNATURE_HEADER, WebhookAuthnEventListener, signWebhook } from '../src/index.js';
+import { AUTHN_WEBHOOKS_CONFIGURATION_SCHEMA, WEBHOOK_SIGNATURE_HEADER, WebhookAuthnEventListener, signWebhook } from '../src/index.js';
 import type { AuthnWebhookTarget } from '../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -320,7 +320,7 @@ describe('authn.webhooks configuration', function () {
   this.timeout(20000);
   afterEach(disposeTestApps);
 
-  const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
+  const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_WEBHOOKS_CONFIGURATION_SCHEMA];
 
   it('defaults to no webhook, and gives a target a 2000 ms timeout', async () => {
     expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} })).config.get('authn.webhooks')).to.deep.equal([]);
@@ -335,5 +335,6 @@ describe('authn.webhooks configuration', function () {
     expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: { webhooks: [{ url, secret: { secret: '' } }] } } })).to.include('authn.webhooks.0.secret.secret');
     expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: { webhooks: [{ url: 'ftp://x/y', secret: { secret: SECRET } }] } } })).to.include('authn.webhooks.0.url');
     expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: { webhooks: [{ url, secret: { secret: SECRET }, timeoutMs: 0 }] } } })).to.include('authn.webhooks.0.timeoutMs');
+    expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: { webhooks: [{ url, secret: { secret: SECRET }, timeout: 500 }] } } })).to.include('authn.webhooks.0.timeout');
   });
 });

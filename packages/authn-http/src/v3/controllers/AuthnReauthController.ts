@@ -1,19 +1,19 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
 import { FreshAuthCheck } from '@spinajs/authn';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
-import { refused, unauthenticated } from '../../policies/v3/errors.js';
+import { unauthenticated } from '../../policies/v3/errors.js';
+import { NoImpersonationPolicy } from '../../policies/v3/principal.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
-import { onLiveSession } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 /**
@@ -23,10 +23,8 @@ import { AuthnSessionRateLimit } from '../../rate-limits.js';
  * @tags Authentication
  */
 @BasePath('auth')
+@Middleware(NoStore)
 export class AuthnReauthController extends BaseController {
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
-
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
@@ -46,23 +44,17 @@ export class AuthnReauthController extends BaseController {
    */
   @Post('reauth')
   @AuthnSessionRateLimit('reauth', { answer: throttledPassword })
-  @Policy(ActiveSessionOnly)
+  @Policy([ActiveSessionOnly, NoImpersonationPolicy])
   @OnInvalidInput(uniformFailure)
   public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext): Promise<Ok | Unauthorized> {
-    if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
-
     const credentials = await (await this.Fresh).passwordCredentials(session, body.password, ctx);
     if (!credentials) return authnFailureResponse();
 
     const authn = await this.Authn;
-    if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
-
-    const sessions = this.Sessions;
-    const next = await onLiveSession(() => sessions.reissue(session.handle, { authenticatedAt: ctx.now }));
-    const now = await sessions.restore(next.id);
-    if (!now) throw unauthenticated('the session has ended');
-    const { authenticatedAt: _at, ...facts } = now.facts;
-    const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
-    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
+    const result = await authn.reauthenticateSession(session.handle, credentials, ctx);
+    if (result.status === 'session_ended') throw unauthenticated('the session has ended');
+    if (result.status === 'failure') return authnFailureResponse();
+    const principal = await authn.principalOf(result);
+    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)] });
   }
 }

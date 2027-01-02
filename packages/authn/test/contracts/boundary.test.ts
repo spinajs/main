@@ -129,7 +129,7 @@ describe('@spinajs/authn/contracts boundary', function () {
       expect((esm.exercise as { keys: string[] }).keys).to.not.include('ExternalLoginHook');
     });
 
-    it('no longer include CredentialAdminGuard, which a CredentialAdminRule on authn.admin.credentials replaces (D17)', () => {
+    it('no longer include CredentialAdminGuard, which CredentialAdminRule replaces (D17)', () => {
       expect((esm.exercise as { keys: string[] }).keys).to.not.include('CredentialAdminGuard');
     });
 

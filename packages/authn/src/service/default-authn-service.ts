@@ -1,6 +1,7 @@
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
 import { Log, Logger, Perf } from '@spinajs/log-common';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
@@ -8,8 +9,8 @@ import { isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
-import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
-import { errorClass, isRef } from '../support/guards.js';
+import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, SessionReauthentication, StrategyOutcome } from '../contracts/credentials.js';
+import { isRef } from '../support/guards.js';
 import { throttleIp } from '../support/ip-key.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
@@ -255,7 +256,7 @@ export class DefaultAuthnService extends AuthnService {
       // A stopped announcement is the one rejection let through: its session is already revoked.
       if (err instanceof AuthnListenerFailed) throw err;
       // Only a verified credential gets here: a rejection would tell it apart from a wrong one (A02).
-      return this.refuse(ctx, v.s, 'store_error', 'invalid_credentials', { data: { error: errorClass(err) } });
+      return this.refuse(ctx, v.s, 'store_error', 'invalid_credentials', { data: { error: errorClassOf(err) } });
     }
   }
 
@@ -300,6 +301,19 @@ export class DefaultAuthnService extends AuthnService {
     });
   }
 
+  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<SessionReauthentication> {
+    if (!(await this.reauthenticate(session, c, ctx))) return fail('invalid_credentials');
+    let next: SessionHandle;
+    try {
+      next = await this.Sessions.reissue(session, { authenticatedAt: ctx.now });
+    } catch (err) {
+      // Only here the class means an ended session; from a store or the throttle it is a fault.
+      if (err instanceof InvalidOperation) return { status: 'session_ended' };
+      throw err;
+    }
+    return (await this.Start.successOf(next)) ?? { status: 'session_ended' };
+  }
+
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */
   private async reverify(candidates: readonly AuthenticationStrategy[], c: Credentials, id: IdentityRef, keys: readonly ThrottleKey[], about: { readonly identity: IdentityRef; readonly session?: string }, ctx: AuthnContext): Promise<boolean> {
     const v = await this.verifyWith(candidates, c, ctx);
@@ -313,7 +327,7 @@ export class DefaultAuthnService extends AuthnService {
       else reason = (await this.isSessionIdentity(v.outcome, id)) ? await this.Status.refusal(id) : 'other_identity';
       if (reason === null) await this.Throttle.succeed(keys, 'reauth');
     } catch (err) {
-      [reason, data] = ['store_error', { error: errorClass(err) }];
+      [reason, data] = ['store_error', { error: errorClassOf(err) }];
     }
     if (reason !== null) {
       await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, data, strategy, ...about });
@@ -333,7 +347,7 @@ export class DefaultAuthnService extends AuthnService {
       try {
         raw = await s.verify(c, ctx);
       } catch (err) {
-        return { s, broken: 'strategy_error', data: { error: errorClass(err) } };
+        return { s, broken: 'strategy_error', data: { error: errorClassOf(err) } };
       }
       const checked = checkOutcome(raw);
       if (checked === null) return { s, broken: 'strategy_contract' };
@@ -444,7 +458,7 @@ export class DefaultAuthnService extends AuthnService {
       try {
         given = s.throttleKeys(c, ctx);
       } catch (err) {
-        return { strategy: s, error: errorClass(err) };
+        return { strategy: s, error: errorClassOf(err) };
       }
       if (!validKeys(given)) return { strategy: s, error: 'malformed_throttle_keys' };
       const keys = given.filter((k) => k.kind !== 'account-ip').map((k) => ({ kind: k.kind, value: k.kind === 'account' ? `${s.interactive ? 'login' : 'request'}:${k.value}` : k.value }));

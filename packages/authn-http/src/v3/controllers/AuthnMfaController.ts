@@ -1,5 +1,6 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, NoStore, Ok, Policy, Post } from '@spinajs/http';
+import { errorClassOf } from '@spinajs/exceptions';
 import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -9,7 +10,7 @@ import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../pol
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
-import { NO_STORE, accepted, authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { accepted, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
@@ -25,6 +26,7 @@ const RECOVERY_STEP = 'recovery';
  * @tags Authentication
  */
 @BasePath('auth')
+@Middleware(NoStore)
 export class AuthnMfaController extends BaseController {
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
@@ -96,13 +98,13 @@ export class AuthnMfaController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/challenge')
-  // Refused as every challenge answers, so a throttled send tells nothing either.
+  // A throttled send and a refused body answer as every challenge does, so they tell nothing either.
   @AuthnSessionRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
   @Policy(OwnSessionOnly)
   @OnInvalidInput(accepted)
-  public async challenge(@Body() body: AuthnMfaChallengeBody, @CurrentSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
+  public async challenge(@CurrentSession() session: Session, @RequestContext('login') ctx: AuthnContext, @Body() body?: AuthnMfaChallengeBody) {
     const steps = session.handle.state === 'pending' ? await this.Answers.pendingSteps(session) : await this.enrolledSteps(session);
-    const asked = (body as AuthnMfaChallengeBody | null)?.step;
+    const asked = body?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
     const step = name === undefined ? undefined : (await (await this.Answers.mfaPolicy()).steps()).get(name);
     if (typeof step?.challenge === 'function') {
@@ -110,7 +112,7 @@ export class AuthnMfaController extends BaseController {
         await step.challenge(session.identity, ctx);
       } catch (err) {
         // The name only: an error can carry the address or the code.
-        this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'An MFA challenge failed: ${errorName}');
+        this._log.warn({ errorName: errorClassOf(err) }, 'An MFA challenge failed: ${errorName}');
       }
     }
     return accepted();
@@ -140,6 +142,6 @@ export class AuthnMfaController extends BaseController {
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
     if (result.status !== 'success' || !result.session) return authnFailureResponse();
     const principal = started ? await this.Answers.startedPrincipal(result.session, await authn.principalOf(result)) : await authn.principalOf(result);
-    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)] });
   }
 }

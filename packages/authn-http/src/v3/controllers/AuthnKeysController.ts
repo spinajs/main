@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Policy, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Middleware, MountWhen, NoStore, Ok, Param, Policy, Post, Public } from '@spinajs/http';
 import { KeyRegistry } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, KeyChallengeResult, Session } from '@spinajs/authn/contracts';
 
@@ -30,7 +30,6 @@ import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../context.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { LoginAnswers } from '../login-answers.js';
-import { NO_STORE } from '../responses.js';
 
 /**
  * The session of a user who asks for a register challenge: the rules of the `/user/keys` policies, checked here because
@@ -54,6 +53,7 @@ function registeringSession(client: AuthnClientContext): Session {
  * @tags Keys
  */
 @BasePath('/')
+@Middleware(NoStore)
 // Without an audience, read as authn-keys reads it, no challenge can be issued or verified.
 @MountWhen((container, config) => container.hasRegistered(KeyRegistry) && !!(config.get<string | null>('authn.keys.challenge.audience') ?? config.get<string | null>('authn.keys.assertion.audience')))
 export class AuthnKeysController extends BaseController {
@@ -74,10 +74,7 @@ export class AuthnKeysController extends BaseController {
   public async list(@ActiveSession({ identity: 'user' }) session: Session) {
     const records = await (await this.Keys).list(session.identity);
     const now = new Date();
-    return new Ok(
-      records.map((r) => keyEntry(r, now)),
-      { Headers: [NO_STORE] },
-    );
+    return new Ok(records.map((r) => keyEntry(r, now)));
   }
 
   /**
@@ -105,10 +102,10 @@ export class AuthnKeysController extends BaseController {
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const key = body.key();
     const refusal = newKeyRefusal(key, ctx.now);
-    if (refusal) return refusal;
+    if (refusal) throw refusal;
     const result = await (await this.Keys).register({ ...key, owner: { type: 'user', id: session.identity.id } }, ctx);
-    if (!result.ok) return registerRefusal(result);
-    return new Ok(keyEntry(result.key, new Date()), { Headers: [NO_STORE] });
+    if (!result.ok) throw registerRefusal(result);
+    return new Ok(keyEntry(result.key, new Date()));
   }
 
   /**
@@ -123,8 +120,8 @@ export class AuthnKeysController extends BaseController {
   @OnInvalidInput(keyNotFound)
   public async revoke(@Param(KID_PARAM) kid: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
     const revoked = await (await this.Keys).revoke(session.identity, kid, ctx);
-    if (!revoked) return keyNotFound();
-    return new Ok(null, { Headers: [NO_STORE] });
+    if (!revoked) throw keyNotFound();
+    return new Ok(null);
   }
 
   /**

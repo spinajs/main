@@ -1,22 +1,22 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnRoleSwitchService } from '@spinajs/authn';
 import { PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
-import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
+import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { freshAuthRefusal, refused, unauthenticated } from '../../policies/v3/errors.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { freshAuthRefusal, hookRefused, refused, unauthenticated } from '../../policies/v3/errors.js';
+import { authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
-const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_role', message: `role must be a non-empty string of at most ${ROLE_CAP} characters` });
+const invalidRole = invalid('invalid_role', `role must be a non-empty string of at most ${ROLE_CAP} characters`);
 
 /**
  * The role switch (A26, D14): a session narrows its principal to one role it holds, as `ceiling.roles`. Off (404)
@@ -26,6 +26,7 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
  * @tags Authentication
  */
 @BasePath('auth')
+@Middleware(NoStore)
 // The switch builds the caller's principal, so it needs the factory too.
 @MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
@@ -45,7 +46,7 @@ export class AuthnActiveRoleController extends BaseController {
   @Get('active-role')
   @Policy([Authenticated, NoTokenAuthPolicy])
   public async state(@ActiveSession() session: Session) {
-    return new Ok({ ActiveRole: session.activeRole ?? null, Roles: await (await this.RoleSwitch).held(session) }, { Headers: [NO_STORE] });
+    return new Ok({ ActiveRole: session.activeRole ?? null, Roles: await (await this.RoleSwitch).held(session) });
   }
 
   /**
@@ -65,11 +66,11 @@ export class AuthnActiveRoleController extends BaseController {
     const switched = await (await this.RoleSwitch).switchTo(session, body.role, body.password, ctx);
     if (switched.ok) {
       const answer = await this.Answers.answerFor('role-switch', switched.principal, { ActiveRole: body.role });
-      return new Ok(answer, { Coockies: [authnSessionCookie(this._cfg, switched.session)], Headers: [NO_STORE] });
+      return new Ok(answer, { Coockies: [authnSessionCookie(this._cfg, switched.session)] });
     }
     switch (switched.code) {
       case 'action_refused':
-        return hookRefusedAnswer(switched.hook);
+        throw hookRefused(switched.hook);
       // Answered, not thrown: outside production the body of a thrown error carries a stack, so it is not the login failure body.
       case 'reauth_failed':
         return authnFailureResponse();

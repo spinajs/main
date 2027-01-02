@@ -1,6 +1,6 @@
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 
@@ -18,7 +18,6 @@ import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
-import { errorClass } from '../support/guards.js';
 import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
 import { aboutOf, fail, policyRefusal, throttled } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
@@ -114,25 +113,23 @@ export class AuthnSecondFactor extends AsyncService {
       refused = await this.Status.refusal(identity);
       if (refused) await this.Sessions.revoke(handle);
     } catch (err) {
-      return this.mfaFailed(ctx, { reason: 'store_error', data: { error: errorClass(err) } }, about);
+      return this.mfaFailed(ctx, { reason: 'store_error', data: { error: errorClassOf(err) } }, about);
     }
     if (refused) return this.mfaFailed(ctx, { reason: refused }, about, login ? 'login' : 'mfa.verify');
 
     let session: SessionHandle;
-    let facts: Success['facts'];
+    let success: Success;
     try {
       const raised = { assurance: 'aal2' as const, mfa: [step], mfaAt: ctx.now };
       session = login ? await this.Sessions.elevate(handle, raised) : await this.Sessions.reissue(handle, raised);
-      const now = await this.Sessions.restore(session.id);
-      if (!now) throw new InvalidOperation('the session raised to aal2 is gone');
-      const { authenticatedAt: _at, ...rest } = now.facts;
-      facts = rest;
+      const restored = await this.Start.successOf(session);
+      if (!restored) throw new InvalidOperation('the session raised to aal2 is gone');
+      success = restored;
       await this.Throttle.succeed(keys, 'mfa');
     } catch (err) {
-      return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClass(err) } }, about);
+      return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClassOf(err) } }, about);
     }
-    const done = aboutOf(identity, facts);
-    const success: Success = { status: 'success', identity, facts, session };
+    const done = aboutOf(identity, success.facts);
     const ended = login ? await this.Start.runHooks('mfa', success, ctx, done) : null;
     if (ended) return ended;
     await this.Start.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', ...done }, { ...(login ? { type: 'login' } : { type: 'session.rotate', reason: 'step_up' }), outcome: 'success', ...done });

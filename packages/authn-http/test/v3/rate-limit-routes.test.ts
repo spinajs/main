@@ -157,7 +157,7 @@ describe('the shipped rate limits of the anonymous authn routes', () => {
 
   describe('the throttled answer', () => {
     for (const [controller, method, path, name] of ROUTES) {
-      it(`${path}: the route's existing answer (status, body, Retry-After, no-store) and no header set by the limiter`, async () => {
+      it(`${path}: the route's existing answer (status, body, Retry-After) and no header set by the limiter`, async () => {
         const options = rateLimitOf(controller, method);
         const { set, call } = mounted(options, path, { limit: 1 });
         expect(await call()).to.eq(undefined);
@@ -167,7 +167,6 @@ describe('the shipped rate limits of the anonymous authn routes', () => {
         const retryAfter = Number(got.headers.find((h) => h.Name === 'Retry-After')?.Value);
         expect(retryAfter).to.be.within(1, AUTHN_HTTP_RATE_LIMITS[name].windowSeconds);
         expect(got).to.deep.eq(answerOf(existingAnswerOf(controller, method)(retryAfter)));
-        expect(got.headers.map((h) => h.Name)).to.include('Cache-Control');
         expect(set, 'no X-RateLimit-* nor Retry-After on res').to.deep.eq([]);
       });
     }

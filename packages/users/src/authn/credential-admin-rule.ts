@@ -1,11 +1,9 @@
 import { GLOBAL } from '@spinajs/authz';
-import type { CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
+import { CredentialAdminRule } from '@spinajs/authn/contracts';
+import type { CredentialAdminAction, CredentialAdminVerdict, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
-import { ActionHook } from '@spinajs/hooks';
 
 import { CREDENTIAL_ADMIN_PERMISSION_KEY } from './credential-admin-schema.js';
 import { ACCESS_DOMAIN_KEY, AuthzTargetGuard, accessDomain, signedInInteractively } from './target-guard.js';
@@ -20,16 +18,16 @@ export interface AuthzCredentialAdminRuleOptions {
 }
 
 /**
- * authn's CredentialAdminRule over authz (A25, SR-10, B26): the first before hook of `authn.admin.credentials`, the
+ * authn's CredentialAdminRule over authz (A25, SR-10, B26), asked before the hooks of `authn.admin.credentials`, the
  * action of authn-http's credential admin routes and of users-http's admin routes that end a user's sessions, change its
  * login or hand out its invitation link. `forbidden` when the actor is not a user signed in
  * interactively through authn, is impersonating, names itself (the owner routes change one's own credentials), or lacks
  * `authz.credentials.permission` at GLOBAL in the access domain, or when the target is not a user; then
  * {@link AuthzTargetGuard.checkIdentity}: `protected_role`, `escalation`, and `not_found` for an unknown or deleted
  * target. Any other error fails the action closed (`hook_error`). Every action gets the same answer; an app that narrows
- * per action registers its own rule class, or a before hook of its own that refuses what this one allows.
+ * per action registers a rule of its own beside this one, or a before hook that refuses what this one allows.
  */
-@Injectable(ActionHook)
+@Injectable(CredentialAdminRule)
 export class AuthzCredentialAdminRule extends CredentialAdminRule {
   @Config(ACCESS_DOMAIN_KEY)
   protected AccessDomain: string;

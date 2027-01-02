@@ -1,4 +1,5 @@
-import { CONTROLLED_DESCRIPTOR_SYMBOL, ParameterType, Response } from '@spinajs/http';
+import { AuthenticationFailed, BadRequest, Forbidden, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, ParameterType, Response, toProblem } from '@spinajs/http';
 import type { ErrorStage, IController, IControllerDescriptor, IOnErrorDescriptor, IRoute, Request } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type * as express from 'express';
@@ -133,5 +134,28 @@ export async function callRoute(controller: IController, method: string, req: Re
     return await (controller as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[method](...args);
   } catch (err) {
     return handled(err, 'action', handlers, ctx);
+  }
+}
+
+/** What the error map of @spinajs/http answers the errors of this package's routes with. */
+const STATUS = new Map<unknown, number>([
+  [BadRequest, 400],
+  [AuthenticationFailed, 401],
+  [Forbidden, 403],
+  [ResourceNotFound, 404],
+  [ResourceDuplicated, 409],
+]);
+
+/**
+ * callRoute(), with a thrown refusal (an error that carries an `error` code) read as its status and problem document, as
+ * the client gets it. Any other error goes on.
+ */
+export async function answerRoute(...call: Parameters<typeof callRoute>): Promise<unknown> {
+  try {
+    return await callRoute(...call);
+  } catch (err) {
+    const status = STATUS.get((err as Error).constructor);
+    if (!status || (err as { error?: unknown }).error === undefined) throw err;
+    return { statusCode: status, responseData: toProblem(err as Error, status, { includeStack: false, includeFields: [], isProduction: true }) };
   }
 }

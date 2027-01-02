@@ -1,5 +1,5 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, MountWhen, Policy, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, MountWhen, NoStore, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -9,10 +9,11 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { accepted, badRequest, done, throttled } from '../responses.js';
+import { malformed } from '../../policies/v3/errors.js';
+import { accepted, throttled } from '../responses.js';
 
 // One answer for every refused secret, so it tells a used link from an expired or a forged one apart for nobody (A02).
-const invalidSecret = () => badRequest('invalid_secret', 'the verification link is invalid or has expired');
+const invalidSecret = () => malformed('invalid_secret', 'the verification link is invalid or has expired');
 
 const verifyRequestThrottled = throttled('too many verification requests, try again later');
 const verifyThrottled = throttled('too many verification attempts, try again later');
@@ -23,6 +24,7 @@ const verifyThrottled = throttled('too many verification attempts, try again lat
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(async (container) => {
   if (!container.hasRegistered(PasswordService)) return false;
   const passwords = await container.resolve(PasswordService);
@@ -65,6 +67,7 @@ export class AuthnVerificationController extends BaseController {
   public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const result = await (await this.Passwords).redeemVerification!(body.secret, ctx);
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
-    return result.status === 'verified' ? done() : invalidSecret();
+    if (result.status !== 'verified') throw invalidSecret();
+    return new Ok({ Ok: true });
   }
 }

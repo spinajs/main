@@ -1,5 +1,5 @@
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
@@ -12,7 +12,7 @@ import { OnInvalidInput, byField, unknownField } from '../../validation/answers.
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';
 import { LoginAnswers } from '../login-answers.js';
-import { NO_STORE, refusedByHook } from '../responses.js';
+import { OnHookRefusal } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { mfaEnrolmentOn } from '../../route-groups.js';
 
@@ -38,6 +38,7 @@ import { mfaEnrolmentOn } from '../../route-groups.js';
  * @tags Authentication
  */
 @BasePath('user')
+@Middleware(NoStore)
 @MountWhen(mfaEnrolmentOn)
 export class AuthnMfaEnrolmentController extends BaseController {
   // Not lazy: built at boot, so a wrong MFA setting stops the start.
@@ -59,7 +60,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   public async status(@ActiveSession() session: Session) {
     const steps = [];
     for (const step of (await (await this.Answers.mfaPolicy()).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
-    return new Ok({ steps }, { Headers: [NO_STORE] });
+    return new Ok({ steps });
   }
 
   /**
@@ -79,16 +80,12 @@ export class AuthnMfaEnrolmentController extends BaseController {
   // gets PendingMfaEnrolment's 403 enrolment_closed, an anonymous caller the 401.
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
+  @OnHookRefusal('authn.mfa.enrol.begin')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async begin(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @CurrentSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ReauthCredentials() credentials: Credentials | undefined) {
-    let result: Awaited<ReturnType<MfaEnrolmentService['begin']>>;
-    try {
-      result = await this.MfaEnrolment.begin(session.handle, ctx, credentials);
-    } catch (err) {
-      return refusedByHook(err, 'authn.mfa.enrol.begin');
-    }
+    const result = await this.MfaEnrolment.begin(session.handle, ctx, credentials);
     if (!result.ok) return totpRefusal(result.code, { reauthTried: credentials !== undefined });
-    return new Ok({ provisioning: result.provisioning }, { Headers: [NO_STORE] });
+    return new Ok({ provisioning: result.provisioning });
   }
 
   /**
@@ -105,16 +102,12 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment', { key: pendingSessionKey })
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
+  @OnHookRefusal('authn.mfa.enrol.confirm')
   @OnInvalidInput(byField({ code: uniformFailure }, unknownField))
   public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @CurrentSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
-    let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
-    try {
-      result = await this.MfaEnrolment.confirm(session.handle, body.code, ctx);
-    } catch (err) {
-      return refusedByHook(err, 'authn.mfa.enrol.confirm');
-    }
+    const result = await this.MfaEnrolment.confirm(session.handle, body.code, ctx);
     if (!result.ok) return totpRefusal(result.code, { reauthTried: false, retryAfterSeconds: result.retryAfterSeconds });
-    return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
+    return new Ok({ recoveryCodes: [...result.recoveryCodes] });
   }
 
   /**
@@ -128,16 +121,12 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Post('mfa/disable')
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @OnHookRefusal('authn.mfa.disable')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, code: uniformFailure }, unknownField))
   public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ReauthCredentials() credentials: Credentials | undefined) {
-    let result: Awaited<ReturnType<MfaEnrolmentService['disable']>>;
-    try {
-      result = await this.MfaEnrolment.disable(session.handle, body.code, ctx, credentials);
-    } catch (err) {
-      return refusedByHook(err, 'authn.mfa.disable');
-    }
+    const result = await this.MfaEnrolment.disable(session.handle, body.code, ctx, credentials);
     if (!result.ok) return totpRefusal(result.code, { reauthTried: credentials !== undefined, retryAfterSeconds: result.retryAfterSeconds });
-    return new Ok(null, { Headers: [NO_STORE] });
+    return new Ok(null);
   }
 
   /**
@@ -152,15 +141,11 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Post('mfa/recovery-codes')
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
+  @OnHookRefusal('authn.mfa.recovery.regenerate')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ReauthCredentials() credentials: Credentials | undefined) {
-    let result: Awaited<ReturnType<MfaEnrolmentService['regenerateRecoveryCodes']>>;
-    try {
-      result = await this.MfaEnrolment.regenerateRecoveryCodes(session.handle, ctx, credentials);
-    } catch (err) {
-      return refusedByHook(err, 'authn.mfa.recovery.regenerate');
-    }
+    const result = await this.MfaEnrolment.regenerateRecoveryCodes(session.handle, ctx, credentials);
     if (!result.ok) return totpRefusal(result.code, { reauthTried: credentials !== undefined });
-    return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
+    return new Ok({ recoveryCodes: [...result.recoveryCodes] });
   }
 }

@@ -3,7 +3,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { appendVary } from '../caching.js';
 import { FIELD_NAME_PATTERN } from '../headers.js';
 import { RouteMiddleware, RouteType } from '../interfaces.js';
-import type { IController, IMiddlewareContext, IReplyContext, IResponseHeader, IRoute } from '../interfaces.js';
+import type { IController, IMiddlewareContext, IReplyContext, IResponseHeader, IRoute, MiddlewareStage } from '../interfaces.js';
 
 /** `Cache-Control: no-store` for one answer's `IResponseOptions.Headers`; {@link NoStore} sets it on every reply of a route. */
 export const NO_STORE: IResponseHeader = Object.freeze({ Name: 'Cache-Control', Value: 'no-store' });
@@ -130,6 +130,9 @@ export class CacheControl extends RouteMiddleware {
  */
 @Injectable(RouteMiddleware)
 export class NoStore extends RouteMiddleware {
+  // declared on the controller it is entered before the route's other 'outer' ones, so the answer of a @RateLimit has the headers too
+  public override readonly Stage: MiddlewareStage = 'outer';
+
   public onBefore({ res }: IMiddlewareContext): void {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');

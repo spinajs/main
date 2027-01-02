@@ -14,7 +14,7 @@ Most services are resolved per call from the root container, not injected at boo
 
 | Service | DI token and lifetime | Default implementation | Used by | Without it | How to replace or extend |
 | --- | --- | --- | --- | --- | --- |
-| `CredentialAdminRule` | Abstract `ActionHook` of `@spinajs/authn/hooks`, on `authn.admin.credentials`; the DI `Hooks` runner runs it, `withCredentialAdmin()` per call | users' `AuthzCredentialAdminRule` | delete, deactivate, ban, the session routes (`'sessions'`), an `Email` / `Login` change of another account and the invitation link (`'password-reset'`) | every call `403 forbidden` | `@Injectable(ActionHook)` on a class of your own; see below |
+| `CredentialAdminRule` | Abstract class of `@spinajs/authn/contracts`; injected into `AuthnCredentialAdminService` of `@spinajs/authn`, asked per call | users' `AuthzCredentialAdminRule` | delete, deactivate, ban, the session routes (`'sessions'`), an `Email` / `Login` change of another account and the invitation link (`'password-reset'`) | every call `403 forbidden` | `@Injectable(CredentialAdminRule)` on a class of your own; see below |
 | `AccountStatusSource` | Abstract class of `@spinajs/authz-rbac`; `DI.getRegisteredTypes()`, then `resolve()` per call | users' `UserAccountStatusSource` | `AccountStanding` witness search | no witness; the last privileged account stays; one warning | `@Injectable(AccountStatusSource)` on a subclass; see below |
 | `SessionIssuer` | Abstract class of `@spinajs/authn/contracts`; `hasImplementation()` per call | authn-session's issuer | `GET` and `DELETE /users/security/sessions/...` | `404 not_found` | Register your issuer; `list(identity)` and `revokeHandle(identity, handle)` are called |
 | `TokenService` | Abstract class of `@spinajs/authn/contracts`; checked by registered types, never resolved | authn-token's | `GET /user/tokens/*` | `404 not_found` | Install authn-token or register your own |
@@ -31,17 +31,15 @@ Most services are resolved per call from the root container, not injected at boo
 
 ### `CredentialAdminRule`: protect a break-glass account
 
-users' rule answers every action the same way: `users:credentials` at GLOBAL, a target whose rights the caller's strictly contain, no protected role, never the caller's own account. To refuse every credential action on the accounts you keep for emergencies, add a rule of your own beside it. Every rule is a before hook of `authn.admin.credentials`, and every one must allow, so the shipped rules still hold for the rest. Any answer but `{ ok: true }` refuses; the codes `forbidden`, `protected_role`, `escalation` and `not_found` reach the client.
+users' rule answers every action the same way: `users:credentials` at GLOBAL, a target whose rights the caller's strictly contain, no protected role, never the caller's own account. To refuse every credential action on the accounts you keep for emergencies, add a rule of your own beside it. Every registered rule must allow, so the shipped rules still hold for the rest. Any answer but `{ ok: true }` refuses; the codes `forbidden`, `protected_role`, `escalation` and `not_found` reach the client.
 
 ```ts sample
-import type { IdentityRef } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
+import { CredentialAdminRule } from '@spinajs/authn/contracts';
+import type { CredentialAdminVerdict, IdentityRef } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
-import { ActionHook } from '@spinajs/hooks';
 
-@Injectable(ActionHook)
+@Injectable(CredentialAdminRule)
 export class BreakGlassRule extends CredentialAdminRule {
   /** Uuids of the emergency accounts. */
   @Config('app.users.breakGlass', { defaultValue: [] })
@@ -53,7 +51,7 @@ export class BreakGlassRule extends CredentialAdminRule {
 }
 ```
 
-`@spinajs/authn-http`'s credential admin routes run the same action, so the account is protected there too. Register a rule as a class, before anything resolves `Hooks`: the runner reads its hooks once.
+`@spinajs/authn-http`'s credential admin routes ask the same rules, so the account is protected there too. Register a rule before the server starts: the rules are read once.
 
 ### `AccountStatusSource`: keep service accounts out of the witness search
 
@@ -90,14 +88,14 @@ export class HumanAccountStatusSource extends UserAccountStatusSource {
 ## Important behaviour
 
 - A `CredentialAdminRule` answer is trusted only when it is exactly `{ ok: true }`; anything else, including a rule that answers past its types, refuses. An unknown code becomes `forbidden`. A rule that throws answers `403 action_refused` with `hook_error`.
-- `withCredentialAdmin()` fails closed: an effect that no rule admitted in its run is refused `403 forbidden`, also when a rule was registered after the hooks runner resolved.
+- `withCredentialAdmin()` fails closed: with no rule registered every call is refused `403 forbidden`.
 - `AccountStanding` trusts only answers that are exactly `true` in a `Map`; a source that returns anything else, or throws, counts no witness.
 - users-http never imports authn-token: the profile policy is found by name so that loading users-http does not register token strategies.
 
 ## Best practices
 
 - Narrow the credential admin rule with a rule of your own beside `AuthzCredentialAdminRule`, and extend `UserAccountStatusSource` calling `super`, rather than writing either from scratch; they hold the escalation and invite rules.
-- Register replacements with `@Injectable(<abstract>)` in a module imported at startup. These services are resolved per call, so no ordering against the controllers applies. A credential admin rule is the exception: as an `ActionHook` it must be registered before `Hooks` resolves.
+- Register replacements with `@Injectable(<abstract>)` in a module imported at startup. These services are resolved per call, so no ordering against the controllers applies. A credential admin rule is the exception: the controllers read the rules once, so register it before the server starts.
 - Keep the credential admin rule registered in production: without it, delete, deactivate, ban and the session routes refuse everyone.
 
 ## Related

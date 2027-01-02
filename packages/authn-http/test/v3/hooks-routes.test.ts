@@ -8,12 +8,10 @@ import type { Request } from '@spinajs/http';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
-import { AuthnAudit, AuthnRoleSwitchService, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
+import { AuthnAudit, AuthnCredentialAdminService, AuthnRoleSwitchService, FreshAuthCheck } from '@spinajs/authn';
+import { AuthnThrottle, CredentialAdminRule, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnFacts, CredentialAdminVerdict, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
@@ -33,7 +31,7 @@ import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { SelfRegistration } from '../../src/v3/registration.js';
 import { SessionEnder } from '../../src/v3/session-ender.js';
 import { bindContainer } from '../support/bind-container.js';
-import { callRoute, withParams } from '../support/route-call.js';
+import { answerRoute, callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
@@ -44,6 +42,14 @@ class AllowAll extends CredentialAdminRule {
     return { ok: true };
   }
 }
+
+/** The credential admin controller over the world's hooks, asking `rules` first. */
+function adminController(w: World, rules: readonly CredentialAdminRule[]): AuthnCredentialAdminController {
+  const service = Object.assign(new AuthnCredentialAdminService(), { Rules: rules, Hooks: w.hooks });
+  Object.defineProperty(service, 'Log', { value: { warn: () => undefined } });
+  return Object.assign(w.wire(new AuthnCredentialAdminController()), { CredentialAdmin: service });
+}
+
 const TARGET_UUID = '0a1b2c3d-0000-4000-8000-000000000001';
 const PASSWORD = 'Newcomer-Pass-6789';
 
@@ -55,8 +61,8 @@ interface Answer {
 }
 
 function answerOf(res: unknown): Answer {
-  const r = res as { _errorCode: number; responseData: Record<string, unknown>; options?: { Headers?: { Name: string; Value: string }[]; Coockies?: unknown[] } };
-  return { status: r._errorCode, body: r.responseData, headers: Object.fromEntries((r.options?.Headers ?? []).map((h) => [h.Name, h.Value])), cookies: r.options?.Coockies ?? [] };
+  const r = res as { statusCode: number; responseData: Record<string, unknown>; options?: { Headers?: { Name: string; Value: string }[]; Coockies?: unknown[] } };
+  return { status: r.statusCode, body: r.responseData, headers: Object.fromEntries((r.options?.Headers ?? []).map((h) => [h.Name, h.Value])), cookies: r.options?.Coockies ?? [] };
 }
 
 function expectRefused(res: unknown, status: number, code = CODE): Answer {
@@ -164,7 +170,7 @@ describe('action hooks on the 3.0 routes', function () {
     it('refused answers 403 { code }, the session still restores and no Clear-Site-Data or cleared cookie is sent', async () => {
       const w = await world();
       w.hook.refuse('authn.logout', CODE);
-      const a = expectRefused(await callRoute(logout(w), 'logout', w.request()), 403);
+      const a = expectRefused(await answerRoute(logout(w), 'logout', w.request()), 403);
       expect(a.headers).to.not.have.property('Clear-Site-Data');
       expect(a.cookies).to.deep.equal([]);
       expect(await w.sessions.restore(w.session.handle.id)).to.not.equal(null);
@@ -176,14 +182,14 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.tamper('authn.logout', (i) => {
         i.session.handle.id = 'forged';
       });
-      expect(answerOf(await callRoute(logout(w), 'logout', w.request())).status).to.equal(200);
+      expect(answerOf(await answerRoute(logout(w), 'logout', w.request())).status).to.equal(200);
       expect(await w.sessions.restore(w.session.handle.id)).to.equal(null);
       expect(w.hook.landed()).to.deep.equal([]);
     });
 
     it('without a refusal the session ends and the hook sees it once before and once after', async () => {
       const w = await world();
-      expect(answerOf(await callRoute(logout(w), 'logout', w.request())).status).to.equal(200);
+      expect(answerOf(await answerRoute(logout(w), 'logout', w.request())).status).to.equal(200);
       expect(await w.sessions.restore(w.session.handle.id)).to.equal(null);
       expect(w.hook.calls('authn.logout').map((c) => c.phase)).to.deep.equal(['before', 'after']);
     });
@@ -195,7 +201,7 @@ describe('action hooks on the 3.0 routes', function () {
       const other = await w.sessions.issue(w.alice, facts());
       const [row] = (await w.sessions.list(w.alice, { current: w.session.handle })).filter((r) => r.current !== true);
       w.hook.refuse('authn.sessions.revoke', CODE);
-      expectRefused(await callRoute(w.wire(new AuthnSessionsController()), 'revoke', withParams(w.request(), { handle: row.handle })), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnSessionsController()), 'revoke', withParams(w.request(), { handle: row.handle })), 403);
       expect(await w.sessions.restore(other.id)).to.not.equal(null);
       expect(w.hook.calls('authn.sessions.revoke')[0].input.handle).to.equal(row.handle);
     });
@@ -206,7 +212,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.tamper('authn.sessions.revoke', (i) => {
         i.ctx.session.id = other.id;
       });
-      expect(answerOf(await callRoute(w.wire(new AuthnSessionsController()), 'revokeOthers', w.request())).body).to.deep.equal({ Revoked: 1 });
+      expect(answerOf(await answerRoute(w.wire(new AuthnSessionsController()), 'revokeOthers', w.request())).body).to.deep.equal({ Revoked: 1 });
       expect(await w.sessions.restore(other.id)).to.equal(null);
       expect(await w.sessions.restore(w.session.handle.id)).to.not.equal(null);
       expect(w.hook.landed()).to.deep.equal([]);
@@ -216,7 +222,7 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       const other = await w.sessions.issue(w.alice, facts());
       w.hook.refuse('authn.sessions.revoke', CODE);
-      expectRefused(await callRoute(w.wire(new AuthnSessionsController()), 'revokeOthers', w.request()), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnSessionsController()), 'revokeOthers', w.request()), 403);
       expect(await w.sessions.restore(other.id)).to.not.equal(null);
       expect(w.hook.calls('authn.sessions.revoke')[0].input.handle).to.equal('others');
     });
@@ -234,7 +240,7 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnActiveRoleController());
       viewerSwitch(w, async (id) => ({ authenticated: true, type: id.type, id: id.id }));
       w.hook.refuse('authn.role.switch', CODE);
-      expectRefused(await callRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
+      expectRefused(await answerRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
       const now = await w.sessions.restore(w.session.handle.id);
       expect(now, 'the id did not rotate').to.not.equal(null);
       expect(now!.activeRole).to.equal(undefined);
@@ -245,7 +251,7 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnActiveRoleController());
       viewerSwitch(w, async (id) => ({ authenticated: true, type: id.type, id: id.id }));
       w.hook.refuse('authn.role.switch', CODE);
-      expectRefused(await callRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
+      expectRefused(await answerRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['role.switch', 'failure', `hook:${CODE}`]]);
       expect(w.events[0].identity).to.deep.equal({ type: w.alice.type, id: w.alice.id });
     });
@@ -260,7 +266,7 @@ describe('action hooks on the 3.0 routes', function () {
         i.session.handle.id = 'forged';
       });
       w.hook.tamper('authn.role.switch', (o) => tamperPrincipal(o), 'after');
-      const a = answerOf(await callRoute(controller, 'switch', w.request({ role: 'viewer' })));
+      const a = answerOf(await answerRoute(controller, 'switch', w.request({ role: 'viewer' })));
       expect(a.status).to.equal(200);
       expect(await w.sessions.restore(w.session.handle.id), 'the real session rotated').to.equal(null);
       expect(principal).to.deep.include({ id: w.alice.id, ceiling: { roles: ['viewer'] }, attributes: { tier: 'basic' } });
@@ -282,9 +288,9 @@ describe('action hooks on the 3.0 routes', function () {
     }
 
     async function admin(verdict: unknown, rule: CredentialAdminRule | null = new VerdictRule(() => verdict)) {
-      const w = await world(rule ? [rule] : []);
+      const w = await world();
       const revoked: IdentityRef[] = [];
-      const controller = w.wire(new AuthnCredentialAdminController());
+      const controller = adminController(w, rule ? [rule] : []);
       const revokeAll = async (id: IdentityRef) => {
         revoked.push(id);
         return 1;
@@ -296,7 +302,7 @@ describe('action hooks on the 3.0 routes', function () {
     it('refused answers 403 after the rule allowed, and nothing is revoked', async () => {
       const { w, controller, revoked } = await admin({ ok: true });
       w.hook.refuse('authn.admin.credentials', CODE);
-      expectRefused(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })), 403);
+      expectRefused(await answerRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })), 403);
       expect(revoked).to.deep.equal([]);
       expect(w.hook.calls('authn.admin.credentials')[0].input).to.deep.include({ action: 'sessions', target: { type: 'user', id: TARGET_UUID } });
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['session.revoke', 'failure', `hook:${CODE}`]]);
@@ -308,7 +314,7 @@ describe('action hooks on the 3.0 routes', function () {
         i.target.id = 'someone-else';
         i.actor.id = 'someone-else';
       });
-      expect(answerOf(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID }))).status).to.equal(200);
+      expect(answerOf(await answerRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID }))).status).to.equal(200);
       expect(revoked).to.deep.equal([{ type: 'user', id: TARGET_UUID }]);
       expect(w.hook.landed()).to.deep.equal([]);
     });
@@ -329,11 +335,10 @@ describe('action hooks on the 3.0 routes', function () {
     ] as const) {
       it(`with the rule refusing ${code}, the route answers ${status} ${code} as the guard did, unaudited, and no other hook runs`, async () => {
         const { w, controller, revoked } = await admin({ ok: false, code });
-        const a = answerOf(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })));
+        const a = answerOf(await answerRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })));
         expect(a.status).to.equal(status);
         expect(a.body.error).to.equal(code);
         expect(a.body).to.not.have.property('code');
-        expect(a.headers['Cache-Control']).to.equal('no-store');
         expect(revoked).to.deep.equal([]);
         expect(w.hook.calls()).to.deep.equal([]);
         expect(w.events).to.deep.equal([]);
@@ -344,13 +349,13 @@ describe('action hooks on the 3.0 routes', function () {
       const { w, controller, revoked } = await admin(undefined, new VerdictRule(() => {
         throw new Error('store down');
       }));
-      expectRefused(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })), 403, 'hook_error');
+      expectRefused(await answerRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })), 403, 'hook_error');
       expect(revoked).to.deep.equal([]);
     });
 
-    it('with no rule in the runner (one registered after it resolved) the route answers 403 forbidden and changes nothing', async () => {
+    it('with no rule registered the route answers 403 forbidden and changes nothing', async () => {
       const { w, controller, revoked } = await admin(undefined, null);
-      const a = answerOf(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })));
+      const a = answerOf(await answerRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })));
       expect(a.status).to.equal(403);
       expect(a.body.error).to.equal('forbidden');
       expect(revoked).to.deep.equal([]);
@@ -362,7 +367,7 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       const controller = w.wire(new AuthnPasswordController());
       Object.assign(controller, { Passwords: { change: async () => ({ status: 'refused', code: CODE }) } });
-      expectRefused(await callRoute(controller, 'change', w.request({ oldPassword: 'Old-Password-1', password: 'New-Password-2' })), 400);
+      expectRefused(await answerRoute(controller, 'change', w.request({ oldPassword: 'Old-Password-1', password: 'New-Password-2' })), 400);
     });
   });
 
@@ -390,7 +395,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.services.set(PasswordService, { check: async () => [], requestVerification: async (id: IdentityRef) => void verifications.push(id) });
       const controller = w.wire(new AuthnRegistrationController(), { 'authn.http.registration.notifyExisting': true });
       Object.assign(controller, { Registration: Object.assign(bindContainer(new SelfRegistration(), w.container), { Hooks: w.hooks }) });
-      const register = (body: Record<string, unknown>) => callRoute(controller, 'register', w.request({ login: 'newcomer', email: 'newcomer@example.test', password: PASSWORD, ...body }, { session: null, principal: null }));
+      const register = (body: Record<string, unknown>) => answerRoute(controller, 'register', w.request({ login: 'newcomer', email: 'newcomer@example.test', password: PASSWORD, ...body }, { session: null, principal: null }));
       return { w, registrar, verifications, register };
     }
 
@@ -456,7 +461,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.tamper('authn.code.request', (i) => {
         i.ctx.ip = '203.0.113.9';
       });
-      expect(answerOf(await callRoute(controller, 'request', w.request({ login: 'alice@example.test' }, { session: null, principal: null }))).status).to.equal(202);
+      expect(answerOf(await answerRoute(controller, 'request', w.request({ login: 'alice@example.test' }, { session: null, principal: null }))).status).to.equal(202);
       expect(ips).to.deep.equal(['192.0.2.7']);
       expect(w.hook.landed()).to.deep.equal([]);
     });
@@ -468,7 +473,7 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnCodeLoginController());
       w.services.set(PasswordService, { requestCode: async (login: string) => (requested.push(login), { status: 'accepted' }) });
       w.hook.refuse('authn.code.request', CODE);
-      const a = answerOf(await callRoute(controller, 'request', w.request({ login: 'alice@example.test' }, { session: null, principal: null })));
+      const a = answerOf(await answerRoute(controller, 'request', w.request({ login: 'alice@example.test' }, { session: null, principal: null })));
       expect(a.status).to.equal(202);
       expect(a.body).to.deep.equal({ Ok: true });
       expect(requested).to.deep.equal([]);
@@ -483,7 +488,7 @@ describe('action hooks on the 3.0 routes', function () {
           throw new ActionRefused('authn.passkey.register', CODE);
         },
       });
-      expectRefused(await callRoute(w.wire(new AuthnPasskeyController()), 'register', w.request({ challengeId: 'c-1', response: { id: 'x', type: 'public-key', response: {} } })), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnPasskeyController()), 'register', w.request({ challengeId: 'c-1', response: { id: 'x', type: 'public-key', response: {} } })), 403);
     });
 
     it('DELETE /user/passkeys/:id answers 403 { code } when the PasskeyService throws ActionRefused', async () => {
@@ -493,7 +498,7 @@ describe('action hooks on the 3.0 routes', function () {
           throw new ActionRefused('authn.passkey.revoke', CODE);
         },
       });
-      expectRefused(await callRoute(w.wire(new AuthnPasskeyController()), 'remove', withParams(w.request(), { id: 'cred-1' })), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnPasskeyController()), 'remove', withParams(w.request(), { id: 'cred-1' })), 403);
     });
 
     it('POST /user/tokens answers 403 { code } when the TokenService throws ActionRefused', async () => {
@@ -503,7 +508,7 @@ describe('action hooks on the 3.0 routes', function () {
           throw new ActionRefused('authn.token.create', CODE);
         },
       });
-      expectRefused(await callRoute(w.wire(new AuthnTokensController()), 'create', w.request({ name: 'ci', expiresAt: new Date(Date.now() + 86_400_000).toISOString() })), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnTokensController()), 'create', w.request({ name: 'ci', expiresAt: new Date(Date.now() + 86_400_000).toISOString() })), 403);
     });
 
     it('a refusal of another action than the route runs is not answered as the route refusal', async () => {
@@ -527,14 +532,14 @@ describe('action hooks on the 3.0 routes', function () {
           throw new ActionRefused('authn.token.revoke', CODE);
         },
       });
-      expectRefused(await callRoute(w.wire(new AuthnTokensController()), 'revoke', withParams(w.request(), { uuid: 'token-1' })), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnTokensController()), 'revoke', withParams(w.request(), { uuid: 'token-1' })), 403);
     });
 
     it("POST /user/keys answers 403 { code } for a { code: 'refused' } of the KeyRegistry", async () => {
       const w = await world();
       w.services.set(KeyRegistry, { register: async () => ({ ok: false, code: 'refused', refusal: CODE }) });
       const jwk = generateKeyPair('EdDSA').publicJwk;
-      expectRefused(await callRoute(w.wire(new AuthnKeysController()), 'register', w.request({ jwk, proof: { challengeId: 'c-1', signature: 's-1' } })), 403);
+      expectRefused(await answerRoute(w.wire(new AuthnKeysController()), 'register', w.request({ jwk, proof: { challengeId: 'c-1', signature: 's-1' } })), 403);
     });
 
     it('POST /user/mfa answers 403 { code } when the MfaEnrolmentService throws ActionRefused', async () => {
@@ -544,14 +549,44 @@ describe('action hooks on the 3.0 routes', function () {
         throw new ActionRefused('authn.mfa.enrol.begin', CODE);
       };
       Object.assign(controller, { MfaEnrolment: { begin } });
-      expectRefused(await callRoute(controller, 'begin', w.request()), 403);
+      expectRefused(await answerRoute(controller, 'begin', w.request()), 403);
     });
 
+    const refusing = (method: string, action: string) => ({
+      [method]: async () => {
+        throw new ActionRefused(action, CODE);
+      },
+    });
+
+    for (const [route, method, action, body] of [
+      ['confirm', 'confirm', 'authn.mfa.enrol.confirm', { code: '123456' }],
+      ['disable', 'disable', 'authn.mfa.disable', { code: '123456' }],
+      ['recoveryCodes', 'regenerateRecoveryCodes', 'authn.mfa.recovery.regenerate', {}],
+    ] as const) {
+      it(`the MFA enrolment route ${route} answers 403 { code } for a refused ${action}`, async () => {
+        const w = await world();
+        const controller = w.wire(new AuthnMfaEnrolmentController());
+        Object.assign(controller, { MfaEnrolment: refusing(method, action) });
+        expectRefused(await answerRoute(controller, route, w.request(body)), 403);
+      });
+    }
+
+    for (const [route, action, body] of [
+      ['rotate', 'authn.token.rotate', {}],
+      ['update', 'authn.token.update', { name: 'ci' }],
+    ] as const) {
+      it(`the token route ${route} answers 403 { code } for a refused ${action}`, async () => {
+        const w = await world();
+        w.services.set(TokenService, refusing(route, action));
+        expectRefused(await answerRoute(w.wire(new AuthnTokensController()), route, withParams(w.request(body), { uuid: 'token-1' })), 403);
+      });
+    }
+
     it('POST /authn/admin/users/:uuid/mfa-reset answers { reset: false } when the TotpService refused it', async () => {
-      const w = await world([new AllowAll()]);
-      const controller = w.wire(new AuthnCredentialAdminController());
+      const w = await world();
+      const controller = adminController(w, [new AllowAll()]);
       w.services.set(MfaEnrolmentService, { adminReset: async () => ({ reset: false }) });
-      const a = answerOf(await callRoute(controller, 'mfaReset', withParams(w.request(), { uuid: TARGET_UUID })));
+      const a = answerOf(await answerRoute(controller, 'mfaReset', withParams(w.request(), { uuid: TARGET_UUID })));
       expect(a.status).to.equal(200);
       expect(a.body).to.deep.equal({ reset: false });
     });

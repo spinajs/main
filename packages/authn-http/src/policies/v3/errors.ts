@@ -1,4 +1,4 @@
-import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
+import { AuthenticationFailed, BadRequest, Forbidden, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { withProblemFields } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { FreshAuthCode } from '@spinajs/authn';
@@ -16,6 +16,27 @@ export function unauthenticated(message: string): AuthenticationFailed {
 /** 403: an authenticated caller (or a pending session) that the policy refuses; `code` is stable for clients. */
 export function refused(code: string, message: string): Forbidden {
   return withProblemFields(new Forbidden(message), { error: code });
+}
+
+/** 400: the input is refused; `fields` join the body. */
+export function malformed(code: string, message: string, fields: Readonly<Record<string, unknown>> = {}): BadRequest {
+  return withProblemFields(new BadRequest(message), { error: code, ...fields });
+}
+
+/** 404 with a stable code. */
+export function notFound(code: string, message: string): ResourceNotFound {
+  return withProblemFields(new ResourceNotFound(message), { error: code });
+}
+
+/** 409 with a stable code. */
+export function conflict(code: string, message: string): ResourceDuplicated {
+  return withProblemFields(new ResourceDuplicated(message), { error: code });
+}
+
+/** 403 (400 for a refused password or registration) `action_refused`, with the hook's own code in `code`. */
+export function hookRefused(code: string, status: 400 | 403 = 403): BadRequest | Forbidden {
+  const message = 'the action was refused';
+  return withProblemFields(status === 400 ? new BadRequest(message) : new Forbidden(message), { error: 'action_refused', code });
 }
 
 /** 403 for a caller that answered no MFA step lately: POST /auth/mfa/step-up, then try again. */

@@ -1,11 +1,10 @@
 import '@spinajs/authn/register-schema';
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, MountWhen, Ok, Param, Policy, Post } from '@spinajs/http';
-import { Hooks } from '@spinajs/hooks';
-import { AuthnAudit } from '@spinajs/authn';
-import { CREDENTIAL_ADMIN_REFUSALS, credentialAdminRuleRegistered, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
+import { BaseController, BasePath, Body, Del, Middleware, MountWhen, NoStore, Ok, Param, Policy, Post } from '@spinajs/http';
+import { AuthnAudit, AuthnCredentialAdminService } from '@spinajs/authn';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
-import { MfaEnrolmentService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import { CREDENTIAL_ADMIN_REFUSALS, CredentialAdminRule, MfaEnrolmentService, PasswordService, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEventType, CredentialAdminAction, Credentials, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
 import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/answers.js';
@@ -16,7 +15,7 @@ import { OnInvalidInput, byField, bySchema, unknownField } from '../../validatio
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { hookRefused } from '../../policies/v3/errors.js';
 import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -44,15 +43,16 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
  * uuid) and the body (400 `invalid_send_reset`, `invalid_field`; a reauthPassword that is no string the login failure
  * body). Then, in this order: fresh auth (a login within authn.freshAuth.maxAgeSeconds or the admin's password in
  * `reauthPassword`; 403 `fresh_auth_required`, or `fresh_mfa_required` under authn.freshAuth.requireMfa, a wrong or
- * throttled password the login failure body without Retry-After), then the `authn.admin.credentials` action: the
- * CredentialAdminRule, its first before hook (403 `forbidden`, `protected_role` or `escalation`, 404 `not_found`), the
- * other hooks (403 `action_refused` with the hook's code), and only then the effect, so a refused call changes nothing.
+ * throttled password the login failure body without Retry-After), then the CredentialAdminRule (403 `forbidden`,
+ * `protected_role` or `escalation`, 404 `not_found`), then the hooks of the `authn.admin.credentials` action (403
+ * `action_refused` with the hook's code), and only then the effect, so a refused call changes nothing.
  * Every answer the routes build carries no-store and no secret. The admin is the audit actor.
  * @tags Authentication
  */
 @BasePath({ config: 'authn.http.admin.basePath', default: 'authn/admin/users' })
+@Middleware(NoStore)
 // Without a rule nobody can tell who may administer whom.
-@MountWhen(credentialAdminRuleRegistered)
+@MountWhen(registered(CredentialAdminRule))
 export class AuthnCredentialAdminController extends BaseController {
   @LazyInject(PasswordService)
   protected Passwords!: Promise<PasswordService>;
@@ -66,8 +66,8 @@ export class AuthnCredentialAdminController extends BaseController {
   @LazyInject(TokenService)
   protected Tokens!: Promise<TokenService>;
 
-  @Autoinject(Hooks)
-  protected Hooks!: Hooks;
+  @Autoinject(AuthnCredentialAdminService)
+  protected CredentialAdmin!: AuthnCredentialAdminService;
 
   @LazyInject(AuthnAudit)
   protected Audit!: Promise<AuthnAudit>;
@@ -154,15 +154,15 @@ export class AuthnCredentialAdminController extends BaseController {
     const target: IdentityRef = { type: 'user', id: uuid };
     const actor: PrincipalRef = { type: principal.type, id: principal.id };
     try {
-      return new Ok(await runCredentialAdmin(this.Hooks, { actor: principal, target, action }, () => run(target, actor)), { Headers: [NO_STORE] });
+      return new Ok(await this.CredentialAdmin.run({ actor: principal, target, action }, () => run(target, actor)));
     } catch (err) {
       const own = hookRefusalOf(err, 'authn.admin.credentials');
-      if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) return guardRefusal(own.code);
+      if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) throw guardRefusal(own.code);
       // The expiry audits its own refusal.
       const refusal = own ?? hookRefusalOf(err, PASSWORD_EXPIRE as ActionName);
       if (!refusal) throw err;
       if (own) await (await this.Audit).publishIn(ctx, { type: REFUSED_EVENT.get(action) ?? 'session.revoke', outcome: 'failure', reason: refusal.reason, identity: target, actor, data: { action } });
-      return hookRefusedAnswer(refusal.code);
+      throw hookRefused(refusal.code);
     }
   }
 }

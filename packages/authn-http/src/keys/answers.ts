@@ -1,10 +1,12 @@
-import { BadRequestResponse, Conflict, ForbiddenResponse, NotFound, Ok } from '@spinajs/http';
+import { Ok } from '@spinajs/http';
+import type { BadRequest, Exception, ResourceNotFound } from '@spinajs/exceptions';
 import { KEY_NAME_MAX } from '@spinajs/authn/schemas';
 import type { KeyChallenge, KeyRecord, KeyRegisterResult, NewKey } from '@spinajs/authn/contracts';
 
 import type { InputAnswer } from '../validation/answers.js';
 import { unknownField } from '../validation/answers.js';
-import { NO_STORE, badRequest, hookRefusedAnswer, instant, throttled } from '../v3/responses.js';
+import { conflict, hookRefused, malformed, notFound } from '../policies/v3/errors.js';
+import { instant, throttled } from '../v3/responses.js';
 
 // Answers of the 3.0 key routes; the DTOs of dto/keys.ts check and cap every field before KeyRegistry sees it. No answer
 // but the challenge answer carries a challenge.
@@ -12,35 +14,35 @@ import { NO_STORE, badRequest, hookRefusedAnswer, instant, throttled } from '../
 /** Far above any Ed25519 or P-256 public JWK. */
 const JWK_JSON_CAP = 512;
 
-export const invalidKey = (): BadRequestResponse => badRequest('invalid_key', 'jwk must be an Ed25519 or P-256 public key');
-export const invalidKid = (): BadRequestResponse => badRequest('invalid_kid', 'kid must be 1-64 characters of A-Z, a-z, 0-9, ".", "_" and "-"');
-export const invalidKeyName = (): BadRequestResponse => badRequest('invalid_name', `name must be a non-empty string of at most ${KEY_NAME_MAX} characters without control characters`);
-export const invalidKeyExpiry = (): BadRequestResponse => badRequest('invalid_expiry', 'expiresAt must be an ISO 8601 instant after now');
-export const invalidProof = (): BadRequestResponse => badRequest('invalid_proof', 'proof must be { challengeId, signature } of a register challenge');
-export const invalidPurpose = (): BadRequestResponse => badRequest('invalid_purpose', 'purpose must be login or register');
+export const invalidKey = (): BadRequest => malformed('invalid_key', 'jwk must be an Ed25519 or P-256 public key');
+export const invalidKid = (): BadRequest => malformed('invalid_kid', 'kid must be 1-64 characters of A-Z, a-z, 0-9, ".", "_" and "-"');
+export const invalidKeyName = (): BadRequest => malformed('invalid_name', `name must be a non-empty string of at most ${KEY_NAME_MAX} characters without control characters`);
+export const invalidKeyExpiry = (): BadRequest => malformed('invalid_expiry', 'expiresAt must be an ISO 8601 instant after now');
+export const invalidProof = (): BadRequest => malformed('invalid_proof', 'proof must be { challengeId, signature } of a register challenge');
+export const invalidPurpose = (): BadRequest => malformed('invalid_purpose', 'purpose must be login or register');
 
 /** A `scope` is refused rather than dropped, so nobody gets an unscoped key while asking for a scoped one. */
-export const unknownKeyField: InputAnswer = (input, err, ctx) => (input.unknown.includes('scope') ? badRequest('invalid_scope', 'a user key takes no scope here') : unknownField(input, err, ctx));
+export const unknownKeyField: InputAnswer = (input, err, ctx) => (input.unknown.includes('scope') ? malformed('invalid_scope', 'a user key takes no scope here') : unknownField(input, err, ctx));
 
 /** One answer for a foreign, an unknown and a malformed kid, so the route tells nothing about other owners' keys. */
-export const keyNotFound = (): NotFound => new NotFound({ error: 'key_not_found', message: 'No such key' }, { Headers: [NO_STORE] });
+export const keyNotFound = (): ResourceNotFound => notFound('key_not_found', 'No such key');
 
 /** KeyRegistry's refusal of a registration; an `authn.key.register` hook's is 403 `{ code }`. */
-export function registerRefusal(result: Extract<KeyRegisterResult, { ok: false }>): BadRequestResponse | ForbiddenResponse {
-  if (result.code === 'refused') return hookRefusedAnswer(result.refusal);
+export function registerRefusal(result: Extract<KeyRegisterResult, { ok: false }>): Exception {
+  if (result.code === 'refused') return hookRefused(result.refusal);
   const code = result.code;
-  if (code === 'duplicate') return new Conflict({ error: 'key_taken', message: 'this key or kid is already registered' }, { Headers: [NO_STORE] });
-  if (code === 'invalid_proof') return badRequest('invalid_proof', 'the proof must be a signature of the new key over a register challenge of this user');
+  if (code === 'duplicate') return conflict('key_taken', 'this key or kid is already registered');
+  if (code === 'invalid_proof') return malformed('invalid_proof', 'the proof must be a signature of the new key over a register challenge of this user');
   return invalidKey();
 }
 
 /** The 400 of a new key no registry needs to see: a JWK over its cap as JSON text, or an expiry not after `now`; else null. */
-export function newKeyRefusal(key: NewKey, now: Date): BadRequestResponse | null {
+export function newKeyRefusal(key: NewKey, now: Date): BadRequest | null {
   if (JSON.stringify(key.jwk).length > JWK_JSON_CAP) return invalidKey();
   return key.expiresAt !== undefined && key.expiresAt.getTime() <= now.getTime() ? invalidKeyExpiry() : null;
 }
 
-export const challengeAnswer = (c: KeyChallenge): Ok => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() }, { Headers: [NO_STORE] });
+export const challengeAnswer = (c: KeyChallenge): Ok => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() });
 
 /** 429 for a throttled login challenge. Its key is the client ip alone, so a known and an unknown kid throttle alike. */
 export const challengeThrottled = throttled('too many key challenges, try again later');

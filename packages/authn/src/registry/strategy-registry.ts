@@ -17,13 +17,8 @@ interface Checked {
   readonly kinds: readonly string[];
 }
 
-// Duck-typed: strategies built against another copy of the contracts (cjs/mjs, the kit) fail instanceof.
-function check(e: StrategyEntry, s: unknown): Checked {
+function check(e: StrategyEntry, strategy: AuthenticationStrategy): Checked {
   const at = `authn.strategies entry ${q(e.name)} (service ${q(e.service)})`;
-  const strategy = s as AuthenticationStrategy | null;
-  if (strategy === null || typeof strategy !== 'object' || typeof strategy.verify !== 'function' || typeof strategy.throttleKeys !== 'function') {
-    throw new InvalidOption(`${at}: the service is not an AuthenticationStrategy`);
-  }
   // A missing flag would read as false: the per-request path, which never asks for MFA.
   if (typeof strategy.interactive !== 'boolean') {
     throw new InvalidOption(`${at}: the strategy's interactive must be a boolean, got ${kindOf(strategy.interactive)}`);
@@ -35,15 +30,12 @@ function check(e: StrategyEntry, s: unknown): Checked {
   return { strategy, kinds: Object.freeze([...kinds]) };
 }
 
-// A refused configuration section fails the request (a 500 the HTTP layer logs); read as a decline it would only show
-// as a quiet 401 for every credential of the kind. Matched by name too: the cjs and the mjs build each have the class.
-const isInvalidConfiguration = (e: unknown): boolean => e instanceof InvalidConfiguration || (e instanceof Error && e.constructor.name === 'InvalidConfiguration');
-
 function accepts(s: AuthenticationStrategy, c: Credentials): boolean {
   try {
     return s.accepts === undefined || s.accepts(c) === true;
   } catch (e) {
-    if (isInvalidConfiguration(e)) throw e;
+    // Read as a decline, a refused configuration section would only show as a quiet 401 for every credential of the kind.
+    if (e instanceof InvalidConfiguration) throw e;
     return false;
   }
 }

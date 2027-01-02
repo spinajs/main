@@ -1,15 +1,14 @@
-import { ForbiddenResponse, NotFound } from '@spinajs/http';
-import type { BadRequestResponse } from '@spinajs/http';
+import type { BadRequest, Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 
-import { NO_STORE, badRequest } from '../v3/responses.js';
+import { malformed, notFound, refused } from '../policies/v3/errors.js';
 
 // Answers of the credential admin routes; dto/credential-admin.ts checks the `:uuid` and the bodies. No answer carries a
 // secret: a reset secret travels in the owner's mail only, and an MFA reset hands out nothing.
 
-export const invalidSendReset = (): BadRequestResponse => badRequest('invalid_send_reset', 'sendReset must be true or false');
+export const invalidSendReset = (): BadRequest => malformed('invalid_send_reset', 'sendReset must be true or false');
 
 /** One answer for an id that cannot be a user and for one the guard does not know. */
-export const targetNotFound = (): NotFound => new NotFound({ error: 'not_found', message: 'No such user' }, { Headers: [NO_STORE] });
+export const targetNotFound = (): ResourceNotFound => notFound('not_found', 'No such user');
 
 export type GuardRefusal = 'forbidden' | 'protected_role' | 'escalation' | 'not_found';
 
@@ -20,8 +19,8 @@ const REFUSALS: Record<Exclude<GuardRefusal, 'not_found'>, string> = {
 };
 
 /** 403 with the guard's code, or 404 `not_found`; a code the routes do not know is 403 `forbidden`. */
-export function guardRefusal(code: unknown): ForbiddenResponse | NotFound {
+export function guardRefusal(code: unknown): Forbidden | ResourceNotFound {
   if (code === 'not_found') return targetNotFound();
   const known = typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? (code as keyof typeof REFUSALS) : 'forbidden';
-  return new ForbiddenResponse({ error: known, message: REFUSALS[known] }, { Headers: [NO_STORE] });
+  return refused(known, REFUSALS[known]);
 }

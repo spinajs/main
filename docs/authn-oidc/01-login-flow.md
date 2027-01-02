@@ -72,8 +72,8 @@ A user who logs in through the provider has no password for a `FreshAuth` route.
 2. It starts a flow of mode `reauth`, bound to the session like a link flow (the cookie member `h`) and keeping an app-relative `returnTo`. The authorization request carries `prompt=login` and `max_age=0`, whatever `authorizationParams` say, so the provider logs the user in again.
 3. The callback runs the checks of a login. The ID token must carry `auth_time`, not in the future and not before the flow start minus `clockSkewSeconds`.
 4. The session that started the flow must come back. A browser navigation that arrived without the `SameSite=Strict` session cookie takes one same-site hop first, as a link callback does.
-5. `AuthnService.reauthenticate(session, credentials, ctx)` with purpose `reauth` decides: the subject must already be linked to the session's identity (no JIT, no link by email), the `reauth` throttle counts, and an impersonation is refused.
-6. Success: `SessionIssuer.reissue(h, { authenticatedAt: now })` moves the session to a new id. The answer clears the flow cookie, sets the new session cookie and goes on to `returnTo`, or `redirects.success`, as a login does. Any failure is the usual failure answer and leaves the session as it was.
+5. `AuthnService.reauthenticateSession(session, credentials, ctx)` with purpose `reauth` decides: the subject must already be linked to the session's identity (no JIT, no link by email), the `reauth` throttle counts, and an impersonation is refused.
+6. Success: the session has moved to a new id. The answer clears the flow cookie, sets the new session cookie and goes on to `returnTo`, or `redirects.success`, as a login does. Any failure is the usual failure answer and leaves the session as it was.
 
 The `authn.login` and `authn.login.identified` [hooks](07-login-hooks.md) do not run: a re-authentication is no login.
 

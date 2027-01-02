@@ -3,10 +3,8 @@ import { expect } from 'chai';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AuthnService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
-import type { MfaStep } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
+import { AuthnService, CredentialAdminRule, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import type { CredentialAdminVerdict, MfaStep } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 // The schemas entry, not the package root, which registers a KeyRegistry.
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '@spinajs/authn-keys/schemas';
@@ -157,7 +155,7 @@ describe('which route groups mount', function () {
     expect(await mounted(['webauthn'])).to.eq(true);
   });
 
-  it('the credential admin routes mount with a CredentialAdminRule class registered as an ActionHook', async () => {
+  it('the credential admin routes mount with a registered CredentialAdminRule', async () => {
     class SpecRule extends CredentialAdminRule {
       async allowed(): Promise<CredentialAdminVerdict> {
         return { ok: false, code: 'forbidden' };
@@ -169,9 +167,8 @@ describe('which route groups mount', function () {
     const container = await containerWith();
     expect(await mounts(AuthnCredentialAdminController, container), 'no rule').to.eq(false);
     container.register(OtherHook).as(ActionHook);
-    container.register(() => new SpecRule()).as(ActionHook);
-    expect(await mounts(AuthnCredentialAdminController, container), 'another hook, and a rule only a factory names').to.eq(false);
-    container.register(SpecRule).as(ActionHook);
+    expect(await mounts(AuthnCredentialAdminController, container), 'a hook of the action is no rule').to.eq(false);
+    container.register(SpecRule).as(CredentialAdminRule);
     expect(await mounts(AuthnCredentialAdminController, container)).to.eq(true);
   });
 });

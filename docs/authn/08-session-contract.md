@@ -83,7 +83,7 @@ Write the value with `SessionIssuer.set(handle, TenantId.name, tenantId)`. Every
 
 - A pending session yields no principal and accepts only the MFA routes.
 - The raw session id is never stored. Facts and events carry the hashed handle (`AuthnFacts.sessionHandle`, `AuthnEvent.session`).
-- `elevate` refuses an active session, and `reissue` a pending one. Only `reissue` changes the facts of a live session, and the core calls it only from `AuthnService.stepUp`, after a verified factor. Earlier releases documented that the facts of a live session never change; an issuer outside this repository must now implement `reissue`.
+- `elevate` refuses an active session, and `reissue` a pending one. Only `reissue` changes the facts of a live session, and the core calls it only after a proof: `AuthnService.stepUp` after a verified factor, `AuthnService.reauthenticateSession` after a re-authentication. Earlier releases documented that the facts of a live session never change; an issuer outside this repository must now implement `reissue`.
 
 ## Related
 

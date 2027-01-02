@@ -1,5 +1,6 @@
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Get, MountWhen, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Get, Middleware, MountWhen, NoStore, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
+import { errorClassOf } from '@spinajs/exceptions';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -11,8 +12,9 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
+import { hookRefused } from '../../policies/v3/errors.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie, done, hookRefusedAnswer } from '../responses.js';
+import { authnFailureResponse, authnSessionCookie } from '../responses.js';
 
 /**
  * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off
@@ -29,6 +31,7 @@ import { NO_STORE, authnFailureResponse, authnSessionCookie, done, hookRefusedAn
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
   // Not lazy: built at boot, so a wrong password setting stops the start.
@@ -69,9 +72,9 @@ export class AuthnPasswordController extends BaseController {
       if (result.status === 'throttled') return resetRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
-      this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A password reset request failed: ${errorName}');
+      this._log.warn({ errorName: errorClassOf(err) }, 'A password reset request failed: ${errorName}');
     }
-    return done();
+    return new Ok({ Ok: true });
   }
 
   /**
@@ -96,11 +99,11 @@ export class AuthnPasswordController extends BaseController {
     const result = await this.Passwords.redeemReset(body.login, body.secret, body.password, ctx);
     switch (result.status) {
       case 'reset':
-        return done();
+        return new Ok({ Ok: true });
       case 'rejected':
-        return passwordRejected(result.violations);
+        throw passwordRejected(result.violations);
       case 'refused':
-        return hookRefusedAnswer(result.code, 400);
+        throw hookRefused(result.code, 400);
       case 'throttled':
         return authnFailureResponse(result.retryAfterSeconds);
       default:
@@ -130,11 +133,11 @@ export class AuthnPasswordController extends BaseController {
     const result = await this.Passwords.change(session.identity, body.oldPassword, body.password, session.handle, ctx);
     switch (result.status) {
       case 'changed':
-        return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+        return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)] });
       case 'rejected':
-        return passwordRejected(result.violations);
+        throw passwordRejected(result.violations);
       case 'refused':
-        return hookRefusedAnswer(result.code, 400);
+        throw hookRefused(result.code, 400);
       default:
         return authnFailureResponse();
     }

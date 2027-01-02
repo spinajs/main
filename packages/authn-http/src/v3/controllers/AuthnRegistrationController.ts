@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, MountWhen, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, HTTP_STATUS_CODE, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnThrottle, IdentityRegistrar, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 
@@ -13,7 +13,8 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
-import { AcceptedResponse, NO_STORE, hookRefusedAnswer, throttled } from '../responses.js';
+import { hookRefused, malformed } from '../../policies/v3/errors.js';
+import { throttled } from '../responses.js';
 import { SelfRegistration } from '../registration.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
@@ -26,6 +27,7 @@ const registerThrottled = throttled('too many registrations, try again later');
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(registered(IdentityRegistrar))
 // Its factory reads users.registration.enabled on each resolve; the value may change at runtime or differ per tenant.
 @Policy(RouteOn, async (container: IContainer) => !!(await container.resolve(IdentityRegistrar)))
@@ -80,13 +82,14 @@ export class AuthnRegistrationController extends BaseController {
     const answer = await this.Registration.register({ login, email, password }, ctx);
     switch (answer.status) {
       case 'password_rejected':
-        return passwordRejected(answer.violations);
+        throw passwordRejected(answer.violations);
       case 'refused':
-        return hookRefusedAnswer(answer.code, 400);
+        throw hookRefused(answer.code, 400);
       case 'invalid':
-        return new BadRequestResponse({ error: 'invalid_registration', message: 'the registration was refused', ...(answer.field ? { field: answer.field } : {}) }, { Headers: [NO_STORE] });
+        throw malformed('invalid_registration', 'the registration was refused', answer.field ? { field: answer.field } : {});
       default:
-        return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
+        // One answer for a new and a taken address.
+        return new Ok({ status: 'accepted' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
     }
   }
 }

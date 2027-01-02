@@ -79,13 +79,14 @@ async function enrolmentFindings(container: IContainer, config: AuthnConfigSourc
 
 const schemaFindings = (e: InvalidConfiguration): AuthnConfigFinding[] => e.violations.map((v) => ({ topic: 'schema', level: 'error', message: `${v.path} ${v.message}` }));
 
-/** The authn schema and the authn.* fragments registered in the lineage of `container` by the authn packages loaded. */
+/** The authn schema and the schemas of its parts (module authn or authn.*) registered in the lineage of `container` by the authn packages loaded. */
 function authnSchemas(container: IContainer): IConfigurationSchema[] {
   type Schema = IConfigurationSchema & { $id?: string };
   const found: Schema[] = [AUTHN_CONFIGURATION_SCHEMA];
   for (let c: IContainer | undefined = container; c; c = c.Parent) {
     for (const s of (c.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as Schema[]) {
-      if (s.$configurationModule.startsWith('authn.') && !found.some((f) => f === s || f.$id === s.$id)) found.push(s);
+      const ofAuthn = s.$configurationModule === 'authn' || s.$configurationModule.startsWith('authn.');
+      if (ofAuthn && !found.some((f) => f === s || f.$id === s.$id)) found.push(s);
     }
   }
   return found;
