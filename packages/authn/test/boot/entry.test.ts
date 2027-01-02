@@ -33,7 +33,7 @@ describe('the @spinajs/authn root entry', () => {
 
 describe('the @spinajs/authn/boot entry', () => {
   it('holds the boot checks and helpers', () => {
-    expect(Object.keys(boot)).to.include.members(['AuthnBootCheck', 'safeMessage', 'authnAppEnv', 'authnEnvFellBack', 'AUTHN_ENV_FALLBACK_WARNING', 'AUTHN_PUBLIC_COOKIE_SECRET']);
+    expect(Object.keys(boot)).to.include.members(['AuthnBootCheck', 'safeMessage', 'AUTHN_ENV_FALLBACK_WARNING', 'AUTHN_PUBLIC_COOKIE_SECRET']);
   });
 
   it('is not re-exported from the root entry', () => {

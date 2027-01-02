@@ -1,11 +1,11 @@
 import { createHmac, randomBytes } from 'node:crypto';
 
 import { AuthnThrottle } from '@spinajs/authn/contracts';
-import { authnAppEnv, checkThrottleParams } from '@spinajs/authn/env';
-import type { AuthnConfigSource } from '@spinajs/authn/env';
+import { checkThrottleParams } from '@spinajs/authn/env';
 import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
-import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
+import { Config, Configuration, explicitAppEnv, isDevOrTestEnv } from '@spinajs/configuration';
+import type { AppEnvSource } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container, IContainer, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
@@ -100,11 +100,11 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
    * or the `authn.audit.hashKey.secret` it reads) the rows are keyed with a random key of this process, which only a
    * development or test env of the booting configuration accepts.
    */
-  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
+  public async checkConfiguration(booting: AppEnvSource): Promise<void> {
     // A @Config read needs the container's Configuration resolved.
     if (this.fromConfiguration) await this.configurationContainer().resolve(Configuration);
     if (isNonEmptyString(this.hashSecret())) return;
-    const env = authnAppEnv(booting);
+    const env = explicitAppEnv(booting);
     if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`DbAuthnThrottle: authn.audit.hashKey.secret is not set; outside development and test (env ${JSON.stringify(env ?? 'unset')}) the throttle rows must be keyed with a secret of the app`);
     }

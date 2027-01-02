@@ -1,8 +1,7 @@
 import { DateTime } from 'luxon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { authnAppEnv } from '@spinajs/authn/env';
-import { isDevOrTestEnv } from '@spinajs/configuration-common';
+import { explicitAppEnv, isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
@@ -149,7 +148,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
 
   public async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
     if (booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
-    const env = authnAppEnv(booting);
+    const env = explicitAppEnv(booting);
     if (!isDevOrTestEnv(env)) {
       throw new InvalidOption(`MemorySessionStore keeps sessions in process memory, so they vanish on restart and are not shared between instances; outside development and test (env ${JSON.stringify(env ?? 'unset')}) use a shared store such as @spinajs/session-provider-db, or set authn.session.allowMemoryStore to true`);
     }

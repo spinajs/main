@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
-import { AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv } from '@spinajs/authn/env';
-import { isDevOrTestEnv } from '@spinajs/configuration-common';
+import { AUTHN_PUBLIC_COOKIE_SECRET } from '@spinajs/authn/env';
+import { explicitAppEnv, isDevOrTestEnv } from '@spinajs/configuration-common';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from './schema.js';
 import type { Configuration } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
@@ -64,7 +64,7 @@ function flagOn(flag: SessionCookieFlag | undefined, env: string | undefined): b
  * development but no source names development (the fallback), so the cookie gets the production flags (SR-16).
  */
 export function appEnvOf(config: Configuration): string | undefined {
-  return authnAppEnv(config);
+  return explicitAppEnv(config);
 }
 
 /**

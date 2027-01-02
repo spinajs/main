@@ -1,6 +1,6 @@
+import type { Configuration } from '@spinajs/configuration';
 import { DEFAULT_IPV6_PREFIX, isDefined } from '@spinajs/util';
 
-import type { AuthnConfigSource } from './env.js';
 import type { AuthnConfigFinding } from './finding.js';
 
 // The names RealIp of @spinajs/http accepts, so 'loopback' and its two ranges compare equal.
@@ -30,7 +30,7 @@ function trustSpelling(v: unknown): string {
  * `authn.http.trustProxy` feeds http's RealIp, so both count the address it gives, and authn's ip keys take
  * `http.throttle.ipv6Prefix` unless `authn.throttle.ipv6Prefix` is set. Messages name keys; trust values are not repeated.
  */
-export function clientAddressFindings(config: AuthnConfigSource): AuthnConfigFinding[] {
+export function clientAddressFindings(config: Pick<Configuration, 'get'>): AuthnConfigFinding[] {
   const out: AuthnConfigFinding[] = [];
 
   const authnTrust = config.get<unknown>('authn.http.trustProxy');

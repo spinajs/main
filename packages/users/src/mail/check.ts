@@ -1,7 +1,6 @@
 import { InvalidOption } from '@spinajs/exceptions';
-import { authnAppEnv } from '@spinajs/authn/env';
-import { isDevOrTestEnv } from '@spinajs/configuration';
-import type { AuthnConfigSource } from '@spinajs/authn/env';
+import { explicitAppEnv, isDevOrTestEnv } from '@spinajs/configuration';
+import type { AppEnvSource } from '@spinajs/configuration';
 
 const ROUTE = 'queue.routing.AuthnMailJob';
 
@@ -9,7 +8,7 @@ type RouteOption = string | { connection?: string };
 type QueueConnection = { name?: string; service?: string };
 
 /** The connections `QueueService.emit` sends an AuthnMailJob to, read the way `getConnectionsForMessage` reads them. */
-function routedConnections(config: AuthnConfigSource): (string | undefined)[] {
+function routedConnections(config: AppEnvSource): (string | undefined)[] {
   const fallback = config.get<string | undefined>('queue.default');
   const option = config.get<RouteOption | RouteOption[] | undefined>(ROUTE) ?? fallback;
   const one = (o: RouteOption | undefined): string | undefined => (typeof o === 'object' && o !== null ? (o.connection ?? fallback) : fallback);
@@ -20,8 +19,8 @@ function routedConnections(config: AuthnConfigSource): (string | undefined)[] {
  * D12: outside development and test, queued authn mails need a connection that delivers. A missing connection or a
  * `BlackHoleQueueClient` (what authn-local ships as `authn-mail`) would lose every reset and invite mail.
  */
-export function checkAuthnMailRouting(config: AuthnConfigSource): void {
-  if (isDevOrTestEnv(authnAppEnv(config))) {
+export function checkAuthnMailRouting(config: AppEnvSource): void {
+  if (isDevOrTestEnv(explicitAppEnv(config))) {
     return;
   }
   const connections = config.get<QueueConnection[] | undefined>('queue.connections') ?? [];

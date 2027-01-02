@@ -8,7 +8,7 @@ interface ConfigSource {
   readonly Env?: unknown;
 }
 
-// The rule of authnAppEnv (packages/authn/src/service/boot/env.ts): a development the configuration
+// The rule of explicitAppEnv (packages/configuration-common/src/app-env.ts): a development the configuration
 // fell back to, which no env source names, counts as unset, so a forgotten env never warns in production.
 function appEnv(config: ConfigSource | undefined): string | undefined {
   const env = config?.get<unknown>('process.env.APP_ENV');
