@@ -626,13 +626,13 @@ describe('JwtBearerStrategy', function () {
 
           expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
           for (const seconds of [1, 30, 28]) {
-            clock.tick(seconds * 1000);
+            clock.advance(seconds * 1000);
             expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
           }
           expect(failing.hits(), 'fetches in 59 s').to.equal(1);
           expect(warnings.length).to.equal(1);
 
-          clock.tick(2000);
+          clock.advance(2000);
           expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
           expect(failing.hits(), 'fetches in 61 s').to.equal(2);
         } finally {
@@ -653,10 +653,10 @@ describe('JwtBearerStrategy', function () {
           const token = (key: KitKeyPair) => sign(key, { iat: iatNow(), exp: iatNow() + 300 });
 
           expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
-          clock.tick(61_000);
+          clock.advance(61_000);
           await flaky.close();
           expect(await s.verify(bearer(token(kp2)), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-          clock.tick(1000);
+          clock.advance(1000);
           expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
           expect(await s.verify(bearer(token(kp2)), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
         } finally {
@@ -698,7 +698,7 @@ describe('JwtBearerStrategy', function () {
           const token = (key: KitKeyPair) => sign(key, { iat: iatNow(), exp: iatNow() + 300 });
 
           expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
-          clock.tick(61_000);
+          clock.advance(61_000);
           await flaky.close();
           expect(await s.verify(bearer(token(kp2)), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
 
@@ -711,7 +711,7 @@ describe('JwtBearerStrategy', function () {
             },
           });
           for (let i = 0; i < 3; i++) {
-            clock.tick(1000);
+            clock.advance(1000);
             expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
           }
           expect(imports).to.equal(0);
@@ -736,18 +736,18 @@ describe('JwtBearerStrategy', function () {
           const refusedNow = { ok: false, reason: 'invalid_credentials' };
 
           expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
-          clock.tick(595_000);
+          clock.advance(595_000);
           server.answer(500, 'down');
           expect(await s.verify(bearer(token(kp2)), at())).to.deep.equal(refusedNow);
           expect(server.hits(), 'the failed refresh').to.equal(2);
 
-          clock.tick(1_000);
+          clock.advance(1_000);
           expect((await s.verify(bearer(token(kp1)), at())).ok, 'cached set 596 s old').to.equal(true);
-          clock.tick(5_000);
+          clock.advance(5_000);
           expect(await s.verify(bearer(token(kp1)), at()), 'cached set 601 s old').to.deep.equal(refusedNow);
           expect(server.hits(), 'no fetch inside the window').to.equal(2);
 
-          clock.tick(55_000);
+          clock.advance(55_000);
           expect(await s.verify(bearer(token(kp1)), at())).to.deep.equal(refusedNow);
           expect(server.hits(), 'one fetch after the window').to.equal(3);
         } finally {
@@ -776,11 +776,11 @@ describe('JwtBearerStrategy', function () {
             const token = (key: KitKeyPair, header: Record<string, unknown> = {}) => sign(key, { iat: iatNow(), exp: iatNow() + 300 }, header);
 
             expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
-            clock.tick(61_000);
+            clock.advance(61_000);
             expect(await s.verify(bearer(token(kp2, { kid: 'bad' })), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
 
             server.answer(200, { keys: [jwkOf(kp1), bad, jwkOf(kp2)] });
-            clock.tick(1_000);
+            clock.advance(1_000);
             expect((await s.verify(bearer(token(kp2)), at())).ok, 'the rotated key').to.equal(true);
             expect(server.hits()).to.equal(2);
             expect(warnings).to.deep.equal([]);

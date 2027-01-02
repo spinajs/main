@@ -101,7 +101,7 @@ describe('HttpSignatureStrategy', () => {
     const acceptedAt = w.clock.now();
     assert.ok((await w.strategy.verify(c, w.ctx())).ok);
 
-    w.clock.tick(400_000);
+    w.clock.advance(400_000);
     assert.strictEqual((await w.strategy.verify(c, w.ctx())).ok, false, 'past expires');
     for (let i = 0; i < 2; i++) assert.ok((await w.strategy.verify(c, w.ctx({ acceptedAt }))).ok, 'checked again');
     assert.strictEqual((await w.strategy.verify(c, w.ctx({ acceptedAt: new Date(acceptedAt.getTime() + 300_000) }))).ok, false, 'expired at acceptedAt');

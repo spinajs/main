@@ -72,7 +72,7 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: true });
       const code = await enrolled(h, a);
-      k.clock.tick(61_000);
+      k.clock.advance(61_000);
       assert.strictEqual(await h.mfa.step.verify(a, code), false);
     },
   }),
@@ -161,7 +161,7 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
         const done = await h.service.stepUp(session, 'email-code', await mailedCode(h as WithMail, a), ctx);
         expectSuccess(done);
         session = done.session!;
-        k.clock.tick(300_000);
+        k.clock.advance(300_000);
       }
     },
   }),

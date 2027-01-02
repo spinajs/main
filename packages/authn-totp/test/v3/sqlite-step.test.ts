@@ -80,7 +80,7 @@ describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
     assert.strictEqual(await step.enrolled(ALICE), true);
     await assert.rejects(step.beginEnrolment(ALICE));
 
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     assert.strictEqual(await step.verify(ALICE, code), true);
     assert.strictEqual(await step.verify(ALICE, code), false);

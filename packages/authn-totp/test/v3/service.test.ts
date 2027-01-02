@@ -125,26 +125,26 @@ describe('v3 service: TotpService', () => {
 
     it('freshness is inclusive at maxAgeSeconds', async () => {
       const h = await session();
-      clock.tick(300 * SECOND);
+      clock.advance(300 * SECOND);
       assert.ok((await service.begin(h, ctx())).ok);
     });
 
     it('a stale session without reauth is not fresh and writes no secret', async () => {
       const h = await session();
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.deepStrictEqual(await service.begin(h, ctx()), { ok: false, code: 'not_fresh' });
       assert.strictEqual(await store.get(alice, 'totp'), null);
     });
 
     it('a stale session with the right password is fresh for this request', async () => {
       const h = await session();
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.ok((await service.begin(h, ctx(), pw())).ok);
     });
 
     it('a stale session with a wrong password is not fresh and counts into the reauth throttle', async () => {
       const h = await session();
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.deepStrictEqual(await service.begin(h, ctx(), pw('wrong')), { ok: false, code: 'not_fresh' });
       assert.strictEqual(throttle.attempts('reauth', 'account', alice.id), 1);
       assert.strictEqual(await store.get(alice, 'totp'), null);
@@ -184,7 +184,7 @@ describe('v3 service: TotpService', () => {
 
     it('a stale pending session is never re-authenticated inline', async () => {
       const h = await session({ pending: true });
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.deepStrictEqual(await service.begin(h, ctx(), pw()), { ok: false, code: 'not_fresh' });
       assert.strictEqual(authn.reauthCalls, 0);
     });
@@ -204,7 +204,7 @@ describe('v3 service: TotpService', () => {
       const { provisioning, recoveryCodes } = await enrol();
       const before = await store.get(alice, 'totp');
       const h = await session({ pending: true });
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       assert.deepStrictEqual(await service.confirm(h, codeAt(provisioning), ctx()), { ok: false, code: 'enrolled' });
       assert.deepStrictEqual(await store.get(alice, 'totp'), before);
       assert.strictEqual(await store.countRecoveryCodes(alice), recoveryCodes.length);
@@ -244,7 +244,7 @@ describe('v3 service: TotpService', () => {
       const r = await service.begin(h, ctx());
       assert.ok(r.ok);
       assert.ok((await service.confirm(h, codeAt(r.provisioning), ctx())).ok);
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       assert.deepStrictEqual(await service.confirm(h, codeAt(r.provisioning), ctx()), { ok: false, code: 'enrolled' });
     });
 
@@ -252,7 +252,7 @@ describe('v3 service: TotpService', () => {
       const h = await session();
       const r = await service.begin(h, ctx());
       assert.ok(r.ok);
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       let winner: Awaited<ReturnType<TotpService['confirm']>> | null = null;
       store.beforeConfirm(async () => {
         winner = await service.confirm(h, codeAt(r.provisioning), ctx());
@@ -283,7 +283,7 @@ describe('v3 service: TotpService', () => {
           .map((e) => `${e.type}:${e.outcome}:${e.reason}`),
         ['throttle.block:failure:throttled', 'mfa.enrol:failure:throttled'],
       );
-      clock.tick(blocked.retryAfterSeconds! * SECOND);
+      clock.advance(blocked.retryAfterSeconds! * SECOND);
       assert.ok((await service.confirm(h, codeAt(r.provisioning), ctx())).ok);
       assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), 0);
     });
@@ -313,7 +313,7 @@ describe('v3 service: TotpService', () => {
       const h = await session();
       const r = await service.begin(h, ctx());
       assert.ok(r.ok);
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.ok((await service.confirm(h, codeAt(r.provisioning), ctx())).ok);
     });
   });
@@ -321,7 +321,7 @@ describe('v3 service: TotpService', () => {
   describe('disable', () => {
     it('a fresh session and a valid code disable', async () => {
       const { provisioning } = await enrol();
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       assert.deepStrictEqual(await service.disable(await session(), codeAt(provisioning), ctx()), { ok: true });
       assert.strictEqual(await step.enrolled(alice), false);
       assert.strictEqual(await store.countRecoveryCodes(alice), 0);
@@ -335,7 +335,7 @@ describe('v3 service: TotpService', () => {
 
     it('a wrong code is invalid_code and counted', async () => {
       const { provisioning } = await enrol();
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       assert.deepStrictEqual(await service.disable(await session(), wrong(codeAt(provisioning)), ctx()), { ok: false, code: 'invalid_code' });
       assert.strictEqual(await step.enrolled(alice), true);
       assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), 1);
@@ -344,7 +344,7 @@ describe('v3 service: TotpService', () => {
     it('a stale session is not_fresh and counts nothing in the mfa throttle', async () => {
       const h = await session();
       const { provisioning } = await enrol(h);
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.deepStrictEqual(await service.disable(h, codeAt(provisioning), ctx()), { ok: false, code: 'not_fresh' });
       assert.strictEqual(await step.enrolled(alice), true);
       assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), 0);
@@ -353,20 +353,20 @@ describe('v3 service: TotpService', () => {
     it('a stale session re-authenticated inline disables', async () => {
       const h = await session();
       const { provisioning } = await enrol(h);
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.deepStrictEqual(await service.disable(h, codeAt(provisioning), ctx(), pw()), { ok: true });
     });
 
     it('a pending session has no session', async () => {
       const { provisioning } = await enrol();
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       assert.deepStrictEqual(await service.disable(await session({ pending: true }), codeAt(provisioning), ctx()), { ok: false, code: 'no_session' });
       assert.strictEqual(await step.enrolled(alice), true);
     });
 
     it('after the free wrong codes the next one is throttled; after the wait a valid one disables and resets the account key', async () => {
       const { provisioning } = await enrol();
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       const h = await session();
       const free = throttleParams().mfa.account!.free;
       for (let i = 0; i < free; i++) {
@@ -376,7 +376,7 @@ describe('v3 service: TotpService', () => {
       assert.ok(!blocked.ok && blocked.code === 'throttled' && (blocked.retryAfterSeconds ?? 0) >= 1, JSON.stringify(blocked));
       assert.strictEqual(await step.enrolled(alice), true);
       assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), free, 'a refused attempt is not counted');
-      clock.tick(blocked.retryAfterSeconds! * SECOND);
+      clock.advance(blocked.retryAfterSeconds! * SECOND);
       assert.deepStrictEqual(await service.disable(h, codeAt(provisioning), ctx()), { ok: true });
       assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), 0);
     });
@@ -400,7 +400,7 @@ describe('v3 service: TotpService', () => {
     it('a stale session is not_fresh', async () => {
       const h = await session();
       const { recoveryCodes } = await enrol(h);
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       assert.deepStrictEqual(await service.regenerateRecoveryCodes(h, ctx()), { ok: false, code: 'not_fresh' });
       assert.strictEqual(await step.verifyRecovery(alice, recoveryCodes[0]), true);
     });
@@ -415,10 +415,10 @@ describe('v3 service: TotpService', () => {
       events.clear();
       const r = await service.regenerateRecoveryCodes(h, ctx());
       assert.ok(r.ok);
-      clock.tick(301 * SECOND);
+      clock.advance(301 * SECOND);
       await service.regenerateRecoveryCodes(h, ctx());
       await service.adminReset(ADMIN, alice, ctx());
-      clock.tick(1 * SECOND);
+      clock.advance(1 * SECOND);
       await service.regenerateRecoveryCodes(await session(), ctx());
       const seen = events.ofType('mfa.enrol').map((e) => ({ outcome: e.outcome, reason: e.reason, data: e.data }));
       assert.deepStrictEqual(seen, [
@@ -462,7 +462,7 @@ describe('v3 service: TotpService', () => {
       service = new TotpService({ step, sessions, authn, throttle, listeners: [new FailingSink(), events], maxAgeSeconds: 300, ipv6Prefix: 64 });
       const { provisioning, recoveryCodes } = await enrol();
       assert.strictEqual(recoveryCodes.length, 10);
-      clock.tick(30 * SECOND);
+      clock.advance(30 * SECOND);
       assert.deepStrictEqual(await service.disable(await session(), codeAt(provisioning), ctx()), { ok: true });
       await enrol();
       assert.deepStrictEqual(await service.adminReset(ADMIN, alice, ctx()), { reset: true });
@@ -509,7 +509,7 @@ describe('v3 service: TotpService', () => {
     results.push(await service.confirm(h, wrong(codeAt(provisioning)), ctx()));
     const confirmed = await service.confirm(h, codeAt(provisioning), ctx());
     results.push(confirmed);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     results.push(await service.begin(h, ctx()));
     results.push(await service.regenerateRecoveryCodes(h, ctx()));
     results.push(await service.disable(h, wrong(codeAt(provisioning)), ctx()));
@@ -534,12 +534,12 @@ describe('v3 service: TotpService', () => {
     await service.confirm(h, bad, ctx());
     const confirmed = await service.confirm(h, codeAt(begun.provisioning), ctx());
     assert.ok(confirmed.ok);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     for (let i = 0; i < 3; i++) {
       await service.disable(h, wrong(codeAt(begun.provisioning)), ctx());
     }
     await service.disable(h, codeAt(begun.provisioning), ctx());
-    clock.tick(301 * SECOND);
+    clock.advance(301 * SECOND);
     await service.disable(h, codeAt(begun.provisioning), ctx());
     await service.adminReset(ADMIN, alice, ctx());
 
@@ -565,9 +565,9 @@ describe('v3 service: TotpService', () => {
     assert.ok(handle);
     const r = await service.begin(h, ctx());
     assert.ok(r.ok);
-    clock.tick(5 * SECOND);
+    clock.advance(5 * SECOND);
     const c = ctx();
-    clock.tick(5 * SECOND);
+    clock.advance(5 * SECOND);
     await service.confirm(h, codeAt(r.provisioning, -5 * SECOND), c);
     const [e] = events.ofType('mfa.enrol');
     assert.strictEqual(e.at.getTime(), c.now.getTime());
@@ -580,7 +580,7 @@ describe('v3 service: TotpService', () => {
   it('an impersonated session can neither confirm, disable nor regenerate', async () => {
     const own = await session();
     const { provisioning } = await enrol(own);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const imp = await session({ impersonator: ADMIN });
     assert.deepStrictEqual(await service.confirm(imp, codeAt(provisioning), ctx()), { ok: false, code: 'no_session' });
     assert.deepStrictEqual(await service.disable(imp, codeAt(provisioning), ctx()), { ok: false, code: 'no_session' });

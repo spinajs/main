@@ -137,11 +137,11 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
 
   it('a restore that loses to a parallel one in the last moment of the session leaves the user signed in', async () => {
     const { issuer, store, h } = await twoStep();
-    clock.tick(30 * MIN - 1);
+    clock.advance(30 * MIN - 1);
     const renewed = clock.now().getTime() + 30 * MIN;
     store.beforeWrite.push(async () => {
       await issuer.restore(h.id);
-      clock.tick(1);
+      clock.advance(1);
     });
 
     expect(await issuer.restore(h.id)).to.not.equal(null);
@@ -150,7 +150,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
 
   it('parallel restores after the threshold write once, and none of them fails', async () => {
     const { issuer, store, h } = await twoStep();
-    clock.tick(61 * SECOND);
+    clock.advance(61 * SECOND);
 
     const restored = await Promise.all(Array.from({ length: 30 }, () => issuer.restore(h.id)));
 
@@ -161,7 +161,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
 
   it('after ten lost writes a restore still answers the session, and a set throws', async () => {
     const { issuer, store, h } = await twoStep();
-    clock.tick(61 * SECOND);
+    clock.advance(61 * SECOND);
     const row = (await store.restore(keyOf(h)))!;
     const loseTenTimes = () => store.beforeWrite.push(...Array.from({ length: 10 }, () => () => store.save(row)));
 
@@ -200,7 +200,7 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
     const { issuer, store, rows } = await setup('SlidingCappedExpiration');
     const h = await issuer.issue(alice, facts());
     const row = rows.get(keyOf(h))!;
-    clock.tick(31 * MIN);
+    clock.advance(31 * MIN);
     // A store that missed the expiry: the issuer judges the row itself.
     sinon.stub(store, 'restore').resolves(row);
     const del = sinon.spy(store, 'delete');

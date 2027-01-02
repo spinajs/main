@@ -24,11 +24,11 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
-      k.clock.tick(29 * MIN);
+      k.clock.advance(29 * MIN);
       assert.ok(await h.sessions.restore(h1.id), 'alive after 29 minutes');
-      k.clock.tick(29 * MIN);
+      k.clock.advance(29 * MIN);
       assert.ok(await h.sessions.restore(h1.id), 'alive after 29 more minutes: the idle deadline slides');
-      k.clock.tick(31 * MIN);
+      k.clock.advance(31 * MIN);
       assert.strictEqual(await h.sessions.restore(h1.id), null);
     },
   }),
@@ -41,10 +41,10 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
       for (let i = 1; i <= 23; i++) {
-        k.clock.tick(20 * MIN);
+        k.clock.advance(20 * MIN);
         assert.ok(await h.sessions.restore(h1.id), `alive at ${i * 20} minutes`);
       }
-      k.clock.tick(21 * MIN);
+      k.clock.advance(21 * MIN);
       assert.strictEqual(await h.sessions.restore(h1.id), null);
     },
   }),

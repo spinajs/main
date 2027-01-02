@@ -146,7 +146,7 @@ describe('reference backoff throttle', () => {
     const t = new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS);
     const clock = new FakeClock();
     for (let i = 0; i < acct.free; i++) await t.attempt(pwKeys('idle@example.test', IP), 'login', clock.ctx());
-    clock.tick(DEFAULT_THROTTLE_PARAMS.resetAfterSeconds * 1000 + 1000);
+    clock.advance(DEFAULT_THROTTLE_PARAMS.resetAfterSeconds * 1000 + 1000);
     for (let i = 0; i < acct.free; i++) assert.deepEqual(await t.attempt(pwKeys('idle@example.test', IP), 'login', clock.ctx()), { allowed: true });
   });
 });

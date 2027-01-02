@@ -130,7 +130,7 @@ describe('v3 step: recovery codes', () => {
   it('verifyRecovery refuses a TOTP code without touching the store', async () => {
     const step = make();
     const { provisioning } = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     store.calls = 0;
     assert.strictEqual(await step.verifyRecovery(ALICE, code), false);

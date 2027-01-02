@@ -138,7 +138,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     try {
       const x = await verifying();
       const mail = await requested(x);
-      clock.tick(86_400_000 + 1000);
+      clock.advance(86_400_000 + 1000);
       expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
       expect(x.verifier.calls).to.have.length(0);
     } finally {

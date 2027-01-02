@@ -91,7 +91,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const creation = rowOf(store, pd)!.Creation.toMillis();
       expect(rowOf(store, pd)!.Expiration!.toMillis(), 'the pending TTL').to.equal(c.now().getTime() + 300_000);
-      c.tick(60_000);
+      c.advance(60_000);
 
       const e = await issuer.elevate(pd, { mfa: ['totp'] });
       const row = rowOf(store, e)!;
@@ -122,7 +122,7 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(await rejects(issuer.elevate({ id: 'kQ7c1d0yYcH1m3S2bA9x_w', state: 'pending' }, {}))).to.be.true;
 
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
-      c.tick(301_000);
+      c.advance(301_000);
       expect(await rejects(issuer.elevate(pd, { mfa: ['totp'] }))).to.be.true;
     });
 
@@ -162,11 +162,11 @@ describe('DefaultSessionIssuer hardening', () => {
       const { issuer } = await setup();
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       for (let i = 0; i < 5; i++) {
-        c.tick(59_000);
+        c.advance(59_000);
         expect(await issuer.restore(pd.id)).to.not.be.null;
         await issuer.set(pd, 'Probe', i);
       }
-      c.tick(6_000);
+      c.advance(6_000);
       expect(await issuer.restore(pd.id)).to.be.null;
     });
 
@@ -245,7 +245,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const deadline = c.now().getTime() + 300_000;
 
-      c.tick(200_000);
+      c.advance(200_000);
       await issuer.set(pd, 'Ip', '203.0.113.7');
       expect(rowOf(store, pd)!.Expiration!.toMillis(), 'set').to.equal(deadline);
       expect((await issuer.restore(pd.id))!.data.get('Ip')).to.equal('203.0.113.7');
@@ -254,7 +254,7 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(rotated.state).to.equal('pending');
       expect(rowOf(store, rotated)!.Expiration!.toMillis(), 'rotate').to.equal(deadline);
 
-      c.tick(101_000);
+      c.advance(101_000);
       expect(await issuer.restore(rotated.id)).to.be.null;
     });
 
@@ -267,7 +267,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const cap = c.now().getTime() + 32 * MIN;
 
-      c.tick(4 * MIN);
+      c.advance(4 * MIN);
       const e = await issuer.elevate(pd, { mfa: ['totp'] });
       expect(rowOf(store, e)!.Expiration!.toMillis()).to.equal(cap);
     });
@@ -278,7 +278,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const c = fake();
       const { issuer, store } = await setup();
       const h = await issuer.issue(alice, facts());
-      c.tick(2 * MIN);
+      c.advance(2 * MIN);
 
       beforeNextWrite(store, () => issuer.revokeAll(alice));
       await issuer.restore(h.id);

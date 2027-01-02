@@ -204,7 +204,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
         const x = await stepSetup();
         await enrol(x);
         const code = await challenged(x);
-        clock.tick(600_000 + 1000);
+        clock.advance(600_000 + 1000);
         expect(await x.step.verify(x.alice, code)).to.equal(false);
       } finally {
         clock.uninstall();

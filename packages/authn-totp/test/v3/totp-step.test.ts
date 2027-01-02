@@ -177,7 +177,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('SR-15 a code is accepted once', async () => {
     const step = make();
     const provisioning = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     assert.strictEqual(await step.verify(ALICE, code), true);
     assert.strictEqual(await step.verify(ALICE, code), false, 'the same code a second time');
@@ -186,7 +186,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('SR-15 a code from an older time step is refused after a newer one', async () => {
     const step = make();
     const provisioning = await enrol(step);
-    clock.tick(60 * SECOND);
+    clock.advance(60 * SECOND);
     const now = clock.now();
     const cNew = totpFromProvisioning(provisioning, now);
     const cOld = totpFromProvisioning(provisioning, new Date(now.getTime() - 30 * SECOND));
@@ -198,7 +198,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('accepts a code of the previous step inside the window, a code outside it never', async () => {
     const step = make();
     const provisioning = await enrol(step);
-    clock.tick(90 * SECOND);
+    clock.advance(90 * SECOND);
     const now = clock.now().getTime();
     assert.strictEqual(await step.verify(ALICE, totpFromProvisioning(provisioning, new Date(now - 60 * SECOND))), false, 'two steps back');
     assert.strictEqual(await step.verify(ALICE, totpFromProvisioning(provisioning, new Date(now - 30 * SECOND))), true, 'one step back');
@@ -208,7 +208,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('strips whitespace from a code', async () => {
     const step = make();
     const provisioning = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     assert.strictEqual(await step.verify(ALICE, ` ${code.slice(0, 3)} ${code.slice(3)}\n`), true);
   });
@@ -259,7 +259,7 @@ describe('v3 step: TotpMfaStep', () => {
     const step = make();
     await assert.rejects(step.confirmEnrolment(ALICE, '123456'), InvalidOperation);
     const provisioning = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     await assert.rejects(step.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now())), InvalidOperation);
   });
 
@@ -288,7 +288,7 @@ describe('v3 step: TotpMfaStep', () => {
     const counting = new CountingStore();
     const step = make({ store: counting });
     const provisioning = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     counting.calls = 0;
     for (const bad of ['', '   ', code.slice(1), code + '0', 'abcdef', '12a456', '１２３４５６', 'AAAA-BBBB-CCCC-DDDD', null as unknown as string]) {
@@ -301,7 +301,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('disable removes the enrolment', async () => {
     const step = make();
     const provisioning = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     await step.disable(ALICE);
     assert.strictEqual(await store.get(ALICE, 'totp'), null);
@@ -344,7 +344,7 @@ describe('v3 step: TotpMfaStep', () => {
     await store.remove(ALICE, 'totp');
     await store.put(ALICE, 'totp', damaged, row.keyId);
     await store.confirm(ALICE, 'totp');
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     const { secret } = parseOtpauth(provisioning);
     const serverFault = (e: Error) => e instanceof UnexpectedServerError && !e.message.includes(secret);
@@ -360,7 +360,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('SR-15 two parallel verifies of one code give one success', async () => {
     const step = make();
     const provisioning = await enrol(step);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     const results = await Promise.all([step.verify(ALICE, code), step.verify(ALICE, code), step.verify(ALICE, code)]);
     assert.strictEqual(results.filter(Boolean).length, 1);
@@ -396,7 +396,7 @@ describe('v3 step: TotpMfaStep', () => {
     const racing = new InterleavingStore();
     const step = make({ store: racing });
     const first = await step.beginEnrolment(ALICE);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     let second: { recoveryCodes?: readonly string[] } = {};
     let s2 = '';
     racing.arm('acceptStep', async () => {
@@ -416,7 +416,7 @@ describe('v3 step: TotpMfaStep', () => {
   it('a double confirm with codes of two time steps succeeds once and issues one set', async () => {
     const step = make();
     const { provisioning } = await step.beginEnrolment(ALICE);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const now = clock.now().getTime();
     const older = totpFromProvisioning(provisioning, new Date(now - 30 * SECOND));
     const newer = totpFromProvisioning(provisioning, new Date(now));
@@ -452,7 +452,7 @@ describe('v3 step: TotpMfaStep', () => {
     const racing = new InterleavingStore();
     const step = make({ store: racing });
     const { provisioning } = await step.beginEnrolment(ALICE);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     const now = clock.now().getTime();
     let winner: { recoveryCodes?: readonly string[] } = {};
     racing.arm('confirm', async () => {
@@ -471,7 +471,7 @@ describe('v3 step: TotpMfaStep', () => {
     await assert.rejects(step.confirmEnrolment(ALICE, right === '000000' ? '111111' : '000000'), TotpInvalidCode);
     await step.confirmEnrolment(ALICE, right);
     await assert.rejects(step.beginEnrolment(ALICE), TotpAlreadyEnrolled);
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     await assert.rejects(step.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now())), TotpAlreadyEnrolled);
     assert.ok(new TotpEnrolmentChanged() instanceof InvalidOperation);
   });
@@ -507,7 +507,7 @@ describe('v3 step: TotpMfaStep', () => {
     const { provisioning } = await before.beginEnrolment(ALICE);
     await before.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now()));
     const after = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY, previous: [OLD] }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     assert.strictEqual(await after.verify(ALICE, totpFromProvisioning(provisioning, clock.now())), true);
   });
 });
@@ -560,7 +560,7 @@ describe('v3 step: TotpMfaStep through DI', () => {
     assert.ok(store instanceof MemoryMfaSecretStore);
     assert.strictEqual((await store.get(ALICE, 'totp'))?.keyId, cipherKeyRingFrom({ secret: DI_KEY }, 'authn.mfa.encryptionKey').currentKeyId);
     await step.confirmEnrolment(ALICE, totp(p.secret, clock.now(), p));
-    clock.tick(30 * SECOND);
+    clock.advance(30 * SECOND);
     assert.strictEqual(await step.verify(ALICE, totp(p.secret, clock.now(), p)), true);
   });
 

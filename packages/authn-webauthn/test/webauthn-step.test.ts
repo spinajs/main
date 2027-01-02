@@ -135,7 +135,7 @@ describe('WebAuthnMfaStep', function () {
   it('verify is false for an expired challenge', async () => {
     await enrol();
     const response = await assertion();
-    clock.tick(301_000);
+    clock.advance(301_000);
     assert.strictEqual(await step.verify(ALICE, response), false);
   });
 

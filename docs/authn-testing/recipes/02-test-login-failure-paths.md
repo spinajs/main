@@ -17,7 +17,7 @@ Your own login code (a route, a socket handshake, a CLI command) turns an `Authe
 
 1. Write the code under test against the `AuthnService` contract, so the test can pass a `FakeAuthnService`.
 2. For a scripted refusal, use `RecordingThrottle`: `refuse(seconds)` refuses the next attempt with that delay.
-3. For the real backoff schedule, use `FakeBackoffThrottle` with `throttleParams()`: five free login attempts per account, then a wait of 1 s that doubles per attempt. It reads `ctx.now`, so build each context with `clock.ctx()` after `clock.tick()`.
+3. For the real backoff schedule, use `FakeBackoffThrottle` with `throttleParams()`: five free login attempts per account, then a wait of 1 s that doubles per attempt. It reads `ctx.now`, so build each context with `clock.ctx()` after `clock.advance()`.
 4. Flip an account's status with the seed port's `setStatus`, and read the real reason from the `login` failure events.
 
 ```ts sample
@@ -124,7 +124,7 @@ describe('loginReply', () => {
     assert.equal(early.headers['Retry-After'], '1');
     assert.equal(events.ofType('throttle.block').length, 1);
 
-    clock.tick(1000);
+    clock.advance(1000);
     assert.equal((await loginReply(service, ALICE.login, ALICE.password, clock.ctx())).status, 200);
   });
 });
@@ -143,12 +143,12 @@ See [Fake authentication service](../02-fake-authn-service.md#how-it-works) for 
 
 - **Your own backoff settings.** `throttleParams({ authn: { throttle: { login: { account: { free: 3 } } } } })` merges the overrides over the defaults of `authn.throttle` per flow and key, the way the app's `authn.throttle` config does. Pass the result to `FakeBackoffThrottle`.
 - **A wrong second factor.** Enrol the user in a `FakeMfaStep` and call `completeMfa(pending, step, '000000', ctx)`: a code that `nextCode` did not issue answers `invalid_credentials`, and the MFA flow has its own throttle (three free attempts).
-- **An expired session.** `MemorySessionIssuer({ idleMinutes: 30 })` with an installed clock: `clock.tick(31 * 60_000)` and `restore(id)` answers `null`. See [the example in Fakes](../01-fakes.md#expire-an-idle-session).
+- **An expired session.** `MemorySessionIssuer({ idleMinutes: 30 })` with an installed clock: `clock.advance(31 * 60_000)` and `restore(id)` answers `null`. See [the example in Fakes](../01-fakes.md#expire-an-idle-session).
 - **A login rule that refuses.** Pass `hooks: await kitHooks([hook])` to `FakeAuthnService` to run `authn.login.identified`; a refusal answers `invalid_credentials` and the event reason `hook:<code>`. See [Add login rules with action hooks](../../authn/recipes/05-add-login-rules.md).
 
 ## Pitfalls
 
-- **Reusing one context.** `clock.ctx()` copies the time when you call it. A context built before `clock.tick()` still carries the old time, and the throttle keeps refusing.
+- **Reusing one context.** `clock.ctx()` copies the time when you call it. A context built before `clock.advance()` still carries the old time, and the throttle keeps refusing.
 - **Sending `result.reason` to the client.** It tells an attacker which accounts exist. Assert that the replies are equal, as the first test does.
 - **Mixing up the two throttles.** `RecordingThrottle` refuses only what you script and never backs off by itself; use it for "what does my code do with a refusal". Use `FakeBackoffThrottle` for "when does the user get in again".
 - **Asserting a throttle on a per-request strategy the same way.** For a non-interactive strategy over a throttle with `peek` (`FakeBackoffThrottle`), the fake peeks before `verify` and counts only failures. See [Fake authentication service](../02-fake-authn-service.md#how-it-works).

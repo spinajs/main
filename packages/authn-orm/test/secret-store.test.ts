@@ -189,9 +189,9 @@ for (const kind of DB_KINDS) {
     it('issuing the same value again replaces the row and renews its lifetime and its use', async () => {
       const store = new DbSecretStore();
       await store.issue(ALICE, 'email-code', 60, '123456');
-      clock.tick(50_000);
+      clock.advance(50_000);
       await store.issue(ALICE, 'email-code', 60, '123456');
-      clock.tick(50_000);
+      clock.advance(50_000);
       expect(await secretRows(db)).to.have.length(1);
       expect(await store.redeem(ALICE, 'email-code', '123456')).to.eq(true);
 
@@ -286,7 +286,7 @@ for (const kind of DB_KINDS) {
     it('refuses an expired secret in SQL even when the Node check passes it', async () => {
       const store = new NoNodeCheckSecretStore();
       const raw = await store.issue(ALICE, 'reset', 60);
-      clock.tick(60_000);
+      clock.advance(60_000);
 
       expect(await store.redeem(ALICE, 'reset', raw)).to.eq(false);
 
@@ -322,7 +322,7 @@ for (const kind of DB_KINDS) {
       await store.redeem(ALICE, 'reset', spent);
       await store.issue(ALICE, 'invite', 30);
       const live = await store.issue(BOB, 'reset', 3600);
-      clock.tick(31_000);
+      clock.advance(31_000);
 
       expect(await store.purge()).to.eq(2);
 

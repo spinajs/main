@@ -113,7 +113,7 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
         } else {
           ({ a, session } = await aliceSession(h, k));
         }
-        k.clock.tick(row.staleSeconds * 1000);
+        k.clock.advance(row.staleSeconds * 1000);
         const r = await h.accountLinks.link(session, { provider: 'kit-g', subject: 'g-new' }, k.ctx({ purpose: 'link', session }));
         assert.strictEqual(r.ok, row.ok);
         const stored = await h.links.find('kit-g', 'g-new');

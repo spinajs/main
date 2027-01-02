@@ -68,7 +68,7 @@ describe('JwsAssertionStrategy', () => {
     const b = await w.add(generateKeyPair('EdDSA'), { expiresAt: new Date(w.clock.now().getTime() + 1000) });
     await w.p.registry.revoke(SVC, a.kid, w.ctx());
     assert.deepStrictEqual(await w.strategy.verify(w.assertion(a.kp, a.kid), w.ctx()), { ok: false, reason: 'revoked' });
-    w.clock.tick(1000);
+    w.clock.advance(1000);
     assert.deepStrictEqual(await w.strategy.verify(w.assertion(b.kp, b.kid), w.ctx()), { ok: false, reason: 'expired' });
     const c = await w.add();
     assert.deepStrictEqual(await w.strategy.verify(w.assertion(generateKeyPair('EdDSA'), c.kid), w.ctx()), { ok: false, reason: 'invalid_credentials' });
@@ -94,12 +94,12 @@ describe('JwsAssertionStrategy', () => {
     assert.ok((await w.strategy.verify(c, w.ctx())).ok);
     assert.ok((await w.strategy.verify(d, w.ctx())).ok);
 
-    w.clock.tick(150_000);
+    w.clock.advance(150_000);
     assert.strictEqual((await w.strategy.verify(c, w.ctx())).ok, false, 'past exp + skew');
     for (let i = 0; i < 2; i++) assert.ok((await w.strategy.verify(c, w.ctx({ acceptedAt }))).ok, 'checked again');
     assert.strictEqual((await w.strategy.verify(c, w.ctx({ acceptedAt: new Date(acceptedAt.getTime() + 90_000) }))).ok, false, 'expired at acceptedAt');
 
-    w.clock.tick(50_000);
+    w.clock.advance(50_000);
     assert.deepStrictEqual(await w.strategy.verify(d, w.ctx({ acceptedAt })), { ok: false, reason: 'expired' });
     await w.p.registry.revoke(SVC, a.kid, w.ctx());
     assert.deepStrictEqual(await w.strategy.verify(c, w.ctx({ acceptedAt })), { ok: false, reason: 'revoked' });
@@ -125,10 +125,10 @@ describe('JwsAssertionStrategy', () => {
     const { kp, kid } = await w.add();
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
     const first = (await w.p.registry.byId(kid))!.lastUsedAt!.getTime();
-    w.clock.tick(59_000);
+    w.clock.advance(59_000);
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
     assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first);
-    w.clock.tick(1_000);
+    w.clock.advance(1_000);
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
     assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first + 60_000);
   });
@@ -165,7 +165,7 @@ describe('JwsAssertionStrategy', () => {
       const { kp, kid } = await w.add();
       const c = w.assertion(kp, kid);
       const exp = w.nowS() + 60;
-      w.clock.tick((60 + 29) * 1000);
+      w.clock.advance((60 + 29) * 1000);
       assert.strictEqual(Math.floor(w.clock.now().getTime() / 1000), exp + 29);
       assert.ok((await w.strategy.verify(c, w.ctx())).ok, 'still inside the skew');
       assert.strictEqual((await w.strategy.verify(c, w.ctx())).ok, false, 'the replay one second later in the same window');
@@ -203,7 +203,7 @@ describe('JwsAssertionStrategy', () => {
     await strategy.verify(c(revoked.kp, revoked.kid), clock.ctx());
     assert.strictEqual(work, 2, 'revoked key');
     const expired = await add({ expiresAt: new Date(clock.now().getTime() + 1000) });
-    clock.tick(1000);
+    clock.advance(1000);
     await strategy.verify(c(expired.kp, expired.kid), clock.ctx());
     assert.strictEqual(work, 3, 'expired key');
   });

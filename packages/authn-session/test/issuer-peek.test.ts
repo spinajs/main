@@ -51,9 +51,9 @@ describe('DefaultSessionIssuer.peek: validation without activity', () => {
     const { issuer } = await setup();
     const h = await issuer.issue(alice, facts());
 
-    c.tick(29 * MIN);
+    c.advance(29 * MIN);
     expect(await issuer.peek(h.id), 'alive after 29 minutes').to.not.be.null;
-    c.tick(2 * MIN);
+    c.advance(2 * MIN);
     expect(await issuer.peek(h.id), 'the peek at 29 minutes did not slide it').to.be.null;
     expect(await issuer.restore(h.id)).to.be.null;
   });
@@ -65,7 +65,7 @@ describe('DefaultSessionIssuer.peek: validation without activity', () => {
     const h = await issuer.issue(alice, facts());
     const touch = sinon.spy(store, 'touch');
 
-    c.tick(2 * MIN);
+    c.advance(2 * MIN);
     await issuer.peek(h.id);
 
     expect(touch.called).to.eq(false);
@@ -81,7 +81,7 @@ describe('DefaultSessionIssuer.peek: validation without activity', () => {
 
     expect(await issuer.peek('kQ7c1d0yYcH1m3S2bA9x_w')).to.be.null;
     expect(await issuer.peek(revoked.id)).to.be.null;
-    c.tick(31 * MIN);
+    c.advance(31 * MIN);
     expect(await issuer.peek(expired.id)).to.be.null;
   });
 
@@ -91,12 +91,12 @@ describe('DefaultSessionIssuer.peek: validation without activity', () => {
     const peeked = await issuer.issue(alice, facts());
     const used = await issuer.issue(alice, facts());
 
-    c.tick(29 * MIN);
+    c.advance(29 * MIN);
     const [inside, beside] = await Promise.all([peekingSessions(() => issuer.restore(peeked.id)), issuer.restore(used.id)]);
     expect(inside).to.not.be.null;
     expect(beside).to.not.be.null;
 
-    c.tick(2 * MIN);
+    c.advance(2 * MIN);
     expect(await issuer.restore(peeked.id)).to.be.null;
     expect(await issuer.restore(used.id)).to.not.be.null;
   });

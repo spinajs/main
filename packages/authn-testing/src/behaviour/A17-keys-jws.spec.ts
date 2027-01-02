@@ -382,9 +382,9 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
     needs: [...ASSERTION_NEEDS, 'fakeDate'],
     async run(h, k) {
       const { owner, kp, kid } = await userKey(h, k, { expiresAt: new Date(k.clock.now().getTime() + 60 * SECOND) });
-      k.clock.tick(59 * SECOND);
+      k.clock.advance(59 * SECOND);
       expectSuccess(await auth(h, k, { kind: 'jws-assertion', jws: assertionFor(h, k, kp, kid, owner, 120) }, { purpose: 'request' }), 'the key before its expiry');
-      k.clock.tick(2 * SECOND);
+      k.clock.advance(2 * SECOND);
       expectFail(await auth(h, k, { kind: 'jws-assertion', jws: assertionFor(h, k, kp, kid, owner, 120) }, { purpose: 'request' }));
     },
   }),

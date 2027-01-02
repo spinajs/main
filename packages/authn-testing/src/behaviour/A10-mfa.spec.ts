@@ -78,7 +78,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       await h.mfa.enrol(a);
-      k.clock.tick(30 * SECOND);
+      k.clock.advance(30 * SECOND);
       const c = await h.mfa.code(a);
       assert.strictEqual(await h.mfa.step.verify(a, c), true);
       assert.strictEqual(await h.mfa.step.verify(a, c), false, 'the same code a second time');
@@ -130,7 +130,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       await h.mfa.enrol(a);
-      k.clock.tick(30 * SECOND);
+      k.clock.advance(30 * SECOND);
       const c = await h.mfa.code(a);
       await h.mfa.step.disable(a);
       assert.strictEqual(await h.mfa.step.enrolled(a), false);
@@ -156,7 +156,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const { provisioning } = await enrolWithTotp(h, k, a);
-      k.clock.tick(60 * SECOND);
+      k.clock.advance(60 * SECOND);
       const now = k.clock.now();
       const cNew = totpFromProvisioning(provisioning, now);
       const cOld = totpFromProvisioning(provisioning, new Date(now.getTime() - 30 * SECOND));
@@ -209,7 +209,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
         expectFail(await h.service.completeMfa(r.pending, h.mfa.step.name, '000000-wrong', k.ctx()), `wrong code ${i + 1}`);
       }
       expectThrottled(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()), 1);
-      k.clock.tick(SECOND);
+      k.clock.advance(SECOND);
       expectSuccess(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()));
     },
   }),
@@ -285,7 +285,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
         await seedUser(h, ALICE);
         const jar = k.jar();
         await send(h, routes(h).login(ALICE.login, ALICE.password), jar);
-        k.clock.tick(row.staleSeconds * SECOND);
+        k.clock.advance(row.staleSeconds * SECOND);
         const { status } = await send(h, routes(h).mfaEnrol(), jar);
         assert.ok(row.accepted ? is2xx(status) : in4xx(status), `enrolment answered ${status}`);
       },
@@ -302,10 +302,10 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
         await h.mfa.enrol(a);
         const jar = k.jar();
         await send(h, routes(h).login(ALICE.login, ALICE.password), jar);
-        k.clock.tick(30 * SECOND);
+        k.clock.advance(30 * SECOND);
         const verified = await send(h, routes(h).mfaVerify(await h.mfa.code(a)), jar);
         assert.strictEqual(verified.status, 200, 'MFA completion');
-        k.clock.tick((row.staleSeconds + 30) * SECOND);
+        k.clock.advance((row.staleSeconds + 30) * SECOND);
         const { status } = await send(h, routes(h).mfaDisable(row.valid ? await h.mfa.code(a) : 'kit-wrong'), jar);
         assert.ok(row.disabled ? is2xx(status) : in4xx(status), `disable answered ${status}`);
         assert.strictEqual(await h.mfa.step.enrolled(a), !row.disabled);

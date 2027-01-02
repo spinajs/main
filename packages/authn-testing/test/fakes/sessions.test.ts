@@ -66,27 +66,27 @@ describe('MemorySessionIssuer', () => {
 
   it('expires after the idle time and slides on restore, capped by the absolute time', async () => {
     const h = await s.issue(A, facts());
-    clock.tick(29 * 60_000);
+    clock.advance(29 * 60_000);
     assert.ok(await s.restore(h.id));
-    clock.tick(29 * 60_000);
+    clock.advance(29 * 60_000);
     assert.ok(await s.restore(h.id));
-    clock.tick(31 * 60_000);
+    clock.advance(31 * 60_000);
     assert.equal(await s.restore(h.id), null);
 
     const capped = new MemorySessionIssuer({ idleMinutes: 30, absoluteMinutes: 40 });
     const c = await capped.issue(A, facts());
-    clock.tick(25 * 60_000);
+    clock.advance(25 * 60_000);
     assert.ok(await capped.restore(c.id));
-    clock.tick(16 * 60_000);
+    clock.advance(16 * 60_000);
     assert.equal(await capped.restore(c.id), null);
   });
 
   it('a pending session expires at the pending ttl and never slides', async () => {
     const h = await s.issue(A, facts(), { pending: { steps: ['fake'] } });
     assert.equal(h.state, 'pending');
-    clock.tick(299_000);
+    clock.advance(299_000);
     assert.equal((await s.restore(h.id))?.handle.state, 'pending');
-    clock.tick(2000);
+    clock.advance(2000);
     assert.equal(await s.restore(h.id), null);
   });
 
@@ -112,7 +112,7 @@ describe('MemorySessionIssuer', () => {
     const r = (await s.restore(n.id))!;
     assert.equal(r.facts.assurance, 'aal2');
     assert.deepEqual(r.facts.mfa, ['fake']);
-    clock.tick(10 * 60_000);
+    clock.advance(10 * 60_000);
     assert.ok(await s.restore(n.id));
   });
 

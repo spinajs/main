@@ -156,12 +156,12 @@ export const A16: AuthnRule = defineRule('A16', 'JWT bearers only from configure
       const before = jwks.hits();
       // +31 s, +62 s and +80 s from the first request
       for (const seconds of [31, 31, 18]) {
-        k.clock.tick(seconds * SECOND);
+        k.clock.advance(seconds * SECOND);
         expectFail(await request(kp2), `a kp2 token ${seconds} s later while kp2 is not served`);
       }
       assert.ok(jwks.hits() - before <= 1, `${jwks.hits() - before} JWKS fetches in 80 s`);
       jwks.setKeys([kp1, kp2]);
-      k.clock.tick(43 * SECOND);
+      k.clock.advance(43 * SECOND);
       expectSuccess(await request(kp2), 'kp2 is served and the cooldown has passed');
     },
   }),

@@ -160,11 +160,11 @@ describe('DefaultSessionIssuer', () => {
       const { issuer } = await setup();
       const h = await issuer.issue(alice, facts());
 
-      c.tick(29 * MIN);
+      c.advance(29 * MIN);
       expect(await issuer.restore(h.id), 'alive after 29 minutes').to.not.be.null;
-      c.tick(29 * MIN);
+      c.advance(29 * MIN);
       expect(await issuer.restore(h.id), 'use slid the deadline').to.not.be.null;
-      c.tick(31 * MIN);
+      c.advance(31 * MIN);
       expect(await issuer.restore(h.id)).to.be.null;
     });
 
@@ -174,10 +174,10 @@ describe('DefaultSessionIssuer', () => {
       const h = await issuer.issue(alice, facts());
 
       for (let i = 1; i <= 23; i++) {
-        c.tick(20 * MIN);
+        c.advance(20 * MIN);
         expect(await issuer.restore(h.id), `alive at ${i * 20} minutes`).to.not.be.null;
       }
-      c.tick(21 * MIN);
+      c.advance(21 * MIN);
       expect(await issuer.restore(h.id)).to.be.null;
     });
 
@@ -187,10 +187,10 @@ describe('DefaultSessionIssuer', () => {
       const { issuer } = await setup();
       const h = await issuer.issue(alice, facts());
 
-      c.tick(30_000);
+      c.advance(30_000);
       await issuer.restore(h.id);
       expect((await issuer.list(alice))[0].lastSeenAt.getTime(), 'not rewritten within a minute').to.equal(t0);
-      c.tick(40_000);
+      c.advance(40_000);
       await issuer.restore(h.id);
       expect((await issuer.list(alice))[0].lastSeenAt.getTime()).to.equal(t0 + 70_000);
     });
@@ -216,7 +216,7 @@ describe('DefaultSessionIssuer', () => {
       const c = fake();
       const { issuer, store } = await setup();
       const h1 = await issuer.issue(alice, facts());
-      c.tick(10 * MIN);
+      c.advance(10 * MIN);
       const before = await rowOf(store, h1);
       const creation = before!.Creation.toMillis();
       const expiration = before!.Expiration!.toMillis();

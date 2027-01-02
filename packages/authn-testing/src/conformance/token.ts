@@ -90,9 +90,9 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok);
-      clock.tick(HOUR - 1);
+      clock.advance(HOUR - 1);
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok, 'still live one millisecond before expiry');
-      clock.tick(1);
+      clock.advance(1);
       assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
       assert.deepStrictEqual((await t.service.list(owner)).map((r) => r.id), [created.record.id], 'an expired token is still listed');
     });
@@ -201,10 +201,10 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
 
       assert.ok(await ok(created.plaintext), 'the old plaintext works right after the rotation');
       assert.ok(await ok(r.plaintext));
-      clock.tick(60_000 - 1);
+      clock.advance(60_000 - 1);
       assert.ok(await ok(created.plaintext), 'and one millisecond before the grace ends');
       assert.ok(await ok(r.plaintext));
-      clock.tick(1);
+      clock.advance(1);
       assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'invalid_credentials' });
       assert.ok(await ok(r.plaintext));
     });
@@ -224,7 +224,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const ctx = clock.ctx({ purpose: 'request' });
       const expiring = await mint(t, clock, owner, 'expiring');
       const kept = await rotate(t, clock, owner, expiring.record.id, { graceSeconds: 2 * 3600 });
-      clock.tick(HOUR);
+      clock.advance(HOUR);
       for (const plaintext of [expiring.plaintext, kept.plaintext]) {
         assert.deepStrictEqual(await t.service.validate(plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
       }
@@ -291,7 +291,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.deepStrictEqual(await t.service.rotate(owner, '', ctx), notFound, 'blank');
       assert.ok((await t.service.validate(mine.plaintext, ctx)).ok, 'the foreign attempt left the token alone');
 
-      clock.tick(MINUTE);
+      clock.advance(MINUTE);
       assert.deepStrictEqual(await t.service.rotate(owner, short.record.id, clock.ctx({ purpose: 'request' })), notFound, 'expired');
     });
 
@@ -358,7 +358,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.strictEqual((await t.service.list(owner))[0].expiresAt.getTime(), at(30 * MINUTE).getTime(), 'refusals left the expiry alone');
 
       assert.ok((await t.service.update(owner, created.record.id, { expiresAt: at(30 * MINUTE) }, ctx)).ok, 'the same expiry is allowed');
-      clock.tick(30 * MINUTE);
+      clock.advance(30 * MINUTE);
       assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
     });
 
@@ -479,7 +479,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
       const next = await rotate(t, clock, owner, created.record.id, { graceSeconds: 60 });
-      clock.tick(60_000 - 1);
+      clock.advance(60_000 - 1);
       const ctx = clock.ctx({ purpose: 'request' });
 
       assert.strictEqual(await t.service.revokeByPlaintext(created.plaintext, ctx), true, 'the old plaintext still proves possession');
@@ -493,7 +493,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
       const next = await rotate(t, clock, owner, created.record.id, { graceSeconds: 60 });
-      clock.tick(60_000);
+      clock.advance(60_000);
       const ctx = clock.ctx({ purpose: 'request' });
       assert.strictEqual(await t.service.revokeByPlaintext(created.plaintext, ctx), false, 'grace over');
       assert.ok((await t.service.validate(next.plaintext, ctx)).ok);

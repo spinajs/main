@@ -74,7 +74,7 @@ for (const kind of DB_KINDS) {
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
       expect(await store.get(ALICE, 'totp')).to.deep.include({ confirmedAt: confirmed, lastStep: 1000 });
 
-      clock.tick(60_000);
+      clock.advance(60_000);
       await store.remove(ALICE, 'totp');
       expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
 
@@ -95,7 +95,7 @@ for (const kind of DB_KINDS) {
       expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: CIPHER, keyId: 'kid-a', confirmedAt: null, lastStep: null, createdAt: T0 });
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
 
-      clock.tick(60_000);
+      clock.advance(60_000);
       expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
 
       expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: 'v1.other', keyId: 'kid-b', confirmedAt: null, lastStep: null, createdAt: new Date(T0.getTime() + 60_000) });
@@ -108,7 +108,7 @@ for (const kind of DB_KINDS) {
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
       const before = await store.get(ALICE, 'totp');
 
-      clock.tick(60_000);
+      clock.advance(60_000);
       expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(false);
 
       expect(await store.get(ALICE, 'totp')).to.deep.eq(before);

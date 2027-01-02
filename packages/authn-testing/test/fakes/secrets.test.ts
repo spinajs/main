@@ -59,10 +59,10 @@ describe('MemorySecretStore', () => {
 
   it('expires through Date', async () => {
     const raw = await store.issue(A, 'reset', 60);
-    clock.tick(59_999);
+    clock.advance(59_999);
     assert.equal(await store.redeem(A, 'reset', raw), true);
     const raw2 = await store.issue(A, 'reset', 60);
-    clock.tick(60_000);
+    clock.advance(60_000);
     assert.equal(await store.redeem(A, 'reset', raw2), false);
   });
 
