@@ -1,52 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnService, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
-import { THROTTLE_FLOWS } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeIdentityStore, MemorySessionIssuer, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemorySessionIssuer, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import type { Class, IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 
-import { DbAuthnThrottle } from '../src/index.js';
+import '../src/index.js';
 import { checkAuthnConfig } from '@spinajs/authn/boot';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 const SECRET = 'k'.repeat(40);
-const bad = (authn: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn } });
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-
-describe('DbAuthnThrottle configuration', () => {
-  afterEach(disposeTestApps);
-
-  it('reads the schema defaults when authn.throttle is not configured', async () => {
-    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {}, env: 'test' });
-    const throttle = await child.resolve(DbAuthnThrottle);
-    const { resetAfterSeconds: _, ...limits } = DEFAULT_THROTTLE;
-    expect(clone(throttle.params)).to.deep.eq(clone(limits));
-  });
-
-  it('takes explicit params as given, without a container', () => {
-    const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
-    expect(throttle.params).to.eq(DEFAULT_THROTTLE);
-  });
-
-  it('refuses explicit params outside the schema ranges, in every flow, naming the key', () => {
-    for (const flow of THROTTLE_FLOWS) {
-      for (const [key, value] of [['free', -1], ['baseDelayMs', Number.NaN], ['maxDelayMs', 0]] as const) {
-        const params = clone(DEFAULT_THROTTLE) as unknown as Record<string, Record<string, Record<string, unknown>>>;
-        params[flow].account[key] = value;
-        expect(() => new DbAuthnThrottle(params as never), `${flow}.${key}`).to.throw(InvalidOption, `authn.throttle.${flow}.account.${key}`);
-      }
-    }
-  });
-
-  it('names the bad key instead of merging or throwing from the reader', async () => {
-    expect(await bad({ throttle: { logins: {} } })).to.include('authn.throttle.logins');
-    expect(await bad({ throttle: { login: { acount: {} } } })).to.include('authn.throttle.login.acount');
-    expect(await bad({ throttle: { login: { account: { free: -1, baseDelayMs: 1, maxDelayMs: 1 } } } })).to.include('authn.throttle.login.account.free');
-    expect(await bad({ throttle: { global: { free: 1 } } })).to.include.members(['authn.throttle.global.baseDelayMs', 'authn.throttle.global.maxDelayMs']);
-  });
-});
 
 describe('the authn service with its throttle in the database', () => {
   const COOKIE_SECRET = 'c'.repeat(48);

@@ -7,7 +7,7 @@ import { QueryContext } from '@spinajs/orm';
 import { throttleOn } from './support/throttle.js';
 
 for (const kind of DB_KINDS) {
-  describe(`DbAuthnThrottle conformance (${kind})`, function () {
+  describe(`AuthnThrottle over DbThrottleStore, conformance (${kind})`, function () {
     this.timeout(60000);
 
     let db: TestDb;

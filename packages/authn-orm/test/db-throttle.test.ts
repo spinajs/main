@@ -1,6 +1,5 @@
 import { DEFAULT_THROTTLE, FakeClock, pwKeys } from '@spinajs/authn-testing';
 import type { AuthnContext, ThrottleKey } from '@spinajs/authn/contracts';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -11,7 +10,7 @@ import type { ThrottleParams } from '@spinajs/authn-testing';
 import { DbThrottleStore } from '@spinajs/throttle/db';
 import type { ClaimState, Claimed, StoreTimes } from '@spinajs/throttle/db';
 
-import { DbAuthnThrottle, readInstant } from '../src/index.js';
+import { readInstant } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 import { throttleOn } from './support/throttle.js';
 
@@ -41,17 +40,6 @@ async function row(db: TestDb, k: string): Promise<Row | undefined> {
 async function plant(db: TestDb, k: string, attempts: number, last: string, next: string): Promise<void> {
   // The driver writes a bound Date through the connection's datetime converter, as the models do.
   await rawQuery(db.driver, 'INSERT INTO throttle (k, attempts, last_attempt_at, next_allowed_at) VALUES (?, ?, ?, ?)', [k, attempts, new Date(last), new Date(next)], QueryContext.Insert);
-}
-
-async function rejectsWith(p: Promise<unknown>, message: RegExp): Promise<void> {
-  let err: unknown;
-  try {
-    await p;
-  } catch (e) {
-    err = e;
-  }
-  expect(err).to.be.instanceOf(InvalidArgument);
-  expect((err as Error).message).to.match(message);
 }
 
 /** Runs `between` once, right after the first gating key of the next attempt was claimed. */
@@ -84,64 +72,8 @@ class AlwaysMissRows extends DbThrottleStore {
   }
 }
 
-describe('DbAuthnThrottle arguments', () => {
-  const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
-
-  it('throws InvalidArgument when ctx.now is not a valid Date', async () => {
-    for (const now of [new Date(NaN), '2026-06-01T10:00:00Z', undefined]) {
-      let err: unknown;
-      try {
-        await throttle.attempt(pwKeys('a@example.test', IP), 'login', { ...ctxAt(T0), now } as unknown as AuthnContext);
-      } catch (e) {
-        err = e;
-      }
-      expect(err, String(now)).to.be.instanceOf(InvalidArgument);
-    }
-  });
-
-  it('throws InvalidArgument when a key value is not a string', async () => {
-    const keys = [{ kind: 'account', value: 42 }] as unknown as ThrottleKey[];
-    let err: unknown;
-    try {
-      await throttle.attempt(keys, 'login', ctxAt(T0));
-    } catch (e) {
-      err = e;
-    }
-    expect(err).to.be.instanceOf(InvalidArgument);
-    err = undefined;
-    try {
-      await throttle.succeed(keys, 'login');
-    } catch (e) {
-      err = e;
-    }
-    expect(err).to.be.instanceOf(InvalidArgument);
-  });
-
-  it('attempt and succeed reject any bad key, also one the flow ignores, a null one and one passed to a reset', async () => {
-    const valid = pwKeys('a@example.test', IP);
-    const badKeys = [[...valid, { kind: 'device', value: 42 }], [...valid, null], [null]] as unknown as ThrottleKey[][];
-    for (const keys of badKeys) {
-      for (const flow of ['login', 'reset'] as const) {
-        await rejectsWith(throttle.attempt(keys, flow, ctxAt(T0)), /^DbAuthnThrottle: the value of a "(device|undefined)" key must be a string$/);
-        await rejectsWith(throttle.succeed(keys, flow), /^DbAuthnThrottle: the value of a "(device|undefined)" key must be a string$/);
-      }
-    }
-  });
-
-  it('rejects ctx.now first, then the flow', async () => {
-    const t = new DbAuthnThrottle(DEFAULT_THROTTLE);
-    const bad = [{ kind: 'account', value: 42 }] as unknown as ThrottleKey[];
-    await rejectsWith(t.attempt(bad, 'signup' as never, ctxAt(new Date(NaN))), /^DbAuthnThrottle\.attempt: ctx\.now must be a valid Date$/);
-    await rejectsWith(t.attempt(bad, 'login', ctxAt(new Date(Date.UTC(10000, 0, 1)))), /^DbAuthnThrottle\.attempt: ctx\.now must be a valid Date$/);
-    await rejectsWith(t.peek(bad, 'signup' as never, ctxAt(new Date(NaN))), /^DbAuthnThrottle\.peek: ctx\.now must be a valid Date$/);
-    await rejectsWith(t.attempt(bad, 'signup' as never, ctxAt(T0)), /^DbAuthnThrottle: unknown flow "signup"$/);
-    await rejectsWith(t.peek(bad, 'signup' as never, ctxAt(T0)), /^DbAuthnThrottle: unknown flow "signup"$/);
-    await rejectsWith(t.succeed(bad, 'signup' as never), /^DbAuthnThrottle: unknown flow "signup"$/);
-  });
-});
-
 for (const kind of DB_KINDS) {
-  describe(`DbAuthnThrottle store (${kind})`, function () {
+  describe(`AuthnThrottle over DbThrottleStore (${kind})`, function () {
     this.timeout(60000);
 
     let db: TestDb;
@@ -188,7 +120,6 @@ for (const kind of DB_KINDS) {
     it('reads authn.throttle from its container when given no params', async () => {
       const throttle = await throttleOn(db.container);
       const keys: ThrottleKey[] = [{ kind: 'account', value: 'from-config@example.test' }];
-      expect(throttle.params.login.account?.free).to.eq(2);
       expect(await throttle.attempt(keys, 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
       expect(await throttle.attempt(keys, 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
       expect(await throttle.attempt(keys, 'login', ctxAt(T0))).to.deep.eq({ allowed: false, retryAfterSeconds: 1 });

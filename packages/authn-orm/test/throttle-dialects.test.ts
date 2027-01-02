@@ -47,7 +47,7 @@ const DIALECTS = [
 ] as const;
 
 for (const d of DIALECTS) {
-  describe(`DbAuthnThrottle SQL on ${d.name} (compiled, no server)`, function () {
+  describe(`DbThrottleStore SQL on ${d.name} (compiled, no server)`, function () {
     this.timeout(30000);
 
     let orm: FakeOrm;
