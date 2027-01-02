@@ -7,7 +7,7 @@ import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 
-import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, StrategyRegistry } from '../../src/index.js';
+import { AuthenticationStrategy, StrategyRegistry } from '../../src/index.js';
 import type { Credentials } from '../../src/index.js';
 import { UncheckedConfiguration, bind } from '../behaviour/harness.js';
 
@@ -58,7 +58,6 @@ const JWT = entry('jwt', 'JwtBearer');
 
 const password: Credentials = { kind: 'password', login: 'alice', password: 'x' };
 const bearer = (t: string): Credentials => ({ kind: 'bearer', token: t });
-const withSchema = (authn: unknown) => ({ schemas: [AUTHN_CONFIGURATION_SCHEMA], config: { authn } });
 const names = (listed: readonly AuthenticationStrategy[]): string[] => listed.map((s) => s.name);
 
 function registerServices(c: IContainer): void {
@@ -69,7 +68,7 @@ function registerServices(c: IContainer): void {
 
 const start = (options: TestAppOptions): Promise<TestApp> => createTestApp({ scope: 'child', bootstrap: false, register: registerServices, ...options });
 
-const boot = async (strategies?: unknown): Promise<StrategyRegistry> => (await start(withSchema({ strategies }))).resolve(StrategyRegistry);
+const boot = async (strategies?: unknown): Promise<StrategyRegistry> => (await start({ config: { authn: { strategies } } })).resolve(StrategyRegistry);
 
 describe('StrategyRegistry', function () {
   this.timeout(15000);
@@ -86,7 +85,7 @@ describe('StrategyRegistry', function () {
     });
 
     it('lists the one instance that the container has of a strategy class', async () => {
-      const app = await start(withSchema({ strategies: [entry('self', 'SelfRegistered')] }));
+      const app = await start({ config: { authn: { strategies: [entry('self', 'SelfRegistered')] } } });
 
       assert.strictEqual((await app.resolve(StrategyRegistry)).strategies()[0], await app.resolve(SelfRegistered));
     });
@@ -97,7 +96,7 @@ describe('StrategyRegistry', function () {
     });
 
     it('fails on an unknown service name, naming the entry and what is registered', async () => {
-      const app = await start(withSchema({ strategies: [LOCAL, entry('ghost', 'NoSuchStrategy')] }));
+      const app = await start({ config: { authn: { strategies: [LOCAL, entry('ghost', 'NoSuchStrategy')] } } });
 
       await assert.rejects(app.resolve(StrategyRegistry), (e: Error) => {
         assert.ok(e instanceof ServiceNotFound);
@@ -130,7 +129,7 @@ describe('StrategyRegistry', function () {
     });
 
     it('reads the list of the container that resolves it, where a child lists a strategy of its parent beside its own', async () => {
-      const parent = await start(withSchema({ strategies: [LOCAL] }));
+      const parent = await start({ config: { authn: { strategies: [LOCAL] } } });
       const inParent = await parent.resolve(StrategyRegistry);
       const child = parent.container.child();
       child.register(configurationOf({ authn: { strategies: [entry('child', 'ChildOnly'), LOCAL] } })).as(Configuration);
@@ -160,7 +159,7 @@ describe('StrategyRegistry', function () {
     ];
     for (const [what, strategies, path] of refused) {
       it(`refuses ${what}, naming ${path}`, async () => {
-        const violations = await configurationViolations(withSchema({ strategies }));
+        const violations = await configurationViolations({ config: { authn: { strategies } } });
 
         assert.ok(violations.includes(path), violations.join());
       });

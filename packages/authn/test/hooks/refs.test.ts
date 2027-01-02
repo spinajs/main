@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import 'mocha';
+import { ALICE, BOB, IP_A, IP_B, pw } from '@spinajs/authn-testing';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 
 import { AccountLinkService, AuthnImpersonationService } from '../../src/index.js';
 import type { AuthnFacts, ExternalSubject } from '../../src/index.js';
-import { ALICE, BOB, IP, OTHER_IP, aliceSession, ctx, keysOf, login, pendingAlice, pw, seed, success, useHooked } from './hooked.js';
+import { aliceSession, ctx, keysOf, login, pendingAlice, seed, success, useHooked } from './hooked.js';
 
 const T0 = new Date('2026-10-03T10:00:00Z');
 
@@ -40,14 +41,14 @@ describe('action hooks get copies: a write in place never reaches the action', f
 
   it('authn.login: the ctx a hook changes in place is not the one the throttle and the audit read', async () => {
     const hook = new InPlaceHook(['authn.login'], (i) => {
-      i.ctx.ip = OTHER_IP;
+      i.ctx.ip = IP_B;
     });
     const p = await boot([hook]);
     await seed(p);
     success(await login(p));
     assert.deepStrictEqual(hook.landed, [], 'the write fails on a frozen copy');
-    assert.ok(!keysOf(p).some((k) => k.includes(OTHER_IP)), keysOf(p).join());
-    for (const e of p.events.all()) assert.strictEqual(e.ip, IP);
+    assert.ok(!keysOf(p).some((k) => k.includes(IP_B)), keysOf(p).join());
+    for (const e of p.events.all()) assert.strictEqual(e.ip, IP_A);
   });
 
   it('authn.login.identified: a changed identity.id does not decide who gets the session', async () => {
