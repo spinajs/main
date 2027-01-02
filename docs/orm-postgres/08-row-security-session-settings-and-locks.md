@@ -57,7 +57,7 @@ An unset or empty setting matches no row in the first, third and fourth conditio
 | Lock | Call | Held until |
 | --- | --- | --- |
 | Rows | `select()...forUpdate()` / `forShare()` inside `transaction()`: `FOR UPDATE` / `FOR SHARE` | the transaction ends |
-| Table, against writers | `driver.Transactions.lockTableShared('orders')`: `LOCK TABLE "orders" IN SHARE MODE`; outside a transaction it throws `InvalidOperation` | the transaction ends |
+| Table, against writers | `driver.Transactions.lockTableShared('orders')`: `LOCK TABLE "orders" IN SHARE ROW EXCLUSIVE MODE`; outside a transaction it throws `InvalidOperation` | the transaction ends |
 | A name of your own, in a transaction | `schema().raw('SELECT pg_advisory_xact_lock(?, ?)', advisoryKeyPair(name))` | the transaction ends |
 | A name of your own, longer than a transaction | `pg_try_advisory_lock()` on a client from `openDedicatedClient()` | you unlock it or end the client |
 | Migration run | [`PostgresMigrationLock`](01-connection-and-pooling.md#migration-lock), taken by the migrator | the run ends |
@@ -76,7 +76,7 @@ All are registered in the driver's child container; subclass one and register it
 | Sending the settings | `SessionSettingsQueryCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresSessionSettingsCompiler` | Override `compile()`; `this.builder.Settings` holds the names and values. |
 | Session conditions | `SessionSettingStatement`, `@NewInstance()` | `PostgresSessionSettingStatement` | Override `build()`; `this.Match` holds the kind of the condition. |
 | Role and policy conditions | `RoleMembershipStatement`, `PolicyExistsStatement`, `@NewInstance()` | `PostgresRoleMembershipStatement`, `PostgresPolicyExistsStatement` | Override `build()`. |
-| Table lock | `Transactions`, one per driver | `PostgresTransactions` | Extend it and override `lockTableShared(table)`. |
+| Table lock | `Transactions`, one per driver | `PostgresTransactions` | Extend it and override `lockTableShared(table)` or `limitLockWait(seconds)`. |
 
 ### Table lock: custom implementation
 
@@ -92,8 +92,8 @@ export class ImpatientTransactions extends PostgresTransactions {
     this.assertInTransaction('lockTableShared');
     const name = this.driver.Container.resolve(IdentifierQuoter).quoteQualified(table);
 
-    // SQLSTATE 55P03 (lock_not_available) when another transaction is writing the table
-    await this.driver.schema().raw(`LOCK TABLE ${name} IN SHARE MODE NOWAIT`);
+    // LockTimeout (SQLSTATE 55P03) when another transaction is writing the table
+    await this.driver.schema().raw(`LOCK TABLE ${name} IN SHARE ROW EXCLUSIVE MODE NOWAIT`);
   }
 }
 
@@ -123,7 +123,7 @@ export class ImpatientPostgresDriver extends PostgresOrmDriver {
 - Write a policy so that a missing setting matches no row: `whereColumnIsSessionSetting()` does.
 - Let the database check a switch such as "all tenants" with `whereMemberOfRole()`; any session can set a setting.
 - Call `force()` with `enable()`, so that the owner, often the role that runs the migrations, is covered too.
-- Take locks in one order everywhere, and set `lock_timeout`, so that a waiting transaction ends; see [Transactions](02-transactions.md#transaction-primitives-custom-implementation).
+- Take locks in one order everywhere, and call `driver.Transactions.limitLockWait(seconds)` first, so that a waiting transaction ends with `LockTimeout`; for a limit on every transaction see [Transactions](02-transactions.md#transaction-primitives-custom-implementation).
 
 ## Patterns and antipatterns
 
