@@ -48,6 +48,10 @@
       "types": "./lib/support/ip-key.d.ts",
       "import": "./lib/support/ip-key.js"
     },
+    "./issuer-keys": {
+      "types": "./lib/support/issuer-keys.d.ts",
+      "import": "./lib/support/issuer-keys.js"
+    },
     "./hooks": {
       "types": "./lib/hooks.d.ts",
       "import": "./lib/hooks.js"
@@ -84,6 +88,9 @@
       ],
       "ip-key": [
         "lib/support/ip-key.d.ts"
+      ],
+      "issuer-keys": [
+        "lib/support/issuer-keys.d.ts"
       ],
       "hooks": [
         "lib/hooks.d.ts"

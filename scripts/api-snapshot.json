@@ -12,7 +12,7 @@
     "authz-fs": ["src/acl/store.ts"],
     "teams": ["src/api.ts"],
     "authz-testing": ["src/rebac.ts"],
-    "authn": ["src/contracts/index.ts"],
+    "authn": ["src/contracts/index.ts", "src/support/issuer-keys.ts"],
     "authn-session": ["src/contracts.ts"],
     "authn-oidc": ["src/contracts.ts"],
     "authn-http": ["src/api.ts"],
