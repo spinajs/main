@@ -22,7 +22,6 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
     return start({ strategies: listed(probe), raw }, config);
   };
 
-
   it('gives two addresses of one /64 the same ip and account-ip keys', async () => {
     const p = await boot(true);
     await p.service.authenticate(bearer('x'), ctxAt(IP6_A));
