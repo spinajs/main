@@ -55,6 +55,7 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/orm": "3.0.23",
+    "@spinajs/principal": "3.0.23",
     "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
@@ -66,6 +67,7 @@
     "@spinajs/orm-pglite": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/testing": "3.0.23",
     "@types/lodash": "^4.14.191",
     "@types/luxon": "^3.6.1",
     "lodash": "^4.17.21"

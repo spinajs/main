@@ -1,4 +1,5 @@
 import type { PolicyIR } from '@spinajs/authz-ir';
+import { settleWithin } from '@spinajs/util';
 
 import { describeAssertion, verifyAssertion } from './assertions.js';
 import type { Assertion, AssertionSet, VerifyOptions } from './assertions.js';
@@ -7,8 +8,8 @@ import { releaseSolver } from './smt/solve.js';
 import type { Counterexample, Verdict } from './verdict.js';
 
 export interface GuardOptions extends VerifyOptions {
-  readonly onUndecided?: 'reject' | 'allow';
-  readonly timeoutMs?: number;
+  readonly onUndecided: 'reject' | 'allow';
+  readonly timeoutMs: number;
 }
 
 export interface GuardRefusal {
@@ -31,8 +32,6 @@ export interface GuardOutcome {
   readonly undecided: UndecidedAssertion[];
 }
 
-const DEFAULT_TIMEOUT_MS = 10_000;
-
 interface Timed {
   readonly verdict: Verdict;
   /** `unknown` because the time ran out, which says nothing about whether the engines can decide. */
@@ -40,24 +39,14 @@ interface Timed {
 }
 
 /**
- * `run()`, or an `unknown` verdict when it takes longer than `ms`. A search cannot be cancelled, so the solver's
+ * The verdict of `work`, or an `unknown` one when it takes longer than `ms`. A search cannot be cancelled, so the solver's
  * threads are stopped before this returns: the next verdict loads the solver again instead of waiting behind it.
  */
-async function within(ms: number, run: () => Promise<Verdict>): Promise<Timed> {
-  const work = run();
-  // The loser of the race can still reject after the answer was given.
-  work.catch(() => undefined);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), ms);
-  });
-  let verdict: Verdict | undefined;
-  try {
-    verdict = await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-  if (verdict !== undefined) return { verdict, late: false };
+async function within(ms: number, work: Promise<Verdict>): Promise<Timed> {
+  const settled = await settleWithin(work, ms);
+  if (settled.status === 'fulfilled') return { verdict: settled.value, late: false };
+  // A solver that fails is not one that is late: 'allow' would let the write through as undecided.
+  if (settled.status === 'rejected') throw settled.reason;
   await releaseSolver();
   return { verdict: { result: 'unknown', engine: 'bounded', opaque: [], message: `not decided within ${ms} ms` }, late: true };
 }
@@ -85,9 +74,8 @@ function refusalOf(label: string, was: Timed, head: Timed, onUndecided: 'reject'
 const undecidedCode = (v: Verdict): Pick<UndecidedAssertion, 'code'> => (v.code === 'AZV006' || v.code === 'AZV090' ? { code: v.code } : {});
 
 /** The admin-write guard's verdict on one policy change (Bet 6 V5): what the change breaks, never what was broken or undecided before it. */
-export async function judgePolicyChange(before: PolicyIR, after: PolicyIR, set: AssertionSet, options: GuardOptions = {}): Promise<GuardOutcome> {
-  const ms = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const verdict = (ir: PolicyIR, a: Assertion): Promise<Timed> => within(ms, () => verifyAssertion(ir, a, options));
+export async function judgePolicyChange(before: PolicyIR, after: PolicyIR, set: AssertionSet, options: GuardOptions): Promise<GuardOutcome> {
+  const verdict = (ir: PolicyIR, a: Assertion): Promise<Timed> => within(options.timeoutMs, verifyAssertion(ir, a, options));
   const preexisting: string[] = [];
   const undecided: UndecidedAssertion[] = [];
   for (const assertion of set.assertions) {
@@ -95,7 +83,7 @@ export async function judgePolicyChange(before: PolicyIR, after: PolicyIR, set: 
     if (head.verdict.result === 'holds') continue;
     const label = describeAssertion(assertion);
     const was = await verdict(before, assertion);
-    const refusal = refusalOf(label, was, head, options.onUndecided ?? 'reject');
+    const refusal = refusalOf(label, was, head, options.onUndecided);
     if (refusal !== undefined) return { refusal, preexisting, undecided };
     if (head.verdict.result === 'violated') preexisting.push(label);
     else undecided.push({ assertion: label, was: was.verdict.result, ...undecidedCode(head.verdict) });

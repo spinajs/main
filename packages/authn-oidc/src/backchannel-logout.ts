@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
-import { hookView } from '@spinajs/authn/hooks';
 import { Autoinject, PerChildInstance } from '@spinajs/di';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
@@ -90,8 +89,7 @@ export class OidcBackchannelLogout {
 
   /** The IdP already ended the session, so a hook observes the revocation and cannot keep it (refusable: false). */
   protected async revokeHooked(provider: string, claims: LogoutTokenClaims, ctx: AuthnContext): Promise<void> {
-    if (!this.Hooks.has(AUTHN_LOGOUT_BACKCHANNEL)) return this.revoke(provider, claims);
-    await this.Hooks.run(AUTHN_LOGOUT_BACKCHANNEL, { provider, ...(claims.sid !== undefined ? { sid: claims.sid } : {}), ctx: hookView(ctx) }, () => this.revoke(provider, claims), { mutable: [], refusable: false });
+    await this.Hooks.run(AUTHN_LOGOUT_BACKCHANNEL, { provider, ...(claims.sid !== undefined ? { sid: claims.sid } : {}), ctx }, () => this.revoke(provider, claims), { mutable: [], refusable: false });
   }
 
   protected async revoke(provider: string, claims: LogoutTokenClaims): Promise<void> {

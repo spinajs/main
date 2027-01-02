@@ -61,7 +61,7 @@ export type ModelSchemaKind = 'request' | 'response';
 /**
  * Builds a JSON schema from a model's columns, stored on `descriptor.Schema` /
  * `descriptor.ResponseSchema` at model load. `Ignore` columns are excluded and relations
- * are omitted.
+ * are omitted. The descriptor's `ComputedProperties` are added, never as `required`.
  *
  * The two flavours differ in four ways, facts about what each side of the wire can carry:
  *   - the response flavour drops `descriptor.Hidden` ( the model's `@Hidden()` properties ):
@@ -90,6 +90,12 @@ export function buildModelJsonSchema(descriptor: IModelDescriptor, kind: ModelSc
     properties[col.Name] = columnToSchema(col, overrides, descriptor.Converters?.get(col.Name)?.Class, descriptor.Converters?.get(col.Name)?.Options);
     if (!col.Nullable && !col.AutoIncrement) {
       required.push(col.Name);
+    }
+  }
+
+  for (const [name, computed] of descriptor.ComputedProperties ?? []) {
+    if (!hidden.has(name) && !descriptor.Columns?.some((c) => c?.Name === name)) {
+      properties[name] = computed.schema;
     }
   }
 

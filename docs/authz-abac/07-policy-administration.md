@@ -23,7 +23,7 @@ Every command and query works on the domain's one writable store: the `MemoryPol
    3. For a `DbPolicyStore`: `reason`, scope type and scope id fit 64 characters, the actor key 100.
    4. A policy with this id at another scope: the actor must also hold the permission at the old scope.
 2. **Permission**: `AbacPolicyHandler.permission` asks for `authz:policies.manage` at the policy's scope, `$global` when it has none. `AuthzAdmin` checks it.
-   Then the `authz.admin.command` hooks run, the core's `ListSupportHook` last: its `AbacListSupportGuard` refuses a policy that would make a `list: true` permission need the row ([Lists](04-lists.md#at-write-time)).
+   Then the `authz.admin.command` hooks run, then the list check: `AbacListSupportGuard` refuses a policy that would make a `list: true` permission need the row ([Lists](04-lists.md#at-write-time)).
 3. **Apply** (in the transaction), `AbacPolicyHandler.apply`: it reads the current row inside the transaction and checks the old scope again, since another batch may have moved it. Then it writes: `DbPolicyStore.put`, or `MemoryPolicyStore.put` of a frozen copy with an undo on rollback. A `$global` scope is stored as no scope.
 4. **Result**: `{ id, affected: 1, tags: ['policy', 'policy:<id>'], events: [PolicyChanged] }`. After the commit `AuthzAdmin` publishes the tags, and every `AbacModel` that reads the store reloads.
 
@@ -40,7 +40,7 @@ sequenceDiagram
   H->>M: validate(policy, store.name)
   A->>H: permission(command, ctx)
   H-->>A: authz:policies.manage at the policy's scope
-  A->>A: check the actor, run the authz.admin.command hooks (ListSupportHook last)
+  A->>A: check the actor, run the authz.admin.command hooks, then the ListSupportGuards
   A->>A: open the transaction, run the AdminGuard
   A->>H: apply(command, ctx, tx)
   H->>S: put(policy, actor, tx)
@@ -127,7 +127,7 @@ DI.register(DenyOnlyPolicies).as(ActionHook);
 
 | Error code | Field | When |
 | --- | --- | --- |
-| `invalid_command` | the policy field, such as `policy.effect` | Bad shape, `source` set, past `expiresAt`, too long for the columns, an id another store holds. |
+| `invalid_command` | the policy field, such as `policy.effect` | Bad shape, `source` set, past `expiresAt`, too long for the columns, an id another store holds, a resource type that a named permission is not checked on. |
 | `unknown_permission` | `policy.permissions` | An exact permission that is not registered. |
 | `rule_not_compilable` | `policy.when` | A condition that does not parse, or calls an unknown function. |
 | `not_list_filterable` | `policy` | The policy would make a `list: true` permission need the row. |

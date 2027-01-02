@@ -96,10 +96,10 @@ function direct(allowed: readonly SubjectTypeRef[]): string {
 }
 
 function sourceComment(rel: RelationDef): string {
-  const { kind, ...rest } = rel.source;
+  const { kind, ...source } = rel.source;
   const hold = rel.companionsHold === true ? ' +companions' : '';
-  if (kind === 'tuples' && rel.source.store === DEFAULT_STORE && hold === '') return '';
-  return ` # spina:${kind} ${stableStringify(rest)}${hold}`;
+  if (kind === 'tuples' && rel.source.store === DEFAULT_STORE && hold === '' && rel.setsWithin === undefined) return '';
+  return ` # spina:${kind} ${stableStringify({ ...source, setsWithin: rel.setsWithin })}${hold}`;
 }
 
 function expression(r: Rewrite, rel: RelationDef | undefined, nested: boolean): string {

@@ -2,7 +2,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { ConstraintViolation, DataException, OrmException, QueryContext, UniqueViolation } from '@spinajs/orm';
+import { ConstraintViolation, DataException, LockTimeout, OrmException, QueryContext, UniqueViolation } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '../src/index.js';
 import { mapMsSqlError } from '../src/errors.js';
 
@@ -44,6 +44,10 @@ describe('mapMsSqlError', () => {
     expect(fk.constraint).to.eq('FK_orders_customers');
     expect(check.kind).to.eq('check');
     expect(check.constraint).to.eq('CK_positive_qty');
+  });
+
+  it('maps a lock that was not granted in time to LockTimeout', () => {
+    expect(mapMsSqlError(requestError(1222, 'Lock request time out period exceeded.'), at, 'UPDATE', [])).to.be.instanceOf(LockTimeout).and.instanceOf(OrmException);
   });
 
   it('keeps every other error as OrmException', () => {

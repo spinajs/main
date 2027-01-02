@@ -5,6 +5,7 @@ import { AuthzConfigError, GLOBAL, ResourceAdapter, SYSTEM, currentPrincipal, ru
 import type { Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import type { ModelBase } from '@spinajs/orm';
+import { withTimeout } from '@spinajs/util';
 
 import { OrmResourceAdapter } from '../src/adapter.js';
 import { AccessResource, Owner, Parent, Self, registerAccessResource } from '../src/index.js';
@@ -16,19 +17,6 @@ const expect = chai.expect;
 
 const user = (id: string): Principal => ({ type: 'user', id, authenticated: true, source: 'test', attributes: {} });
 const agent: Principal = { type: 'agent', id: 'alice', authenticated: true, source: 'test', attributes: {} };
-
-/** Rejects with `what` when `work` has not settled after `ms`, so a hang fails its own test instead of reaching mocha's timeout. */
-async function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what}: still running after ${ms} ms`)), ms);
-  });
-  try {
-    return await Promise.race([work, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 describe('OrmResourceAdapter', function () {
   this.timeout(60000);
@@ -108,7 +96,7 @@ describe('OrmResourceAdapter', function () {
                 await call();
               });
             };
-            await within(10000, `${what} beside a nested ${what} of the same ref, ${ticks} microtasks later`, runWithPrincipal(user('u1'), () => driver.transaction(() => Promise.all([call(), nested()]))));
+            await withTimeout(runWithPrincipal(user('u1'), () => driver.transaction(() => Promise.all([call(), nested()]))), 10000, new Error(`${what} beside a nested ${what} of the same ref, ${ticks} microtasks later: still running`));
           }
         }
         expect(await runWithPrincipal(user('u1'), () => adapter.ancestors(ref))).to.deep.equal([ref, { type: 'project', id: 'p1' }, { type: 'org', id: 'o1' }, GLOBAL]);

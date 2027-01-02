@@ -1,13 +1,42 @@
 import * as chai from 'chai';
 import 'mocha';
-import { DI } from '@spinajs/di';
+import { DI, Singleton } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 
 import { CONFIGURATION_CONTAINER_KEY, Configuration } from '@spinajs/configuration';
 
 import { DefaultAuthzDomains, DefaultAuthzService, authz, AuthzConfigError, AuthzDomains, AuthzService, configuredLineage } from '@spinajs/authz';
-import { domains, installHost, registerConfiguration, resetHost, resetRoot, rootDomains, rootService, setConfig, uninstallHost, violationsOf } from './support.js';
+import { domains, installHost, registerConfiguration, registerInRoot, resetHost, resetRoot, rootDomains, rootService, setConfig, uninstallHost, violationsOf } from './support.js';
 
 const expect = chai.expect;
+
+/** A registry an application wrote itself, with one booted domain. */
+@Singleton()
+class OwnDomains extends AuthzDomains {
+  readonly booted = { domain: 'own' } as unknown as AuthzService;
+
+  create(): IContainer {
+    throw new Error('not used');
+  }
+  container(): IContainer {
+    throw new Error('not used');
+  }
+  service(): Promise<AuthzService> {
+    throw new Error('not used');
+  }
+  resolved(name: string): AuthzService | undefined {
+    return name === 'own' ? this.booted : undefined;
+  }
+  names(): readonly string[] {
+    return ['root', 'own'];
+  }
+  describe(): undefined {
+    return undefined;
+  }
+  lineage(): readonly string[] {
+    return ['root'];
+  }
+}
 
 async function rejection(p: Promise<unknown>): Promise<Error> {
   try {
@@ -182,9 +211,25 @@ describe('DefaultAuthzDomains', function () {
       expect(await d.service('fake')).to.equal(fake);
     });
 
-    it('rejects an unknown domain', async () => {
+    it('boots root first for a domain only the configuration names', async () => {
+      setConfig(['authz', 'domains', 'ops'], { models: [] });
       const d = await domains();
-      expect(await rejection(d.service('nope'))).to.be.instanceOf(AuthzConfigError);
+      expect((await d.service('ops')).domain).to.equal('ops');
+    });
+
+    it('rejects an unknown domain, listing the live ones', async () => {
+      setConfig(['authz', 'domains', 'ops'], { models: [] });
+      const err = await rejection((await domains()).service('nope'));
+      expect(err).to.be.instanceOf(AuthzConfigError);
+      expect(err.message).to.equal('Authz domain "nope" does not exist (live domains: root, ops)');
+    });
+
+    it('does not create a configured domain again once it was disposed', async () => {
+      setConfig(['authz', 'domains', 'ops'], { models: [] });
+      const d = await domains();
+      await d.service('ops');
+      await d.container('ops').dispose();
+      expect((await rejection(d.service('ops'))).message).to.contain('"ops" does not exist');
     });
   });
 
@@ -232,6 +277,19 @@ describe('DefaultAuthzDomains', function () {
 
       await resetRoot();
       expect(() => authz()).to.throw(AuthzConfigError);
+    });
+
+    it('asks the registered AuthzDomains, also one that is not the default class', async () => {
+      const unregister = registerInRoot(AuthzDomains, OwnDomains);
+      try {
+        const own = (await DI.resolve(AuthzDomains)) as OwnDomains;
+        expect(own).to.be.instanceOf(OwnDomains);
+        expect(authz('own')).to.equal(own.booted);
+        expect(() => authz()).to.throw(AuthzConfigError, /"root" is not resolved/);
+      } finally {
+        unregister();
+        DI.uncache(OwnDomains);
+      }
     });
   });
 });

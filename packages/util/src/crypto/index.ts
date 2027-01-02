@@ -6,4 +6,4 @@ export { randomToken, processSecret } from './random.js';
 export { parseKeyMaterial } from './key-material.js';
 export { cipherKeyRingFrom } from './cipher.js';
 export type { CipherKeyOptions, CipherKeyRing } from './cipher.js';
-export { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './webhook.js';
+export { WEBHOOK_SIGNATURE_HEADER, postSignedWebhook, signWebhook, webhookOrigin } from './webhook.js';

@@ -1,4 +1,4 @@
-import type { ModelInitContext, Principal, ResourceType } from '@spinajs/authz';
+import type { Principal, ResourceType } from '@spinajs/authz';
 import type { Assignment, AssignmentSubject } from '../../contracts.js';
 import { compareStrings } from '@spinajs/util';
 
@@ -95,10 +95,3 @@ export class RbacSubjectResolver extends SubjectResolver implements SetResolver 
     return new Map([...out].sort(([a], [b]) => compareStrings(a, b)));
   }
 }
-
-/** `authz.rbac.groupPrincipal`: `null` turns the mapping off; an absent value, or a key left out of it, keeps its default. */
-export function groupPrincipalConfig(ctx: ModelInitContext): GroupPrincipalConfig | null {
-  const value = ctx.config<Partial<GroupPrincipalConfig> | null | undefined>('groupPrincipal');
-  return value === null ? null : Object.freeze({ ...DEFAULT_GROUP_PRINCIPAL, ...value });
-}
-

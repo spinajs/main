@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import 'mocha';
 import type { AuthzService, PrincipalRef } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
+import type { IContainer } from '@spinajs/di';
 
-import { DbAssignmentStore, DbAuthzAdminBackend, DbMembershipStore, MembershipRebuildCommand, MembershipVerifyCommand, MemoryRoleStore, RoleStore, loadRoleIndex } from '../../src/index.js';
+import { AdminAssignmentStore, AdminMembershipStore, DbAssignmentStore, DbAuthzAdminBackend, DbMembershipStore, MembershipRebuildCommand, MembershipVerifyCommand, MemoryRoleStore, RoleStore, loadRoleIndex } from '../../src/index.js';
 import type { MembershipCliContext, RoleDef } from '../../src/index.js';
 import { bootDb } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
@@ -18,10 +19,11 @@ describe('authz:membership-verify and authz:membership-rebuild (sqlite)', functi
   this.timeout(60000);
   let db: TestDb;
   let ctx: MembershipCliContext;
+  let roles: IContainer;
 
   before(async function () {
     db = await bootDb(this, 'sqlite', 'membership_cli');
-    const roles = db.container.child();
+    roles = db.container.child();
     roles.register(testHost.instance(new MemoryRoleStore(ROLES, []))).as(RoleStore);
     ctx = {
       roles: await loadRoleIndex(roles, 'test'),
@@ -40,9 +42,10 @@ describe('authz:membership-verify and authz:membership-rebuild (sqlite)', functi
     await db?.dispose();
   });
 
-  const run = async (cmd: MembershipVerifyCommand | MembershipRebuildCommand) => {
+  const run = async (cmd: MembershipVerifyCommand | MembershipRebuildCommand, container?: IContainer) => {
     cmd.Authz = passThrough;
-    cmd.Membership = ctx;
+    cmd.Container = container ?? db.container;
+    if (!container) cmd.Membership = ctx;
     const io = capture();
     try {
       await cmd.execute();
@@ -73,5 +76,21 @@ describe('authz:membership-verify and authz:membership-rebuild (sqlite)', functi
     expect((await run(new MembershipVerifyCommand())).out).to.deep.equal(['extra user:ghost in group:g9#group.member depth 1']);
     await run(new MembershipRebuildCommand());
     expect(await ctx.memberships.memberKeys()).to.not.include('user:ghost');
+  });
+
+  it('reads the stores that the ports of its container name', async () => {
+    const wired = roles.child();
+    wired.register(testHost.instance(ctx.assignments)).as(AdminAssignmentStore);
+    wired.register(testHost.instance(ctx.memberships)).as(AdminMembershipStore);
+    wired.register(testHost.instance(ctx.backend)).as(DbAuthzAdminBackend);
+    expect(await run(new MembershipVerifyCommand(), wired)).to.deep.equal({ out: ['OK: authz_subject_membership matches the assignments'], err: [], exitCode: undefined });
+  });
+
+  it('names the config key of a port no store serves, also when the store class itself is known', async () => {
+    const wired = roles.child();
+    const missing = async () => (await run(new MembershipVerifyCommand(), wired)).err;
+    expect(await missing()).to.deep.equal(['no AdminAssignmentStore (authz.rbac.stores.assignments): the membership commands need the RBAC DB stores']);
+    wired.register(testHost.instance(ctx.assignments)).as(AdminAssignmentStore);
+    expect(await missing()).to.deep.equal(['no AdminMembershipStore (authz.rbac.stores.membership): the membership commands need the RBAC DB stores']);
   });
 });

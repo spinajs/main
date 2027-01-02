@@ -1,4 +1,4 @@
-import { BasePath, Body, Get, Header, HTTP_STATUS_CODE, Ok, Param, Post, Query, SseResponse } from '@spinajs/http';
+import { BasePath, Body, Get, Header, HTTP_STATUS_CODE, offsetLinks, Ok, Paged, PagedOk, Param, Post, Query, SseResponse } from '@spinajs/http';
 import { Access } from '@spinajs/authz-http';
 import { parseSseEventId } from '@spinajs/scheduler';
 import type { RunStatus, RunTrigger } from '@spinajs/scheduler';
@@ -30,13 +30,14 @@ export class RunsController extends SchedulerControllerBase {
    * @param to Only runs created at or before this instant ( ISO 8601 )
    * @param limit Page size, default 50, at most 500
    * @param offset Number of runs to skip, default 0
-   * @returns {Page} Runs on the requested page with the total count
+   * @returns {RunInfo[]} Runs on the requested page; the total is in X-Total-Count
    * @response 400 Invalid filter
    * @response 401 Unauthorized — authenticated caller required
    * @response 403 Forbidden — scheduler:read required
    */
   @Get('/')
   @Access(SCHEDULER_READ, REQUEST_SCOPE)
+  @Paged()
   public async list(
     @Query({ type: 'string', minLength: 1 }) schedule?: string,
     @Query({ type: 'string', enum: RUN_STATUSES }) status?: RunStatus,
@@ -46,7 +47,8 @@ export class RunsController extends SchedulerControllerBase {
     @Query({ type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE }) limit?: number,
     @Query({ type: 'integer', minimum: 0 }) offset?: number,
   ) {
-    return new Ok(await this.Scheduler.listRuns(omitUndefined({ schedule, status, trigger, from, to, limit: limit ?? DEFAULT_PAGE_SIZE, offset: offset ?? 0 })));
+    const page = await this.Scheduler.listRuns(omitUndefined({ schedule, status, trigger, from, to, limit: limit ?? DEFAULT_PAGE_SIZE, offset: offset ?? 0 }));
+    return new PagedOk(page.items, { total: page.total, offset: page.offset, limit: page.limit, links: offsetLinks() });
   }
 
   /**

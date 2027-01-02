@@ -1,10 +1,18 @@
 import type { ControllerEntry, RouteEntry } from '@spinajs/manifest';
 import type { OpenAPIV3_1 } from 'openapi-types';
-import { isPlainObject } from '@spinajs/util';
+import { isPlainObject, isStringArray } from '@spinajs/util';
 import { applyCacheHeaders } from './cache-headers.js';
 import type { ComponentRegistry } from './components.js';
 import { IDEMPOTENCY_ANSWERS, REPLAYED_HEADER, REPLAYED_HEADER_NAME, RETRY_AFTER_HEADER } from './idempotency.js';
+import { applyListHeaders } from './list-headers.js';
 import { isAnonymous, permissionsOf, ruleOf } from './security.js';
+
+export interface ResponseOptions {
+  errorSchemaId: string;
+  etag: boolean;
+  /** Media types the app exports lists in; undefined when the caller does not know them. */
+  exportTypes?: string[];
+}
 
 const STANDARD: Record<number, string> = {
   400: 'Bad request',
@@ -94,7 +102,32 @@ function idempotent(route: RouteEntry, registry: ComponentRegistry, errorSchemaI
   }
 }
 
-export function buildResponses(route: RouteEntry, controller: ControllerEntry, errorMap: Record<string, number>, registry: ComponentRegistry, errorSchemaId: string, etag: boolean): OpenAPIV3_1.ResponsesObject {
+/** The types `@ExportRequest()` picks from at run time; of an app whose types are not known, those the route names. */
+function exportTypesOf(route: RouteEntry, offered: string[] | undefined): string[] {
+  const exported = route.params.find((p) => p.kind === 'ExportRequestArg');
+  if (!exported) return [];
+  const { types: named } = (exported.options ?? {}) as { types?: unknown };
+  // The build records `null` for a member it cannot read.
+  const types = isStringArray(named) ? named : undefined;
+  return offered ? offered.filter((type) => types?.includes(type) ?? true) : (types ?? []);
+}
+
+/** An export route also answers its 200 as a file, 406 when the client takes no type on offer and 400 over the row cap. */
+function exporting(route: RouteEntry, registry: ComponentRegistry, { errorSchemaId, exportTypes }: ResponseOptions, responses: OpenAPIV3_1.ResponsesObject): void {
+  const types = exportTypesOf(route, exportTypes);
+  if (types.length === 0) return;
+  const ok = responses['200'];
+  if (ok && !('$ref' in ok)) {
+    ok.content ??= route.returnType.text === 'ExportResponse' ? {} : { 'application/json': {} };
+    for (const type of types) ok.content[type] ??= { schema: type.startsWith('text/') ? { type: 'string' } : { type: 'string', format: 'binary' } };
+  }
+  // The route answers this one without a problem document.
+  responses['406'] ??= { description: 'The Accept header names no type this route answers' };
+  responses['400'] ??= problem(400, 'The export matches more rows than it may hold (http.export.maxRows)', registry, errorSchemaId);
+}
+
+export function buildResponses(route: RouteEntry, controller: ControllerEntry, errorMap: Record<string, number>, registry: ComponentRegistry, options: ResponseOptions): OpenAPIV3_1.ResponsesObject {
+  const { errorSchemaId, etag } = options;
   const responses: OpenAPIV3_1.ResponsesObject = {};
   const text = route.returnType.text;
   if (text === 'void' || text === 'undefined') responses['204'] = { description: 'No content' };
@@ -102,9 +135,11 @@ export function buildResponses(route: RouteEntry, controller: ControllerEntry, e
 
   documented(route, registry, errorSchemaId, responses);
   for (const status of owned(route, controller, errorMap)) addProblem(responses, status, registry, errorSchemaId);
-  // After the route's own statuses, before the argument 400: the idempotency 400 says why, the implied one only that a value failed.
+  // After the route's own statuses, before the argument 400: these two say why, the implied one only that a value failed.
   idempotent(route, registry, errorSchemaId, responses);
+  exporting(route, registry, options, responses);
   if (readsArguments(route)) addProblem(responses, 400, registry, errorSchemaId);
+  applyListHeaders(responses, route);
   applyCacheHeaders(responses, route, controller, etag);
 
   return Object.fromEntries(Object.entries(responses).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));

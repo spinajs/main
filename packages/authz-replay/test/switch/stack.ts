@@ -6,7 +6,7 @@ import { DbPolicyStore } from '@spinajs/authz-abac';
 import { DbAssignmentStore, DbRuleStore } from '@spinajs/authz-rbac';
 import { AuthzRebacBinaryIds_2026_11_26_00_01_00, AuthzRebacCaveats_2026_11_06_00_00_00, AuthzRebacSubjectIndex_2026_11_26_00_00_00, AuthzRebac_2026_10_21_00_00_00, DbTupleStore, RebacModel } from '@spinajs/authz-rebac';
 import type { NamespaceConfig, Tuple } from '@spinajs/authz-rebac';
-import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00 } from '@spinajs/authz-orm/audit';
 import { IRPolicyHashSource } from '@spinajs/authz-orm/changelog';
 import { arb, fixtureDsl, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { HarnessSession, HostSetup, OrmModelSpec, ReplayAgreementFixture, ReplayAgreementRun, SetupContext, World } from '@spinajs/authz-testing';
@@ -23,6 +23,7 @@ import '../../src/rebac/index.js';
 import '../../src/rbac/index.js';
 import '../../src/abac/index.js';
 import { ResourceStreams } from '../../src/resources/streams.js';
+import { logDecisions } from '../support/log-decisions.js';
 import { e2eHarness } from '../../../authz-testing/test/e2e/support/stack.js';
 import type { E2eHarness } from '../../../authz-testing/test/e2e/support/stack.js';
 import type { Dialect } from '../../../authz-testing/test/e2e/support/db.js';
@@ -118,11 +119,10 @@ export function worldOf(parents: readonly (string | undefined)[], abac: boolean)
 class KeptDecisionLog extends DecisionLog {
   readonly records: DecisionRecord[] = [];
   readonly errors: unknown[] = [];
-  private readonly db = new DbDecisionLog({ error: (e: unknown) => void this.errors.push(e) });
 
   async write(records: DecisionRecord[]): Promise<void> {
     this.records.push(...records);
-    await this.db.write(records);
+    await logDecisions(records).catch((e: unknown) => void this.errors.push(e));
   }
 }
 

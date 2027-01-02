@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { GLOBAL } from '@spinajs/authz';
 import type { Principal, ResourceRef } from '@spinajs/authz';
-import { accessDescriptorOf, extractorType, PrincipalSource } from '@spinajs/authz-http';
+import { accessDescriptorOf, PrincipalSource } from '@spinajs/authz-http';
 import { MemoryAssignmentStore, MemoryRoleStore, RbacModel } from '@spinajs/authz-rbac';
 import type { Assignment, RoleDef } from '@spinajs/authz-rbac';
 import { userPrincipal } from '@spinajs/authz-testing';
@@ -79,7 +79,7 @@ describe('scheduler-http: grants held in one scope', function () {
     for (const controller of [SchedulesController, RunsController, ErrorsController, MaintenanceController]) {
       for (const [method, rule] of accessDescriptorOf(controller)?.Access ?? []) {
         expect(rule.options.resource, `${controller.name}.${String(method)}`).to.be.a('function');
-        if (extractorType(rule.options.resource) === GLOBAL.type) platform.push(`${controller.name}.${String(method)}`);
+        if (rule.options.resource?.info?.type === GLOBAL.type) platform.push(`${controller.name}.${String(method)}`);
       }
     }
     expect(platform.sort()).to.deep.eq(['ErrorsController.list', 'ErrorsController.setStatus', 'MaintenanceController.prune', 'SchedulesController.events']);

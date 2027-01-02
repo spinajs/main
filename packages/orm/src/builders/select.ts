@@ -1169,6 +1169,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     if ((this._sorts as IRelationSort[]).some((s) => s.tableAlias !== undefined || s.awaits !== undefined)) {
       return 'an order by a relation column';
     }
+    if (this._sorts.some((s) => s.wrapper !== undefined)) {
+      return 'a sort through a wrapper';
+    }
     return undefined;
   }
 

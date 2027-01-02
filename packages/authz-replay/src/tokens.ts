@@ -23,7 +23,7 @@ import type {
 
 import type { KindLayout } from './layout.js';
 
-/** DI token of the row contributors: the merged `HistoryContributor` over row images, and where its rows are. Not lane L's token. */
+/** DI token of the row contributors: the merged `HistoryContributor` over row images, and where its rows are. */
 export abstract class RowContributors implements HistoryContributor {
   abstract readonly kind: ChangeKind;
   abstract readonly layout: KindLayout;

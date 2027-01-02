@@ -2,31 +2,25 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { DecisionLog, DecisionLogTap, TRUE, inputsHashOf, resourceKey } from '@spinajs/authz';
-import type { AuthzLog, DecisionRecord, Principal } from '@spinajs/authz';
+import type { DecisionRecord, Principal } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
-import { renderTemplate } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
 import { DefaultMigrationService, MIGRATION_DESCRIPTION_SYMBOL, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
+import sinon from 'sinon';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { IContainer } from '@spinajs/di';
 
 import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionLog, readDecisionRecord } from '../src/audit/index.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
+import { logLines } from './support/log-lines.js';
 
 const expect = chai.expect;
 
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
 
 type Row = Record<string, unknown> & { id: string; at: unknown; allowed: unknown; cached: unknown };
-
-const recordingLog = () => {
-  const lines: { level: string; message: string }[] = [];
-  const at = (level: string) => (fields: unknown, template?: unknown) => void lines.push({ level, message: typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>) });
-  const log: Pick<AuthzLog, 'error' | 'warn' | 'info' | 'debug'> = { error: at('error'), warn: at('warn'), info: at('info'), debug: at('debug') };
-  return { log, lines };
-};
 
 const record = (over: Partial<DecisionRecord> = {}): DecisionRecord => ({
   id: '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6a',
@@ -54,6 +48,8 @@ describe('authz-orm DbDecisionLog', function () {
   before(async () => {
     pg = await TestDb.postgresReachable();
   });
+
+  afterEach(() => sinon.restore());
 
   it('the migrations are registered for the authz-audit connection', () => {
     for (const m of [AuthzDecisionLog_2026_11_04_00_00_00, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00]) {
@@ -120,8 +116,8 @@ describe('authz-orm DbDecisionLog', function () {
 
       it('writes a batch in one go, one row per record, inputs only when captured', async () => {
         await reset();
-        const { log, lines } = recordingLog();
-        const sink = new DbDecisionLog(log);
+        const lines = logLines('authz-decision-log');
+        const sink = new DbDecisionLog();
         const inputs = { env: { ip: "1.2.3.4'; --" }, attributes: [], relations: [], modelVersions: {}, principalState: null, actorState: null };
         await sink.write([
           record(),
@@ -140,12 +136,7 @@ describe('authz-orm DbDecisionLog', function () {
       it("as the domain's DecisionLog: a denial writes a row under the decision's id", async () => {
         await reset();
         const undo: (() => void)[] = [];
-        const setConfig = (path: string[], value: unknown) => {
-          const config = testHost.config();
-          const prev = config.get<unknown>(path);
-          config.set(path, value);
-          undo.push(() => (prev === undefined ? config.unset(path) : config.set(path, prev)));
-        };
+        const setConfig = (path: string[], value: unknown) => undo.push(testHost.setConfig(path, value));
         const ds = await testHost.domains();
         const name = `dlog${dialect}`;
         setConfig(['authz', 'domains', name], { permissions: { 'ldoc:read': { types: ['ldoc'] } }, combine: { default: { algorithm: 'deny-overrides', models: ['m1'] } }, cache: { maxEntries: 0 } });
@@ -230,7 +221,7 @@ describe('authz-orm DbDecisionLog', function () {
             return Promise.resolve();
           }
         }
-        const tap = new DecisionLogTap({ domain: 'root', sink: new Keep(), mode: 'all', allowSampleRate: 0, captureInputs: true, batch: { size: 1, flushMs: 60_000 }, log: recordingLog().log });
+        const tap = new DecisionLogTap({ domain: 'root', sink: new Keep(), mode: 'all', allowSampleRate: 0, captureInputs: true, batch: { size: 1, flushMs: 60_000 }, log: { error: () => undefined } });
         const resource = { type: 'doc', id: 'd1' };
         const reads = { env: { ip: undefined, score: Number.NaN, big: 10n, at: new Date('2026-11-04T10:00:00.123Z') }, attributes: [{ ref: resource, path: 'a', value: [undefined, Number.POSITIVE_INFINITY] }], relations: [], modelVersions: { m: 'v1' } };
         const decision = { allowed: true, permission: 'doc:read', resource, principal: alice, residual: TRUE, fields: { read: [], write: [] }, roles: {}, domain: 'root', id: '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6e' };
@@ -254,9 +245,9 @@ describe('authz-orm DbDecisionLog', function () {
 
       it('a failing database never rejects: the batch is logged and dropped', async () => {
         await reset();
-        const { log, lines } = recordingLog();
+        const lines = logLines('authz-decision-log');
         await migration.down(driver);
-        await new DbDecisionLog(log).write([record()]);
+        await new DbDecisionLog().write([record()]);
         expect(lines.map((l) => l.level)).to.deep.equal(['error']);
         expect(lines[0].message).to.match(/writing 1 record\(s\) to authz_decision_log failed, they are dropped/);
       });

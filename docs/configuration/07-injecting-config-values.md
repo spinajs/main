@@ -28,7 +28,7 @@ When that configuration is not resolved yet, the read throws `InvalidOperation('
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Config(path, options?)` | property | `defaultValue?: unknown` returned when the value is `undefined` or a `ConfigVar` that is not ready; `required?: boolean` stored for admin UIs, **not enforced**; `expose`, `exposeOptions` added by `@spinajs/configuration-db-source` | Replaces the property with a getter that reads `path` from the configuration of the building container on every access. |
+| `@Config(path, options?)` | property | `defaultValue?: unknown` returned when the value is `undefined` or a `ConfigVar` that is not ready; `required?: boolean` stored for admin UIs, **not enforced**; `branches: false` answers the shared value also inside a [configuration branch](11-configuration-branches.md#reads-that-copy-a-value-once); `expose`, `exposeOptions` added by `@spinajs/configuration-db-source` | Replaces the property with a getter that reads `path` from the configuration of the building container on every access. |
 
 ## Configuration
 
@@ -39,7 +39,7 @@ When that configuration is not resolved yet, the read throws `InvalidOperation('
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Config entry registry | `__configuration_property__` values in the root container, one `{ path, options }` per `@Config` | none | none | Listen with `DI.on('di.registered.__configuration_property__', handler)` and read the existing ones with `DI.get(Array.ofType('__configuration_property__'))`. `@spinajs/configuration-db-source` does this to persist and watch entries. |
-| Entry options | `IConfigEntryOptions` interface in `@spinajs/configuration-common` | `{ defaultValue, required }` | `expose`, `exposeOptions` (`@spinajs/configuration-db-source`) | Augment it with `declare module '@spinajs/configuration-common'`. |
+| Entry options | `IConfigEntryOptions` interface in `@spinajs/configuration-common` | `{ defaultValue, required, branches }` | `expose`, `exposeOptions` (`@spinajs/configuration-db-source`) | Augment it with `declare module '@spinajs/configuration-common'`. |
 | Container key | `CONFIGURATION_CONTAINER_KEY` (`'__configurationContainer__'`), an instance property | set by DI | none | Call `bindConfigurationContainer(instance, container)` on an instance built with `new` to make its `@Config` properties read another container. |
 
 ### Config entry registry: custom listener

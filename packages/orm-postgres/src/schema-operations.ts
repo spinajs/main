@@ -1,5 +1,5 @@
-import { InvalidArgument, InvalidOperation, someCause } from '@spinajs/exceptions';
-import { SchemaOperations } from '@spinajs/orm';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { LockTimeout, SchemaOperations } from '@spinajs/orm';
 import type { ISchemaDrop, OrmDriver, SchemaDropResult } from '@spinajs/orm';
 import { isPlainObject } from '@spinajs/util';
 import pg from 'pg';
@@ -72,13 +72,6 @@ const SYSTEM_SCHEMAS = new Set(['public', 'information_schema']);
 /** A lock of the drop (its LOCK, or the DROP's own) was not granted within the timeout; thrown inside the transaction so that it rolls back. */
 class RelationsHeld extends Error {}
 
-
-/** SQLSTATE 55P03 (`lock_timeout` ran out) on the error or its cause, as the drivers wrap it (`inner`, `cause`). */
-function lockNotGranted(err: unknown): boolean {
-  return someCause(err, (e) => e.code === '55P03');
-}
-
-
 /** PostgreSQL and PGlite. */
 export class PostgresSchemaOperations extends SchemaOperations {
   public async comment(schema: string): Promise<string | null | undefined> {
@@ -118,14 +111,14 @@ export class PostgresSchemaOperations extends SchemaOperations {
       return await this.driver.transaction(async (tx): Promise<SchemaDropResult> => {
         // Until the commit no other session can create a view, a foreign key or a trigger on these relations; a
         // session still holding one of them makes the drop answer busy after the timeout instead of waiting without end.
-        await tx.schema().raw(`SET LOCAL lock_timeout = '${drop.lockTimeoutMs}ms'`);
+        await tx.Transactions.limitLockWait(drop.lockTimeoutMs / 1000);
         const locked = await this.relationsOf(tx, schema, LOCKED_KINDS);
         if (locked.length > 0) {
           try {
             // ONLY: an inheritance child outside the schema is not locked; the dependents check names it.
             await tx.schema().raw(`LOCK TABLE ${locked.map((relation) => `ONLY ${name}.${pgEscapeIdentifier(relation)}`).join(', ')} IN ACCESS EXCLUSIVE MODE`);
           } catch (err) {
-            if (lockNotGranted(err)) throw new RelationsHeld();
+            if (err instanceof LockTimeout) throw new RelationsHeld();
             throw err;
           }
         }
@@ -141,7 +134,7 @@ export class PostgresSchemaOperations extends SchemaOperations {
           await tx.schema().raw(`DROP SCHEMA ${name} CASCADE`);
         } catch (err) {
           // A sequence of the schema is not taken by LOCK TABLE; its holder makes the DROP wait instead.
-          if (lockNotGranted(err)) throw new RelationsHeld();
+          if (err instanceof LockTimeout) throw new RelationsHeld();
           throw err;
         }
         await this.writeTombstone(tx, schema, drop, tombstoned);

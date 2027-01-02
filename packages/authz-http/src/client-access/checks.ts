@@ -26,9 +26,7 @@ export interface ClientCheck {
 }
 
 export interface ClientCheckOptions {
-  /** The `authz` config section; `decisionFields` reads `fields.neverRead` from it. */
-  readonly authz: unknown;
-  /** The host AuthzDomains, which `decisionFields` reads the domain's config lineage from. */
+  /** The host AuthzDomains, which `decisionFields` reads the domain's fields config from. */
   readonly domains: AuthzDomains;
   readonly log: Log;
 }
@@ -56,7 +54,7 @@ export function readClientCheck(raw: unknown, principal: Principal): ClientCheck
 function verdict(d: Decision, check: ClientCheck, opts: ClientCheckOptions): [boolean, string | null] {
   if (!d.allowed) return [false, d.reason?.code ?? 'no_access'];
   if (d.residual.op !== 'true') return [false, CLIENT_CHECK_REASONS.conditional];
-  if (check.field && !compileFieldGlobs(decisionFields(opts.authz, opts.domains, d)[check.field.mode]).allows(check.field.name)) return [false, CLIENT_CHECK_REASONS.fieldDenied];
+  if (check.field && !compileFieldGlobs(decisionFields(opts.domains, d)[check.field.mode]).allows(check.field.name)) return [false, CLIENT_CHECK_REASONS.fieldDenied];
   return [true, null];
 }
 

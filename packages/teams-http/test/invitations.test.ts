@@ -21,8 +21,9 @@ describe('invitation routes', function () {
 
     const list = await as(owner).get(`/teams/${team.id}/invitations`);
     expect(list.status).to.eq(200);
-    expect(list.body.items.map((i: any) => i.id)).to.deep.eq([res.body.invitation.id]);
-    expect(list.body.total).to.eq(1);
+    expect(list.body.map((i: any) => i.id)).to.deep.eq([res.body.invitation.id]);
+    expect(list.headers['x-total-count']).to.eq('1');
+    expect(list.headers.link).to.contain(`</teams/${team.id}/invitations?page=0&size=50>; rel="first"`);
     expect(JSON.stringify(list.body)).to.not.include(res.body.token);
   });
 
@@ -68,7 +69,7 @@ describe('invitation routes', function () {
     const refused = await as(uniq('dave')).post('/invitations/accept', { token: body.token });
     expect(refused.status).to.eq(409);
     expect(refused.body.error.code).to.eq('invitation_revoked');
-    expect((await as(owner).get(`/teams/${team.id}/invitations`)).body.items[0].revokedAt).to.be.a('string');
+    expect((await as(owner).get(`/teams/${team.id}/invitations`)).body[0].revokedAt).to.be.a('string');
   });
 
   it('answers an unknown token 404, no principal 401, no token 400', async () => {

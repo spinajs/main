@@ -54,9 +54,9 @@ changes. Cross-origin clients need it in `http.cors.exposedHeaders`.
 ### `GET /user/access/events`
 
 Server-sent events for the caller: `event: authz.changed` with `data: { "objects"?: [{ type, id }] }`.
-`objects` is present only when exact; without it, refetch everything. A heartbeat comment every 25 s;
-`retry: 5000`. The stream is uncompressed (`Cache-Control: no-transform`) and tells nginx not to buffer
-(`X-Accel-Buffering: no`). The transport (`SseAccessPushTransport`) is fed by the root domain's
+`objects` is present only when exact; without it, refetch everything. A heartbeat comment every 15 s.
+The route answers with `SseResponse` of `@spinajs/http`, which also closes the streams when the server
+stops. The transport (`SseAccessPushTransport`) is fed by the root domain's
 `AccessChangeRouter`. Push is per node: each node pushes to its own streams. With several nodes, set
 `authz.bus.service: 'QueueChangeBus'` (`@spinajs/authz-queue`) so every node sees every change; with the
 in-process bus only clients connected to the node that made the change are told.
@@ -64,7 +64,6 @@ in-process bus only clients connected to the node that made the change are told.
 Only an authenticated principal may open a stream (401 otherwise, anonymous included), as only
 authenticated socket connections join their principal's rooms. Each principal holds at most
 `authz.http.events.maxStreamsPerPrincipal` streams (default 5); a new one past that closes the oldest.
-`SseAccessPushTransport.dispose()` ends the open streams and stops listening for the server shutdown.
 A stream opened by a session ends with the session: `SseSessionEndListener`, an `AuthnEventListener` in
 `@spinajs/authz-http/authn` (`@spinajs/authn` is an optional peer; `AuthzHttpAuthnBootstrapper` loads
 the subpath when authn is installed), acts on

@@ -9,7 +9,7 @@ The converter left these out (or wrote them as found) because it cannot convert 
 
 - [common] `rbac.twoFactorAuth`: 2.x @spinajs/rbac-http-user turned TOTP login on by default; 3.0 ships no MFA step. If the app installed rbac-http-user, add authn.mfa.steps: [{ name: 'totp', service: 'TotpMfaStep' }] and set authn.mfa.encryptionKey, or users enrolled in 2FA log in with the password alone. (mfa-default)
 
-## Behaviour changes and actions (6)
+## Behaviour changes and actions (7)
 
 Converted, but 3.0 behaves differently here, or the app must act.
 
@@ -19,6 +19,7 @@ Converted, but 3.0 behaves differently here, or the app must act.
 - [common] `rbac.password.expiration`: 2.x @spinajs/rbac expired passwords after 31 days unless the app turned it off; 3.0 never expires them unless authn.local.expiration.enabled is true. Set it (and maxAgeDays) if the app relied on the 2.x default. (password-expiry-default)
 - [common] `rbac.password.blockAfterAttempts`: 2.x locked an account for 15 minutes after 5 failed logins (3 with @spinajs/rbac-http-user); 3.0 never locks and backs off instead, by default to at most 60 s per attempt (H31, A06). Tune authn.throttle.login if that is too weak. (lockout-default)
 - [common] `rbac.defaultRole`: 2.x gave new users the role 'guest' by default. Nothing was written, and no 3.0 package lists authz.rbac.defaultRoles, so new users get no role; set it if the app relied on 'guest'. (default-role-default)
+- [common] `rbac.grants.admin`: @spinajs/users gives role 'admin' the permission user:impersonate, which no 2.x package role had. Set authz.rbac.roles.admin.revoke: ['user:impersonate'] to keep the 2.x rights. (admin-impersonates)
 
 ## Notes (4)
 
