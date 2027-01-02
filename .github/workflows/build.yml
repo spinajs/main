@@ -8,9 +8,12 @@ name: build
 #
 # Nothing is released from here: release.yml versions and publishes, by hand.
 
+# A pull request runs only the suites that its changes can reach ( scripts/affected.mjs ). A push and a manual run take
+# every suite: that is the check after a merge into v4.
+
 on:
   push:
-    branches: [master]
+    branches: [master, v4]
   pull_request:
   workflow_dispatch:
 
@@ -18,29 +21,35 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  changes:
     runs-on: ubuntu-latest
-
-    # A newer push supersedes a running build of the same ref.
-    concurrency:
-      group: build-${{ github.ref }}
-      cancel-in-progress: true
+    outputs:
+      suites: ${{ steps.suites.outputs.suites }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24.x
-          cache: npm
 
-      # Fails if package.json and package-lock.json are out of sync.
-      - name: install
-        run: npm ci
+      - name: suites to run
+        id: suites
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: |
+          SUITES=all
+          if [ -n "$BASE" ]; then SUITES=$(node scripts/affected.mjs --base "$BASE"); fi
+          echo "suites=$SUITES" >> "$GITHUB_OUTPUT"
+          echo "Suites: ${SUITES:-none}" >> "$GITHUB_STEP_SUMMARY"
 
-      # Root `build` = clean + tsc -b + static asset copy, across every workspace package.
-      - name: build monorepo
-        run: npm run build
+      - name: changeset guard
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: node scripts/changeset-guard.mjs --base "$BASE"
 
   # Lint and dependency rules fail only on findings newer than their baselines
   # ( eslint-suppressions.json, .dependency-cruiser-known-violations.json ).
@@ -50,7 +59,7 @@ jobs:
 
     concurrency:
       group: analysis-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -61,9 +70,11 @@ jobs:
           node-version: 24.x
           cache: npm
 
+      # Fails if package.json and package-lock.json are out of sync.
       - name: install
         run: npm ci
 
+      # Root `build` = clean + tsc -b + static asset copy, across every workspace package.
       - name: build monorepo
         run: npm run build
 
@@ -93,17 +104,18 @@ jobs:
   # Suites that are red on master are tracked in scripts/known-failing.json ( warning only ); packages
   # needing external services are skipped under --ci.
   test:
+    needs: changes
+    # Also after a failed changeset guard, which says nothing about the code.
+    if: ${{ !cancelled() && needs.changes.outputs.suites != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
     concurrency:
       group: test-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -114,23 +126,26 @@ jobs:
 
       - run: npm run build
 
-      - run: node scripts/test-all.mjs --ci --concurrency 4
-
-      - name: changeset guard
-        if: github.event_name == 'pull_request'
-        run: node scripts/changeset-guard.mjs --base origin/${{ github.base_ref }}
+      - name: test
+        env:
+          SUITES: ${{ needs.changes.outputs.suites }}
+        run: |
+          if [ "$SUITES" = all ]; then node scripts/test-all.mjs --ci --concurrency 4
+          else node scripts/test-all.mjs --ci --concurrency 4 --only "$SUITES"; fi
 
   # Seeded simulation of the durable engines ( packages/simulation ), and the only seed gate: the test job's package
   # wrapper runs 3 smoke seeds per suite. A failing seed prints its replay command and its SimReport lands in the
   # sim-reports artifact.
   simulation:
     name: simulation (${{ matrix.suite }})
+    needs: changes
+    if: needs.changes.outputs.suites == 'all' || contains(format(',{0},', needs.changes.outputs.suites), ',simulation,')
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     concurrency:
       group: simulation-${{ github.ref }}-${{ matrix.suite }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     strategy:
       fail-fast: false
