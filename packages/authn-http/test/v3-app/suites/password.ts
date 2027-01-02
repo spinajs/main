@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { isNonEmptyString } from '@spinajs/util';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { PASSWORD_HARD_CAP, PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
@@ -16,8 +17,8 @@ import type {
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
-import type { Res } from '../app.js';
+import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, read, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -87,9 +88,9 @@ const fake = new RouteFakePasswordService();
 
 const RESET_ACK = { Ok: true };
 
-const clientIp = async (): Promise<string> => (await new Client().get(`/${AUTHN_PROBE_PATH}`)).body.clientIp;
+const clientIp = async () => read((await new Client().get(`/${AUTHN_PROBE_PATH}`)).body, isNonEmptyString, 'clientIp');
 
-function expectFailureBody(res: Res, retryAfter?: string): void {
+function expectFailureBody(res: HttpResponse, retryAfter?: string): void {
   expect(res.status, JSON.stringify(res.body)).to.eq(401);
   expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
   expect(res.headers['cache-control']).to.eq('no-store');
@@ -146,7 +147,7 @@ export function passwordRoutesSuite(): void {
       fake.answer.requestReset = async () => ({ status: 'throttled', retryAfterSeconds: 41.2 });
       const res = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
       expect(res.status).to.eq(429);
-      expect(res.body.error).to.eq('throttled');
+      expect(res.body).to.have.property('error', 'throttled');
       expect(res.headers['retry-after']).to.eq('42');
       expect(res.headers['cache-control']).to.eq('no-store');
     });
@@ -155,7 +156,7 @@ export function passwordRoutesSuite(): void {
       for (const body of [{}, { login: '' }, { login: 42 }, { login: 'x'.repeat(PASSWORD_HARD_CAP + 1) }]) {
         const res = await new Client().post('/auth/password/reset-request', body);
         expect(res.status, JSON.stringify(body)).to.eq(400);
-        expect(res.body.error).to.eq('invalid_login');
+        expect(res.body).to.have.property('error', 'invalid_login');
       }
       expect(fake.of('requestReset')).to.deep.eq([]);
     });
@@ -183,7 +184,7 @@ export function passwordRoutesSuite(): void {
     it('rejects a mismatched confirmation before the secret is touched', async () => {
       const res = await new Client().post('/auth/password/reset', body({ confirmPassword: 'Other-Pass-1234' }));
       expect(res.status).to.eq(400);
-      expect(res.body.error).to.eq('password_mismatch');
+      expect(res.body).to.have.property('error', 'password_mismatch');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
 
@@ -228,7 +229,7 @@ export function passwordRoutesSuite(): void {
       expect(tooLong.body).to.deep.include({ error: 'password_rejected', violations: ['too_long'] });
       const missing = await new Client().post('/auth/password/reset', body({ password: undefined }));
       expect(missing.status).to.eq(400);
-      expect(missing.body.error).to.eq('invalid_password');
+      expect(missing.body).to.have.property('error', 'invalid_password');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
 
@@ -261,7 +262,7 @@ export function passwordRoutesSuite(): void {
       const cookie = sessionSetCookie(res);
       expect(cookie, 'the rotated session cookie').to.not.eq(undefined);
       expect(c.cookie).to.not.eq(before);
-      expect(cookie!.attrs.has('httponly')).to.eq(true);
+      expect(cookie!.attributes.httponly).to.eq(true);
       expect((await c.get('/auth')).status, 'the rotated session works').to.eq(200);
       expect((await new Client(before).get('/auth')).status, 'the old id is gone').to.eq(401);
     });
@@ -293,12 +294,14 @@ export function passwordRoutesSuite(): void {
       expectFailureBody(await c.patch('/user/password', body({ oldPassword: undefined })));
       expectFailureBody(await c.patch('/user/password', body({ oldPassword: long })));
       const mismatch = await c.patch('/user/password', body({ confirmPassword: 'Other-Pass-1234' }));
-      expect([mismatch.status, mismatch.body.error]).to.deep.eq([400, 'password_mismatch']);
+      expect(mismatch.status).to.eq(400);
+      expect(mismatch.body).to.have.property('error', 'password_mismatch');
       const tooLong = await c.patch('/user/password', body({ password: long }));
       expect(tooLong.status).to.eq(400);
       expect(tooLong.body).to.deep.include({ error: 'password_rejected', violations: ['too_long'] });
       const missing = await c.patch('/user/password', body({ password: undefined }));
-      expect([missing.status, missing.body.error]).to.deep.eq([400, 'invalid_password']);
+      expect(missing.status).to.eq(400);
+      expect(missing.body).to.have.property('error', 'invalid_password');
       const unknown = await c.patch('/user/password', body({ currentPassword: 'Old-Pass-1234' }));
       expect([unknown.status, (unknown.body as { error?: unknown }).error]).to.deep.eq([400, 'invalid_field']);
       expect(fake.of('change')).to.deep.eq([]);
@@ -332,7 +335,7 @@ export function passwordRoutesSuite(): void {
       tokens.set(token, u.ref);
       const res = await new Client().patch('/user/password', body(), { Authorization: `Bearer ${token}` });
       expect(res.status).to.eq(403);
-      expect(res.body.error).to.eq('session_required');
+      expect(res.body).to.have.property('error', 'session_required');
       expect(fake.of('change')).to.deep.eq([]);
     });
 
@@ -346,7 +349,7 @@ export function passwordRoutesSuite(): void {
         expect((await c.post('/auth/impersonate', { target: target.ref.id })).status).to.eq(200);
         const res = await c.patch('/user/password', body());
         expect(res.status).to.eq(403);
-        expect(res.body.error).to.eq('impersonating');
+        expect(res.body).to.have.property('error', 'impersonating');
         expect(fake.of('change')).to.deep.eq([]);
       });
     });
@@ -365,7 +368,7 @@ export function passwordRoutesSuite(): void {
     answers.push(await new Client().post('/auth/password/reset', { login: marks.login, secret: marks.secret, password: marks.next }));
     answers.push(await c.patch('/user/password', { oldPassword: marks.old, password: marks.next, confirmPassword: `${marks.next}x` }));
     answers.push(await c.patch('/user/password', { oldPassword: marks.old, password: marks.next }));
-    const seen = [...answers.map((r) => `${r.text} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines()].join('\n');
+    const seen = [...answers.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines()].join('\n');
     for (const [name, value] of Object.entries(marks)) expect(seen, name).to.not.include(value);
   });
 

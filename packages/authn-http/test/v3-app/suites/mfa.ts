@@ -1,8 +1,9 @@
 import { expect } from 'chai';
+import { isNonEmptyString } from '@spinajs/util';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, resetRecorders, seedUser, sessionSetCookie, step, throttle } from '../app.js';
+import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, step, throttle } from '../app.js';
 import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
@@ -28,13 +29,13 @@ export function mfaSuite(): void {
     const u = await seedUser();
     const c = await pending(u);
     expect(c.cookie, 'the pending session cookie').to.not.eq(null);
-    expect((await probe(c)).principal, 'a pending session yields no principal').to.eq(null);
+    expect(await probe(c), 'a pending session yields no principal').to.have.property('principal', null);
     expect((await c.get('/user/sessions')).status).to.eq(401);
     const other = await seedUser();
     const imp = await c.post('/auth/impersonate', { target: other.ref.id, password: u.password });
     expect(imp.status, 'SR-07 pending session cannot impersonate').to.be.oneOf([401, 403]);
     expect((await c.post('/auth/active-role', { role: 'editor' })).status, 'a pending session cannot switch role').to.be.oneOf([401, 403]);
-    expect((await probe(c)).principal).to.eq(null);
+    expect(await probe(c)).to.have.property('principal', null);
   });
 
   it('A09 verify: elevates to aal2, rotates the id, keeps the stored client data, answers the mfa extensions', async () => {
@@ -45,17 +46,16 @@ export function mfaSuite(): void {
     const res = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     expect(c.cookie).to.not.eq(before);
-    expect(res.body.Identity).to.deep.eq({ type: 'user', id: u.ref.id });
-    expect(res.body.Authn).to.include({ assurance: 'aal2' });
-    expect(res.body.Access).to.include({ kind: 'mfa' });
+    expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
+    expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal2' });
+    expect(res.body).to.have.property('Access').that.includes({ kind: 'mfa' });
     expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
 
-    const p = (await probe(c)).principal;
-    expect(p.id).to.eq(u.ref.id);
-    expect(p.authn).to.include({ assurance: 'aal2' });
-    expect(p.authn.mfa).to.deep.eq(['totp']);
-    expect((await new Client(before!).get('/auth')).status, 'the pending id is dead').to.eq(401);
-    const [row]: Record<string, unknown>[] = (await c.get('/user/sessions')).body;
+    const p = await probe(c);
+    expect(p).to.have.nested.property('principal.id', u.ref.id);
+    expect(p).to.have.nested.property('principal.authn').that.deep.includes({ assurance: 'aal2', mfa: ['totp'] });
+    expect((await new Client(before).get('/auth')).status, 'the pending id is dead').to.eq(401);
+    const [row] = rowsOf(await c.get('/user/sessions'));
     expect(row).to.include({ UserAgent: 'v3-app-mfa', Current: true });
     expect(row.Ip).to.be.a('string');
   });
@@ -131,7 +131,7 @@ export function mfaSuite(): void {
     const res = await c.post('/auth/mfa/recovery', { code });
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     expect(c.cookie).to.not.eq(before);
-    expect((await probe(c)).principal.authn.assurance).to.eq('aal2');
+    expect(await probe(c)).to.have.nested.property('principal.authn.assurance', 'aal2');
 
     const again = await pending(u);
     const reuse = await again.post('/auth/mfa/recovery', { code });
@@ -216,9 +216,9 @@ export function mfaSuite(): void {
 
       const before = Date.now();
       expect((await c.post('/auth/mfa/step-up', { code: step.nextCode(u.ref) })).status).to.eq(200);
-      const { authn } = ((await probe(c)) as { principal: { authn: { assurance: string; mfaAt: string } } }).principal;
-      expect(authn.assurance).to.eq('aal2');
-      expect(Date.parse(authn.mfaAt)).to.be.within(before, Date.now());
+      const p = await probe(c);
+      expect(p).to.have.nested.property('principal.authn.assurance', 'aal2');
+      expect(Date.parse(read(p, isNonEmptyString, 'principal.authn.mfaAt'))).to.be.within(before, Date.now());
     });
 
     it('an active session of an identity enrolled in no step: 202, and nothing is sent', async () => {
@@ -298,7 +298,7 @@ export function mfaSuite(): void {
       const active = await loggedIn(await seedUser());
       const res = await active.post(path, { code: '123456' });
       expect(res.status, path).to.eq(403);
-      expect(res.body.error).to.eq('mfa_not_pending');
+      expect(res.body).to.have.property('error', 'mfa_not_pending');
     }
   });
 
@@ -315,9 +315,9 @@ export function mfaSuite(): void {
       expect((await c.get('/auth')).body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: ['totp'] });
       const enrol = await c.post('/v3-app-enrol-stub');
       expect(enrol.status, JSON.stringify(enrol.body)).to.eq(200);
-      expect(enrol.body.identity).to.deep.eq({ type: 'user', id: u.ref.id });
+      expect(enrol.body).to.have.deep.property('identity', { type: 'user', id: u.ref.id });
       expect((await c.get('/user/sessions')).status).to.eq(401);
-      expect((await probe(c)).principal).to.eq(null);
+      expect(await probe(c)).to.have.property('principal', null);
     });
 
     it('a pending session of an enrolled user does not reach the enrolment routes: 403 enrolment_closed', async () => {
@@ -325,7 +325,7 @@ export function mfaSuite(): void {
       const c = await pending(u);
       const res = await c.post('/v3-app-enrol-stub');
       expect(res.status).to.eq(403);
-      expect(res.body.error).to.eq('enrolment_closed');
+      expect(res.body).to.have.property('error', 'enrolment_closed');
     });
 
     it('an active session reaches the enrolment stub through Authenticated; an anonymous caller does not', async () => {
@@ -338,7 +338,7 @@ export function mfaSuite(): void {
   it('without force, a user enrolled in no step logs in with no MFA and the pending-only enrolment window stays shut', async () => {
     const u = await seedUser();
     const c = await loggedIn(u);
-    expect((await probe(c)).principal.id).to.eq(u.ref.id);
+    expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     expect((await c.post('/v3-app-enrol-stub')).status, 'an active session passes through Authenticated').to.eq(200);
   });
 }

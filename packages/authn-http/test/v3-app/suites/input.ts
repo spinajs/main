@@ -4,20 +4,20 @@ import { CSRF_REFUSED_BODY } from '@spinajs/http';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { Client, events, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle } from '../app.js';
-import type { Res } from '../app.js';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 
 /** The uniform login failure (A02): 401, the one body, no-store, no Retry-After. */
-export function expectUniformFailure(res: Res, label: string): void {
-  expect(res.status, `${label}: ${res.text}`).to.eq(401);
+export function expectUniformFailure(res: HttpResponse, label: string): void {
+  expect(res.status, `${label}: ${JSON.stringify(res.body)}`).to.eq(401);
   expect(res.body, label).to.deep.eq(AUTHN_FAILURE_BODY);
   expect(res.headers['cache-control'], label).to.contain('no-store');
   expect(res.headers['retry-after'], label).to.eq(undefined);
 }
 
 /** A 400 `{ error: code }` with no-store. */
-export function expectCode(res: Res, code: string, label: string, noStore = true): void {
-  expect(res.status, `${label}: ${res.text}`).to.eq(400);
+export function expectCode(res: HttpResponse, code: string, label: string, noStore = true): void {
+  expect(res.status, `${label}: ${JSON.stringify(res.body)}`).to.eq(400);
   expect((res.body as { error?: unknown }).error, label).to.eq(code);
   if (noStore) expect(res.headers['cache-control'], label).to.contain('no-store');
 }
@@ -40,7 +40,8 @@ export function accountInputSuite(): void {
     ];
     for (const [label, body] of BODIES) {
       it(`answers the uniform failure for ${label}, counted against the client ip only, verifying nothing`, async () => {
-        expectUniformFailure(await new Client().post('/auth/login', body), label);
+        const headers = typeof body === 'string' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined;
+        expectUniformFailure(await new Client().post('/auth/login', body, headers), label);
         expect(throttle.attempts.map((x) => [x.flow, x.keys.map((k) => k.kind)])).to.deep.eq([['login', ['ip']]]);
         expect(passwordStrategy.verifyCalls).to.have.length(0);
       });
@@ -77,7 +78,7 @@ export function accountInputSuite(): void {
       const res = await c.post('/auth/login', { login: u.login });
       expectUniformFailure(res, 'held session');
       expect(sessionSetCookie(res)?.value).to.eq('');
-      expect((await new Client(held!).get('/auth')).status).to.eq(401);
+      expect((await new Client(held).get('/auth')).status).to.eq(401);
       expect(events.ofType('session.revoke').map((e) => e.reason)).to.deep.eq(['login']);
     });
   });
@@ -85,8 +86,8 @@ export function accountInputSuite(): void {
   describe('the CSRF guard runs before the IP gate and validation (V6)', () => {
     const EVIL = 'https://evil.example.net';
 
-    function expectCsrfRefusal(res: Res, label: string): void {
-      expect(res.status, `${label}: ${res.text}`).to.eq(403);
+    function expectCsrfRefusal(res: HttpResponse, label: string): void {
+      expect(res.status, `${label}: ${JSON.stringify(res.body)}`).to.eq(403);
       expect(res.body, label).to.deep.eq(CSRF_REFUSED_BODY);
     }
 

@@ -3,13 +3,13 @@ import { expect } from 'chai';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
 import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp } from './app.js';
-import type { Res } from './app.js';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './suites/ip-gate.js';
 
 const KEY = 'authn.http.rateLimit.login';
 const WINDOW = 59;
 
-const rateLimitHeaders = (res: Res): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
+const rateLimitHeaders = (res: HttpResponse): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
 
 // The app config raises every limit; each test starts an app with its own.
 describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
@@ -22,8 +22,8 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
     await startApp({ config: { [KEY]: { limit: FREE + 1, windowSeconds: WINDOW } } });
     const u = await seedUser();
     const restore = backoffOn();
-    const seen: Res[] = [];
-    let held: Res;
+    const seen: HttpResponse[] = [];
+    let held: HttpResponse;
     try {
       for (let i = 0; i < FREE; i++) seen.push(await new Client().post('/auth/login', { login: u.login }));
       held = await new Client().post('/auth/login', { login: u.login, password: u.password });

@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { request } from 'node:http';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -13,12 +12,12 @@ import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionProvider } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import { configurationOf } from '@spinajs/testing';
 import { getOwnPath } from '@spinajs/util';
 
-import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
-import { appOrigin, appPort, bind, bootApp, config, cookieName, startServer, stopApp } from '../app.js';
+import { resetAuthnProbeHits } from '../../v3/probe.js';
+import { appHttp, bind, bootApp, config, startServer, stopApp } from '../app.js';
 import type { AppFakes } from '../app.js';
 
 /**
@@ -208,51 +207,6 @@ async function migrateDb(): Promise<void> {
     });
 }
 
-function headerMap(raw: NodeJS.Dict<string | string[]>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(raw)) {
-    if (name === 'set-cookie' || value === undefined) continue;
-    out[name] = Array.isArray(value) ? value.join(', ') : value;
-  }
-  return out;
-}
-
-/** One request on its own connection (no keep-alive), so stopping the server between cases never waits on a socket. */
-function send(req: HttpRequest): Promise<HttpResponse> {
-  const headers: Record<string, string> = { accept: 'application/json', connection: 'close' };
-  for (const [name, value] of Object.entries(req.headers ?? {})) headers[name.toLowerCase()] = value;
-  const cookies = Object.entries(req.cookies ?? {});
-  if (cookies.length > 0) headers.cookie = cookies.map(([n, v]) => `${n}=${v}`).join('; ');
-  let payload: Buffer | undefined;
-  if (req.body !== undefined) {
-    payload = Buffer.from(JSON.stringify(req.body));
-    headers['content-type'] ??= 'application/json';
-    headers['content-length'] = String(payload.length);
-  }
-  return new Promise((resolve, reject) => {
-    const r = request({ host: '127.0.0.1', port: appPort(), method: req.method, path: req.path, headers, agent: false }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer) => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        const json = /json/i.test(res.headers['content-type'] ?? '');
-        let body: unknown = text === '' ? undefined : text;
-        if (json && text !== '') {
-          try {
-            body = JSON.parse(text);
-          } catch {
-            body = text;
-          }
-        }
-        resolve({ status: res.statusCode ?? 0, headers: headerMap(res.headers), setCookie: res.headers['set-cookie'] ?? [], body });
-      });
-    });
-    r.on('error', reject);
-    r.end(payload);
-  });
-}
-
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
@@ -382,7 +336,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
     const endFor = async (id: IdentityRef) => {
       await (await impersonation()).endFor(id);
     };
-    const http: HttpPort = { send, get origin() { return appOrigin(); }, sessionCookie: cookieName(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
+    const http: HttpPort = { ...appHttp(), routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES };
 
     const h: Harness = {
       service,

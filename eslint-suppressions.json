@@ -9,19 +9,14 @@
       "count": 2
     }
   },
-  "packages/authn-http/test/v3-app/app.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 7
+      "count": 4
     }
   },
   "packages/authn-http/test/v3-app/behaviour/n8b-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 7
+      "count": 2
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
@@ -30,55 +25,16 @@
   "packages/authn-http/test/v3-app/suites/active-role.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/authn-http/test/v3-app/suites/impersonation.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 38
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/mfa.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/password.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
   "packages/authn-http/test/v3-app/suites/route-table.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/sessions.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
     }
   },
   "packages/authn-http/test/v3-socket/session.test.ts": {

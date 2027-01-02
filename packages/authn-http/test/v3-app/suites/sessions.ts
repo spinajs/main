@@ -1,7 +1,8 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
+import { isNonEmptyString } from '@spinajs/util';
 
-import { Client, events, loggedIn, loggedInAal2, resetRecorders, seedUser, sessionSetCookie, step, tokens } from '../app.js';
+import { Client, events, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, step, tokens } from '../app.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -15,11 +16,12 @@ export function sessionsSuite(): void {
     await loggedIn(await seedUser());
     const res = await b.get('/user/sessions');
     expect(res.status).to.eq(200);
-    expect(res.body).to.have.length(2);
-    expect(res.body.filter((s: { Current: boolean }) => s.Current)).to.have.length(1);
-    const created = res.body.map((s: { Created: string }) => Date.parse(s.Created));
-    expect(created).to.deep.eq([...created].sort((x: number, y: number) => y - x));
-    for (const row of res.body) {
+    const rows = rowsOf(res);
+    expect(rows).to.have.length(2);
+    expect(rows.filter((s) => s.Current)).to.have.length(1);
+    const created = rows.map((s) => Date.parse(read(s, isNonEmptyString, 'Created')));
+    expect(created).to.deep.eq([...created].sort((x, y) => y - x));
+    for (const row of rows) {
       expect(Object.keys(row)).to.include.members(['Handle', 'Created', 'LastSeen', 'Current']);
       expect(row.Handle).to.match(/^[0-9a-f]{64}$/);
     }
@@ -35,29 +37,29 @@ export function sessionsSuite(): void {
     const u = await seedUser();
     const a = await loggedIn(u);
     const b = await loggedIn(u);
-    const [, other] = (await b.get('/user/sessions')).body;
-    expect((await b.del(`/user/sessions/${other.Handle}`)).status).to.eq(200);
+    const other = read(rowsOf(await b.get('/user/sessions'))[1], isNonEmptyString, 'Handle');
+    expect((await b.del(`/user/sessions/${other}`)).status).to.eq(200);
     expect((await a.get('/auth')).status, 'that session ended').to.eq(401);
     expect((await b.get('/auth')).status).to.eq(200);
 
     const stranger = await loggedIn(await seedUser());
-    const [foreign] = (await stranger.get('/user/sessions')).body;
-    const res = await b.del(`/user/sessions/${foreign.Handle}`);
+    const foreign = read(rowsOf(await stranger.get('/user/sessions'))[0], isNonEmptyString, 'Handle');
+    const res = await b.del(`/user/sessions/${foreign}`);
     expect(res.status).to.eq(404);
-    expect(res.body.error).to.eq('session_not_found');
+    expect(res.body).to.have.property('error', 'session_not_found');
     expect((await stranger.get('/auth')).status, 'the stranger session lives').to.eq(200);
     expect((await b.del(`/user/sessions/${'0'.repeat(64)}`)).status).to.eq(404);
     const revoked = events.ofType('session.revoke');
     expect(revoked, 'only the revocation that happened is audited').to.have.length(1);
-    expect(revoked[0]).to.include({ outcome: 'success', reason: 'owner', session: other.Handle });
+    expect(revoked[0]).to.include({ outcome: 'success', reason: 'owner', session: other });
     expect(revoked[0].identity).to.deep.eq(u.ref);
   });
 
   it('DELETE /user/sessions/:handle of the current session logs the caller out and clears the cookie', async () => {
     const c = await loggedIn(await seedUser());
-    const [own] = (await c.get('/user/sessions')).body;
+    const own = read(rowsOf(await c.get('/user/sessions'))[0], isNonEmptyString, 'Handle');
     const held = c.cookie!;
-    const res = await c.del(`/user/sessions/${own.Handle}`);
+    const res = await c.del(`/user/sessions/${own}`);
     expect(res.status).to.eq(200);
     expect(sessionSetCookie(res)?.value).to.eq('');
     expect((await new Client(held).get('/auth')).status).to.eq(401);
@@ -92,7 +94,7 @@ export function sessionsSuite(): void {
     tokens.set(token, u.ref);
     const res = await new Client().get('/user/sessions', { Authorization: `Bearer ${token}` });
     expect(res.status).to.eq(403);
-    expect(res.body.error).to.eq('session_required');
+    expect(res.body).to.have.property('error', 'session_required');
   });
 
   it('N8a decision: refused while impersonating, so the impersonator neither sees the target devices nor ends its sessions; the target sees the impersonation session', async () => {
@@ -103,11 +105,11 @@ export function sessionsSuite(): void {
     expect((await c.post('/auth/impersonate', { target: target.ref.id }, { 'User-Agent': 'v3-app-admin' })).status).to.eq(200);
     for (const res of [await c.get('/user/sessions'), await c.del('/user/sessions'), await c.del(`/user/sessions/${'0'.repeat(64)}`)]) {
       expect(res.status).to.eq(403);
-      expect(res.body.error).to.eq('impersonating');
+      expect(res.body).to.have.property('error', 'impersonating');
     }
     expect((await own.get('/auth')).status, 'the target stays logged in').to.eq(200);
-    const rows = (await own.get('/user/sessions')).body;
+    const rows = rowsOf(await own.get('/user/sessions'));
     expect(rows).to.have.length(2);
-    expect(rows.find((r: { Current: boolean }) => !r.Current)).to.include({ UserAgent: 'v3-app-admin' });
+    expect(rows.find((r) => !r.Current)).to.include({ UserAgent: 'v3-app-admin' });
   });
 }

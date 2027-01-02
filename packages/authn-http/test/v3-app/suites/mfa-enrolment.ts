@@ -3,11 +3,12 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { IdentityStore, MfaEnrolmentService, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines, read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { failMfaStore, laneEvents, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
@@ -23,34 +24,14 @@ const everyRoute = (code = '123456'): [string, string, unknown?][] => [
   ['POST', '/user/mfa/recovery-codes', {}],
 ];
 
-/** A browser on the lane harness: keeps the session cookie and sends the app's Origin. */
-export class LaneClient {
-  public cookie: string | undefined;
-  public readonly answers: HttpResponse[] = [];
-
-  constructor(
-    private readonly h: Harness,
-    private readonly headers: Record<string, string> = {},
-  ) {}
-
-  public async send(req: HttpRequest): Promise<HttpResponse> {
-    const http = this.h.http!;
-    const res = await http.send({ ...req, headers: { origin: http.origin, ...this.headers, ...req.headers }, ...(this.cookie ? { cookies: { [http.sessionCookie]: this.cookie } } : {}) });
-    const set = res.setCookie.find((c) => c.startsWith(`${http.sessionCookie}=`));
-    if (set) {
-      const value = set.split(';')[0].slice(http.sessionCookie.length + 1);
-      this.cookie = value === '' ? undefined : value;
-    }
-    this.answers.push(res);
-    return res;
-  }
-
-  public status = () => this.send({ method: 'GET', path: '/user/mfa' });
-  public begin = (body: Record<string, unknown> = {}) => this.send({ method: 'POST', path: '/user/mfa', body });
-  public confirm = (code: unknown) => this.send({ method: 'POST', path: '/user/mfa/confirm', body: { code } });
-  public disable = (code: unknown, body: Record<string, unknown> = {}) => this.send({ method: 'POST', path: '/user/mfa/disable', body: { code, ...body } });
-  public recoveryCodes = (body: Record<string, unknown> = {}) => this.send({ method: 'POST', path: '/user/mfa/recovery-codes', body });
-  public stepUp = (code: unknown, step?: string) => this.send({ method: 'POST', path: '/auth/mfa/step-up', body: { ...(step ? { step } : {}), code } });
+/** A browser that calls the MFA routes. */
+export class MfaClient extends Client {
+  public status = () => this.get('/user/mfa');
+  public begin = (body: Record<string, unknown> = {}) => this.post('/user/mfa', body);
+  public confirm = (code: unknown) => this.post('/user/mfa/confirm', { code });
+  public disable = (code: unknown, body: Record<string, unknown> = {}) => this.post('/user/mfa/disable', { code, ...body });
+  public recoveryCodes = (body: Record<string, unknown> = {}) => this.post('/user/mfa/recovery-codes', body);
+  public stepUp = (code: unknown, step?: string) => this.post('/auth/mfa/step-up', { ...(step ? { step } : {}), code });
 }
 
 /** `fn` with Date `seconds` ahead (the server shares the process clock). */
@@ -109,28 +90,28 @@ export function mfaEnrolmentRoutesSuite(): void {
   };
 
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new MfaClient();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
   };
 
   /** Begins now and confirms `at` seconds later through the routes; `code(s)` is the code of `s` seconds after the start. */
-  const enrolled = async (c: LaneClient, at = 0) => {
+  const enrolled = async (c: MfaClient, at = 0) => {
     const start = Date.now();
     const begun = await c.begin();
     expect(begun.status, JSON.stringify(begun.body)).to.eq(200);
-    const provisioning = body<{ provisioning: string }>(begun).provisioning;
+    const provisioning = read(begun.body, isNonEmptyString, 'provisioning');
     const code = (seconds: number) => totpFromProvisioning(provisioning, new Date(start + seconds * 1000));
     const confirmed = await later(at, () => c.confirm(code(at)));
     expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
-    return { provisioning, code, recoveryCodes: body<{ recoveryCodes: string[] }>(confirmed).recoveryCodes };
+    return { provisioning, code, recoveryCodes: read(confirmed.body, isStringArray, 'recoveryCodes') };
   };
 
   describe('an enrolled user', () => {
     beforeEach(() => open());
 
-    const gated = (c: LaneClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
+    const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
 
     it('confirms with a second factor before another enrolment or new recovery codes; the password does not replace it', async () => {
       const u = await user();
@@ -174,7 +155,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      const c = new MfaClient(null, { 'x-forwarded-for': '203.0.113.7' });
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
       const { recoveryCodes } = await enrolled(c);
       h.events!.clear();
@@ -454,7 +435,7 @@ export function mfaEnrolmentRoutesSuite(): void {
 
     it('a pending session forced to enrol reaches begin and confirm and nothing else, then completes the login with the new step', async () => {
       const u = await user();
-      const c = new LaneClient(h);
+      const c = new MfaClient();
       const pending = await c.send(ROUTES.login!(u.login, u.password));
       expect(pending.body, 'the pending answer asks to enrol').to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: ['totp'] });
       expect(c.cookie, 'a pending session').to.be.a('string');
@@ -496,7 +477,7 @@ export function mfaEnrolmentRoutesSuite(): void {
 
   describe('while login asks for no TOTP step', () => {
     /** Every route answers `c` as a path no route serves, and nothing reached TotpService. */
-    const expectOff = async (c: LaneClient) => {
+    const expectOff = async (c: MfaClient) => {
       for (const [method, path, payload] of everyRoute()) expectNoRoute(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }));
       expect(enrolmentEvents()).to.deep.eq([]);
     };
@@ -506,7 +487,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(DI.RootContainer.hasRegistered(MfaEnrolmentService)).to.eq(true);
       const u = await user();
       await expectOff(await login(u));
-      await expectOff(new LaneClient(h));
+      await expectOff(new MfaClient());
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
     });
 
@@ -541,7 +522,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       const u = await user();
       const created = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, { now: new Date(), purpose: 'request' });
       if (!created.ok) throw new Error(`token create: ${created.reason}`);
-      const c = new LaneClient(h, { authorization: `Bearer ${created.plaintext}` });
+      const c = new MfaClient(null, { authorization: `Bearer ${created.plaintext}` });
       for (const [method, path, payload] of everyRoute()) expectRefused(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 403, 'session_required');
       expect(enrolmentEvents()).to.deep.eq([]);
     });

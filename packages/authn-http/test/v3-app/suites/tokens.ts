@@ -7,10 +7,10 @@ import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-test
 
 import { expiryOf } from '../../../src/token/fields.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
 export const TOKEN_ROUTES_V3 = ['GET /user/tokens', 'POST /user/tokens', 'DELETE /user/tokens/:uuid', 'POST /user/tokens/:uuid/rotate', 'PATCH /user/tokens/:uuid'];
@@ -53,18 +53,18 @@ export function tokenRoutesSuite(): void {
   };
 
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new Client();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
   };
 
   const valid = (over: Record<string, unknown> = {}) => ({ name: 'lane token', expiresAt: isoIn(DAY), ...over });
-  const create = (c: LaneClient, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/tokens', body: payload, headers });
-  const list = (c: LaneClient) => c.send({ method: 'GET', path: '/user/tokens' });
-  const revoke = (c: LaneClient, uuid: string) => c.send({ method: 'DELETE', path: `/user/tokens/${encodeURIComponent(uuid)}` });
-  const rotate = (c: LaneClient, uuid: string, payload: unknown = {}) => c.send({ method: 'POST', path: `/user/tokens/${encodeURIComponent(uuid)}/rotate`, body: payload });
-  const patch = (c: LaneClient, uuid: string, payload: unknown) => c.send({ method: 'PATCH', path: `/user/tokens/${encodeURIComponent(uuid)}`, body: payload });
+  const create = (c: Client, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/tokens', body: payload, headers });
+  const list = (c: Client) => c.send({ method: 'GET', path: '/user/tokens' });
+  const revoke = (c: Client, uuid: string) => c.send({ method: 'DELETE', path: `/user/tokens/${encodeURIComponent(uuid)}` });
+  const rotate = (c: Client, uuid: string, payload: unknown = {}) => c.send({ method: 'POST', path: `/user/tokens/${encodeURIComponent(uuid)}/rotate`, body: payload });
+  const patch = (c: Client, uuid: string, payload: unknown) => c.send({ method: 'PATCH', path: `/user/tokens/${encodeURIComponent(uuid)}`, body: payload });
 
   /** A token of `owner` minted through the service, not the route. */
   const mint = async (owner: IdentityRef, expiresAt = new Date(Date.now() + DAY)) => {
@@ -75,7 +75,7 @@ export function tokenRoutesSuite(): void {
 
   /** The probe's answer to a request carrying `plaintext`: the principal, or null when the middleware refused it. */
   const principalOf = async (plaintext: string) => {
-    const res = await new LaneClient(h, { authorization: `Bearer ${plaintext}` }).send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
+    const res = await new Client(null, { authorization: `Bearer ${plaintext}` }).send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
     if (res.status === 401) return null;
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return body<{ principal: { id: string; ceiling?: { roles?: string[] } } | null }>(res).principal;
@@ -427,7 +427,7 @@ export function tokenRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      const c = new Client(null, { 'x-forwarded-for': '203.0.113.7' });
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
       const { Token } = body<{ Token: Entry }>(await create(c, valid()));
       expect((await rotate(c, Token.Uuid)).status).to.eq(200);
@@ -571,7 +571,7 @@ export function tokenRoutesSuite(): void {
     it('anonymous callers and pending sessions answer 401 on every route (A09)', async () => {
       const u = await user();
       const t = await mint(u.ref);
-      const anonymous = new LaneClient(h);
+      const anonymous = new Client();
       for (const res of [await list(anonymous), await create(anonymous, valid()), await revoke(anonymous, t.token.id), await rotate(anonymous, t.token.id), await patch(anonymous, t.token.id, { name: 'x' })]) expectRefused(res, 401, 'unauthenticated');
       await h.mfa!.enrol(u.ref);
       const pending = await login(u);
@@ -585,7 +585,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const t = await mint(u.ref);
       const before = tokenEvents('token.create').length;
-      const c = new LaneClient(h, { authorization: `Bearer ${t.plaintext}` });
+      const c = new Client(null, { authorization: `Bearer ${t.plaintext}` });
       for (const res of [await list(c), await create(c, valid()), await revoke(c, t.token.id), await rotate(c, t.token.id), await patch(c, t.token.id, { name: 'x' })]) expectRefused(res, 403, 'session_required');
       expect(tokenEvents('token.create')).to.have.length(before);
       expect(await stored(u.ref)).to.eq(1);

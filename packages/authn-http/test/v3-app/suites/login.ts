@@ -1,43 +1,20 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- the assertions read untyped JSON answers */
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
+import { DI } from '@spinajs/di';
+import { SessionIssuer } from '@spinajs/authn/contracts';
+import { isCleared } from '@spinajs/authn-testing';
+import { isNonEmptyString } from '@spinajs/util';
+import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { DI } from '@spinajs/di';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, isRows, logLines, loggedIn, loggedInAal2, passwordStrategy, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
 
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, logLines, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
-import type { Res } from '../app.js';
+const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
-interface ProbeAnswer {
-  principal: { id: string } | null;
-  clientIp: string | null;
-}
+const activeRole = async (c: Client) => (await c.get('/auth/active-role')).body;
 
-/** The body of a login, MFA or whoami answer. */
-interface AuthnAnswer {
-  Identity: unknown;
-  Authn: unknown;
-  Access: { roles: string[] | null };
-}
-
-interface ActiveRoleAnswer {
-  ActiveRole: string | null;
-  Roles: { role: string }[];
-}
-
-const probe = async (c: Client): Promise<ProbeAnswer> => {
-  const body: ProbeAnswer = (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
-  return body;
-};
-
-const activeRole = async (c: Client): Promise<ActiveRoleAnswer> => {
-  const body: ActiveRoleAnswer = (await c.get('/auth/active-role')).body;
-  return body;
-};
-
-function expectA02(res: Res, label: string): void {
+function expectA02(res: HttpResponse, label: string): void {
   expect(res.status, label).to.eq(401);
   expect(res.body, label).to.deep.eq(AUTHN_FAILURE_BODY);
   expect(res.headers['retry-after'], label).to.eq(undefined);
@@ -52,25 +29,24 @@ export function loginSuite(): void {
       const c = new Client();
       const res = await c.post('/auth/login', { login: u.login, password: u.password }, { 'User-Agent': 'v3-app-browser' });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const body: AuthnAnswer = res.body;
-      expect(body.Identity).to.deep.eq({ type: 'user', id: u.ref.id });
-      expect(body.Authn).to.include({ method: 'password', strategy: 'local', assurance: 'aal1' });
-      expect(body.Access).to.deep.eq({ kind: 'login', id: u.ref.id, roles: null });
+      expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
+      expect(res.body).to.have.property('Authn').that.includes({ method: 'password', strategy: 'local', assurance: 'aal1' });
+      expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
       expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['login']);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(JSON.stringify(res.body)).to.not.include(c.sessionId!);
 
       const p = await probe(c);
-      expect(p.principal?.id).to.eq(u.ref.id);
-      const sessions: Record<string, unknown>[] = (await c.get('/user/sessions')).body;
+      expect(p).to.have.nested.property('principal.id', u.ref.id);
+      const sessions = rowsOf(await c.get('/user/sessions'));
       expect(sessions).to.have.length(1);
-      expect(sessions[0]).to.include({ Ip: p.clientIp, UserAgent: 'v3-app-browser', Current: true });
+      expect(sessions[0]).to.include({ Ip: read(p, isNonEmptyString, 'clientIp'), UserAgent: 'v3-app-browser', Current: true });
     });
 
     it('passes ctx.ip from ClientIp and purpose login to the authentication', async () => {
       const u = await seedUser();
       const c = await loggedIn(u);
-      const ip = (await probe(c)).clientIp;
+      const ip = read(await probe(c), isNonEmptyString, 'clientIp');
       const login = throttle.attempts.filter((a) => a.flow === 'login');
       expect(login).to.have.length(1);
       expect(login[0].ctx).to.include({ ip, purpose: 'login' });
@@ -83,10 +59,10 @@ export function loginSuite(): void {
       expect(cookieName()).to.eq('__Host-ssid');
       const ck = sessionSetCookie(res)!;
       expect(ck, res.setCookie.join(' | ')).to.not.eq(undefined);
-      expect([...ck.attrs.keys()]).to.include.members(['secure', 'httponly', 'path', 'samesite']);
-      expect(ck.attrs.get('path')).to.eq('/');
-      expect(ck.attrs.get('samesite')?.toLowerCase()).to.eq('strict');
-      expect([...ck.attrs.keys()]).to.not.include.members(['domain', 'max-age', 'expires']);
+      expect(Object.keys(ck.attributes)).to.include.members(['secure', 'httponly', 'path', 'samesite']);
+      expect(ck.attributes.path).to.eq('/');
+      expect(String(ck.attributes.samesite).toLowerCase()).to.eq('strict');
+      expect(Object.keys(ck.attributes)).to.not.include.members(['domain', 'max-age', 'expires']);
     });
 
     it('the session cookie under APP_ENV test: ssid without Secure, still HttpOnly and SameSite=Strict', async () => {
@@ -98,8 +74,8 @@ export function loginSuite(): void {
         expect(cookieName()).to.eq('ssid');
         const ck = sessionSetCookie(res)!;
         expect(ck, res.setCookie.join(' | ')).to.not.eq(undefined);
-        expect([...ck.attrs.keys()]).to.include.members(['httponly', 'samesite']);
-        expect([...ck.attrs.keys()]).to.not.include('secure');
+        expect(Object.keys(ck.attributes)).to.include.members(['httponly', 'samesite']);
+        expect(Object.keys(ck.attributes)).to.not.include('secure');
       } finally {
         config().set('process.env.APP_ENV', 'development');
       }
@@ -111,7 +87,7 @@ export function loginSuite(): void {
       const first = c.cookie;
       expect((await c.post('/auth/login', { login: u.login, password: u.password })).status).to.eq(200);
       expect(c.cookie).to.not.eq(first);
-      expect((await new Client(first!).get('/auth')).status).to.eq(401);
+      expect((await new Client(first).get('/auth')).status).to.eq(401);
       const revoked = events.ofType('session.revoke');
       expect(revoked, 'audited').to.have.length(1);
       expect(revoked[0]).to.include({ outcome: 'success', reason: 'login' });
@@ -169,7 +145,7 @@ export function loginSuite(): void {
         const res = await c.post('/auth/login', { login: u.login, password: 'Wrong-Pass-9876' });
         expectA02(res, 'held session');
         expect(sessionSetCookie(res)?.value, 'the cookie is cleared').to.eq('');
-        expect((await new Client(held!).get('/auth')).status).to.eq(401);
+        expect((await new Client(held).get('/auth')).status).to.eq(401);
       });
     });
 
@@ -206,11 +182,10 @@ export function loginSuite(): void {
       const c = new Client();
       const res = await c.post('/auth/login', { login: u.login, password: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const body: AuthnAnswer = res.body;
-      expect(body.Access).to.deep.eq({ kind: 'login', id: u.ref.id, roles: null });
+      expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
       expect(V3AppSessionStartHook.calls.map((x) => [x.kind, x.principal.id])).to.deep.eq([['login', u.ref.id]]);
       expect(V3AppSessionStartHook.calls[0].session.state).to.eq('active');
-      expect((await activeRole(c)).ActiveRole).to.eq(null);
+      expect(await activeRole(c)).to.have.property('ActiveRole', null);
     });
 
     it('the ceiling a hook answers at login becomes the ActiveRole: the answer, GET /auth/active-role and later requests are narrowed', async () => {
@@ -219,13 +194,11 @@ export function loginSuite(): void {
       const c = new Client();
       const res = await c.post('/auth/login', { login: u.login, password: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const body: AuthnAnswer = res.body;
-      expect(body.Access).to.deep.eq({ kind: 'login', id: u.ref.id, roles: ['a'] });
+      expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: ['a'] });
       const state = await activeRole(c);
-      expect(state.ActiveRole).to.eq('a');
-      expect(state.Roles.map((r) => r.role)).to.deep.eq(['b', 'a']);
-      const whoami: AuthnAnswer = (await c.get('/auth')).body;
-      expect(whoami.Access.roles).to.deep.eq(['a']);
+      expect(state).to.have.property('ActiveRole', 'a');
+      expect(read(state, isRows, 'Roles').map((r) => r.role)).to.deep.eq(['b', 'a']);
+      expect((await c.get('/auth')).body).to.have.deep.nested.property('Access.roles', ['a']);
     });
 
     it('a pending login asks no hook; the MFA completion does, with the same effect', async () => {
@@ -234,13 +207,13 @@ export function loginSuite(): void {
       step.enrol(u.ref);
       const c = new Client();
       const pending = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(pending.body.MfaRequired).to.deep.eq(['totp']);
+      expect(pending.body).to.have.deep.property('MfaRequired', ['totp']);
       expect(V3AppSessionStartHook.calls, 'no hook sees a pending session').to.deep.eq([]);
       const verified = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
       expect(verified.status, JSON.stringify(verified.body)).to.eq(200);
-      expect(verified.body.Access).to.deep.eq({ kind: 'mfa', id: u.ref.id, roles: ['a'] });
+      expect(verified.body).to.have.deep.property('Access', { kind: 'mfa', id: u.ref.id, roles: ['a'] });
       expect(V3AppSessionStartHook.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
-      expect((await c.get('/auth/active-role')).body.ActiveRole).to.eq('a');
+      expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'a');
     });
 
     it('a ceiling of no role narrows to none', async () => {
@@ -248,8 +221,8 @@ export function loginSuite(): void {
       const u = await holdingBAndA();
       const c = new Client();
       const res = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(res.body.Access.roles).to.deep.eq([]);
-      expect((await c.get('/auth/active-role')).body.ActiveRole).to.eq('');
+      expect(res.body).to.have.deep.nested.property('Access.roles', []);
+      expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', '');
     });
 
     const BAD: [string, () => ReturnType<NonNullable<typeof V3AppSessionStartHook.answer>>][] = [
@@ -290,14 +263,13 @@ export function loginSuite(): void {
       expect(c.cookie).to.not.eq(held);
       expect((await new Client(held).get('/auth')).status, 'the old id is dead').to.eq(401);
 
-      const { Authn } = res.body as { Authn: { assurance: string; mfa: string[]; authenticatedAt: string } };
-      expect([Authn.assurance, Authn.mfa], 'a re-authentication keeps the assurance').to.deep.eq(['aal2', ['totp']]);
-      expect(Date.parse(Authn.authenticatedAt)).to.be.within(before, Date.now());
-      expect((await activeRole(c)).ActiveRole).to.eq('editor');
+      expect(res.body, 'a re-authentication keeps the assurance').to.have.property('Authn').that.deep.includes({ assurance: 'aal2', mfa: ['totp'] });
+      expect(Date.parse(read(res.body, isNonEmptyString, 'Authn.authenticatedAt'))).to.be.within(before, Date.now());
+      expect(await activeRole(c)).to.have.property('ActiveRole', 'editor');
 
       const reauth = throttle.attempts.filter((a) => a.flow === 'reauth');
       expect(reauth).to.have.length(1);
-      expect(reauth[0].ctx).to.include({ purpose: 'reauth', ip: (await probe(c)).clientIp });
+      expect(reauth[0].ctx).to.include({ purpose: 'reauth', ip: read(await probe(c), isNonEmptyString, 'clientIp') });
     });
 
     it('a wrong password answers the one failure body without a cookie, and the session stays', async () => {
@@ -323,7 +295,7 @@ export function loginSuite(): void {
     it('a session that ends while the password is checked answers 401 unauthenticated and is not issued again', async () => {
       const u = await seedUser();
       const c = await loggedIn(u);
-      const other = new Client(c.cookie!);
+      const other = new Client(c.cookie);
       const verify = passwordStrategy.verify.bind(passwordStrategy);
       passwordStrategy.verify = async (...args) => {
         expect((await other.post('/auth/logout')).status).to.eq(200);
@@ -343,7 +315,7 @@ export function loginSuite(): void {
     it('401 without a session or principal', async () => {
       const res = await new Client().get('/auth');
       expect(res.status).to.eq(401);
-      expect(res.body.error).to.eq('unauthenticated');
+      expect(res.body).to.have.property('error', 'unauthenticated');
     });
 
     it('an active session: the principal summary and the whoami extensions', async () => {
@@ -352,10 +324,10 @@ export function loginSuite(): void {
       resetRecorders();
       const res = await c.get('/auth');
       expect(res.status).to.eq(200);
-      expect(res.body.Identity).to.deep.eq({ type: 'user', id: u.ref.id });
-      expect(res.body.Authn).to.include({ assurance: 'aal1' });
-      expect(res.body.Authn).to.not.have.property('sessionHandle');
-      expect(res.body.Access).to.include({ kind: 'whoami' });
+      expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
+      expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal1' });
+      expect(res.body).to.have.property('Authn').that.does.not.have.property('sessionHandle');
+      expect(res.body).to.have.property('Access').that.includes({ kind: 'whoami' });
       expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['whoami']);
     });
 
@@ -383,7 +355,8 @@ export function loginSuite(): void {
       expect(res.status).to.eq(200);
       const ck = sessionSetCookie(res)!;
       expect(ck.value).to.eq('');
-      expect(ck.attrs.has('expires') || ck.attrs.get('max-age') === '0', res.setCookie.join(' | ')).to.eq(true);
+      // isCleared() takes any empty value as cleared: with a value it judges the expiry, which makes the browser drop the cookie.
+      expect(isCleared({ ...ck, value: 'any' }, new Date()), res.setCookie.join(' | ')).to.eq(true);
       expect(res.headers['clear-site-data']).to.eq('"cache", "cookies", "storage"');
       expect(res.headers['cache-control']).to.eq('no-store');
       expect((await new Client(held).get('/auth')).status).to.eq(401);
@@ -447,10 +420,10 @@ export function loginSuite(): void {
   describe('a request body that is not valid JSON', () => {
     const json = { 'Content-Type': 'application/json' };
 
-    function expectNowhere(res: Res, secrets: string[]): void {
+    function expectNowhere(res: HttpResponse, secrets: string[]): void {
       const log = logLines().join('\n');
       for (const secret of secrets) {
-        expect(res.text, 'response').to.not.include(secret);
+        expect(JSON.stringify(res.body), 'response').to.not.include(secret);
         expect(log, 'log').to.not.include(secret);
       }
       expect(log, 'the parse failure is logged').to.include('entity.parse.failed');
@@ -463,7 +436,7 @@ export function loginSuite(): void {
       it(`POST /auth/login with ${name}: 400, the password in neither the answer nor the log`, async () => {
         clearLog();
         const res = await new Client().post('/auth/login', raw, json);
-        expect(res.status, res.text).to.eq(400);
+        expect(res.status, JSON.stringify(res.body)).to.eq(400);
         expectNowhere(res, [secret]);
       });
     }
@@ -472,7 +445,7 @@ export function loginSuite(): void {
       const c = await loggedIn(await seedUser());
       clearLog();
       const res = await c.patch('/user/password', '{"currentPassword":"Zq7curPwRt5","newPassword":Zq7newPw}', json);
-      expect(res.status, res.text).to.eq(400);
+      expect(res.status, JSON.stringify(res.body)).to.eq(400);
       expectNowhere(res, ['Zq7curPwRt5', 'Zq7newPw']);
     });
   });
