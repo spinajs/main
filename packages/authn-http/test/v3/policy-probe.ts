@@ -1,4 +1,5 @@
 import type { IContainer } from '@spinajs/di';
+import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 
 import { FreshAuth, MfaSatisfied } from '../../src/v3/index.js';
@@ -20,9 +21,12 @@ export class SuiteFreshAuth extends FreshAuth {
   }
 }
 
-export class SuiteMfaSatisfied extends MfaSatisfied {
-  public execute(req: Request, action: IRoute, instance: IController): Promise<void> {
-    if (suiteContainer) this.Container = suiteContainer;
-    return super.execute(req, action, instance);
+export class SuiteMfaSatisfied extends BasePolicy {
+  public isEnabled(): boolean {
+    return true;
+  }
+
+  public async execute(req: Request, action: IRoute, instance: IController): Promise<void> {
+    await (await suiteContainer!.resolve(MfaSatisfied)).execute(req, action, instance);
   }
 }

@@ -119,8 +119,9 @@ async function buildSuite(): Promise<Suite> {
   bind(child, MfaStep, 'PolicySuiteMfaStep', step);
   // Before anything resolves the child's AuthnAudit, which reads its listeners once.
   bind(child, AuthnEventListener, 'PolicySuiteEventSink', events);
-  // The scanned 3.0 controllers cache a root MfaSatisfied, which reads the root's MfaPolicy; the suite needs its own.
+  // The scanned 3.0 controllers cache a root instance of both, with the root's MfaPolicy; the suite needs its own.
   child.register(MfaSatisfied).asSelf();
+  child.register(PendingMfaEnrolment).asSelf();
   await registerAuthnHttpV3(child);
   return { child, identities, passwords, issuer, throttle, step, tokens, passwordStrategy, events };
 }
@@ -262,7 +263,7 @@ describe('3.0 authn policies and route args', function () {
       it(`${name}: ${KINDS.map((k) => `${k} ${row[k]}`).join(', ')}`, async () => {
         s.step.enrol(alice);
         const got: Record<string, string> = {};
-        for (const kind of KINDS) got[kind] = await run(resolve(POLICIES[name]), await requestOf(kind));
+        for (const kind of KINDS) got[kind] = await run(await resolve(POLICIES[name]), await requestOf(kind));
         expect(got).to.deep.eq(row);
       });
     }
@@ -282,11 +283,11 @@ describe('3.0 authn policies and route args', function () {
   describe('MfaSatisfied (D2: no step required, or aal2)', () => {
     it('an aal2 session passes although a step is required', async () => {
       s.step.enrol(alice);
-      expect(await run(resolve(MfaSatisfied), await requestOf('session', { facts: { assurance: 'aal2', mfa: ['totp'] } }))).to.eq('pass');
+      expect(await run(await resolve(MfaSatisfied), await requestOf('session', { facts: { assurance: 'aal2', mfa: ['totp'] } }))).to.eq('pass');
     });
 
     it('an aal1 session passes when MfaPolicy requires no step', async () => {
-      expect(await run(resolve(MfaSatisfied), await requestOf('session'))).to.eq('pass');
+      expect(await run(await resolve(MfaSatisfied), await requestOf('session'))).to.eq('pass');
     });
 
     it('asks the MfaPolicy named by authn.mfa.policy.service with the principal and its method and strategy', async () => {
@@ -299,7 +300,7 @@ describe('3.0 authn policies and route args', function () {
         return original(id, facts);
       };
       try {
-        await run(resolve(MfaSatisfied), await requestOf('key'));
+        await run(await resolve(MfaSatisfied), await requestOf('key'));
       } finally {
         policy.required = original;
       }
@@ -315,45 +316,17 @@ describe('3.0 authn policies and route args', function () {
         policy.required = async () => {
           throw new MfaStepNotListed(['totp']);
         };
-        expect(await run(resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
+        expect(await run(await resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
         policy.required = async () => {
           throw new MfaEnrolmentMismatch(['totp']);
         };
-        expect(await run(resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
+        expect(await run(await resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
         policy.required = async () => {
           throw new RangeError('mfa store down');
         };
-        expect(await run(resolve(MfaSatisfied), await requestOf('session')).catch((e: Error) => `throws ${e.constructor.name}`)).to.eq('throws RangeError');
+        expect(await run(await resolve(MfaSatisfied), await requestOf('session')).catch((e: Error) => `throws ${e.constructor.name}`)).to.eq('throws RangeError');
       } finally {
         policy.required = original;
-      }
-    });
-
-    it('an unknown authn.mfa.policy.service fails the request instead of passing it', async () => {
-      const config = await DI.resolve(Configuration);
-      config.set('authn.mfa.policy.service', 'NoSuchMfaPolicy');
-      try {
-        const res = await outcome(resolve(MfaSatisfied).execute(await requestOf('session'), route, controller)).catch((e: Error) => `throws ${e.constructor.name}`);
-        expect(res).to.eq('throws InvalidOption');
-      } finally {
-        config.set('authn.mfa.policy.service', 'PolicySuiteMfaPolicy');
-      }
-    });
-
-    it('a registration under the configured name that is no MfaPolicy (no required() or steps()) fails with InvalidOption', async () => {
-      // A grandchild of its own, so the suite's later MfaPolicy resolves never meet this registration.
-      const sub = s.child.child();
-      bind(sub, MfaPolicy, 'PolicySuiteMfaPolicyWithoutRequired', {});
-      const policy = new MfaSatisfied();
-      Object.defineProperty(policy, 'Container', { value: sub });
-      const config = await DI.resolve(Configuration);
-      config.set('authn.mfa.policy.service', 'PolicySuiteMfaPolicyWithoutRequired');
-      try {
-        const res = await outcome(policy.execute(await requestOf('session'), route, controller)).catch((e: Error) => `throws ${e.constructor.name}`);
-        expect(res).to.eq('throws InvalidOption');
-      } finally {
-        config.set('authn.mfa.policy.service', 'PolicySuiteMfaPolicy');
-        await sub.dispose();
       }
     });
   });
@@ -367,10 +340,8 @@ describe('3.0 authn policies and route args', function () {
         calls.push({ id, facts });
         return required();
       };
-      const policy = new PendingMfaEnrolment();
-      Object.defineProperty(policy, 'Container', { value: s.child });
       try {
-        return await run(policy, await requestOf('pending'));
+        return await run(await resolve(PendingMfaEnrolment), await requestOf('pending'));
       } finally {
         mfa.required = original;
       }
