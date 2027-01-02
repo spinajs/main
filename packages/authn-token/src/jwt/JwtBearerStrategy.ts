@@ -141,8 +141,7 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
       load: () => fetchJwks(url),
       select: createLocalJWKSet,
       maxAgeMs: JWKS_MAX_AGE_MS,
-      // A key its issuer withdrew must not live on while the host is down.
-      serveForMs: JWKS_MAX_AGE_MS,
+      staleForMs: 0,
       onFailure: (err) => this.Log.warn({ error: err, issuer }, 'Could not fetch the JWKS of JWT issuer ${issuer}'),
     });
     return (header, now) => keys.key(header, now);

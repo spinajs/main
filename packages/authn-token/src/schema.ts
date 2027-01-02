@@ -1,4 +1,4 @@
-import { PRIVATE_JWK_MEMBERS } from '@spinajs/authn/contracts';
+import { PRIVATE_JWK_MEMBERS } from '@spinajs/authn/issuer-keys';
 
 // Asymmetric JWS algorithms only: never 'none', never HMAC (design §22.9).
 const JWT_ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'];
