@@ -27,8 +27,7 @@ service:
 
 ## Where a change reaches further
 
-- **The name `MessageBusChangeBus`** is a value of `authz.bus.service`, and `authz-orm` prints it
-  (`src/lists/cache-read.ts`).
+- **The name `MessageBusChangeBus`** is a value of `authz.bus.service`.
 - **The tags are a wire format** between versions during a deployment, and applications tag values with
   `authzDecisionTag()` (`docs/authz-cache/recipes/02-cache-per-user-results.md`).
 - **`invalidationTags` and `changeTagsField` of `@spinajs/authz`** decide what is sent; `authz-queue` applies the same
