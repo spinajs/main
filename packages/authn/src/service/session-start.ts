@@ -9,7 +9,7 @@ import type { AuthnContext } from '../contracts/credentials.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Ceiling, Principal } from '../contracts/principal.js';
 import { PrincipalFactory } from '../contracts/service.js';
-import { SessionIssuer } from '../contracts/session.js';
+import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { SessionKeys } from '../contracts/session-state.js';
 import { hookRefusalOf } from '../hooks.js';
@@ -54,8 +54,9 @@ export class AuthnSessionStart extends AsyncService {
     let facts: AuthnFacts;
     if (result.session) {
       const stored = await this.Sessions.restore(result.session.id);
-      if (!stored || stored.handle.state !== 'active' || !sameRef(stored.identity, result.identity)) {
-        throw new InvalidOperation('principalOf: the session of this result is gone or not active');
+      if (!stored) throw new SessionEnded();
+      if (stored.handle.state !== 'active' || !sameRef(stored.identity, result.identity)) {
+        throw new InvalidOperation('principalOf: the session of this result is not active or belongs to another identity');
       }
       facts = stored.facts;
     } else {
