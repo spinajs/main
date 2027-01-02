@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { MfaPolicy, MfaStep } from '@spinajs/authn/contracts';
+import { MfaPolicy, MfaStep, principalKey } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 
 interface State {
@@ -9,7 +9,6 @@ interface State {
   recovery: Set<string>;
 }
 
-const keyOf = (id: IdentityRef) => `${id.type}:${id.id}`;
 const sixDigits = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
 export class FakeMfaStep extends MfaStep {
@@ -47,10 +46,10 @@ export class FakeMfaStep extends MfaStep {
   private readonly recoveryCount: number | false;
 
   private state(id: IdentityRef): State {
-    let s = this.states.get(keyOf(id));
+    let s = this.states.get(principalKey(id));
     if (!s) {
       s = { enrolled: false, pending: null, codes: new Set(), recovery: new Set() };
-      this.states.set(keyOf(id), s);
+      this.states.set(principalKey(id), s);
     }
     return s;
   }
@@ -102,7 +101,7 @@ export class FakeMfaStep extends MfaStep {
   }
 
   async disable(id: IdentityRef): Promise<void> {
-    this.states.delete(keyOf(id));
+    this.states.delete(principalKey(id));
   }
 }
 

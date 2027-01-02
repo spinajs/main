@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { IdentityRef, JwsClaims, JwsKey, JwsVerifyOptions, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistry } from '@spinajs/authn/contracts';
 import type { Harness, KitKeyPair } from '../harness/ports.js';
-import { b64urlDecode, generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
+import { generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
 import { backoffDelayMs } from '@spinajs/util';
-import { encodeB64url } from '@spinajs/util/crypto';
+import { decodeB64url, encodeB64url } from '@spinajs/util/crypto';
 import { SECOND } from './setup.js';
 import { ALICE, auth, expectFail, expectSuccess, probe, send, seedUser, sessionCookieOf } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
@@ -99,9 +99,15 @@ const baseOptions = (f: Pick<JwsFixture, 'key' | 't'>, over: Partial<JwsVerifyOp
   ...over,
 });
 
+const bytesOf = (part: string): Buffer => {
+  const bytes = decodeB64url(part);
+  assert.ok(bytes, `a token part is unpadded base64url: ${part}`);
+  return bytes;
+};
+
 const flipBit = (token: string): string => {
   const [h, p, s] = token.split('.');
-  const sig = b64urlDecode(s);
+  const sig = bytesOf(s);
   sig[0] ^= 1;
   return `${h}.${p}.${encodeB64url(sig)}`;
 };
@@ -325,9 +331,9 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
       const t1 = await signer.sign(claims, { typ: BASE_TYP });
       const t2 = await signer.sign(claims, { typ: BASE_TYP });
       const [header, payload] = t1.split('.');
-      assert.deepStrictEqual(Object.keys(JSON.parse(b64urlDecode(header).toString('utf8'))), ['alg', 'kid', 'typ']);
+      assert.deepStrictEqual(Object.keys(JSON.parse(bytesOf(header).toString('utf8'))), ['alg', 'kid', 'typ']);
       assert.ok(k0.alg !== 'EdDSA' || t1 === t2, 'EdDSA signatures are deterministic');
-      assert.deepStrictEqual(Object.keys(JSON.parse(b64urlDecode(payload).toString('utf8'))), Object.keys(claims));
+      assert.deepStrictEqual(Object.keys(JSON.parse(bytesOf(payload).toString('utf8'))), Object.keys(claims));
       const res = await verifier.verify(t1, baseOptions({ key: k0, t: k.clock.now() }));
       assert.strictEqual(res.ok, true, `verification ${JSON.stringify(res)}`);
     },

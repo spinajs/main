@@ -1,15 +1,16 @@
 import { AssertionError } from 'node:assert';
 import { errorMessage } from '@spinajs/exceptions';
+import { withTimeout } from '@spinajs/util';
 import { FakeClock } from '../fakes/clock.js';
 import type { Harness, Need } from '../harness/ports.js';
 import { CookieJar } from '../helpers/cookies.js';
-import type { AuthnCase, AuthnRule, BddApi, CaseKit, Facet, HarnessFactory, RuleId, RunOptions, TestThis } from './types.js';
+import type { AuthnCase, AuthnRule, BddApi, Facet, HarnessFactory, RuleId, RunOptions, TestThis } from './types.js';
 
 export const DEFAULT_CASE_TIMEOUT_MS = 10_000;
-/** Bound on each cleanup step (dispose) once a case is over. */
+/** How long the `dispose` of a case may take. */
 export const CLEANUP_TIMEOUT_MS = 5_000;
 /** Mocha's timeout exceeds the kit's own deadline by this much, so the kit's error and cleanup come first. */
-export const MOCHA_SLACK_MS = 2 * CLEANUP_TIMEOUT_MS + 2_000;
+export const MOCHA_SLACK_MS = CLEANUP_TIMEOUT_MS + 2_000;
 
 export interface PlannedCase {
   readonly rule: AuthnRule;
@@ -37,67 +38,76 @@ export function markPending(t: TestThis, reason: string): void {
   t.skip();
 }
 
+/** Thrown by a case that cannot run: it ends pending with this message as the reason. */
+export class PendingCase extends Error {}
+
 /**
- * The error a case ends with. A failure of the body is rethrown unchanged (mocha keeps its diff), with the cleanup
- * errors attached as `cleanupErrors` and printed; without one, the cleanup errors fail the case.
+ * A failure of the body stays the error of the case (mocha keeps its diff), with the cleanup error attached as
+ * `cleanupError` and printed; without one, the cleanup error fails the case.
  */
-export function withCleanupErrors(primary: unknown, cleanup: readonly unknown[], name = 'case'): unknown {
-  if (cleanup.length === 0) {
-    return primary;
-  }
+function withCleanupError(primary: unknown, cleanupError: unknown, name: string): unknown {
   if (primary instanceof Error && Object.isExtensible(primary)) {
-    (primary as Error & { cleanupErrors?: readonly unknown[] }).cleanupErrors = cleanup;
-    console.error(`authn-testing: cleanup after the failed ${name} also failed:`, ...cleanup);
+    (primary as Error & { cleanupError?: unknown }).cleanupError = cleanupError;
+    console.error(`authn-testing: cleanup after the failed ${name} also failed:`, cleanupError);
     return primary;
   }
-  const all = primary === undefined ? cleanup : [primary, ...cleanup];
   const head = primary === undefined ? 'cleanup failed' : `${errorMessage(primary)} (and cleanup failed)`;
-  return new AggregateError(all, `${head}: ${cleanup.map(errorMessage).join('; ')}`);
+  return new AggregateError(primary === undefined ? [cleanupError] : [primary, cleanupError], `${head}: ${errorMessage(cleanupError)}`);
 }
 
-/** Rejects with `<what> exceeded <ms> ms` when `p` takes longer; the timer is real (FakeClock fakes Date only). */
-export async function withDeadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} exceeded ${ms} ms`)), ms);
-  });
-  p.catch(() => undefined);
-  try {
-    return await Promise.race([p, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const within = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => withTimeout(p, ms, () => new Error(`${what} exceeded ${ms} ms`));
 
-let activeClock: FakeClock | null = null;
+interface CaseRun {
+  readonly name: string;
+  readonly timeoutMs: number;
+  readonly clockStart?: Date;
+  readonly fakeDate?: boolean;
+}
 
 /**
- * A fresh clock for one case. A kit clock still installed (a case abandoned by mocha) is uninstalled first, so
- * one hang cannot fake Date for the rest of the process.
+ * The body of a mocha `it` (`t` is mocha's `this`): a fresh clock, then `make` and `body` within the kit's own deadline.
+ * The subject is disposed and the clock uninstalled once, however the case ends. A `PendingCase` skips it.
  */
-export function startCaseClock(start: Date | undefined, fakeDate: boolean | undefined): FakeClock {
-  activeClock?.uninstall();
-  const clock = new FakeClock(start);
-  if (fakeDate !== false) {
+export async function runCase<S extends { dispose?(): Promise<void> }>(t: TestThis, run: CaseRun, make: (clock: FakeClock) => Promise<S>, body: (subject: S, clock: FakeClock) => Promise<void>): Promise<void> {
+  t.timeout(run.timeoutMs + MOCHA_SLACK_MS);
+  const clock = new FakeClock(run.clockStart);
+  if (run.fakeDate !== false) {
     clock.install();
   }
-  activeClock = clock;
-  return clock;
-}
 
-/** Runs each cleanup step once, bounded, collecting its error. */
-export async function cleanUp(steps: readonly [string, (() => Promise<void>) | undefined][]): Promise<unknown[]> {
-  const errors: unknown[] = [];
-  for (const [what, step] of steps) {
-    if (step) {
-      try {
-        await withDeadline(step(), CLEANUP_TIMEOUT_MS, what);
-      } catch (e) {
-        errors.push(e);
-      }
-    }
+  let subject: S | undefined;
+  const makeAndRun = async (): Promise<void> => {
+    subject = await make(clock);
+    await body(subject, clock);
+  };
+  let failure: { readonly error: unknown } | undefined;
+  try {
+    await within(makeAndRun(), run.timeoutMs, run.name);
+  } catch (error) {
+    failure = { error };
   }
-  return errors;
+
+  let cleanup: { readonly error: unknown } | undefined;
+  try {
+    if (subject?.dispose) {
+      await within(subject.dispose(), CLEANUP_TIMEOUT_MS, 'dispose');
+    }
+  } catch (error) {
+    cleanup = { error };
+  }
+  clock.uninstall();
+
+  const skip = failure?.error instanceof PendingCase ? failure.error : undefined;
+  if (cleanup) {
+    throw withCleanupError(skip ? undefined : failure?.error, cleanup.error, run.name);
+  }
+  if (skip) {
+    // Only now: mocha ignores every error thrown after skip().
+    return markPending(t, skip.message);
+  }
+  if (failure) {
+    throw failure.error;
+  }
 }
 
 /** Validation (synchronous, before any registration) and facet filtering. */
@@ -152,60 +162,27 @@ function resolves(h: Harness, need: Need, clock: FakeClock): boolean {
   return h[need as keyof Harness] != null;
 }
 
-/**
- * Runs one case as the body of a mocha `it` (`t` is mocha's `this`): timeout, clock, factory, needs, run.
- * Resolves 'passed'; a pending case calls `t.skip()` (mocha throws there); failures reject. Harness and clock
- * are released once on every exit path.
- */
-export async function executeCase(p: PlannedCase, factory: HarnessFactory, opts: RunOptions, t: TestThis): Promise<CaseStatus> {
+/** Runs one case as the body of a mocha `it` (`t` is mocha's `this`): factory, needs, run. Missing needs skip it, or fail it when claimed. */
+export async function executeCase(p: PlannedCase, factory: HarnessFactory, opts: RunOptions, t: TestThis): Promise<void> {
   const kase = p.kase;
-  const timeoutMs = Math.max(kase.timeoutMs ?? 0, opts.timeoutMs ?? 0) || DEFAULT_CASE_TIMEOUT_MS;
-  t.timeout(timeoutMs + MOCHA_SLACK_MS);
-  const clock = startCaseClock(opts.clockStart, opts.fakeDate);
-  let h: Harness | undefined;
-  let failed = false;
-  let skipped = false;
-  let primary: unknown;
-  const body = async (): Promise<CaseStatus> => {
-    const config = kase.config ?? {};
-    let missing: string[];
+  const config = kase.config ?? {};
+  const missing = (needs: readonly string[]): Error => (p.claimed ? new AssertionError({ message: `claimed facet ${kase.facet} misses: ${needs.join(', ')}` }) : new PendingCase(`missing ${needs.join(', ')}`));
+  const make = async (clock: FakeClock): Promise<Harness> => {
     try {
-      h = await factory({ rule: p.rule.id, facet: kase.facet, caseName: kase.name, clock, config });
-      const built = h;
-      missing = kase.needs.filter((n) => !resolves(built, n, clock));
+      return await factory({ rule: p.rule.id, facet: kase.facet, caseName: kase.name, clock, config });
     } catch (e) {
-      if (!isUnsupportedConfig(e)) {
-        throw e;
-      }
-      missing = e.keys.map((key) => `config:${key}`);
+      throw isUnsupportedConfig(e) ? missing(e.keys.map((key) => `config:${key}`)) : e;
     }
-    if (missing.length > 0) {
-      if (p.claimed) {
-        throw new AssertionError({ message: `claimed facet ${kase.facet} misses: ${missing.join(', ')}` });
-      }
-      skipped = true;
-      markPending(t, `missing ${missing.join(', ')}`);
-      return 'pending';
-    }
-    const kit: CaseKit = { clock, ctx: (over) => clock.ctx(over), config, jar: () => new CookieJar() };
-    await kase.run(h as never, kit);
-    return 'passed';
   };
-  try {
-    return await withDeadline(body(), timeoutMs, kase.name);
-  } catch (e) {
-    failed = true;
-    primary = e;
-    throw e;
-  } finally {
-    const cleanup = await cleanUp([['dispose', h?.dispose ? () => h!.dispose!() : undefined]]);
-    clock.uninstall();
-    if (cleanup.length > 0) {
-      // A skip is not a failure: the cleanup error alone fails the case.
-      // eslint-disable-next-line no-unsafe-finally
-      throw withCleanupErrors(failed && !skipped ? primary : undefined, cleanup, kase.name);
+  const timeoutMs = Math.max(kase.timeoutMs ?? 0, opts.timeoutMs ?? 0) || DEFAULT_CASE_TIMEOUT_MS;
+
+  await runCase(t, { name: kase.name, timeoutMs, clockStart: opts.clockStart, fakeDate: opts.fakeDate }, make, async (h, clock) => {
+    const absent = kase.needs.filter((n) => !resolves(h, n, clock));
+    if (absent.length > 0) {
+      throw missing(absent);
     }
-  }
+    await kase.run(h as never, { clock, ctx: (over) => clock.ctx(over), config, jar: () => new CookieJar() });
+  });
 }
 
 const SKIP = Symbol('authn-testing skip');
@@ -221,8 +198,8 @@ export async function settleCase(p: PlannedCase, factory: HarnessFactory, opts: 
     },
   };
   try {
-    const status = await executeCase(p, factory, opts, t);
-    return { status, title: test.title };
+    await executeCase(p, factory, opts, t);
+    return { status: 'passed', title: test.title };
   } catch (error) {
     return error === SKIP ? { status: 'pending', title: test.title } : { status: 'failed', title: test.title, error };
   }

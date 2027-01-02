@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { contentDigest, fakeHash, fakeVerify, sha256b64, signCompactJws, thumbprint } from '../src/index.js';
+import { contentDigest, fakeHash, fakeVerify, signCompactJws, thumbprint } from '../src/index.js';
 import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 
 // Fixed vectors: the kit's hashes and encodings are compared by the suites that use it.
@@ -14,8 +14,7 @@ describe('kit hashing and encoding vectors', () => {
     expect(encodeB64url(new Uint8Array([251, 255, 254]))).to.eq('-__-');
   });
 
-  it('sha256b64, thumbprint and contentDigest', () => {
-    expect(sha256b64(new Uint8Array([1, 2, 3]))).to.eq('A5BYxvLAy0ksUzsKTRTvd8wPeKvMztUofYShogEc+4E=');
+  it('thumbprint and contentDigest', () => {
     expect(thumbprint({ kty: 'OKP', crv: 'Ed25519', x: 'abcdEF12' })).to.eq('UQYtVzyPfV9ftRffKhWTupE8ikt5L5xoxVf56EQKp3A');
     expect(thumbprint({ kty: 'EC', crv: 'P-256', x: 'xx1', y: 'yy2' })).to.eq('hskBfZmu7VXmazLvAGNxH6b613-hhlXeEBVl8HIjVds');
     expect(contentDigest(new Uint8Array([104, 105]))).to.eq('sha-256=:j0NDRmSPa5bfid2pAcUXaxCm2Dlh3TwayItZstwyeqQ=:');

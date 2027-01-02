@@ -23,10 +23,10 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 - **A check that cannot run ends as pending, never as a pass** ("a claimed facet with a missing port fails, naming the
   ports", "UnsupportedConfig makes the case pending, or failed when claimed").
 - **`UnsupportedConfig` is recognised by its name, not with `instanceof`**: a harness may load a second copy of the kit.
-- **The kit's deadline ends a hanging case, not mocha's.** `executeCase` sets the mocha timeout `MOCHA_SLACK_MS` later,
+- **The kit's deadline ends a hanging case, not mocha's.** `runCase` sets the mocha timeout `MOCHA_SLACK_MS` later,
   so that the harness is disposed and `Date` restored ("a case that hangs past its timeout fails on its own deadline").
 - **`FakeClock` fakes `Date` alone.** Faked timers would stop drivers, argon2 and the kit's own deadline. One clock can
-  be installed at a time; the next case removes one left behind ("a kit clock left installed is uninstalled").
+  be installed at a time; `runCase`, which runs the rules and the conformance suites, uninstalls it after every case.
 - **`KeyStorePort` and `MfaStorePort` are copies on purpose**: authn-keys and authn-totp test with this package, so an
   import of their types would close a cycle. Change both sides together.
 - **The fixtures in `fixtures/c8` are bytes from another repository.** Their SHA-256 is in `C8_SOURCE` and in
@@ -59,7 +59,5 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 They break the rules of the root guide and its skills. Do not copy or extend them: `FakeAuthnService`,
 `EnrolledMfaPolicy`, the own backoff of `FakeBackoffThrottle` (copies of classes that run in
 memory; use `createTestAuthn` of `/core` in a new test and add nothing to them); `kitHooks()` for a service
-that DI builds (it is for one built with `new`; otherwise `docs/hooks/recipes/04-test-hooks.md`); the local `keyOf` and
-`samePair` (`principalKey` and `sameRef` of `@spinajs/authn/contracts`); `skips` in `conformance/run.ts`, `activeClock` in `runner.ts`; the cast in `routes()`;
-`Harness & Required<Pick<...>>` instead of `HarnessWith<...>`; a conformance case that
-returns early.
+that DI builds (it is for one built with `new`; otherwise `docs/hooks/recipes/04-test-hooks.md`); the cast in
+`routes()`; `Harness & Required<Pick<...>>` instead of `HarnessWith<...>`.

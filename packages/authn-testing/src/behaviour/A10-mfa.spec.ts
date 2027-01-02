@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import type { AuthenticationResult, IdentityRef } from '@spinajs/authn/contracts';
 import type { Harness } from '../harness/ports.js';
-import { base32Decode, parseOtpauth, totpFromProvisioning } from '../helpers/index.js';
+import { base32Decode } from '@spinajs/util/crypto';
+import { parseOtpauth, totpFromProvisioning } from '../helpers/index.js';
 import { FRESH_AUTH_300, SECOND, httpLogin, is2xx, pendingLogin } from './setup.js';
 import { ALICE, auth, expectFail, expectMfaRequired, expectSuccess, in4xx, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
@@ -159,6 +160,7 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and ke
       const stored = await h.mfaStorage.storedSecret(a);
       assert.ok(stored, 'the lane stores the secret');
       const raw = base32Decode(secret);
+      assert.ok(raw, 'the secret is base32');
       assert.ok(!stored.toUpperCase().includes(secret.toUpperCase()), 'no base32 secret in storage');
       assert.ok(!stored.toLowerCase().includes(raw.toString('hex')), 'no hex secret in storage');
       assert.ok(!stored.includes(raw.toString('base64url')), 'no base64url secret in storage');

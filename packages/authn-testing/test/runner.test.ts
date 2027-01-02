@@ -6,8 +6,10 @@ import { RecordingEventListener } from '../src/fakes/index.js';
 import { defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, settleCase } from '../src/behaviour/index.js';
 import type { AuthnCase, AuthnRule, BddApi, HarnessFactory, RuleId, RunOptions, TestThis } from '../src/behaviour/index.js';
 import { MOCHA_SLACK_MS, planCasesIn, runBehaviourIn } from '../src/behaviour/runner.js';
-import type { FakeClock } from '../src/fakes/index.js';
-import { pending, withSubject } from '../src/conformance/run.js';
+import { runMfaStoreConformance } from '../src/conformance/index.js';
+import type { MfaStorePort } from '../src/conformance/index.js';
+import { conformanceSuite } from '../src/conformance/run.js';
+import type { ConformanceCase } from '../src/conformance/run.js';
 
 const SKIP = Symbol('skip');
 const RealDate = Date;
@@ -17,6 +19,8 @@ interface Ran {
   readonly status: 'passed' | 'pending' | 'failed';
   readonly error?: unknown;
   readonly timeouts: number[];
+  /** skip() was called; real mocha then reports pending, whatever the case throws. */
+  readonly skipped: boolean;
   /** Date was the real one right after the case settled. */
   readonly dateReal: boolean;
 }
@@ -30,10 +34,12 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
   for (const c of its) {
     const test = { title: c.title };
     const timeouts: number[] = [];
+    let skipped = false;
     const self: TestThis = {
       test,
       timeout: (ms) => void timeouts.push(ms),
       skip: () => {
+        skipped = true;
         throw SKIP;
       },
     };
@@ -44,7 +50,7 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
     } catch (error) {
       outcome = error === SKIP ? { status: 'pending' } : { status: 'failed', error };
     }
-    ran.push({ title: test.title, ...outcome, timeouts, dateReal: Date === RealDate });
+    ran.push({ title: test.title, ...outcome, timeouts, skipped, dateReal: Date === RealDate });
   }
   return { describes, ran };
 }
@@ -241,15 +247,23 @@ describe('runAuthnBehaviour: execution', () => {
     });
     const { ran } = await collect((bdd) => runBehaviourIn(r, ['A01'], f, { bdd }));
     assert.strictEqual(ran[0].status, 'failed');
-    const caseError = ran[0].error as assert.AssertionError & { cleanupErrors?: unknown[] };
+    const caseError = ran[0].error as assert.AssertionError & { cleanupError?: Error };
     assert.ok(caseError instanceof assert.AssertionError, 'the assertion error itself, so mocha shows its diff');
     assert.strictEqual(caseError.message, 'the case error');
-    assert.deepStrictEqual(
-      caseError.cleanupErrors?.map((e) => (e as Error).message),
-      ['the dispose error'],
-    );
+    assert.strictEqual(caseError.cleanupError?.message, 'the dispose error');
     assert.strictEqual(ran[1].status, 'failed');
     assert.match((ran[1].error as Error).message, /the dispose error/);
+  });
+
+  it('a dispose error after a pending case fails it, and the case is not skipped', async () => {
+    const r = rules({ A01: [defineCase({ name: 'A01 pending', facet: 'A01/core', needs: ['sessions'], run: ok })] });
+    const f: HarnessFactory = () => ({
+      dispose: async () => {
+        throw new Error('the dispose error');
+      },
+    });
+    const { ran } = await collect((bdd) => runBehaviourIn(r, ['A01'], f, { bdd }));
+    assert.deepStrictEqual([ran[0].status, ran[0].skipped, (ran[0].error as Error).message], ['failed', false, 'cleanup failed: the dispose error']);
   });
 
   it('timeouts: the case value, the 10 s default, and a run option that raises both', async () => {
@@ -284,20 +298,6 @@ describe('runAuthnBehaviour: execution', () => {
       [true, true],
     );
     assert.strictEqual(disposed, 2);
-  });
-
-  it('a kit clock left installed is uninstalled when the next case starts', async () => {
-    let leaked: FakeClock | undefined;
-    const r = rules({
-      A01: [defineCase({ name: 'A01 first', facet: 'A01/core', needs: [], run: async (_h, k) => void (leaked = k.clock) }), defineCase({ name: 'A01 second', facet: 'A01/core', needs: ['fakeDate'], run: async (_h, k) => assert.strictEqual(Date.now(), k.clock.now().getTime()) })],
-    });
-    const first = await collect((bdd) => runBehaviourIn(rules({ A01: [r.get('A01')!.cases[0]] }), ['A01'], factory(), { bdd }));
-    assert.strictEqual(first.ran[0].status, 'passed');
-    leaked!.install();
-    assert.notStrictEqual(Date, RealDate);
-    const second = await collect((bdd) => runBehaviourIn(rules({ A01: [r.get('A01')!.cases[1]] }), ['A01'], factory(), { bdd }));
-    assert.strictEqual(second.ran[0].status, 'passed', String(second.ran[0].error));
-    assert.strictEqual(Date, RealDate);
   });
 
   it('the config reaches the factory and the case', async () => {
@@ -379,63 +379,56 @@ describe('steps.send and steps.sendRaw', () => {
   });
 });
 
-describe('conformance withSubject', () => {
+describe('conformanceSuite', () => {
+  const runOne = async (body: ConformanceCase<object>, dispose: () => Promise<void>, timeoutMs?: number): Promise<Ran> => {
+    const { ran } = await collect((bdd) => conformanceSuite('suite', () => ({ dispose }), { bdd, timeoutMs }, true, (kase) => kase('case', body)));
+    return ran[0];
+  };
+  const brokenDispose = async () => {
+    throw new Error('dispose broke');
+  };
+
   it('a body that hangs past the deadline fails, disposes and leaves Date real', async () => {
     let disposed = 0;
-    await assert.rejects(
-      withSubject(
-        () => ({ dispose: async () => void disposed++ }),
-        true,
-        () => new Promise<void>(() => undefined),
-        { timeoutMs: 100, name: 'hanging case' },
-      ),
-      /hanging case exceeded 100 ms/,
+    const r = await runOne(
+      () => new Promise<void>(() => undefined),
+      async () => void disposed++,
+      100,
     );
+    assert.strictEqual(r.status, 'failed');
+    assert.match((r.error as Error).message, /suite: case exceeded 100 ms/);
     assert.strictEqual(disposed, 1);
-    assert.strictEqual(Date, RealDate);
+    assert.strictEqual(r.dateReal, true);
+  });
+
+  it('a pending case carries its reason and disposes', async () => {
+    let disposed = 0;
+    const r = await runOne(
+      async (_subject, _clock, pending) => pending('n/a'),
+      async () => void disposed++,
+    );
+    assert.deepStrictEqual([r.status, r.title, disposed, r.dateReal], ['pending', 'case [pending: n/a]', 1, true]);
   });
 
   it('a skip followed by a dispose error fails with the dispose error alone', async () => {
-    const t: TestThis = {
-      test: { title: 'skipped case' },
-      timeout: () => undefined,
-      skip: () => {
-        throw SKIP;
-      },
-    };
-    const err = await withSubject(
-      () => ({
-        dispose: async () => {
-          throw new Error('dispose broke');
-        },
-      }),
-      true,
-      async () => pending(t, 'n/a'),
-    ).then(
-      () => assert.fail('expected a rejection'),
-      (e: unknown) => e as Error,
-    );
-    assert.match(err.message, /dispose broke/);
-    assert.ok(!err.message.includes('Symbol(skip)'), err.message);
+    const r = await runOne(async (_subject, _clock, pending) => pending('n/a'), brokenDispose);
+    assert.strictEqual(r.status, 'failed');
+    assert.strictEqual((r.error as Error).message, 'cleanup failed: dispose broke');
+    assert.strictEqual(r.skipped, false);
   });
 
   it('a body error stays the error; a dispose error rides along', async () => {
-    const err = await withSubject(
-      () => ({
-        dispose: async () => {
-          throw new Error('dispose broke');
-        },
-      }),
-      true,
-      async () => assert.fail('body broke'),
-    ).then(
-      () => assert.fail('expected a rejection'),
-      (e: unknown) => e as Error & { cleanupErrors?: Error[] },
-    );
+    const r = await runOne(async () => assert.fail('body broke'), brokenDispose);
+    const err = r.error as Error & { cleanupError?: Error };
     assert.strictEqual(err.message, 'body broke');
+    assert.strictEqual(err.cleanupError?.message, 'dispose broke');
+  });
+
+  it('the check of the stored recovery codes is pending for a store without dump()', async () => {
+    const { ran } = await collect((bdd) => runMfaStoreConformance('mfa', async () => ({}) as MfaStorePort, { bdd }));
     assert.deepStrictEqual(
-      err.cleanupErrors?.map((e) => e.message),
-      ['dispose broke'],
+      ran.filter((r) => r.status === 'pending').map((r) => r.title),
+      ['the stored data never holds a raw recovery code [pending: the store has no dump()]'],
     );
   });
 });

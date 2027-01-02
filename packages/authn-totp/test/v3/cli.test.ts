@@ -7,8 +7,8 @@ import type { Class } from '@spinajs/di';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
-import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
+import { base32Decode, cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpOpts } from './support/totp-defaults.js';
@@ -81,6 +81,7 @@ describe('v3 cli: authn:mfa-reset', () => {
 
     const secret = parseOtpauth(provisioning).secret;
     const raw = base32Decode(secret);
+    assert.ok(raw, 'the secret is base32');
     const needles = [secret, raw.toString('hex'), raw.toString('base64'), raw.toString('base64url'), ...recoveryCodes, ...recoveryCodes.map((c) => c.replace(/-/g, ''))];
     const text = JSON.stringify({ out, events: events.all() }).toUpperCase();
     assert.strictEqual(
