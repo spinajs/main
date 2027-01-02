@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, MountWhen, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Middleware, MountWhen, NoStore, Post, Public } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
@@ -15,7 +15,7 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { AcceptedResponse, NO_STORE } from '../responses.js';
+import { AcceptedResponse } from '../responses.js';
 import '../../hooks.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
@@ -27,6 +27,7 @@ const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(async (container) => container.hasRegistered(PasswordService) && typeof (await container.resolve(PasswordService)).requestCode === 'function')
 export class AuthnCodeLoginController extends BaseController {
   @Autoinject(LoginAnswers)
@@ -68,7 +69,7 @@ export class AuthnCodeLoginController extends BaseController {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A login code request failed: ${errorName}');
     }
-    return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+    return new AcceptedResponse({ ...ACK });
   }
 
   private async refused(ctx: AuthnContext, reason: string) {
@@ -77,7 +78,7 @@ export class AuthnCodeLoginController extends BaseController {
     } catch (err) {
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A refused login code request could not be audited: ${errorName}');
     }
-    return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+    return new AcceptedResponse({ ...ACK });
   }
 
   /**

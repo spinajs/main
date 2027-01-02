@@ -1,7 +1,7 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
@@ -14,7 +14,7 @@ import { mfaPolicyOf } from '../../policies/v3/mfa.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';
-import { NO_STORE, refusedByHook } from '../responses.js';
+import { refusedByHook } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { mfaEnrolmentOn } from '../../route-groups.js';
 
@@ -40,6 +40,7 @@ import { mfaEnrolmentOn } from '../../route-groups.js';
  * @tags Authentication
  */
 @BasePath('user')
+@Middleware(NoStore)
 @MountWhen(mfaEnrolmentOn)
 export class AuthnMfaEnrolmentController extends BaseController {
   // Not lazy: built at boot, so a wrong MFA setting stops the start.
@@ -61,7 +62,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   public async status(@ActiveSession() session: Session) {
     const steps = [];
     for (const step of (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
-    return new Ok({ steps }, { Headers: [NO_STORE] });
+    return new Ok({ steps });
   }
 
   /**
@@ -90,7 +91,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.enrol.begin');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: credentials !== undefined });
-    return new Ok({ provisioning: result.provisioning }, { Headers: [NO_STORE] });
+    return new Ok({ provisioning: result.provisioning });
   }
 
   /**
@@ -116,7 +117,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.enrol.confirm');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: false, retryAfterSeconds: result.retryAfterSeconds });
-    return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
+    return new Ok({ recoveryCodes: [...result.recoveryCodes] });
   }
 
   /**
@@ -139,7 +140,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.disable');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: credentials !== undefined, retryAfterSeconds: result.retryAfterSeconds });
-    return new Ok(null, { Headers: [NO_STORE] });
+    return new Ok(null);
   }
 
   /**
@@ -163,6 +164,6 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.recovery.regenerate');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: credentials !== undefined });
-    return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
+    return new Ok({ recoveryCodes: [...result.recoveryCodes] });
   }
 }

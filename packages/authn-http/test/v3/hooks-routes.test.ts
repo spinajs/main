@@ -332,7 +332,6 @@ describe('action hooks on the 3.0 routes', function () {
         expect(a.status).to.equal(status);
         expect(a.body.error).to.equal(code);
         expect(a.body).to.not.have.property('code');
-        expect(a.headers['Cache-Control']).to.equal('no-store');
         expect(revoked).to.deep.equal([]);
         expect(w.hook.calls()).to.deep.equal([]);
         expect(w.events).to.deep.equal([]);

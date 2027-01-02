@@ -90,7 +90,7 @@ export function OnInvalidInput(answer: InputAnswer): ReturnType<typeof OnError> 
 /** 400 `invalid_field`: the body holds a field the route does not take (D5). */
 export const unknownField: InputAnswer = () => badRequest('invalid_field', 'the body has a field this route does not take');
 
-/** A fixed 400 `{ error: code, message }` with no-store. */
+/** A fixed 400 `{ error: code, message }`. */
 export const invalid =
   (code: string, message: string): InputAnswer =>
   () =>

@@ -1,28 +1,17 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Middleware, MountWhen, NoStore, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
-import {
-  invalidExpiry,
-  invalidGrace,
-  invalidKind,
-  invalidProfile,
-  invalidRoles,
-  invalidTokenName,
-  invalidTokenScope,
-  invalidUpdateRoles,
-  tokenEntry,
-  tokenNotFound,
-} from '../../token/fields.js';
+import { invalidExpiry, invalidGrace, invalidKind, invalidProfile, invalidRoles, invalidTokenName, invalidTokenScope, invalidUpdateRoles, tokenEntry, tokenNotFound } from '../../token/fields.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, badRequest, refusedByHook } from '../responses.js';
+import { badRequest, refusedByHook } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 const TOKEN_ID = TOKEN_ID_PARAM.$id;
@@ -42,6 +31,7 @@ const updateRefused: InputAnswer = (input, err, ctx) => (input.unknown.length > 
  * @tags AccessTokens
  */
 @BasePath('user')
+@Middleware(NoStore)
 @MountWhen(registered(TokenService))
 export class AuthnTokensController extends BaseController {
   @LazyInject(TokenService)
@@ -58,10 +48,7 @@ export class AuthnTokensController extends BaseController {
   public async list(@ActiveSession() session: Session) {
     const records = await (await this.Tokens).list(session.identity);
     const now = new Date();
-    return new Ok(
-      records.map((r) => tokenEntry(r, now)),
-      { Headers: [NO_STORE] },
-    );
+    return new Ok(records.map((r) => tokenEntry(r, now)));
   }
 
   /**
@@ -95,7 +82,7 @@ export class AuthnTokensController extends BaseController {
     if (!result.ok) {
       return result.code === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles, profile or scope are not allowed for this token');
     }
-    return new Ok({ Token: tokenEntry(result.record, new Date()), Plaintext: result.plaintext }, { Headers: [NO_STORE] });
+    return new Ok({ Token: tokenEntry(result.record, new Date()), Plaintext: result.plaintext });
   }
 
   /**
@@ -117,7 +104,7 @@ export class AuthnTokensController extends BaseController {
       return refusedByHook(err, 'authn.token.revoke');
     }
     if (!revoked) return tokenNotFound();
-    return new Ok(null, { Headers: [NO_STORE] });
+    return new Ok(null);
   }
 
   /**
@@ -148,7 +135,7 @@ export class AuthnTokensController extends BaseController {
       return refusedByHook(err, 'authn.token.rotate');
     }
     if (!result.ok) return tokenNotFound();
-    return new Ok({ Token: tokenEntry(result.token, new Date()), Plaintext: result.plaintext }, { Headers: [NO_STORE] });
+    return new Ok({ Token: tokenEntry(result.token, new Date()), Plaintext: result.plaintext });
   }
 
   /**
@@ -176,7 +163,7 @@ export class AuthnTokensController extends BaseController {
     } catch (err) {
       return refusedByHook(err, 'authn.token.update');
     }
-    if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) }, { Headers: [NO_STORE] });
+    if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) });
     if (result.reason === 'not_found') return tokenNotFound();
     return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
   }

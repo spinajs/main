@@ -101,7 +101,7 @@ The credential admin paths above mount under `authn.http.admin.basePath` (defaul
 
 Bodies of thrown errors (`unauthenticated`, policy 403s) also carry `stack` outside production; see [Error handling](../http/11-error-handling.md). The login failure body is built as a response and never carries `stack`.
 
-Answers about an account, its session or its credentials carry `Cache-Control: no-store`.
+Every route but `GET /.well-known/jwks.json` has the middleware [`NoStore`](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore): each answer after the policies carries `Cache-Control: no-store` and `Pragma: no-cache`.
 
 ## Services and extension points
 

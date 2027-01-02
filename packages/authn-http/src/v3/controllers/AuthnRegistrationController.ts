@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, MountWhen, Policy, Post } from '@spinajs/http';
+import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, Middleware, MountWhen, NoStore, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn';
 import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
@@ -17,7 +17,7 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
-import { AcceptedResponse, NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { AcceptedResponse, hookRefusedAnswer } from '../responses.js';
 import type { RegistrationInput, RegistrationOutput } from '../../hooks.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
@@ -46,6 +46,7 @@ class RejectedForHookedValues extends Error {
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(registered(IdentityRegistrar))
 // Its factory reads users.registration.enabled on each resolve; the value may change at runtime or differ per tenant.
 @Policy(RouteOn, async (container: IContainer) => !!(await container.resolve(IdentityRegistrar)))
@@ -119,7 +120,7 @@ export class AuthnRegistrationController extends BaseController {
 
     const created = result.status === 'created';
     await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: created ? 'success' : 'failure', identity: result.id, ...(created ? {} : { reason: 'exists' }) });
-    return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
+    return new AcceptedResponse({ status: 'accepted' });
   }
 
   /** The answer to a registration that threw; an error that is no refusal is rethrown. */
@@ -134,9 +135,9 @@ export class AuthnRegistrationController extends BaseController {
     const nested = nestedRefusalOf(err);
     if (nested) {
       await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
-      return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
+      return new AcceptedResponse({ status: 'accepted' });
     }
-    if (err instanceof InvalidArgument) return new BadRequestResponse({ error: 'invalid_registration', message: 'the registration was refused', ...(err.fieldName ? { field: err.fieldName } : {}) }, { Headers: [NO_STORE] });
+    if (err instanceof InvalidArgument) return new BadRequestResponse({ error: 'invalid_registration', message: 'the registration was refused', ...(err.fieldName ? { field: err.fieldName } : {}) });
     throw err;
   }
 

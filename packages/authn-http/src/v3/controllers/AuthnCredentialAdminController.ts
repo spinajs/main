@@ -1,6 +1,6 @@
 import '@spinajs/authn/register-schema';
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, MountWhen, Ok, Param, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Middleware, MountWhen, NoStore, Ok, Param, Policy, Post } from '@spinajs/http';
 import { Hooks } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn';
 import { CREDENTIAL_ADMIN_REFUSALS, credentialAdminRuleRegistered, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
@@ -16,7 +16,7 @@ import { OnInvalidInput, byField, bySchema, unknownField } from '../../validatio
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { hookRefusedAnswer } from '../responses.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
@@ -50,6 +50,7 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
  * @tags Authentication
  */
 @BasePath({ config: 'authn.http.admin.basePath', default: 'authn/admin/users' })
+@Middleware(NoStore)
 // Without a rule nobody can tell who may administer whom.
 @MountWhen(credentialAdminRuleRegistered)
 export class AuthnCredentialAdminController extends BaseController {
@@ -158,7 +159,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const target: IdentityRef = { type: 'user', id: uuid };
     const actor: PrincipalRef = { type: principal.type, id: principal.id };
     try {
-      return new Ok(await runCredentialAdmin(this.Hooks, { actor: principal, target, action }, () => run(target, actor)), { Headers: [NO_STORE] });
+      return new Ok(await runCredentialAdmin(this.Hooks, { actor: principal, target, action }, () => run(target, actor)));
     } catch (err) {
       const own = hookRefusalOf(err, 'authn.admin.credentials');
       if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) return guardRefusal(own.code);

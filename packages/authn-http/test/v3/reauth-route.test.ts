@@ -111,7 +111,6 @@ interface Answer {
   readonly status: number;
   readonly body: unknown;
   readonly cookies: { Name: string; Value: string }[];
-  readonly noStore: boolean;
   readonly retryAfter: string | undefined;
 }
 
@@ -122,7 +121,6 @@ function answerOf(res: unknown): Answer {
     status: r._errorCode,
     body: r.responseData,
     cookies: r.options?.Coockies ?? [],
-    noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'),
     retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
   };
 }
@@ -155,7 +153,6 @@ describe('POST /auth/reauth (FLOW-4)', function () {
     const a = answerOf(await w.reauth(old, GOOD));
 
     expect(a.status).to.eq(200);
-    expect(a.noStore).to.eq(true);
     expect(a.cookies).to.have.length(1);
     const next = a.cookies[0].Value;
     expect(next).to.not.eq(old.id);

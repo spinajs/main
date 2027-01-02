@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
+import { BadRequestResponse, BaseController, BasePath, Body, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnRoleSwitchService } from '@spinajs/authn';
 import { PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
@@ -14,7 +14,7 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused } from '../../policies/v3/errors.js';
 import { freshAuthRefusal } from '../../policies/v3/fresh-auth.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
@@ -28,6 +28,7 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
  * @tags Authentication
  */
 @BasePath('auth')
+@Middleware(NoStore)
 // The switch builds the caller's principal, so it needs the factory too.
 @MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
@@ -47,7 +48,7 @@ export class AuthnActiveRoleController extends BaseController {
   @Get('active-role')
   @Policy([Authenticated, NoTokenAuthPolicy])
   public async state(@ActiveSession() session: Session) {
-    return new Ok({ ActiveRole: session.activeRole ?? null, Roles: await (await this.RoleSwitch).held(session) }, { Headers: [NO_STORE] });
+    return new Ok({ ActiveRole: session.activeRole ?? null, Roles: await (await this.RoleSwitch).held(session) });
   }
 
   /**
@@ -68,7 +69,7 @@ export class AuthnActiveRoleController extends BaseController {
     const switched = await onLiveSession(() => roles.switchTo(session, body.role, body.password, ctx));
     if (switched.ok) {
       const answer = await this.Answers.answerFor('role-switch', switched.principal, { ActiveRole: body.role });
-      return new Ok(answer, { Coockies: [authnSessionCookie(this._cfg, switched.session)], Headers: [NO_STORE] });
+      return new Ok(answer, { Coockies: [authnSessionCookie(this._cfg, switched.session)] });
     }
     switch (switched.code) {
       case 'action_refused':

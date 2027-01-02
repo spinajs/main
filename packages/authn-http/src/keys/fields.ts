@@ -5,7 +5,7 @@ import { KEY_NAME_CAP } from '../dto/keys.js';
 import { throttled } from '../password/fields.js';
 import type { InputAnswer } from '../validation/answers.js';
 import { unknownField } from '../validation/answers.js';
-import { NO_STORE, badRequest, hookRefusedAnswer, instant } from '../v3/responses.js';
+import { badRequest, hookRefusedAnswer, instant } from '../v3/responses.js';
 
 // Answers of the 3.0 key routes; the DTOs of dto/keys.ts check and cap every field before KeyRegistry sees it. No answer
 // but the challenge answer carries a challenge.
@@ -24,13 +24,13 @@ export const invalidPurpose = (): BadRequestResponse => badRequest('invalid_purp
 export const unknownKeyField: InputAnswer = (input, err, ctx) => (input.unknown.includes('scope') ? badRequest('invalid_scope', 'a user key takes no scope here') : unknownField(input, err, ctx));
 
 /** One answer for a foreign, an unknown and a malformed kid, so the route tells nothing about other owners' keys. */
-export const keyNotFound = (): NotFound => new NotFound({ error: 'key_not_found', message: 'No such key' }, { Headers: [NO_STORE] });
+export const keyNotFound = (): NotFound => new NotFound({ error: 'key_not_found', message: 'No such key' });
 
 /** KeyRegistry's refusal of a registration; an `authn.key.register` hook's is 403 `{ code }`. */
 export function registerRefusal(result: Extract<KeyRegisterResult, { ok: false }>): BadRequestResponse | ForbiddenResponse {
   if (result.code === 'refused') return hookRefusedAnswer(result.refusal);
   const code = result.code;
-  if (code === 'duplicate') return new Conflict({ error: 'key_taken', message: 'this key or kid is already registered' }, { Headers: [NO_STORE] });
+  if (code === 'duplicate') return new Conflict({ error: 'key_taken', message: 'this key or kid is already registered' });
   if (code === 'invalid_proof') return badRequest('invalid_proof', 'the proof must be a signature of the new key over a register challenge of this user');
   return badRequest('invalid_key', 'jwk must be an Ed25519 or P-256 public key');
 }
@@ -41,7 +41,7 @@ export function newKeyRefusal(key: NewKey, now: Date): BadRequestResponse | null
   return key.expiresAt !== undefined && key.expiresAt.getTime() <= now.getTime() ? invalidKeyExpiry() : null;
 }
 
-export const challengeAnswer = (c: KeyChallenge): Ok => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() }, { Headers: [NO_STORE] });
+export const challengeAnswer = (c: KeyChallenge): Ok => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() });
 
 /** 429 for a throttled login challenge. Its key is the client ip alone, so a known and an unknown kid throttle alike. */
 export const challengeThrottled = throttled('too many key challenges, try again later');

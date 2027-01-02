@@ -111,7 +111,6 @@ function world(): World {
 interface Answer {
   readonly status: number;
   readonly body: unknown;
-  readonly noStore: boolean;
   readonly retryAfter: string | undefined;
 }
 
@@ -122,7 +121,6 @@ function answerOf(res: unknown): Answer {
   return {
     status: r._errorCode,
     body: r.responseData,
-    noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'),
     retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
   };
 }
@@ -140,11 +138,11 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
   });
 
   describe('answers', () => {
-    it('revokes a live token by its plaintext and answers 200 {} with no-store, for a caller without a session', async () => {
+    it('revokes a live token by its plaintext and answers 200 {} for a caller without a session', async () => {
       const w = world();
       const res = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
 
-      expect(res).to.deep.include({ status: 200, body: {}, noStore: true });
+      expect(res).to.deep.include({ status: 200, body: {} });
       expect(w.tokens.raws).to.deep.eq([LIVE]);
       expect(w.tokens.contexts[0]).to.deep.include({ ip: IP, userAgent: 'mocha', purpose: 'request' });
       expect(w.tokens.contexts[0].session, 'there is no session to name').to.eq(undefined);
@@ -166,7 +164,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       const w = world();
       const bodies: unknown[] = [undefined, null, 'token=x', [], {}, { token: '' }, { token: 42 }, { token: null }, { token: [LIVE] }, { token: { toString: () => LIVE } }, { token: 'x'.repeat(1025) }];
       for (const body of bodies) {
-        expect(answerOf(await callRoute(w.controller, 'revoke', w.request(body))), JSON.stringify(body)).to.deep.include({ status: 200, body: {}, noStore: true });
+        expect(answerOf(await callRoute(w.controller, 'revoke', w.request(body))), JSON.stringify(body)).to.deep.include({ status: 200, body: {} });
       }
       expect(w.tokens.raws).to.deep.eq([]);
     });
@@ -181,7 +179,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
     it("takes RFC 7009's token_type_hint and ignores it; any other field answers the same 200 {} and revokes nothing (D5)", async () => {
       const w = world();
       expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, token_type_hint: 'access_token' }))).status).to.eq(200);
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, id: 'abc', owner: { type: 'user', id: 'x' } })))).to.deep.include({ status: 200, body: {}, noStore: true });
+      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, id: 'abc', owner: { type: 'user', id: 'x' } })))).to.deep.include({ status: 200, body: {} });
       expect(w.tokens.raws).to.deep.eq([LIVE]);
     });
   });
@@ -217,7 +215,6 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       const refused = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
       expect(refused.status).to.eq(429);
       expect(refused.retryAfter).to.eq(String(RETRY_AFTER));
-      expect(refused.noStore).to.eq(true);
       expect(refused.body).to.deep.include({ error: 'throttled' });
       expect(JSON.stringify(refused.body)).to.not.include(LIVE);
       expect(w.tokens.raws, 'a refused request revokes nothing').to.have.length(FREE);

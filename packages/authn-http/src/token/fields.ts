@@ -2,13 +2,13 @@ import { NotFound } from '@spinajs/http';
 import type { BadRequestResponse } from '@spinajs/http';
 import type { TokenRecord, TokenScope } from '@spinajs/authn/contracts';
 
-import { NO_STORE, badRequest, instant } from '../v3/responses.js';
+import { badRequest, instant } from '../v3/responses.js';
 
 // Answers of the 3.0 token routes; the DTOs of dto/tokens.ts check and cap every field before TokenService sees it. No
 // answer but the create answer, and no error message, carries a plaintext.
 
 /** One answer for a foreign, an unknown and a malformed id, so the route tells nothing about other owners' tokens. */
-export const tokenNotFound = (): NotFound => new NotFound({ error: 'token_not_found', message: 'No such token' }, { Headers: [NO_STORE] });
+export const tokenNotFound = (): NotFound => new NotFound({ error: 'token_not_found', message: 'No such token' });
 
 export const invalidExpiry = (): BadRequestResponse => badRequest('invalid_expiry', 'expiresAt must be an ISO 8601 instant after now and within the configured maximum lifetime');
 export const invalidTokenName = (): BadRequestResponse => badRequest('invalid_name', 'name must be a non-blank string of at most 128 characters');

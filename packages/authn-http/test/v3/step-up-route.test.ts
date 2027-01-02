@@ -84,7 +84,6 @@ interface Answer {
   readonly status: number;
   readonly body: unknown;
   readonly cookies: { Name: string; Value: string }[];
-  readonly noStore: boolean;
   readonly retryAfter: string | undefined;
 }
 
@@ -95,7 +94,6 @@ function answerOf(res: unknown): Answer {
     status: r._errorCode,
     body: r.responseData,
     cookies: r.options?.Coockies ?? [],
-    noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'),
     retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
   };
 }
@@ -114,7 +112,6 @@ describe('POST /auth/mfa/step-up (FLOW-1)', function () {
     const a = answerOf(await callRoute(w.controller, 'stepUp', w.request(AAL1, { step: 'totp', code: GOOD_CODE })));
 
     expect(a.status).to.eq(200);
-    expect(a.noStore).to.eq(true);
     expect(a.cookies).to.have.length(1);
     expect(a.cookies[0].Value).to.eq(AAL2.id);
     expect((a.body as { Authn?: { assurance?: string; mfa?: string[] } }).Authn).to.include({ assurance: 'aal2' });

@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Del, Get, NotFound, Ok, Param, Policy } from '@spinajs/http';
+import { BaseController, BasePath, Del, Get, Middleware, NoStore, NotFound, Ok, Param, Policy } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, Session } from '@spinajs/authn/contracts';
@@ -10,7 +10,7 @@ import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { SESSION_HANDLE_PARAM } from '../../dto/sessions.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
 import '../../hooks.js';
 
 const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });
@@ -23,6 +23,7 @@ const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found
  * @tags Sessions
  */
 @BasePath('user')
+@Middleware(NoStore)
 @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
 export class AuthnSessionsController extends BaseController {
   @Autoinject(SessionIssuer)
@@ -54,7 +55,7 @@ export class AuthnSessionsController extends BaseController {
         ...(r.userAgent !== undefined ? { UserAgent: r.userAgent } : {}),
         Current: r.current === true,
       }));
-    return new Ok(entries, { Headers: [NO_STORE] });
+    return new Ok(entries);
   }
 
   /**
@@ -77,7 +78,7 @@ export class AuthnSessionsController extends BaseController {
     if (ended === 0) return sessionNotFound();
     await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'owner', identity: { type: session.identity.type, id: session.identity.id }, session: handle });
     const current = handle === session.facts.sessionHandle;
-    return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [], Headers: [NO_STORE] });
+    return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [] });
   }
 
   /**
@@ -97,7 +98,7 @@ export class AuthnSessionsController extends BaseController {
       return this.refused(ctx, err, session.identity);
     }
     await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'owner_others', identity: { type: session.identity.type, id: session.identity.id }, data: { count: revoked } });
-    return new Ok({ Revoked: revoked }, { Headers: [NO_STORE] });
+    return new Ok({ Revoked: revoked });
   }
 
   protected revoking(ctx: AuthnContext, subject: IdentityRef, handle: string, revoke: () => Promise<number>): Promise<number> {

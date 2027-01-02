@@ -6,7 +6,7 @@ import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
 import type * as express from 'express';
-import { BaseController, BasePath, CacheControl, Controllers, FileResponse, Get, HttpServer, Middleware, NO_STORE, NoStore, NotFound, Ok, Post, Redirect, Res, ZipResponse } from '../src/index.js';
+import { BaseController, BasePath, CacheControl, Controllers, FileResponse, Get, HttpServer, Middleware, NO_STORE, NoStore, NotFound, Ok, Post, RateLimit, Redirect, Res, ZipResponse } from '../src/index.js';
 
 class CacheControlFailure extends Error {}
 
@@ -99,6 +99,12 @@ class NoStoreController extends BaseController {
   @Get()
   public own() {
     return new Ok({ ok: true }, { Headers: [{ Name: 'Cache-Control', Value: 'public, max-age=60' }] });
+  }
+
+  @Get()
+  @RateLimit(1, 60)
+  public limited() {
+    return new Ok({ token: 'secret' });
   }
 
   @Get()
@@ -253,6 +259,14 @@ describe('CacheControl and NoStore route middlewares', function () {
     it('NoStore marks an error reply too', async () => {
       const res = await req().get('no-store/failing');
       expect(res.status).to.eq(500);
+      expect(headerOf(res, 'cache-control')).to.eq('no-store');
+      expect(headerOf(res, 'pragma')).to.eq('no-cache');
+    });
+
+    it('NoStore of a controller marks the answer of a @RateLimit on the route', async () => {
+      await req().get('no-store/limited');
+      const res = await req().get('no-store/limited');
+      expect(res.status).to.eq(429);
       expect(headerOf(res, 'cache-control')).to.eq('no-store');
       expect(headerOf(res, 'pragma')).to.eq('no-cache');
     });
