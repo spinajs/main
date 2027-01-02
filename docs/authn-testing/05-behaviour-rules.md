@@ -27,7 +27,6 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 | Key registration, JWS and HTTP signatures | `A17/keys`, `A17/jws`, `A17/core`, `A18/core` |
 | The HTTP layer | the `*/http` facets |
 | OIDC login | `A02/external`, `A13/oidc`, `A19/oidc`, `A27/oidc` |
-| Identity lifecycle | `A08/lifecycle` |
 
 Claim facets, not rule ids. Claiming a rule id claims every facet of the rule: an `AuthnService` that claims `A21` also claims `A21/log`, which fails without a `logs` port. Claim `A21/core`.
 
@@ -42,7 +41,7 @@ The repository's `packages/authn-testing/README.md` lists which SpinaJS package 
 | A05 attempts are counted atomically per key | A parallel burst verifies only the free attempts; one backoff slot admits one attempt; refused attempts count nothing; per-request strategies count failures only; a spoofed `X-Forwarded-For` is ignored | `store`, `core`, `http` | `throttle`, `service`, `seed`, `spy`, `attributed`, `http` |
 | A06 backoff per key, never a lock | The account key follows the schedule; an attacker cannot lock the owner out; a success resets the account key; idle keys start over; flows count apart; MFA counts in the `mfa` flow | `store`, `core` | `throttle`, `fakeDate`, `service`, `seed`, `events`, `spy`, `attributed`, `mfa` |
 | A07 session ids are strong, hashed and rotated | Ids have 128 bits or more; stores keep only a hash; a stored hash never works as an id; rotation; cookie flags per env; no planted id survives a login | `store`, `http` | `sessions`, `sessionStorage`, `seed`, `http`, routes `login`, `whoami`, `mfa` |
-| A08 sessions end by timeout, logout and revocation | Idle and absolute timeouts; of parallel revokes exactly one reports the end; `revokeAll` with `except`; `revokeAll` ends a session that rotates or is elevated at the same moment; logout clears the cookie; ban and deactivation revoke every session, impersonations included | `store`, `http`, `lifecycle` | `sessions`, `seed`, `fakeDate`, `http`, routes `login`, `logout`, `whoami`, `lifecycle` |
+| A08 sessions end by timeout, logout and revocation | Idle and absolute timeouts; of parallel revokes exactly one reports the end; `revokeAll` with `except`; `revokeAll` ends a session that rotates or is elevated at the same moment; logout clears the cookie | `store`, `http` | `sessions`, `seed`, `fakeDate`, `http`, routes `login`, `logout`, `whoami` |
 | A09 a session before MFA is pending and yields no principal | A login with MFA returns a pending session; `completeMfa` elevates to `aal2`, stores the time of the step as `mfaAt` and rotates; a pending session expires, is not extended, yields no principal and reaches only the MFA routes | `core`, `store`, `http` | `service`, `seed`, `mfa`, `events`, `sessions`, `fakeDate`, `http`, routes `login`, `whoami`, `mfaVerify`, `mfaEnrol`, `sessionsList`, `impersonateStart` |
 | A10 MFA codes are throttled, single use and kept secret | A code works once; recovery codes are single use and voided on regeneration; TOTP secrets are encrypted and recovery codes hashed at rest; codes count into the throttle; enrolment and disabling need fresh auth | `step`, `totp`, `core`, `http` | `mfa`, `mfa.recovery`, `mfaStorage`, `seed`, `fakeDate`, `service`, `sessions`, `http`, routes `login`, `mfaEnrol`, `mfaVerify`, `mfaDisable` |
 | A11 single-use secrets are strong, hashed, bound, short-lived and opaque | 128-bit secrets stored as SHA-256, redeemed once, bound to identity and purpose, latest one live, one chosen value live for several identities and purposes, expiring; the reset routes answer alike for unknown logins | `store`, `http` | `secrets`, `secretStorage`, `seed`, `fakeDate`, `http`, routes `passwordResetRequest`, `passwordReset` |
@@ -58,7 +57,6 @@ The repository's `packages/authn-testing/README.md` lists which SpinaJS package 
 | A22 cookie-authenticated unsafe requests need the app's own origin | Own and listed origins pass; cross-origin, `null`, other port, scheme or host are refused; fetch metadata rules; safe methods and cookie-less requests are exempt; the guard can be turned off | `http` | `http`, `seed`, route `login` |
 | A23 a success becomes a principal with authn facts | Results become principals with facts; MFA gives `aal2`; `sessionHandle` is the listed handle; strategy attributes reach `PrincipalFactory`; sessions do not keep them | `core`, `http` | `service`, `seed`, `mfa`, `sessions`, `principals`, `attributed`, `http`, route `login` |
 | A25 credential admin routes need `users:credentials` and the target guard | Each admin route needs the right; a protected target is refused; a password reset revokes sessions and tokens and returns no secret; an MFA reset returns no secret | `http` | `http`, `actors`, `seed`, `targetGuard`, `tokens`, `outbox`, `secretStorage`, `mfa`, `events`, routes `login`, `adminPasswordReset`, `adminMfaReset`, `adminSessionsRevoke`, `adminTokensRevoke` |
-| A26 role switch takes only held roles and rotates | A held role sets `ceiling.roles`; others are refused; the switch rotates the session; a `requirePassword` role needs fresh auth | `http` | `http`, `roles`, `seed`, routes `login`, `activeRoleSet`, `whoami`, `fakeDate` |
 | A27 OIDC login is code flow with PKCE and full ID token checks | Code flow with PKCE S256; a linked subject logs in; every tampered ID token fails like a failed login; a replayed state fails; JIT off and on | `oidc` | `oidc`, `http`, `links`, `seed`, route `login` |
 | A30 a voluntary change keeps tokens and ends other sessions | `PATCH /user/password` keeps API tokens and the session that asked, and ends the other sessions | `http` | `tokens`, `seed`, `http`, routes `login`, `passwordChange` |
 | A34 step-up raises an active session to aal2 under a new id | `reissue` raises an active session, stores `mfaAt` and keeps its data under a new id, and refuses a pending one; a route behind `MfaSatisfied` refuses `aal1` and passes the same cookie jar after `POST /auth/mfa/step-up` | `store`, `http` | `sessions`, `seed`, `mfa`, `http`, routes `login`, `mfaStepUp`, `mfaGated` |
@@ -113,7 +111,7 @@ runAuthnBehaviour(
 );
 ```
 
-The `http`, `core` and `lifecycle` facets of these rules go pending here, each naming its missing ports.
+The `http` and `core` facets of these rules go pending here, each naming its missing ports.
 
 ## Related
 

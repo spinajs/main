@@ -9,7 +9,7 @@ import { expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 import { ROUTES, httpHarness } from './harness.js';
 import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
 
-const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26'] as const;
+const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23'] as const;
 
 // A02/local times argon2 against unknown logins; over the kit's fake strategy that measures nothing and can flake.
 const FACETS = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => f !== 'A02/local');

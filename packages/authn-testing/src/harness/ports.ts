@@ -35,11 +35,9 @@ export interface Harness {
   readonly guard?: GuardPort;
   /** Whatever enforces A25's target rule in the lane. */
   readonly targetGuard?: GuardPort;
-  readonly roles?: RolesPort;
   /** A23 attribute cases. */
   readonly attributed?: AttributedPort;
   readonly principals?: PrincipalsPort;
-  readonly lifecycle?: LifecyclePort;
   readonly boot?: BootPort;
   readonly actors?: ActorsPort;
   readonly webauthn?: WebAuthnPort;
@@ -59,11 +57,6 @@ export interface GuardPort {
   allowAll(): Promise<void>;
   /** Later checks for `target` (every target when omitted) answer { ok: false, code }. */
   deny(code: 'forbidden' | 'protected_role' | 'escalation', target?: IdentityRef): Promise<void>;
-}
-
-export interface RolesPort {
-  /** The roles RoleSource gives every principal of `id`. */
-  grant(id: IdentityRef, roles: readonly { role: string; requirePassword: boolean }[]): Promise<void>;
 }
 
 /** The lane registers strategies that return identity `id` with StrategyOutcome.attributes = KIT_ATTRIBUTES ({ profile: 'kit-p' }); `FakeStrategy.attributed` does it. */
@@ -183,11 +176,6 @@ export interface ImpersonationPort {
 
 export interface PrincipalsPort {
   calls(): readonly PrincipalOfCall[];
-}
-
-export interface LifecyclePort {
-  ban(id: IdentityRef): Promise<void>;
-  deactivate(id: IdentityRef): Promise<void>;
 }
 
 export interface BootSpec {

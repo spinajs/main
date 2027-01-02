@@ -1,6 +1,6 @@
 import { ImpersonationGuard, RoleSource, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef, Principal } from '@spinajs/authn/contracts';
-import type { GuardPort, RolesPort } from '../harness/ports.js';
+import type { GuardPort } from '../harness/ports.js';
 
 type DenyCode = 'forbidden' | 'protected_role' | 'escalation';
 type Role = { role: string; requirePassword: boolean };
@@ -31,9 +31,10 @@ export class FakeImpersonationGuard extends ImpersonationGuard implements GuardP
   }
 }
 
-export class FakeRoleSource extends RoleSource implements RolesPort {
+export class FakeRoleSource extends RoleSource {
   private readonly roles = new Map<string, readonly Role[]>();
 
+  /** From now on every principal of `id` holds `roles`. */
   async grant(id: IdentityRef, roles: readonly Role[]): Promise<void> {
     this.roles.set(principalKey(id), roles);
   }

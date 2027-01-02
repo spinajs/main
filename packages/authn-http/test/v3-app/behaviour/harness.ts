@@ -9,7 +9,7 @@ import { AuthenticationStrategy, AuthnService, SessionIssuer, TokenService } fro
 import type { Credentials } from '@spinajs/authn/contracts';
 import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { getOwnPath } from '@spinajs/util';
 
 import { resetAuthnProbeHits } from '../../v3/probe.js';
@@ -59,6 +59,11 @@ export const ROUTES: Partial<HttpRoutes> = {
   impersonateStop: () => ({ method: 'DELETE', path: '/auth/impersonate' }),
   activeRoleSet: (role, password) => ({ method: 'POST', path: '/auth/active-role', body: { role, ...(password !== undefined ? { password } : {}) } }),
 };
+
+/** The harness of the kit, and the role source that the suites of this package grant roles in. */
+export interface AppHarness extends Harness {
+  readonly roles: FakeRoleSource;
+}
 
 interface CaseFakes extends AppFakes {
   attributedLogin: FakeStrategy;
@@ -197,12 +202,12 @@ export interface HarnessExtension<P extends object> {
 /** The harness with `extension` over it; `over` sets any key of the configuration last, by dotted path. */
 export const harnessWith =
   <P extends object>(extension: HarnessExtension<P>) =>
-  (ctx: HarnessContext, over?: Readonly<Record<string, unknown>>): Promise<Harness & P> =>
+  (ctx: HarnessContext, over?: Readonly<Record<string, unknown>>): Promise<AppHarness & P> =>
     buildHarness(ctx, extension, over);
 
-export const httpHarness: HarnessFactory = harnessWith({ strategies: STRATEGIES, routes: {}, config: {}, open: async () => ({ register: () => undefined, ports: async () => ({}) }) });
+export const httpHarness = harnessWith({ strategies: STRATEGIES, routes: {}, config: {}, open: async () => ({ register: () => undefined, ports: async () => ({}) }) });
 
-async function buildHarness<P extends object>(ctx: HarnessContext, extension: HarnessExtension<P>, over: Readonly<Record<string, unknown>> = {}): Promise<Harness & P> {
+async function buildHarness<P extends object>(ctx: HarnessContext, extension: HarnessExtension<P>, over: Readonly<Record<string, unknown>> = {}): Promise<AppHarness & P> {
   const leaves = checkSupported(ctx.config, [...SUPPORTED_CONFIG, ...(extension.supportedConfig ?? [])]);
   const fakes = freshFakes();
   await loadTokenModules();
@@ -269,18 +274,6 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       roles: fakes.roles,
       attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) as unknown as Credentials },
       principals: { calls: () => fakes.principals.calls },
-      // What C1's ban and deactivate must do (N8a-D4): set the flag, then end every session of the identity, its
-      // impersonations included. Without the call the next request through SessionPrincipalResolver ends them.
-      lifecycle: {
-        async ban(id) {
-          fakes.identities.setStatus(id, { banned: true });
-          await sessions.revokeAll(id, { includeImpersonations: true });
-        },
-        async deactivate(id) {
-          fakes.identities.setStatus(id, { active: false });
-          await sessions.revokeAll(id, { includeImpersonations: true });
-        },
-      },
       tokens,
       http,
       dispose: release,

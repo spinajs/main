@@ -17,7 +17,7 @@ import type { TotpService } from '@spinajs/authn-totp/service';
 import { bind } from '../app.js';
 import type { AppFakes } from '../app.js';
 import { STRATEGIES, harnessWith, insertUserRow, tokenDb } from './harness.js';
-import type { CaseExtension, StrategyEntry } from './harness.js';
+import type { AppHarness, CaseExtension, StrategyEntry } from './harness.js';
 
 /**
  * The harness of harness.ts with the REAL strategy packages behind the 3.0 routes, on the same sqlite database. Fakes
@@ -233,7 +233,7 @@ export interface LaneControls {
   offerTokenProfiles(profiles: readonly string[]): void;
 }
 
-export type LaneHarness = Harness & LaneControls;
+export type LaneHarness = AppHarness & LaneControls;
 
 async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<LaneControls>> {
   const p = await strategyPackages();

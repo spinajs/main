@@ -234,7 +234,7 @@ export function tokenRoutesSuite(): void {
       const c = await login(u);
       expectBadRequest(await create(c, valid({ roles: ['editor'] })), 'invalid_scope');
       expect(await stored(u.ref)).to.eq(0);
-      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const res = await create(c, valid({ roles: ['editor'] }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(res);
@@ -255,7 +255,7 @@ export function tokenRoutesSuite(): void {
 
     it('an agent token takes a scope and no roles, and expires within authn.token.agentMaxTtlMinutes', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [{ role: 'user', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'user', requirePassword: false }]);
       const c = await login(u);
       const scope = { agent: true, permissions: ['doc.read'], resources: [{ type: 'project', id: 'p1' }] };
       expectBadRequest(await create(c, valid({ kind: 'agent', scope, roles: ['user'] })), 'invalid_scope');
@@ -499,7 +499,7 @@ export function tokenRoutesSuite(): void {
 
     it('PATCH /user/tokens/:uuid narrows roles and expiry at once, and only narrows', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [
+      await h.roles.grant(u.ref, [
         { role: 'editor', requirePassword: false },
         { role: 'viewer', requirePassword: false },
       ]);
@@ -526,7 +526,7 @@ export function tokenRoutesSuite(): void {
 
     it('PATCH changes the fields the body has and no other; an empty body changes nothing', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const c = await login(u);
       const { Token } = body<{ Token: Entry }>(await create(c, valid({ roles: ['editor'] })));
       expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { name: 'only a name' })).Token).to.deep.eq({ ...Token, Name: 'only a name' });
