@@ -14,6 +14,7 @@ export * from './impersonation.js';
 export * from './password.js';
 export * from './token.js';
 export * from './keys.js';
+export * from './key-store.js';
 export * from './jws.js';
 export * from './extractor.js';
 export * from './hooks.js';

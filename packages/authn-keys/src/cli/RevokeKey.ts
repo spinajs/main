@@ -2,7 +2,7 @@ import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { CLI_ACTOR, KeyRegistry, cliContext } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { KEY_OWNER_TYPES } from '../registry/store.js';
+import { KEY_OWNER_TYPES } from '../registry/owner-types.js';
 
 @Command('authn:key-revoke', 'Revokes a public key; it fails on the next request')
 @Argument({ name: 'ownerType', required: true, description: KEY_OWNER_TYPES.join(', '), choices: [...KEY_OWNER_TYPES] })

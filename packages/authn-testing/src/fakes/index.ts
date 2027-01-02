@@ -2,6 +2,7 @@ export * from './clock.js';
 export * from './identity.js';
 export * from './passwords.js';
 export * from './secrets.js';
+export * from './keys.js';
 export * from './mfa.js';
 export * from './marks.js';
 export * from './strategy.js';

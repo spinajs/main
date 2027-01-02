@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { AuthnContext, AuthnEventListener, Credentials, KeyChallenge, KeyOwner, KeyRegistry, NonceStore, SignedRequest } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEventListener, Credentials, KeyChallenge, KeyOwner, KeyRegistry, KeyStore, NonceStore, SignedRequest } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DbNonceStore } from '@spinajs/authn-orm';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryKeyStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 import { signChallenge } from '../src/challenge/index.js';
@@ -11,8 +11,8 @@ import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
 import type { PrivateJwk } from '../src/jws/index.js';
 import { keysApp } from './support/keys-app.js';
 import type { KeysApp } from './support/keys-app.js';
-import { MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
-import type { DefaultKeyRegistry, KeyStore } from '../src/registry/index.js';
+import { OrmKeyStore } from '../src/registry/index.js';
+import type { DefaultKeyRegistry } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy, assertionIssuer } from '../src/strategies/index.js';
 import { bootSqlite } from './db.js';
 

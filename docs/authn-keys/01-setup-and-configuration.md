@@ -75,7 +75,7 @@ The tables are on the `default` connection:
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton | `DefaultKeyRegistry` | none | Subclass `DefaultKeyRegistry`, see [Key registry](02-key-registry.md#services-and-extension-points) |
-| Key store | `KeyStore`, singleton | `OrmKeyStore` | `MemoryKeyStore` (exported, not registered) | See [Key store](03-key-store.md#services-and-extension-points) |
+| Key store | `KeyStore` (`@spinajs/authn/contracts`), singleton | `OrmKeyStore` | `MemoryKeyStore` of `@spinajs/authn-testing`, for tests | See [Key store](03-key-store.md#services-and-extension-points) |
 | Nonce store | `NonceStore` (`@spinajs/authn/contracts`) | `DbNonceStore`, registered by `@spinajs/authn-orm`; this package registers none | `MemoryNonceStore` (`@spinajs/authn/nonces`, not registered) | See [Replay protection](07-replay-protection.md#services-and-extension-points) |
 | JWS verifier | `JwsVerifier` (`@spinajs/authn/contracts`), singleton | `StrictJwsVerifier` | none | See [JWS and key material](08-jws-and-key-material.md#services-and-extension-points) |
 | JWS signer | `JwsSigner`, singleton | `LocalJwsSigner`, only when `authn.keys.signer` is set | your own | See [Signing keys and rotation](10-signing-keys.md) |

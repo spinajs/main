@@ -27,8 +27,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
   so that the harness is disposed and `Date` restored ("a case that hangs past its timeout fails on its own deadline").
 - **`FakeClock` fakes `Date` alone.** Faked timers would stop drivers, argon2 and the kit's own deadline. One clock can
   be installed at a time; the next case removes one left behind ("a kit clock left installed is uninstalled").
-- **`KeyStorePort` and `MfaStorePort` are copies on purpose**: authn-keys and authn-totp test with this package, so an
-  import of their types would close a cycle. Change both sides together.
+- **`MfaStorePort` is a copy on purpose**: authn-totp tests with this package, so an import of its type would close a
+  cycle. Change both sides together.
 - **The fixtures in `fixtures/c8` are bytes from another repository.** Their SHA-256 is in `C8_SOURCE` and in
   `SOURCE.md`, and `.gitattributes` keeps the line ends. Replace the files, both hashes and the commit at once.
 - **Importing the package registers no authn service in DI.** Import `@spinajs/authn` through its subpaths

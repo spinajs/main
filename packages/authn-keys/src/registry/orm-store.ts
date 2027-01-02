@@ -3,12 +3,11 @@ import { Log, Logger } from '@spinajs/log-common';
 import { Orm, UniqueViolation, modelDriver, rowsAffected } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import type { Ceiling, IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
-import { parsePrincipalKey, principalKey, sameRef } from '@spinajs/authn/contracts';
+import { KeyStore, parsePrincipalKey, principalKey, sameRef } from '@spinajs/authn/contracts';
 import { AuthnKey } from '../models/AuthnKey.js';
 import { isPlainObject } from '@spinajs/util';
 import { DateTime } from 'luxon';
 import { ceilingOf } from './ceiling.js';
-import { KeyStore } from './store.js';
 
 /** The converters read some stored values as null, as they read NULL: a datetime they cannot parse (text, a MySQL zero date, an infinity) and the JSON text `null`. The flags tell the two apart. */
 function withValueFlags(query: ISelectQueryBuilder<AuthnKey[]>): ISelectQueryBuilder<AuthnKey[]> {

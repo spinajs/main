@@ -2,7 +2,7 @@ import { Autoinject } from '@spinajs/di';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { KeyRegistry } from '@spinajs/authn/contracts';
 import type { KeyRecord } from '@spinajs/authn/contracts';
-import { KEY_OWNER_TYPES } from '../registry/store.js';
+import { KEY_OWNER_TYPES } from '../registry/owner-types.js';
 
 const iso = (d?: Date): string => (d === undefined ? '-' : Number.isNaN(d.getTime()) ? 'unreadable' : d.toISOString());
 

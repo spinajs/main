@@ -19,7 +19,7 @@ challenge-response login.
 - Table `authn_key` (migration `AuthnKeys_2026_10_02_00_00_00`).
 
 `DefaultKeyRegistry` implements `KeyRegistry` over a `KeyStore`
-(`OrmKeyStore` by default, `MemoryKeyStore` for tests). `KeyChallengeService`
+(`OrmKeyStore` by default, `MemoryKeyStore` of `@spinajs/authn-testing` for tests). `KeyChallengeService`
 keeps its challenges in a `SecretStore`.
 The registry and the strategies get their dependencies through DI. Tests
 register their doubles in the container of a test app. `OrmKeyStore` injects
