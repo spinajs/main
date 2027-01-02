@@ -1,6 +1,6 @@
 # MFA policy and steps
 
-A password login can end in a pending session that needs a second factor. The `MfaPolicy` decides which factors a login must pass; an `MfaStep` is one factor. The core ships the policy and no step: TOTP is in [`@spinajs/authn-totp`](../authn-totp/README.md).
+A password login can end in a pending session that needs a second factor. The `MfaPolicy` decides which factors a login must pass; an `MfaStep` is one factor. The core ships the policy and no step: the [steps](#the-steps-that-ship) are in other packages.
 
 ## How it works
 
@@ -32,6 +32,16 @@ A second factor is another factor than the one the session signed in with. `comp
 - After a passkey login, the user steps up with another factor, or signs in with the passkey again. A passkey login that verified the user (PIN or biometrics) is two factors by itself: `aal2`, with `mfaAt`. Two security keys without a PIN are one factor.
 - An account whose only factor is the one it signs in with has no second factor. It signs in with its password and uses the step, also [before it enrols another one](09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity); without a password it sets one through the reset mail first.
 - With `email-code` or `webauthn` in `authn.mfa.policy.methods`, such an account cannot finish that login: it gets a pending session without a step, and signs in with its password. Under `force`, list a step first that is not the login method itself.
+
+### The steps that ship
+
+No package lists a step. Install the package, then list its step in `authn.mfa.steps` of your app.
+
+| `name` | `service` | Package |
+| --- | --- | --- |
+| `totp` | `TotpMfaStep` | [`@spinajs/authn-totp`](../authn-totp/README.md) |
+| `webauthn` | `WebAuthnMfaStep` | [`@spinajs/authn-webauthn`](../authn-webauthn/04-second-factor.md) |
+| `email-code` | `EmailCodeMfaStep` | [`@spinajs/authn-local`](../authn-local/15-email-codes.md) |
 
 ## The `MfaStep` contract
 
@@ -82,7 +92,7 @@ The schema refuses `force`, a non-empty `forceForRoles` or `authn.freshAuth.requ
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `MfaPolicy` | `MfaPolicy`, named by `authn.mfa.policy.service`; `DefaultMfaPolicy` per child container | `DefaultMfaPolicy` | Your policy | Register with `@Injectable(MfaPolicy)` and name it in `authn.mfa.policy.service`; extend `ConfiguredMfaPolicy` to get the listed steps |
-| `MfaStep` | `MfaStep`, listed by name in `authn.mfa.steps` | None listed | `TotpMfaStep` ([`@spinajs/authn-totp`](../authn-totp/README.md)) | `@Injectable(MfaStep)` on your class, then list it |
+| `MfaStep` | `MfaStep`, listed by name in `authn.mfa.steps` | None listed | [The steps that ship](#the-steps-that-ship) | `@Injectable(MfaStep)` on your class, then list it |
 | `MfaEnrolments` | `MfaEnrolments`, every registration of the lineage (`Array.chainOf`) | None | `DbMfaEnrolments` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | `@Injectable(MfaEnrolments)`; implement `stepsOf(id)` and `stepNames()` |
 
 `ConfiguredMfaPolicy` lists the steps of `authn.mfa.steps` when the policy resolves, by class name in the container and its ancestors, nearest first. It keeps that list for the life of the instance. Boot fails on an unknown service (`ServiceNotFound`), an entry name that differs from the step's `name`, and a service that is not an `MfaStep`.

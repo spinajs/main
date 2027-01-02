@@ -24,7 +24,7 @@ The service refuses at the first failed check, in this order. The reason goes to
 Then the `authn.impersonation.start` [action hooks](14-action-hooks.md#authnimpersonationstart-the-start-check) run around the steps below: they are the start check. Their input carries `actor`, the actor's principal with its own facts through this session and its role switch. `@spinajs/users` registers `ImpersonationGuardStartHook`, which asks the registered `ImpersonationGuard` and refuses with its code. A refusal, or a hook that fails, answers `{ ok: false }` with reason `hook:<code>` (`hook:forbidden`, `hook:protected_role`, `hook:escalation` from the guard) or `hook_error`, and the actor keeps its session. The service itself asks the guard only on the requests of a running impersonation.
 
 1. `SessionIssuer.issue(target, facts)` creates a session for the target. It keeps the actor's method, strategy, assurance, MFA steps and login time, and sets `facts.impersonator` to the actor.
-2. `SessionIssuer.set(new, 'Impersonation', { startedAt, actorRoles? })` writes the impersonation block. `actorRoles` holds the actor's active role at the start.
+2. `SessionIssuer.set(new, 'Impersonation', { startedAt, actorRoles? })` writes the impersonation block. `actorRoles` holds the actor's active role at the start. It is not written as `ActiveRole`, which would narrow the target.
 3. `SessionIssuer.revoke(old)` ends the actor's session. When it does not answer `true`, a parallel start or a revocation got there first: the new session is revoked too and the start fails with `revoked`.
 4. `impersonation.start` is audited and `{ ok: true, session }` returned.
 

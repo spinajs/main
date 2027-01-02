@@ -1,11 +1,6 @@
 # `@spinajs/authn`
 
-Authentication core for SpinaJS: contracts, flow, throttling.
+The authentication core of SpinaJS: the contracts of the `authn-*` packages, the login flow, the MFA policy,
+throttling, audit events, account linking and impersonation.
 
-## Module guides
-
-- [MFA flow and steps](src/flow/README.md)
-- [Fresh authentication](src/freshauth/README.md)
-- [Impersonation and the active role](src/impersonation/README.md)
-- [Account linking](src/link/README.md)
-- [Throttle](src/throttle/README.md)
+Documentation: [`docs/authn`](../../docs/authn/README.md).

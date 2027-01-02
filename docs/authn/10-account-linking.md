@@ -32,6 +32,8 @@ Then the `authn.link` or `authn.unlink` [action hooks](14-action-hooks.md) run a
 
 `unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time in one `AccountLinkService`, and each container has its own.
 
+The HTTP routes are in [`@spinajs/authn-oidc`](../authn-oidc/06-account-linking.md): `POST` and `DELETE /auth/oidc/:provider/link`. `@spinajs/authn-http` has none.
+
 Refusals answer `{ ok: false }` only, so the answer never tells whether a subject is linked to someone else. The reason goes to the `identity.link` or `identity.unlink` event:
 
 | Reason | Meaning |

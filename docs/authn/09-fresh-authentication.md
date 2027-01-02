@@ -63,6 +63,8 @@ An identity enrolled in a step of `authn.mfa.steps` shows a recent second factor
 authn: { mfa: { steps: [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] }, freshAuth: { maxAgeSeconds: 300, requireMfa: true } }
 ```
 
+`FreshAuthCheck.maxAgeSeconds` gives your own code the configured age.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |

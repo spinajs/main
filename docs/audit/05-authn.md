@@ -25,7 +25,7 @@ The import registers `AuthnAuditRecorder` as an `AuthnEventListener`, one per co
 | `audit.authn.trail` | `'security'` | The trail the events are recorded in, a name of `audit.trails`. Any other key under `audit.authn` is removed with a configuration warning that names the nearest declared key, so a misspelt `trail` records into `security`. |
 | `authn.audit.listenerTimeoutMs` | `2000` | How long the recorder, like every listener, may take per event. Set in `@spinajs/authn`. |
 
-A trail that does not exist, or whose store is not registered, fails the boot: the recorder checks it once when the listeners are resolved, not on every login.
+A trail that does not exist, or whose store is not registered, fails the boot: the recorder checks it once when the listeners are resolved, not on every login. A trail that can no longer be read after the boot counts as [one that rejects](#a-trail-that-rejects): a successful login then answers 503.
 
 ## The `security` trail
 
@@ -57,7 +57,11 @@ The recorder is a [blocking listener](../authn/06-audit-events.md#blocking-liste
 
 So a rejecting trail makes the trail's store an availability dependency of logging in. The default `security` trail and every trail left at `onFailure: 'continue'` never block: their events are buffered and a lost one is logged on `audit-pipeline`.
 
-A detached event, such as the `token.use` of a request authenticated by a token, is never stopped, whatever the trail.
+A write on a rejecting trail must fit in `authn.audit.listenerTimeoutMs`, retries included. With the defaults (2000 ms, 3 tries 100 ms apart) the waits take 200 ms, so each try may take about 600 ms.
+
+At the timeout the login is refused, but the write goes on in the audit core, with its retries. A refused login can therefore stand in the trail twice: as its success, and as a failure with the reason `listener_failed`. Pair them by time and identity.
+
+A detached event, such as the `token.use` of a request authenticated by a token, is never stopped, whatever the trail. On a rejecting trail it is one confirmed write per request, and each one that fails logs a warning.
 
 ## Related
 
