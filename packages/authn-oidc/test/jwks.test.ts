@@ -15,7 +15,6 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-
 async function publicJwkOf(alg: 'RS256' | 'ES256' | 'ES384' | 'EdDSA' | 'PS256', extra: Record<string, unknown> = {}): Promise<JWK> {
   const pair = await generateKeyPair(alg, { extractable: true });
   return { ...(await exportJWK(pair.publicKey)), ...extra };
