@@ -1,8 +1,10 @@
 import 'mocha';
+import { DI } from '@spinajs/di';
 import type { JwsErrorCode } from '@spinajs/authn/contracts';
 import { bites, generateKeyPair } from '@spinajs/authn-testing';
 import type { HarnessFactory } from '@spinajs/authn-testing';
 import { encodeB64url } from '@spinajs/util/crypto';
+import { KeySignatures } from '../../src/jwk/index.js';
 import { LocalJwsSigner, StrictJwsVerifier } from '../../src/jws/index.js';
 import { privateJwkOf } from '../harness.js';
 
@@ -65,7 +67,10 @@ const expiryBeforeAudience = earlyCheck((j) => (j.nowS >= j.claims.exp + j.skew 
 
 const over =
   (verifier: StrictJwsVerifier): HarnessFactory =>
-  () => ({ jws: { verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) } });
+  async () => {
+    Object.assign(verifier, { Signatures: await DI.resolve(KeySignatures) });
+    return { jws: { verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) } };
+  };
 
 const good = over(new StrictJwsVerifier());
 
