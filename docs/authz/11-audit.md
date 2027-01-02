@@ -41,11 +41,31 @@ export default {
 };
 ```
 
+## Decision log
+
+The audit records events for an operator. The decision log is separate: it stores one record per decision, for [replay](../authz-orm/10-decision-replay.md) and analysis. It runs only while a `DecisionLog` is registered; `@spinajs/authz` registers none ([`DbDecisionLog`](../authz-orm/08-database-audit.md) stores the records in a table). These keys are read from the root only, for every domain.
+
+| Key | Type | Default | Allowed values | Meaning |
+| --- | --- | --- | --- | --- |
+| `authz.decisionLog.mode` | `string` | `'deny'` | `'off'`, `'deny'`, `'sampled'`, `'all'` | Which decisions are logged. `'sampled'`: every denial and a share of the allows. |
+| `authz.decisionLog.allowSampleRate` | `number` | `0.01` | `0` to `1` | The share of allows `'sampled'` logs. |
+| `authz.decisionLog.captureInputs` | `boolean` | unset: on outside production | | Stores what the decision read, principal state included, in `inputs`. |
+| `authz.decisionLog.service` | `string` | the last registration | a registered `DecisionLog` class name | The sink. |
+| `authz.decisionLog.batch.size` | `integer` | `100` | `>= 1` | Records that start a write at once. |
+| `authz.decisionLog.batch.flushMs` | `integer` | `1000` | `>= 0` | Longest wait of a record before a write. |
+
+A write that fails is logged at `error` and its records are dropped; the check is not affected. `summary()`, `covers()`, `inspect()`, nested checks and list plans (`.accessible()`) are not logged.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `DecisionAudit` | `DecisionAudit`, `@Singleton`, chosen by name or last registration | `LogDecisionAudit`: a `warn` line for `deny`, `info` for the rest, on the `authz-audit` log | `DbDecisionAudit` in [`@spinajs/authz-orm`](../authz-orm/README.md) (table `authz_audit`); `RecordingAudit` in [`@spinajs/authz-testing`](../authz-testing/README.md) | Register a class and name it in `authz.audit.service`. |
+| `DecisionLog` | `DecisionLog`, chosen by name or last registration | none | `DbDecisionLog` in [`@spinajs/authz-orm`](../authz-orm/08-database-audit.md); `OtelDecisionLog` in `@spinajs/telemetry-otel` | Implement `write(records)`; name the class in `authz.decisionLog.service`. |
+| `DecisionTap` | `DecisionTap`, every registration of the container chain | none; the host adds the decision log's own | your own | Called with every top-level decision and what it read, on the check's path: keep it fast. |
+| `PolicyHashSource` | `PolicyHashSource`, optional | none: records say `'unknown'` | `IRPolicyHashSource` in `@spinajs/authz-orm` | Names the policy a record was decided under. |
+| `DecisionTraceContext` | `DecisionTraceContext`, optional | the request's trace id, or the active span | `OtelDecisionTraceContext` in `@spinajs/telemetry-otel` | Replaces the source of the trace and span id in the records. |
+| `DecisionLogReader` | `DecisionLogReader`, optional | none | `DbDecisionLogReader` in `@spinajs/authz-orm` | Reads the records back by time. |
 
 ### `DecisionAudit`: custom implementation
 

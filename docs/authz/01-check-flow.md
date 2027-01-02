@@ -20,7 +20,7 @@ A check answers one question: may this principal do this action on this resource
 ## How it works
 
 1. **Entry.** Code calls `AuthzService.check(input)` (or `can`, `assert`, `checkMany`, `checkAll`). `DefaultAuthzService` hands the request to `Authorizer.check()` with the request's L1 cache, a `Map` kept in the async request store under `AuthzCache`. A call outside a request gets a fresh map.
-2. **Permission.** `Authorizer.pipeline()` looks the permission up in the domain's registry. An unregistered name throws `UnknownPermission`. `fresh: true` on the input, or `consistency: 'fresh'` on the permission, marks the check fresh.
+2. **Permission.** The engine looks the permission up in the domain's registry. An unregistered name throws `UnknownPermission`. `fresh: true` on the input, or `consistency: 'fresh'` on the permission, marks the check fresh.
 3. **Resource.** No resource means the type-level ref `{ type: <resource part of the permission> }`. An object goes to the first `ResourceAdapter` whose `accepts()` is true; its `refOf()` gives the ref and the object becomes the subject. A `{ type, id? }` object is used as the ref. A type outside the permission's `types` (other than `$global`) throws `AuthzConfigError`.
 4. **Route.** The route table gives the combining algorithm and the models for `(permission, type)`, from `authz.combine`. A pair with no route runs `deny-overrides` over no model, so it denies `no_access`.
 5. **Principal gate.** `SYSTEM` (the exported object itself) is allowed at once: no model runs, every field except `neverRead` is granted, and the check is audited as `system`. A non-object, `UNATTENDED`, or any principal of type `system` or `unattended` that is not the singleton is denied `unattended`. With `authz.principals.companions: 'refuse'` a principal that carries `companions`, or acts through `onBehalfOf` for one that does, is denied `companions_refused` here; the request's own `actor` is not read for companions.
@@ -28,7 +28,7 @@ A check answers one question: may this principal do this action on this resource
 7. **Ancestors.** A ref with an `id` asks its adapter, else its `ScopeResolver`, for `ancestors(ref)`: `[self, parent, ..., GLOBAL]`. `null` denies `unknown_resource`. A type with neither gets `[ref, GLOBAL]`. A read that fails, or takes longer than `authz.engine.modelTimeoutMs`, throws out of the check; what the adapter answers after the timeout is dropped.
 8. **Cache.** Without a subject, outside `explain` and when not fresh, the engine reads the L1 map, then the L2 `DecisionCache` ([Caching and change propagation](06-caching-and-change-propagation.md)). A hit ends the check.
 9. **Ceiling.** The principal's `ceiling` (and each `inherit` delegate's) is applied before any model runs: permission globs, resources and expiry. A failing ceiling denies `ceiling` (or its own `reason`); a resource ceiling narrows the residual.
-10. **Models.** The routed models are filtered by `capabilities.principalTypes`. Each runs `evaluate(req, ctx)` within `authz.engine.modelTimeoutMs`. Under `deny-overrides` they run concurrently; under `permit-overrides` and `first-applicable` they run in plan order and stop at the deciding vote. A model that throws, times out or returns a malformed vote is indeterminate: its vote becomes permit `FALSE`, deny `TRUE`, reason `model_error`.
+10. **Models.** The routed models are filtered by `capabilities.principalTypes`. Each runs `evaluate(req, ctx)` within `authz.engine.modelTimeoutMs`. Under `deny-overrides` and a custom algorithm they run concurrently; under `permit-overrides` and `first-applicable` they run in plan order and stop at the deciding vote. A model that throws, times out or returns a malformed vote is indeterminate: its vote becomes permit `FALSE`, deny `TRUE`, reason `model_error`.
 11. **Combine and bind.** The `Combinator` of the algorithm merges the votes into one allow filter, ANDed with the ceiling. `principal.*`, `actor.*`, `env.*` and `scope.*` refs are bound to values. An `intersect` delegate's residual is ANDed in.
 12. **Subject.** When the check has a subject, the residual is evaluated against the row and becomes `TRUE` or `FALSE`. A row that fails denies `residual_false`.
 13. **Fields.** For an allow, the readable and writable fields are combined from the votes, minus `authz.fields.neverRead`, and intersected with an `intersect` delegate's fields.
@@ -108,7 +108,7 @@ The decision reports one reason: the lowest `priority`, then the lowest `sortKey
 | `unknown_resource` | 0 | Core: `ancestors()` answered `null`; `checkAll` found no row. |
 | `unattended` | 0 | Core: the principal gate. |
 | `companions_refused` | 500 (unlisted; the gate denies with this reason alone) | Core: the principal gate, under `authz.principals.companions: 'refuse'`. |
-| `anonymous` | 0 | <!-- TODO(docs-hook): verify which package raises 'anonymous' --> |
+| `anonymous` | 0 | No shipped package. The code has a priority for a model of your own. |
 | `role_denied` | 150 | RBAC deny roles. |
 | `ceiling` | 200 | Core: the principal's ceiling. |
 | `delegate` | 200 | Core: a forbidden delegate, or an `intersect` delegate that is denied. |

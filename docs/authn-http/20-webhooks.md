@@ -76,6 +76,8 @@ export async function startWebhooks(): Promise<() => void> {
 
 The returned function unsubscribes.
 
+With a bus that reaches every process, start the sink in one process: each started sink posts every change its bus delivers, so three started sinks post each change three times. With `InProcessChangeBus`, start it in every process that writes: a sink there hears only the changes of its own process.
+
 ## Important behaviour
 
 - A delivery that fails is lost. If you need every event, record them with [`@spinajs/audit-authn`](../audit-authn/README.md) instead.

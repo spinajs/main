@@ -73,6 +73,7 @@ export class Task extends ModelBase {
 export default {
   authz: {
     permissions: { 'task:read': { list: true } },
+    models: ['RbacModel'],
     rbac: {
       roles: {
         member: { grants: [{ permission: 'task:read', relation: 'assignee' }] },

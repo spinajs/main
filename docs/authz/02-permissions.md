@@ -25,7 +25,7 @@ A permission is a name `resource:action`, such as `invoice:approve`. Every permi
 | `name` | `string` | required | `resource:action`. |
 | `resource`, `action` | `string` | parsed from `name` | Given in a definition, each must match the name, or registration fails. |
 | `types` | `string[]` | `[resource]` | Resource types the permission may be checked on. `$global` is always allowed. A check on another type throws `AuthzConfigError`. |
-| `implies` | `string[]` | none | Permissions this one implies. Each must be registered by freeze time. `PermissionRegistry.impliedBy(name)` lists the permissions that imply `name`, transitively. <!-- TODO(docs-hook): verify whether RbacModel and AbacModel honour implies when they grant --> |
+| `implies` | `string[]` | none | Permissions this one implies. Each must be registered by freeze time. `PermissionRegistry.impliedBy(name)` lists the permissions that imply `name`, transitively. RBAC follows it: a grant of a permission also grants what it implies; a deny role denies only the names its own grants match. ABAC does not: a policy covers only the names its own globs match. |
 | `fields` | `boolean` | unset | Grants and policies of this permission may carry field sets. |
 | `list` | `boolean` | unset | The permission has an access plan: `.accessible()` and `accessPlan()` need it. Boot rule 12 refuses one that a routed model can grant only by reading the row. |
 | `consistency` | `'cached'`, `'fresh'` | `'cached'` | `'fresh'`: every check skips the decision caches and the models' assignment caches. |
@@ -129,6 +129,8 @@ Declare the permission, grant it, then check it before the approval runs.
 export default {
   authz: {
     permissions: { 'invoice:approve': { description: 'Approve an invoice for payment' } },
+    // Imported from @spinajs/authz-rbac; a model grants nothing until it is listed here.
+    models: ['RbacModel'],
     // Granted by an RBAC role; see the authz-rbac docs for roles and grants.
     rbac: { roles: { accountant: { grants: ['invoice:approve'] } } },
   },

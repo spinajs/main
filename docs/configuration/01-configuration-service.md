@@ -209,7 +209,7 @@ Some arrays collect entries from several packages and the app, so they concatena
 | `authz.rbac.serviceRoles.*` | the roles of a service principal |
 | `authz.abac.policies` | ABAC policies |
 | `authz.admin.guard.keepHolders` | role holders the admin guard keeps |
-| `authz.fields.neverRead` | fields no response may carry |
+| `authz.fields.neverRead` | fields no response may carry; the default covers the top level of a record, for nested records name the path (`*.Password`) |
 | `validation.strict.idPrefixes` | schema ids validated without type coercion; a list that replaced the shipped one would put `authn.` and `authz.` input back on coercion |
 
 ```js

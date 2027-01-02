@@ -48,6 +48,8 @@ Declare the permission and grant it (here through an RBAC role), resolve the ser
 export default {
   authz: {
     permissions: { 'invoice:approve': {} },
+    // Activates the RBAC model; without a models list every check denies.
+    models: ['RbacModel'],
     rbac: { roles: { accountant: { grants: ['invoice:approve'] } } },
   },
 };
@@ -57,7 +59,7 @@ export default {
 import { DI } from '@spinajs/di';
 import { AuthzService, authz } from '@spinajs/authz';
 
-// At app start, after the RBAC model is registered (see authz-rbac).
+// At app start, after the app imported @spinajs/authz-rbac, which registers RbacModel.
 export async function bootAuthz(): Promise<void> {
   await DI.resolve(AuthzService);
 }
