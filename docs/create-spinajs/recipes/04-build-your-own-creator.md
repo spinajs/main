@@ -10,7 +10,7 @@ Ship a creator for your team that starts from the SpinaJS `api` template and add
 ## What you need
 
 - Packages: `create-spinajs` as a dependency of your creator package. It is ESM only: your creator must be ESM too.
-- Node.js 22 or later.
+- Node.js 24.11 or later.
 
 ## Steps
 

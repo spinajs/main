@@ -1,6 +1,6 @@
 # Working on {{name}}
 
-A SpinaJS app (template `{{template}}`): TypeScript, ESM, Node 22. Read this before you change code.
+A SpinaJS app (template `{{template}}`): TypeScript, ESM, Node 24. Read this before you change code.
 
 ## The loop
 

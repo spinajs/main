@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Next.js App Router fixture for the generated client.next.ts; outside the workspaces, run on purpose with npm run e2e",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.11.0"
   },
   "scripts": {
     "generate": "node scripts/generate.mjs",

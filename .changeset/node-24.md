@@ -2,11 +2,11 @@
 "@spinajs/di": major
 ---
 
-Node 22 or newer is required by every `@spinajs/*` package.
+Node 24.11 or newer is required by every `@spinajs/*` package.
 
 Upgrading to 4.0 (node and build output):
 
-- Node 22 or newer is required (`engines.node >=22.0.0` in every package). CI tests on 22 and 24.
+- Node 24.11, the first Node 24 LTS, or newer is required (`engines.node >=24.11.0` in every package). CI tests on 24.
 - Packages are ESM only and build into `lib/`. `require('@spinajs/...')` no longer resolves; `import` does.
 - Deep imports `@spinajs/<pkg>/lib/mjs/<path>` are now `@spinajs/<pkg>/lib/<path>`; `spinajs upgrade --to 4` rewrites them.
 - `DI.setESMModuleSupport()` is a deprecated no-op; remove the call.

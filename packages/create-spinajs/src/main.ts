@@ -5,7 +5,7 @@ import { UsageError, usesDatabase } from './options.js';
 import type { CreateOptions } from './options.js';
 import { initGit, install, spawnRunner } from './post.js';
 import type { Runner } from './post.js';
-import { ownVersion } from './package-json.js';
+import { NODE_FLOOR, ownVersion, supportsNode } from './package-json.js';
 import { readlineAsker, resolveOptions } from './prompts.js';
 import type { Asker } from './prompts.js';
 import { PM_COMMANDS, scaffold } from './scaffold.js';
@@ -70,8 +70,8 @@ const GIT_NOTES = {
 };
 
 export async function run(argv: string[], io: Io = processIo()): Promise<number> {
-  if (Number(process.versions.node.split('.')[0]) < 22) {
-    io.err(`create-spinajs needs Node.js 22 or later; this is ${process.version}.\n`);
+  if (!supportsNode(process.versions.node)) {
+    io.err(`create-spinajs needs Node.js ${NODE_FLOOR} or later; this is ${process.version}.\n`);
     return 1;
   }
   let args: ParsedArgs;

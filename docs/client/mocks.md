@@ -179,7 +179,7 @@ MSW has no optional groups and no named wildcards, so an optional group becomes 
 
 ### Requirements
 
-`msw` is an optional peer dependency, `^3.0.0`; install it where the handlers run. MSW 3 needs Node 22.12 or later, a little above SpinaJS's own floor, and uses the global `fetch`, so no polyfill is needed. The server option that MSW 2 called `onUnhandledRequest` is `onUnhandledFrame` in MSW 3.
+`msw` is an optional peer dependency, `^3.0.0`; install it where the handlers run. MSW 3 uses the global `fetch`, so no polyfill is needed. The server option that MSW 2 called `onUnhandledRequest` is `onUnhandledFrame` in MSW 3.
 
 ## Related
 

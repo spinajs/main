@@ -105,7 +105,7 @@ void main();
 - A second `startNotesServer` first calls `close()` on the server still running, because `DI.clearCache()` alone would forget the old `SocketServer` without disposing it.
 - The server listens on `127.0.0.1` only. It is **not** reachable from other hosts.
 - Every call adds another `NotesConfiguration` registration under `Configuration`. The last one wins, so this is harmless.
-- `close()` calls `http.Server.closeAllConnections()`, which needs Node 18.2 or later; the framework itself needs Node 22, which is why `package.json` declares `"node": ">=22.0.0"`.
+- `close()` calls `http.Server.closeAllConnections()`, which needs Node 18.2 or later; the framework itself needs Node 24.11, which is why `package.json` declares `"node": ">=24.11.0"`.
 - `path` comes from configuration: pass `socket: { path: '/notes' }` and the result's `path` follows.
 
 ## Best practices

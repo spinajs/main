@@ -15,7 +15,7 @@ Pages are also resources: in Claude Code type `@spinajs-docs:docs://di/01-regist
 
 ## Setup
 
-Node 22.23.4 or later and `git` on `PATH`. Once per checkout or worktree:
+Node 24.16 or later and `git` on `PATH`. Once per checkout or worktree:
 
 ```bash
 cd docs-platform

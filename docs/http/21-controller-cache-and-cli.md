@@ -83,14 +83,14 @@ export default {
 ```
 
 ```dockerfile
-FROM node:22 AS build
+FROM node:24 AS build
 WORKDIR /app
 COPY . .
 RUN npm ci && npm run build
 # After tsc: entries are keyed by the content hash of the compiled .d.ts files.
 RUN node node_modules/.bin/spinajs http:controllers:cache --rebuild
 
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 COPY --from=build /app .
 CMD ["node", "dist/index.js"]

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Builds and stages the npm package @spinajs/docs-mcp; never published from this folder.",
-  "engines": { "node": ">=22.23.4" },
+  "engines": { "node": ">=24.16.0" },
   "scripts": {
     "build": "node scripts/build.ts",
     "stage": "node scripts/stage.ts",

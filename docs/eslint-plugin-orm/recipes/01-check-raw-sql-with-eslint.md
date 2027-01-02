@@ -10,7 +10,7 @@ A `sql` template of `@spinajs/orm` is a plain string to TypeScript: a misspelled
 
 ## What you need
 
-- Packages: `@spinajs/eslint-plugin-orm` (dev), `eslint` 9 or 10, `typescript-eslint`, `typescript`, Node 22 or later.
+- Packages: `@spinajs/eslint-plugin-orm` (dev), `eslint` 9 or 10, `typescript-eslint`, `typescript`, Node 24.11 or later.
 - Models of `@spinajs/orm`; see [Map a table to a model and query it](../../orm/recipes/01-model-a-table-and-query-it.md).
 - `spinajs build` (`@spinajs/cli` with `@spinajs/compiler`), which writes `app.manifest.json`; see [`build`](../../cli/08-command-reference.md#build).
 

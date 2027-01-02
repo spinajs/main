@@ -6,7 +6,7 @@
     "spinajs-docs-mcp": "./bin/spinajs-docs-mcp.mjs"
   },
   "engines": {
-    "node": ">=22.23.4"
+    "node": ">=24.16.0"
   },
   "scripts": {
     "start": "node bin/spinajs-docs-mcp.mjs",

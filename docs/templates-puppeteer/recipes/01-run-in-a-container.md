@@ -11,7 +11,7 @@ A container image is the usual place where Puppeteer breaks: no Chromium downloa
 ## What you need
 
 - Packages: `@spinajs/templates-pdf` (it brings `@spinajs/templates-puppeteer`), `@spinajs/configuration`, `@spinajs/di`
-- A Debian-based Node image; the steps use `node:22-bookworm-slim`
+- A Debian-based Node image; the steps use `node:24-bookworm-slim`
 - The renderer configuration keys from [Rendering to files](../01-rendering-to-files.md#configuration)
 
 ## Steps
@@ -19,7 +19,7 @@ A container image is the usual place where Puppeteer breaks: no Chromium downloa
 1. Install Chromium and fonts in the image, and tell Puppeteer not to download its own browser during `npm ci`. `PUPPETEER_SKIP_DOWNLOAD` is read by Puppeteer's install script.
 
 ```dockerfile
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends chromium fonts-liberation \
