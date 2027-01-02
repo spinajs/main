@@ -3,8 +3,8 @@ import 'mocha';
 import { AUTHN_RULES, planCases, settleCase, throttleParams } from '@spinajs/authn-testing';
 import type { HarnessFactory, PlannedCase } from '@spinajs/authn-testing';
 
-import { AuthnImpersonationService, DefaultAuthnService, MemoryAuthnThrottle } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityRef, IdentityStatus, IdentityStore, Principal, SessionHandle, ThrottleParams } from '../../src/index.js';
+import { AuthnImpersonationService, DefaultAuthnService, IdentityStatusCheck, MemoryAuthnThrottle } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityRef, Principal, SessionHandle, ThrottleParams } from '../../src/index.js';
 import { buildCore, coreHarness, coreHarnessOf, useHarnessLog } from '../behaviour/harness.js';
 import { Lockout, SuccessClearsIp } from './throttle-mutants.js';
 
@@ -26,17 +26,17 @@ class IgnoresImpersonatorBan extends AuthnImpersonationService {
   async principalOf(session: SessionHandle, ctx: AuthnContext): Promise<Principal | null> {
     const actor = (await this.Sessions.restore(session.id))?.facts.impersonator;
     if (!actor) return super.principalOf(session, ctx);
-    const real = this.Identities;
-    this.Identities = Object.assign(Object.create(real) as IdentityStore, {
-      async status(id: IdentityRef): Promise<IdentityStatus> {
-        const st = await real.status(id);
-        return id.type === actor.type && id.id === actor.id ? { ...st, banned: false } : st;
+    const real = this.Status;
+    this.Status = Object.assign(Object.create(real) as IdentityStatusCheck, {
+      async refusal(id: IdentityRef): Promise<string | null> {
+        const reason = await real.refusal(id);
+        return id.type === actor.type && id.id === actor.id && reason === 'banned' ? null : reason;
       },
     });
     try {
       return await super.principalOf(session, ctx);
     } finally {
-      this.Identities = real;
+      this.Status = real;
     }
   }
 }
