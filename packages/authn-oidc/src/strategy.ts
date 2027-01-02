@@ -83,7 +83,7 @@ export class OidcStrategy extends AuthenticationStrategy {
     }
   }
 
-  /** No account is known before verification, and a per-provider key would let one client slow every login (D17); the core adds the ip key. */
+  /** No account is known before verification, and a per-provider key would let one client slow every login; the core adds the ip key. */
   public throttleKeys(): readonly ThrottleKey[] {
     return [];
   }

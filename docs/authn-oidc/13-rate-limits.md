@@ -15,7 +15,7 @@ The counter is per route, not per provider: every provider's begin shares the be
 
 - The limit runs after the policy gate and before the arguments are read. A refused begin costs no discovery
   lookup; a refused callback costs no token exchange with the IdP.
-- A refused client gets the answer of any other OIDC failure (D3), the one a callback throttled by the authn throttle
+- A refused client gets the answer of any other OIDC failure, the one a callback throttled by the authn throttle
   already gets: a browser navigation (`Sec-Fetch-Mode: navigate`, or `Accept` listing `text/html`) a 303 to
   `authn.oidc.redirects.failure`, any other request the 401 login failure body. Both clear the flow cookie and carry
   `Retry-After`.

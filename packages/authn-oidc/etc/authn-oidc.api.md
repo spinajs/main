@@ -26,7 +26,7 @@ export type OidcClaimPath = string | readonly string[];
 export interface OidcClaimsMapping {
     /**
      * Default 'sub' (GitHub: 'id'). An immutable subject the provider never reassigns: never an email, upn, preferred_username,
-     * login or name, which N10 refuses at boot (nOAuth). Changing it unlinks every user of the provider.
+     * login or name, which the boot refuses: a user can take over the value of another one. Changing it unlinks every user of the provider.
      */
     readonly subject: OidcClaimPath;
     /** Default 'email'. */
@@ -54,9 +54,9 @@ export type OidcReservedParam = "response_type" | "response_mode" | "client_id" 
 export type OidcAuthorizationParams = Readonly<Record<string, string>> & {
     readonly [P in OidcReservedParam]?: never;
 };
-/** An app-relative path: one leading '/', never '//' or '/\' (N10 checks what a type cannot). */
+/** An app-relative path: one leading '/', never '//' or '/\' (the configuration schema checks what a type cannot). */
 export type OidcAppPath = `/${string}`;
-/** A Microsoft Entra tenant id (a GUID); N10's schema checks the full pattern. */
+/** A Microsoft Entra tenant id (a GUID); the configuration schema checks the full pattern. */
 export type OidcEntraTenantId = `${string}-${string}-${string}-${string}-${string}`;
 export interface OidcClientConfig {
     readonly clientId: string;
@@ -80,7 +80,7 @@ export interface OidcClientConfig {
     readonly clockSkewSeconds?: number;
     /** Fetch userinfo after the token exchange; default true when the provider has a userinfo endpoint (an OAuth2-only preset always does). */
     readonly userinfo?: boolean;
-    /** Top-level claims the login must carry with exactly these values, e.g. { hd: 'example.com' } or { tid: '<tenant id>' }; else the A02 failure. */
+    /** Top-level claims the login must carry with exactly these values, e.g. { hd: 'example.com' } or { tid: '<tenant id>' }; else the login fails. */
     readonly requiredClaims?: Readonly<Record<string, string | number | boolean>>;
     /** Extra authorization request parameters (prompt, login_hint, hd, domain_hint); never the reserved ones. */
     readonly authorizationParams?: OidcAuthorizationParams;
@@ -129,7 +129,7 @@ export type OidcProviderSource = {
     readonly authorizationServer?: string | null;
 } | {
     readonly preset: "github";
-    /** GitHub Enterprise Server host; default github.com. N10 builds its endpoints (https://{host}/login/oauth/…, https://{host}/api/v3/user). */
+    /** GitHub Enterprise Server host; default github.com. Its endpoints are built from it (https://{host}/login/oauth/…, https://{host}/api/v3/user). */
     readonly host?: string;
     /** The subject comes from userinfo, so it cannot be turned off. */
     readonly userinfo?: true;
@@ -141,7 +141,7 @@ export type OidcProviderSource = {
  * authorization, token, userinfo) over https unless the env is development or test; the discovery issuer equal to the configured one.
  * ID token: iss exact (or one of the preset's issuerAliases); aud holds clientId and no other audience; azp equals clientId when
  * present or when aud has several values; exp, iat, and nbf when present, within clockSkewSeconds; nonce; alg in algorithms;
- * at_hash when present. The userinfo sub equals the ID token's. Every failure is the A02 answer.
+ * at_hash when present. The userinfo sub equals the ID token's. Every failure gives the same answer, without the reason.
  */
 export type OidcProviderConfig = OidcClientConfig & OidcProviderSource;
 /** authn.oidc. */
@@ -152,7 +152,7 @@ export interface OidcConfig {
      */
     readonly providers: Readonly<Record<string, OidcProviderConfig>>;
     /**
-     * Where the callback sends the browser; default '/' for both. The failure redirect carries no reason (A02). A returnTo is
+     * Where the callback sends the browser; default '/' for both. The failure redirect carries no reason. A returnTo is
      * accepted only as an app-relative path, kept with the state; anything else falls back to success (no open redirect).
      */
     readonly redirects?: {
@@ -176,7 +176,7 @@ export type OidcRateLimitSetting = {
     readonly windowSeconds?: number;
     readonly by?: "ip" | "principal";
 } | false;
-/** N10 ships one per OidcPresetId; a provider config fills the '{name}' placeholders of its issuer. */
+/** One per OidcPresetId; a provider config fills the '{name}' placeholders of its issuer. */
 export type OidcPreset = {
     readonly id: OidcPresetId;
     readonly scopes: readonly string[];

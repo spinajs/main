@@ -115,4 +115,4 @@ The flow cookie is read from the raw `Cookie` header, not through `@Cookie()`: t
 
 - [Login flow](01-login-flow.md): the order of the checks.
 - [Provider HTTP client, discovery and keys](08-http-client.md): transport and key rules in detail.
-- [`@spinajs/authn`](../authn/README.md): the opaque failure answer (A02) and the audit.
+- [`@spinajs/authn`](../authn/README.md): the opaque failure answer and the audit.

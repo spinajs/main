@@ -11,7 +11,7 @@ import { oidcApp, useNoAppEnv } from './support/oidc-app.js';
 import { rejects } from './support/rejects.js';
 
 // test/config.test.ts and test/hardening.test.ts show that the same http URLs pass where an env is named.
-describe('authn-oidc without any app env (SR-16)', () => {
+describe('authn-oidc without any app env', () => {
   useNoAppEnv();
   afterEach(disposeTestApps);
 

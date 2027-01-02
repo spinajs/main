@@ -24,7 +24,7 @@ class BrokenHook extends ActionHook<'authn.login.identified'> {
 describe('authn-oidc login hardening', () => {
   afterEach(disposeTestApps);
 
-  describe('per-provider linking switches against the core (D5)', () => {
+  describe('per-provider linking switches against the core', () => {
     it('never provisions with the provider jit off, even when email matching finds nobody', async () => {
       const w = await world({ linking: { jit: true, byVerifiedEmail: false }, provider: { linking: { jit: false, byVerifiedEmail: true } } });
       w.identities.add({ login: 'alice@example.test', email: 'alice@example.test' });

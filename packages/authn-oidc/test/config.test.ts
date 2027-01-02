@@ -179,7 +179,7 @@ describe('authn-oidc config', () => {
     });
   });
 
-  describe('what the schema cannot check (D14)', () => {
+  describe('what the schema cannot check', () => {
     it('refuses a subject mapped to email, upn, preferred_username, login or name (nOAuth)', async () => {
       const subjects = ['email', 'upn', 'preferred_username', 'login', 'name', 'Email', 'UPN', ['user', 'Preferred_Username'], ['profile', 'login']];
       const options = await readProviders({

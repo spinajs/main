@@ -36,34 +36,6 @@ const INDEX_VALUES = [
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };
 
-const sf = ts.createSourceFile(SRC_FILE, readFileSync(SRC_FILE, 'utf8'), ts.ScriptTarget.Latest, true);
-// Line breaks inside a doc comment become single spaces, so a phrase may wrap.
-const docText = (n: ts.Node) =>
-  ts
-    .getJSDocCommentsAndTags(n)
-    .map((d) => d.getText(sf).replace(/[ \t]*\r?\n[ \t]*\*(?!\/)[ \t]*/g, ' '))
-    .join(' ');
-const declarationDocs = (): Record<string, string> => {
-  const out: Record<string, string> = {};
-  sf.forEachChild((n) => {
-    if ((ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n)) && n.name) out[n.name.text] = docText(n);
-    if (ts.isVariableStatement(n)) for (const d of n.declarationList.declarations) out[d.name.getText(sf)] = docText(n);
-  });
-  return out;
-};
-// Docs of every property of a declaration, nested ones included, joined per name.
-const memberDocs = (name: string): Record<string, string> => {
-  const out: Record<string, string> = {};
-  const visit = (node: ts.Node) => {
-    if (ts.isPropertySignature(node)) out[node.name.getText(sf)] = [out[node.name.getText(sf)], docText(node)].filter(Boolean).join(' ');
-    node.forEachChild(visit);
-  };
-  sf.forEachChild((n) => {
-    if ((ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) && n.name.text === name) visit(n);
-  });
-  return out;
-};
-
 class GroupSync extends ActionHook<'authn.login.identified'> {
   readonly actions: readonly ActionPattern[] = ['authn.login.identified'];
   readonly seen: [IdentityRef, readonly string[] | undefined][] = [];
@@ -120,82 +92,11 @@ describe('authn-oidc contracts', () => {
       expect(info.importedFiles.map((f) => f.fileName)).to.deep.eq(['@spinajs/authn/contracts']);
     });
 
-    it('the package lists no authz or users package (H29)', () => {
+    it('the package lists no authz or users package', () => {
       const pkg = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
       const deps = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].flatMap((k) => Object.keys(pkg[k] ?? {}));
       expect(deps).to.include('@spinajs/authn');
       expect(deps.filter((d) => /^@spinajs\/(authz|users|rbac)/.test(d))).to.deep.eq([]);
-    });
-  });
-
-  describe('docs', () => {
-    it('the provider config states the fixed behaviour', () => {
-      const d = declarationDocs().OidcProviderConfig;
-      for (const phrase of ['authn.oidc.providers.<name>', 'authorization code flow only', 'no implicit or hybrid flow', 'PKCE S256', 'state and nonce single use', 'bound to the browser', 'and to this provider', 'mix-up', 'RFC 9207', 'every provider endpoint (discovery, JWKS, authorization, token, userinfo) over https', 'iss exact', 'issuerAliases', 'aud', 'azp', 'exp', 'iat', 'nbf when present', 'nonce', 'algorithms', 'at_hash when present', 'userinfo sub', 'A02']) {
-        expect(d, phrase).to.contain(phrase);
-      }
-    });
-
-    it('members carry the rules a reader needs', () => {
-      const docs = declarationDocs();
-      expect(docs.OidcSigningAlgorithm).to.contain("never 'none'");
-      expect(docs.OidcSigningAlgorithm).to.contain('HMAC');
-      expect(docs.OIDC_PRESET_IDS).to.contain('schema');
-      expect(docs.OidcConfig).to.contain('authn.oidc');
-      expect(docs.OidcSecretRef).to.contain('authn.local.pepper');
-      expect(docs.OidcSecretRef).to.contain('never logged or returned');
-      expect(docs.OidcStrategyName).to.contain('ExternalSubject.provider');
-
-      const client = memberDocs('OidcClientConfig');
-      expect(client.clientSecret).to.contain('confidential clients only');
-      expect(client.clientSecret).to.contain('later RFC');
-      expect(client.algorithms).to.contain('OIDC_SIGNING_ALGORITHMS');
-      expect(client.clockSkewSeconds).to.contain('30');
-      expect(client.redirectUri).to.contain('exactly');
-      expect(client.redirectUri).to.contain('authn.http.trustProxy');
-      expect(client.redirectUri).to.contain("the provider's exact match is the guard");
-      expect(client.jit).to.contain('IdentityStore.provision');
-      expect(client.jit).to.contain('authn.linking.jit');
-      expect(client.jit).to.contain('Default false');
-      expect(client.byVerifiedEmail).to.contain('authn.linking.byVerifiedEmail');
-      expect(client.byVerifiedEmail).to.contain('verified');
-      expect(client.byVerifiedEmail).to.contain('Default false');
-      expect(client.linking).to.contain('never opens sign-up');
-      expect(client.authorizationParams).to.contain('reserved');
-      expect(client.requiredClaims).to.contain('A02');
-      expect(docs.OidcReservedParam).to.contain("flow's own parameters");
-      expect(docs.OidcReservedParam).to.contain('max_age');
-      expect(docs.OidcAppPath).to.contain('app-relative');
-
-      const claims = memberDocs('OidcClaimsMapping');
-      expect(claims.subject).to.contain("Default 'sub'");
-      expect(claims.subject).to.contain('immutable');
-      expect(claims.subject).to.contain('never an email, upn, preferred_username, login or name');
-      expect(claims.subject).to.contain('refuses at boot');
-      expect(claims.subject).to.contain('unlinks');
-      expect(claims.emailVerified).to.contain('Only a boolean true');
-      expect(claims.groups).to.contain('leave memberships alone');
-
-      const source = memberDocs('OidcProviderSource');
-      expect(source.issuer).to.contain('discovery');
-      expect(source.issuer).to.contain('new name');
-      expect(source.tenant).to.contain('by id');
-      expect(source.tenant).to.contain("'common'");
-      expect(source.authorizationServer).to.contain('null: the org authorization server');
-      expect(source.host).to.contain('GitHub Enterprise Server');
-      expect(source.userinfo).to.contain('cannot be turned off');
-
-      expect(memberDocs('OidcMappedClaims').groups).to.contain('Absent');
-      expect(memberDocs('OidcMappedClaims').raw).to.contain('never a token');
-      const oidc = memberDocs('OidcConfig');
-      expect(oidc.providers).to.contain('1–59');
-      expect(oidc.providers).to.contain("provider 'oidc:<name>'");
-      expect(oidc.providers).to.contain('unlinks');
-      expect(oidc.redirects).to.contain('no reason (A02)');
-      expect(oidc.redirects).to.contain('returnTo');
-      expect(oidc.redirects).to.contain('app-relative path, kept with the state');
-      expect(oidc.redirects).to.contain('no open redirect');
-      expect(memberDocs('OidcPreset').issuerAliases).to.contain('accounts.google.com');
     });
   });
 

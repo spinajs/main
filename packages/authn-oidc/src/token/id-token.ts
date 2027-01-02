@@ -39,7 +39,7 @@ export function atHashOf(accessToken: string, alg: OidcSigningAlgorithm): string
 }
 
 /**
- * OIDC Core §3.1.3.7 (D10): signature with an allowed algorithm and a provider key, then iss, aud, azp, exp, iat, nbf,
+ * OIDC Core §3.1.3.7: signature with an allowed algorithm and a provider key, then iss, aud, azp, exp, iat, nbf,
  * nonce, sub, at_hash and, for a re-authentication, auth_time. Throws on any failure; the message names the check, never a token.
  */
 export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenRules): Promise<IdTokenClaims> {

@@ -11,7 +11,7 @@ import type { OidcHttpClient } from './http/client.js';
 import { checkedUrl } from './support.js';
 
 const JWKS_MAX_AGE_MS = 3_600_000;
-/** Design §22.9 / A16: an unknown kid refreshes the set at most once a minute; a failed fetch waits as long. */
+/** An unknown kid refreshes the set at most once a minute, or forged tokens would flood the provider; a failed fetch waits as long. */
 const JWKS_REFRESH_MS = 60_000;
 const MIN_RSA_BITS = 2048;
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
@@ -61,7 +61,7 @@ function fits(e: Entry, alg: OidcSigningAlgorithm): boolean {
   return e.jwk.kty === want.kty && e.jwk.crv === want.crv;
 }
 
-/** The JWKS of one provider (D9): kept an hour; an unknown kid, or no key fitting the alg, refreshes at most once a minute. */
+/** The JWKS of one provider: kept an hour; an unknown kid, or no key fitting the alg, refreshes at most once a minute. */
 export class OidcJwks {
   protected entries: readonly Entry[] | undefined;
   protected fetchedAt = 0;

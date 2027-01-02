@@ -52,7 +52,7 @@ export class OidcProviders extends AsyncService {
   protected readonly byName = new Map<string, OidcProvider>();
 
   public async resolve(): Promise<void> {
-    // A @Config read needs the container's Configuration resolved; the env needs the object itself (SR-16).
+    // A @Config read needs the container's Configuration resolved; the env needs the object itself.
     this.env = appEnvOf(this.Configuration);
     const relaxed = isDevOrTestEnv(this.env);
     for (const [name, provider] of Object.entries(this.Oidc.providers)) {
