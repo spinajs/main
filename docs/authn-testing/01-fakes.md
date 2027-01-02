@@ -26,7 +26,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `MemoryTokenService` | `TokenService` | Tokens in memory with rotation and narrowing; takes its time from `ctx.now`; no owner status or role checks | none |
 | `FakeMfaStep` | `MfaStep` | Six-digit codes, each accepted once; optional recovery codes | `verifyCalls` |
 | `EnrolledMfaPolicy` | `MfaPolicy` | Requires every configured step the identity is enrolled in | none |
-| `FakeStrategy` | `AuthenticationStrategy` | A strategy from two functions, plus `password`, `bearer` and `external` presets | `verifyCalls`, `keyCalls` |
+| `FakeStrategy` | `AuthenticationStrategy` | A strategy from two functions, plus `password`, `bearer`, `external` and `attributed` presets | `verifyCalls`, `keyCalls` |
 | `RecordingThrottle` | `AuthnThrottle` | Allows everything except the refusals you script | `attempts`, `succeeds` |
 | `FakeBackoffThrottle` | `AuthnThrottle` | Per-key exponential backoff, never a lock, with an atomic `peek` | protected `rows` |
 | `RecordingEventListener` | `AuthnEventListener` | Keeps every published event, frozen | `all()`, `ofType()`, `clear()` |
@@ -99,13 +99,14 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 
 ### `FakeStrategy`
 
-`new FakeStrategy({ name, kinds, interactive, verify, keys, linking? })` builds a strategy from a `verify` and a `keys` function. Three presets cover the common cases:
+`new FakeStrategy({ name, kinds, interactive, verify, keys, linking? })` builds a strategy from a `verify` and a `keys` function. Four presets cover the common cases:
 
 | Preset | Kind | Interactive | Verifies | Throttle keys |
 | --- | --- | --- | --- | --- |
 | `FakeStrategy.password({ identities, passwords, name? })` | `password` | yes | Login and password against the two fakes; name `'local'` | `account` (lower-cased login), `account-ip` |
 | `FakeStrategy.bearer({ tokens, name?, attributes? })` | `bearer` | no | The token as a key of the `tokens` map; name `'token'` | `account` and `account-ip` from a hash prefix of the token, never the token |
 | `FakeStrategy.external({ provider, subjects, name?, linking? })` | `external` | yes | `payload.subject` against the `subjects` map; answers an `external` subject; name `'fake-idp'` | `account` `<provider>:<subject>` |
+| `FakeStrategy.attributed(kind, interactive)` | `kind` | as given | Nothing: answers the identity in `id` of the credentials, with `KIT_ATTRIBUTES`; name `kind`. For the `attributed` port of a harness | `account` `attr:<id>`, `account-ip` |
 
 An unexpected kind answers `unsupported_credentials`; a wrong secret answers `invalid_credentials`. `linkingFor()` answers the `linking` switches; `external` turns both on unless you pass `linking`.
 

@@ -1,6 +1,7 @@
 import { sha256 } from '@spinajs/util/crypto';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, ExternalSubject, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import { KIT_ATTRIBUTES } from '../behaviour/steps.js';
 import type { FakeIdentityStore } from './identity.js';
 import { FAKE_DUMMY_HASH, fakeVerify } from './passwords.js';
 import type { MemoryPasswordCredentialStore } from './passwords.js';
@@ -111,6 +112,21 @@ export class FakeStrategy extends AuthenticationStrategy {
         const subject = subjectOf(c);
         const external = typeof subject === 'string' ? o.subjects.get(subject) : undefined;
         return external ? { ok: true, external, method: 'oidc' } : INVALID;
+      },
+    });
+  }
+
+  /** For the `attributed` port: logs in the identity that the credentials carry as `id`, with KIT_ATTRIBUTES. `kind` is its name too. */
+  static attributed(kind: string, interactive: boolean): FakeStrategy {
+    const identityOf = (c: Credentials) => (c as { id?: IdentityRef }).id;
+    return new FakeStrategy({
+      name: kind,
+      kinds: [kind],
+      interactive,
+      keys: (c, ctx) => pair(`attr:${identityOf(c)?.id}`, ctx.ip),
+      verify: (c) => {
+        const identity = identityOf(c);
+        return identity ? { ok: true, identity, method: 'kit', attributes: KIT_ATTRIBUTES } : INVALID;
       },
     });
   }

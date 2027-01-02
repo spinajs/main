@@ -28,7 +28,7 @@ import {
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
@@ -95,24 +95,6 @@ function kitFakes(): CaseFakes {
   if (!kit) throw new Error('no behaviour case is running');
   return kit;
 }
-
-// The kit's attributed credentials carry the identity to authenticate (AttributedPort), as in N1's core harness.
-const attributedId = (c: Credentials): IdentityRef | undefined => (c as unknown as { id?: IdentityRef }).id;
-
-const attributedStrategy = (name: string, interactive: boolean): FakeStrategy =>
-  new FakeStrategy({
-    name,
-    kinds: [name],
-    interactive,
-    keys: (c, ctx) => [
-      { kind: 'account', value: `attr:${attributedId(c)?.id}` },
-      { kind: 'account-ip', value: `attr:${attributedId(c)?.id}|${ctx.ip ?? ''}` },
-    ],
-    verify: (c) => {
-      const id = attributedId(c);
-      return id ? { ok: true, identity: id, method: 'kit', attributes: KIT_ATTRIBUTES } : { ok: false, reason: 'invalid_credentials' };
-    },
-  });
 
 export interface StrategyEntry {
   readonly name: string;
@@ -264,8 +246,8 @@ function freshFakes(): CaseFakes {
     passwordStrategy: FakeStrategy.password({ identities, passwords, name: 'local' }),
     tokenStrategy: FakeStrategy.bearer({ tokens: new Map(), name: 'token' }),
     events: new RecordingEventListener(),
-    attributedLogin: attributedStrategy('kit-attributed-login', true),
-    attributedRequest: attributedStrategy('kit-attributed-request', false),
+    attributedLogin: FakeStrategy.attributed('kit-attributed-login', true),
+    attributedRequest: FakeStrategy.attributed('kit-attributed-request', false),
   };
 }
 
