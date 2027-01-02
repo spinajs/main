@@ -203,9 +203,9 @@ describe('jws contracts', () => {
       for (const s of ['{ alg, kid, typ } in that order', "caller's key order", 'deterministic', 'C8 golden tickets', 'byte for byte', 'configuration error']) expect(signDoc).to.contain(s);
       expect(c.JwsSigner.doc).to.contain('private keys');
       expect(c.JwsSigner.doc).to.contain('callers never');
-      expect(docOf(c.JwsSigner.members, 'publicKeys')).to.contain('C8 D5');
+      expect(docOf(c.JwsSigner.members, 'publicKeys')).to.contain('JWKS route');
       const docs = declarationDocs('jws.ts');
-      expect(docs.JwsErrorCode).to.contain('D4');
+      expect(docs.JwsErrorCode).to.contain('in check order');
       expect(docs.JwsClaims).to.contain('Unix seconds');
       const o = memberDocs('jws.ts', 'JwsVerifyOptions');
       expect(o.keys).to.contain('Usable keys only');

@@ -1,6 +1,6 @@
 import type { KeyAlgorithm, KeyMaterial } from './keys.js';
 
-/** Canvas C8 D4 codes in check order; a verification reports the first check that fails. */
+/** The codes in check order; a verification reports the first check that fails. */
 export type JwsErrorCode = 'malformed' | 'bad_header' | 'unknown_key' | 'bad_signature' | 'invalid_claims' | 'wrong_issuer' | 'wrong_audience' | 'expired' | 'not_yet_valid';
 
 /** Exactly these members, written in this order. */
@@ -42,7 +42,7 @@ export interface JwsVerifyOptions<C extends JwsClaims, K extends JwsKey = JwsKey
 
 export type JwsVerification<C extends JwsClaims, K extends JwsKey = JwsKey> = { readonly ok: true; readonly header: JwsHeader; readonly claims: C; readonly key: K } | { readonly ok: false; readonly code: JwsErrorCode };
 
-/** Implemented by @spinajs/authn-keys: compact JWS under the canvas C8 rules (A17). */
+/** Implemented by @spinajs/authn-keys: compact JWS only (A17). */
 export abstract class JwsVerifier {
   /**
    * malformed: not three strict base64url parts, or a signature that is not 64 bytes; bad_header: not exactly { alg, kid, typ } with an
@@ -62,9 +62,9 @@ export interface JwsSignOptions {
 export abstract class JwsSigner {
   /**
    * Header { alg, kid, typ } in that order, alg from the key; the claims as JSON.stringify writes them, in the caller's key order.
-   * EdDSA is deterministic, so the C8 golden tickets come out byte for byte. Throws for a kid it does not hold: a configuration error.
+   * EdDSA is deterministic, so the C8 golden tickets of @spinajs/authn-testing come out byte for byte. Throws for a kid it does not hold: a configuration error.
    */
   abstract sign<C extends JwsClaims>(claims: C, opts: JwsSignOptions): Promise<string>;
-  /** For a JWKS route (C8 D5) and the verifiers' key lookup. */
+  /** For a JWKS route and the verifiers' key lookup. */
   abstract publicKeys(): Promise<readonly JwsKey[]>;
 }

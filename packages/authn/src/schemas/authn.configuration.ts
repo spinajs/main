@@ -8,7 +8,7 @@ function backoff(defaults?: BackoffParams) {
   const key = (name: keyof BackoffParams, minimum: number) => ({ type: 'integer', minimum, ...(defaults ? { default: defaults[name] } : {}) });
   return {
     type: 'object',
-    description: 'After `free` counted attempts on a key, attempt n + 1 waits min(baseDelayMs × 2^(n − free), maxDelayMs) after attempt n. Never a lock (H31).',
+    description: 'After `free` counted attempts on a key, attempt n + 1 waits min(baseDelayMs × 2^(n − free), maxDelayMs) after attempt n. Never a lock.',
     propertyNames: { enum: ['free', 'baseDelayMs', 'maxDelayMs'] },
     properties: {
       free: key('free', 0),
@@ -66,7 +66,7 @@ const TRUSTED_PROXY_PATTERN =
 export const AUTHN_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/authn.configuration.schema.json',
   $configurationModule: 'authn',
-  description: 'Authentication configuration (authn.*, design §22.5)',
+  description: 'Authentication configuration (authn.*)',
   type: 'object',
   allOf: [
     // As for mfa.policy.force below.
@@ -88,7 +88,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
             service: { type: 'string', minLength: 1, default: 'DefaultMfaPolicy' },
             force: { type: 'boolean', default: false, description: 'Requires a step on logins whose method is listed in methods.' },
             forceForRoles: { ...stringList, default: [] },
-            methods: { ...stringList, default: ['password'], description: "Login methods (AuthnFacts.method) that must pass a step. The default exempts OIDC, key and token logins (D13). A configured list replaces the default, so keep 'password' in it (['password', 'oidc'] asks for a step after an IdP login too); omitting it turns MFA off for password logins." },
+            methods: { ...stringList, default: ['password'], description: "Login methods (AuthnFacts.method) that must pass a step. The default exempts OIDC, key and token logins. A configured list replaces the default, so keep 'password' in it (['password', 'oidc'] asks for a step after an IdP login too); omitting it turns MFA off for password logins." },
           },
         },
         steps: { ...named, items: { ...named.items, properties: { ...named.items.properties, name: { type: 'string', minLength: 1, not: { enum: ['recovery'] }, description: "'recovery' is reserved for recovery codes (AuthnService.completeMfa)." } } } },

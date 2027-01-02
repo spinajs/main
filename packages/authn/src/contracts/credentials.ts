@@ -92,12 +92,12 @@ export type StrategyOutcome =
       readonly delegation?: { readonly onBehalfOf: IdentityRef; readonly mode: 'inherit' | 'intersect' };
       /**
        * Merged into Principal.attributes. ABAC may read them, so they count as asserted by the strategy: it sets only keys it owns (today
-       * profile: a token's Profile travels as attributes.profile, §18.3(e)), from server-side records or validated claims, never from raw
+       * profile: a token's Profile travels as attributes.profile), from server-side records or validated claims, never from raw
        * request input. Keys that PrincipalFactory or a PrincipalAttributeProvider derives win over them. They apply to per-request
        * credentials; sessions do not keep them.
        */
       readonly attributes?: Readonly<Record<string, unknown>>;
-      /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
+      /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification. */
       readonly assurance?: 'aal1' | 'aal2';
       /**
        * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
