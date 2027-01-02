@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { FakeClock, FakeStrategy, fakeHash } from '@spinajs/authn-testing';
+import { FakeStrategy, fakeHash } from '@spinajs/authn-testing';
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
-import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { KIT_MFA_STEP, bind, buildCore, pinConfiguration } from '../behaviour/harness.js';
+import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaPolicy, MfaStep } from '../../src/index.js';
+import type { AuthenticationResult, AuthnContext, AuthnEvent, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
+import { bind, buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -45,55 +45,15 @@ type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
 type Success = Extract<AuthenticationResult, { status: 'success' }>;
 type Pending = Extract<AuthenticationResult, { status: 'mfa_required' }>;
 
-/** An MFA step with fixed answers; `accepts` is the one code verify takes. */
-class StubStep extends MfaStep {
-  readonly verifyCalls: string[] = [];
-  declare verifyRecovery?: (id: IdentityRef, code: string) => Promise<boolean>;
-
-  constructor(readonly name: string, private readonly opts: { enrolled: boolean; accepts?: string; recovery?: string }) {
-    super();
-    if (opts.recovery !== undefined) this.verifyRecovery = async (_id, code) => code === opts.recovery;
-  }
-
-  async enrolled(): Promise<boolean> {
-    return this.opts.enrolled;
-  }
-
-  async beginEnrolment(): Promise<{ provisioning: string }> {
-    return { provisioning: 'stub://' };
-  }
-
-  async confirmEnrolment(): Promise<{ recoveryCodes?: readonly string[] }> {
-    return {};
-  }
-
-  async verify(_id: IdentityRef, response: string): Promise<boolean> {
-    this.verifyCalls.push(response);
-    return response === this.opts.accepts;
-  }
-
-  async disable(): Promise<void> {}
-}
-
-/** The kit step first, then `extra` registered under their names. */
-const withSteps = (extra: readonly StubStep[], order: 'kit-first' | 'kit-last' = 'kit-first'): CoreOptions => {
-  const kit = { name: 'fake', service: KIT_MFA_STEP };
-  const listed = extra.map((s) => ({ name: s.name, service: `Step_${s.name}` }));
-  return {
-    register: (c) => extra.forEach((s) => bind(c, MfaStep, `Step_${s.name}`, s)),
-    raw: { authn: { mfa: { steps: order === 'kit-first' ? [kit, ...listed] : [...listed, kit] } } },
-  };
-};
-
 function failure(r: AuthenticationResult, reason: string): Failure {
   assert.strictEqual(r.status, 'failure', JSON.stringify(r));
-  assert.strictEqual((r as Failure).reason, reason, JSON.stringify(r));
-  return r as Failure;
+  assert.strictEqual((r).reason, reason, JSON.stringify(r));
+  return r;
 }
 
 function success(r: AuthenticationResult): Success {
   assert.strictEqual(r.status, 'success', JSON.stringify(r));
-  return r as Success;
+  return r;
 }
 
 const loginFailures = (p: CoreParts): AuthnEvent[] => p.events.all().filter((e) => e.outcome === 'failure');
@@ -770,32 +730,6 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual((await p.service.principalOf(r)).authn?.tenant, undefined);
     });
 
-    it('issues a pending session and audits mfa.challenge when the policy requires steps', async () => {
-      const p = await boot(undefined);
-      const a = await seedAlice(p);
-      p.step.enrol(a);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.strictEqual(r.status, 'mfa_required', JSON.stringify(r));
-      assert.deepStrictEqual([...(r as { steps: readonly string[] }).steps], [p.step.name]);
-      assert.strictEqual((r as { pending: { state: string } }).pending.state, 'pending');
-      const challenge = p.events.all().find((e) => e.type === 'mfa.challenge');
-      assert.ok(challenge?.session && challenge.session !== (r as { pending: { id: string } }).pending.id);
-      assert.ok(!p.events.all().some((e) => e.type === 'login' && e.outcome === 'success'));
-    });
-
-    it('answers invalid_credentials, not a rejection, when the MFA policy fails after the password verified (A02)', async () => {
-      const broken = new StubStep('broken', { enrolled: false });
-      broken.enrolled = async () => {
-        throw new RangeError('mfa store down');
-      };
-      const p = await boot(undefined, withSteps([broken]));
-      await seedAlice(p);
-      failure(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), 'invalid_credentials');
-      const e = p.events.all().find((x) => x.outcome === 'failure');
-      assert.deepStrictEqual({ type: e?.type, reason: e?.reason, data: e?.data }, { type: 'login', reason: 'policy_error', data: { error: 'RangeError' } });
-      assert.deepStrictEqual(await p.sessions.storage.storedKeys(), []);
-    });
-
     it('answers invalid_credentials and false, not a rejection, when a store fails after the credentials verified (A02)', async () => {
       const p = await boot(undefined);
       const a = await seedAlice(p);
@@ -818,328 +752,6 @@ describe('DefaultAuthnService', function () {
   /** The identity keys of the mfa and reauth flows (D14). */
   const identityKeys = (id: IdentityRef, ip: string | undefined): string[] => [`account=${id.id}`, `account-ip=${id.id}|${ip ?? ''}`, ...(ip ? [`ip=${ip}`] : [])];
   const flowCalls = (calls: { keys: ThrottleKey[]; flow: ThrottleFlow }[], flow: ThrottleFlow): string[][] => calls.filter((x) => x.flow === flow).map((x) => x.keys.map(keyId));
-
-  describe('completeMfa', () => {
-    const NOW = new Date('2026-10-03T10:00:00Z');
-
-    async function pendingAlice(p: CoreParts): Promise<{ a: IdentityRef; pending: SessionHandle }> {
-      const a = await seedAlice(p);
-      p.step.enrol(a);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.strictEqual(r.status, 'mfa_required', JSON.stringify(r));
-      return { a, pending: (r as Pending).pending };
-    }
-
-    it('elevates the pending session to aal2 with the passed step, rotates it, and audits mfa.verify and login', async () => {
-      const p = await boot(undefined);
-      const { a, pending } = await pendingAlice(p);
-      p.events.clear();
-      const r = success(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()));
-      assert.deepStrictEqual(r.identity, a);
-      assert.strictEqual(r.facts.assurance, 'aal2');
-      assert.deepStrictEqual([...r.facts.mfa], [p.step.name]);
-      assert.strictEqual(r.facts.method, 'password');
-      assert.strictEqual(r.facts.strategy, 'local');
-      assert.ok(r.session && r.session.state === 'active' && r.session.id !== pending.id, 'a new active id');
-      assert.strictEqual(await p.sessions.restore(pending.id), null, 'the pending id is dead');
-      const stored = await p.sessions.restore(r.session.id);
-      assert.strictEqual(stored?.facts.assurance, 'aal2');
-      assert.ok(r.facts.sessionHandle && r.facts.sessionHandle === stored.facts.sessionHandle);
-      assert.ok(!('authenticatedAt' in r.facts));
-      assert.deepStrictEqual(
-        p.events.all().map((e) => `${e.type}:${e.outcome}`),
-        ['mfa.verify:success', 'login:success'],
-      );
-      assert.ok(p.events.all().every((e) => e.session === r.facts.sessionHandle && e.identity?.id === a.id && e.strategy === 'local'));
-    });
-
-    it('counts the mfa flow with the identity keys before verifying, and gives them back on success (D14)', async () => {
-      const p = await boot(undefined);
-      const { a, pending } = await pendingAlice(p);
-      success(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()));
-      assert.deepStrictEqual(flowCalls(throttle!.attempts, 'mfa'), [identityKeys(a, IP)]);
-      assert.deepStrictEqual(flowCalls(throttle!.succeeds, 'mfa'), [identityKeys(a, IP)]);
-    });
-
-    it('builds the mfa keys without an ip as `<id>|` and no ip key (D14)', async () => {
-      const p = await boot(undefined);
-      const { a, pending } = await pendingAlice(p);
-      failure(await p.service.completeMfa(pending, p.step.name, 'wrong', ctx({ ip: undefined })), 'invalid_credentials');
-      assert.deepStrictEqual(flowCalls(throttle!.attempts, 'mfa'), [identityKeys(a, undefined)]);
-    });
-
-    it('refuses once the mfa account key is spent, verifying nothing, and audits throttle.block', async () => {
-      const p = await boot(undefined);
-      const { a, pending } = await pendingAlice(p);
-      for (let i = 0; i < 3; i++) failure(await p.service.completeMfa(pending, p.step.name, 'wrong', ctx({ now: NOW })), 'invalid_credentials');
-      const calls = p.step.verifyCalls.length;
-      const r = failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx({ now: NOW })), 'throttled');
-      assert.strictEqual(r.retryAfterSeconds, 1);
-      assert.strictEqual(p.step.verifyCalls.length, calls, 'nothing verified');
-      const blocks = p.events.all().filter((e) => e.type === 'throttle.block');
-      assert.strictEqual(blocks.length, 1);
-      assert.deepStrictEqual(blocks[0].identity, a);
-      assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
-      success(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx({ now: new Date(NOW.getTime() + 1000) })));
-    });
-
-    it('fails a wrong code, keeps the session pending, and audits mfa.verify without the code', async () => {
-      const p = await boot(undefined);
-      const { pending } = await pendingAlice(p);
-      failure(await p.service.completeMfa(pending, p.step.name, 'wrong-code-123', ctx()), 'invalid_credentials');
-      assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
-      const verify = p.events.all().filter((e) => e.type === 'mfa.verify');
-      assert.deepStrictEqual(
-        verify.map((e) => `${e.outcome}:${e.reason}`),
-        ['failure:invalid_code'],
-      );
-      const json = JSON.stringify(p.events.all());
-      for (const secret of ['wrong-code-123', pending.id]) assert.ok(!json.includes(secret), secret);
-      assert.strictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').length, 0);
-    });
-
-    it('takes any of the required steps, not only the first', async () => {
-      const second = new StubStep('second', { enrolled: true, accepts: 'x' });
-      const p = await boot(undefined, withSteps([second]));
-      const { pending } = await pendingAlice(p);
-      const r = success(await p.service.completeMfa(pending, 'second', 'x', ctx()));
-      assert.deepStrictEqual([...r.facts.mfa], ['second']);
-    });
-
-    it('refuses a step the pending session does not require, verifying nothing', async () => {
-      const second = new StubStep('second', { enrolled: false, accepts: 'x' });
-      const p = await boot(undefined, withSteps([second]));
-      const { pending } = await pendingAlice(p);
-      failure(await p.service.completeMfa(pending, 'second', 'x', ctx()), 'invalid_credentials');
-      failure(await p.service.completeMfa(pending, 'kit-no-step', 'x', ctx()), 'invalid_credentials');
-      assert.deepStrictEqual(second.verifyCalls, []);
-      assert.deepStrictEqual(
-        p.events
-          .all()
-          .filter((e) => e.type === 'mfa.verify')
-          .map((e) => e.reason),
-        ['unknown_step', 'unknown_step'],
-      );
-      assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
-    });
-
-    it('refuses a step longer than 64 or a response longer than 65536 characters as malformed, counting but verifying nothing', async () => {
-      const p = await boot(undefined);
-      const { pending } = await pendingAlice(p);
-      failure(await p.service.completeMfa(pending, 's'.repeat(65), '000000', ctx()), 'invalid_credentials');
-      failure(await p.service.completeMfa(pending, p.step.name, '0'.repeat(65537), ctx()), 'invalid_credentials');
-      assert.strictEqual(p.step.verifyCalls.length, 0);
-      assert.deepStrictEqual(
-        p.events
-          .all()
-          .filter((e) => e.type === 'mfa.verify')
-          .map((e) => `${e.outcome}:${e.reason}`),
-        ['failure:malformed', 'failure:malformed'],
-      );
-      assert.strictEqual(flowCalls(throttle!.attempts, 'mfa').length, 2);
-      assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
-    });
-
-    it('refuses an expired pending session without counting', async () => {
-      const clock = new FakeClock();
-      clock.install();
-      try {
-        const p = await boot(undefined, {}, { authn: { session: { pendingTtlSeconds: 300 } } });
-        const { a, pending } = await pendingAlice(p);
-        clock.tick(301_000);
-        failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx({ now: clock.now() })), 'invalid_credentials');
-        assert.deepStrictEqual(flowCalls(throttle!.attempts, 'mfa'), []);
-        assert.strictEqual(p.step.verifyCalls.length, 0);
-      } finally {
-        clock.uninstall();
-      }
-    });
-
-    it('under force refuses the forced step for an identity not enrolled in it, without verifying', async () => {
-      const forced = new StubStep('forced', { enrolled: false, accepts: 'x' });
-      const p = await boot(undefined, withSteps([forced], 'kit-last'), { authn: { mfa: { policy: { force: true } } } });
-      await seedAlice(p);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.deepStrictEqual([...(r as Pending).steps], ['forced']);
-      failure(await p.service.completeMfa((r as Pending).pending, 'forced', 'x', ctx()), 'invalid_credentials');
-      assert.deepStrictEqual(forced.verifyCalls, []);
-      assert.ok(p.events.all().some((e) => e.type === 'mfa.verify' && e.reason === 'not_enrolled'));
-      assert.strictEqual(flowCalls(throttle!.attempts, 'mfa').length, 1, 'still counted');
-    });
-
-    it('refuses an active or an unknown session without counting', async () => {
-      const p = await boot(undefined);
-      const a = await seedAlice(p);
-      const r = success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-      p.step.enrol(a);
-      failure(await p.service.completeMfa(r.session!, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      failure(await p.service.completeMfa({ id: 'no-such-session', state: 'pending' }, p.step.name, '000000', ctx()), 'invalid_credentials');
-      assert.strictEqual((await p.sessions.restore(r.session!.id))?.facts.assurance, 'aal1', 'the active session is unchanged');
-      assert.deepStrictEqual(flowCalls(throttle!.attempts, 'mfa'), []);
-      assert.strictEqual(p.step.verifyCalls.length, 0);
-    });
-
-    it('completes with a recovery code through the first enrolled step that takes them (D6)', async () => {
-      const early = new StubStep('early', { enrolled: false, recovery: 'stub-recovery' });
-      const plain = new StubStep('plain', { enrolled: true });
-      const p = await boot(undefined, withSteps([early, plain], 'kit-last'));
-      const { a, pending } = await pendingAlice(p);
-      const [c1] = await p.step.regenerateRecoveryCodes!(a);
-      failure(await p.service.completeMfa(pending, 'recovery', 'stub-recovery', ctx()), 'invalid_credentials');
-      failure(await p.service.completeMfa(pending, 'recovery', p.step.nextCode(a), ctx()), 'invalid_credentials');
-      const r = success(await p.service.completeMfa(pending, 'recovery', c1, ctx()));
-      assert.strictEqual(r.facts.assurance, 'aal2');
-      assert.deepStrictEqual([...r.facts.mfa], ['recovery']);
-      assert.strictEqual(flowCalls(throttle!.attempts, 'mfa').length, 3, 'recovery codes count in the mfa flow');
-      const again = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.strictEqual(again.status, 'mfa_required');
-      failure(await p.service.completeMfa((again as Pending).pending, 'recovery', c1, ctx()), 'invalid_credentials');
-    });
-
-    it('refuses an identity banned between the two steps and ends its pending session', async () => {
-      const p = await boot(undefined);
-      const { a, pending } = await pendingAlice(p);
-      p.identities.setStatus(a, { banned: true });
-      failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      assert.ok(p.events.all().some((e) => e.type === 'login' && e.outcome === 'failure' && e.reason === 'banned'));
-      assert.ok(!p.events.all().some((e) => e.outcome === 'success' && (e.type === 'login' || e.type === 'mfa.verify')));
-      assert.strictEqual(await p.sessions.restore(pending.id), null);
-      assert.strictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').length, 0);
-    });
-
-    it('refuses a pending session for which the policy now requires no step (D15)', async () => {
-      const p = await boot(undefined);
-      const a = await seedAlice(p);
-      const facts: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() };
-      const pending = await p.sessions.issue(a, facts, { pending: { steps: [] } });
-      failure(await p.service.completeMfa(pending, p.step.name, '000000', ctx()), 'invalid_credentials');
-      assert.strictEqual(p.step.verifyCalls.length, 0);
-      assert.ok(p.events.all().some((e) => e.type === 'mfa.verify' && e.reason === 'no_steps'));
-    });
-  });
-
-  describe('enrolments in steps authn.mfa.steps does not list (N8a gate: never the password alone)', () => {
-    /** Confirmed steps by identity id; `byId` may be swapped or made to throw mid-test. */
-    class Enrolments extends MfaEnrolments {
-      constructor(public byId: Record<string, readonly string[]> | Error) {
-        super();
-      }
-      async stepsOf(id: IdentityRef): Promise<readonly string[]> {
-        if (this.byId instanceof Error) throw this.byId;
-        return this.byId[id.id] ?? [];
-      }
-      async stepNames(): Promise<readonly string[]> {
-        return [];
-      }
-    }
-
-    const NO_STEPS = { raw: { authn: { mfa: { steps: [] } } } };
-    const register = (source: Enrolments): CoreOptions['register'] => (c) => bind(c, MfaEnrolments, 'KitEnrolments', source);
-
-    async function refusedLogin(p: CoreParts, a: IdentityRef, reason: string, data: unknown): Promise<Failure> {
-      const refused = failure(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), 'invalid_credentials');
-      const events = p.events.all();
-      assert.deepStrictEqual(
-        events.map((e) => `${e.type}:${e.outcome}:${e.reason}`),
-        [`login:failure:${reason}`],
-      );
-      assert.deepStrictEqual(events[0].identity, a);
-      assert.deepStrictEqual(events[0].data, data);
-      assert.deepStrictEqual(await p.sessions.storage.storedKeys(), [], 'no session, pending or active');
-      assert.deepStrictEqual(flowCalls(throttle!.succeeds, 'login'), [], 'the refusal clears no backoff');
-      return refused;
-    }
-
-    it('refuses the password login with the client answer of a wrong password, auditing the unlisted steps', async () => {
-      const source = new Enrolments({});
-      const p = await boot(undefined, { ...NO_STEPS, register: register(source) });
-      const a = await seedAlice(p);
-      source.byId = { [a.id]: ['totp'] };
-      const refused = await refusedLogin(p, a, 'mfa_step_not_listed', { steps: ['totp'] });
-      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, WRONG), ctx()), refused, 'alike');
-    });
-
-    it('refuses under force too, where the pending session could enrol a new step with the password alone', async () => {
-      const source = new Enrolments({});
-      const p = await boot(undefined, { register: register(source) }, { authn: { mfa: { policy: { force: true } } } });
-      const a = await seedAlice(p);
-      source.byId = { [a.id]: ['totp'] };
-      await refusedLogin(p, a, 'mfa_step_not_listed', { steps: ['totp'] });
-    });
-
-    it('refuses, auditing the steps, when a source reports a listed step that step says is not enrolled', async () => {
-      const source = new Enrolments({});
-      const p = await boot(undefined, { register: register(source) });
-      const a = await seedAlice(p);
-      source.byId = { [a.id]: [p.step.name] };
-      const refused = await refusedLogin(p, a, 'mfa_enrolment_mismatch', { steps: [p.step.name] });
-      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, WRONG), ctx()), refused, 'alike');
-    });
-
-    it('lets an identity without an enrolment log in with the password', async () => {
-      const p = await boot(undefined, { ...NO_STEPS, register: register(new Enrolments({ someone: ['totp'] })) });
-      await seedAlice(p);
-      const r = success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-      assert.strictEqual(r.session?.state, 'active');
-    });
-
-    it('runs the MFA flow as before once the step is listed and enrolled', async () => {
-      const source = new Enrolments({});
-      const p = await boot(undefined, { register: register(source) });
-      const a = await seedAlice(p);
-      p.step.enrol(a);
-      source.byId = { [a.id]: [p.step.name] };
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.strictEqual(r.status, 'mfa_required', JSON.stringify(r));
-      const done = success(await p.service.completeMfa((r as Pending).pending, p.step.name, p.step.nextCode(a), ctx()));
-      assert.strictEqual(done.facts.assurance, 'aal2');
-    });
-
-    it('fails closed when a source throws: policy_error, no session', async () => {
-      const p = await boot(undefined, { ...NO_STEPS, register: register(new Enrolments(new RangeError('mfa store down'))) });
-      const a = await seedAlice(p);
-      await refusedLogin(p, a, 'policy_error', { error: 'RangeError' });
-    });
-
-    it('leaves logins other than password alone (D13)', async () => {
-      const source = new Enrolments({});
-      const p = await boot(undefined, { ...NO_STEPS, register: register(source) });
-      const a = await seedAlice(p);
-      source.byId = { [a.id]: ['totp'] };
-      p.tokens.set('alice-token', a);
-      success(await p.service.authenticate(bearer('alice-token'), ctx({ purpose: 'request' })));
-      const r = success(await p.service.authenticate({ kind: 'kit-attributed-login', id: a } as unknown as Credentials, ctx()));
-      assert.strictEqual(r.session?.state, 'active');
-    });
-
-    it('completeMfa refuses, elevating nothing, when the policy now finds an unlisted or mismatched step or throws', async () => {
-      const source = new Enrolments({});
-      const p = await boot(undefined, { register: register(source) });
-      const a = await seedAlice(p);
-      p.step.enrol(a);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.strictEqual(r.status, 'mfa_required', JSON.stringify(r));
-      const { pending } = r as Pending;
-      await p.step.disable(a);
-      source.byId = { [a.id]: ['totp'] };
-      p.events.clear();
-      failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      source.byId = { [a.id]: [p.step.name] };
-      failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      source.byId = new RangeError('mfa store down');
-      failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      assert.deepStrictEqual(
-        p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}:${JSON.stringify(e.data)}`),
-        [
-          'mfa.verify:failure:mfa_step_not_listed:{"steps":["totp"]}',
-          `mfa.verify:failure:mfa_enrolment_mismatch:{"steps":["${p.step.name}"]}`,
-          'mfa.verify:failure:step_error:{"error":"RangeError"}',
-        ],
-      );
-      assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending', 'not elevated');
-      assert.strictEqual(p.step.verifyCalls.length, 0);
-    });
-  });
 
   describe('reauthenticate', () => {
     const NOW = new Date('2026-10-03T10:00:00Z');

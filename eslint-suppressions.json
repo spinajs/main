@@ -735,9 +735,6 @@
     "@typescript-eslint/no-base-to-string": {
       "count": 1
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 8
-    },
     "prefer-const": {
       "count": 3
     }
