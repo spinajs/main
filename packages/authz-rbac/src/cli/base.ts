@@ -1,7 +1,6 @@
 import { AuthzConfigError, AuthzService, SYSTEM } from '@spinajs/authz';
 import type { AuthzAdmin } from '@spinajs/authz';
 import { AuthzCliBase } from '@spinajs/authz/cli';
-import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 
@@ -20,7 +19,7 @@ export abstract class AuthzCliCommand extends AuthzCliBase {
     const { AdminIdempotencyRecord } = await import('../admin/index.js');
     const { AssignmentRecord, MembershipRecord, RuleRecord, RuleSubjectRecord, LinkRecord, VersionRecord } = await import('../stores/index.js');
     // A CLI hook (`--tenant` with DbTenantRegistry) may have resolved the Orm already; that Orm never reads these records.
-    const orm = DI.get(Orm);
+    const orm = this.Container.get(Orm);
     if (!orm) return;
     const records: ReadonlyArray<typeof ModelBase> = [AdminIdempotencyRecord, AssignmentRecord, MembershipRecord, RuleRecord, RuleSubjectRecord, LinkRecord, VersionRecord];
     const unknown = records.filter((r) => !orm.Models.some((m) => m.type === r));

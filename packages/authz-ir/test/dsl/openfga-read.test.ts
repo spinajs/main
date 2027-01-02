@@ -55,6 +55,18 @@ describe('readOpenFga', () => {
     expect(canonicalize(readOpenFga(dsl))).to.equal(canonicalize(ir));
     expect(readOpenFga(writeOpenFga(docsIR()).dsl).types.folder.relations.owner).to.not.have.property('companionsHold');
   });
+
+  it('round-trips setsWithin, on the default store too and beside companionsHold', () => {
+    const ir = docsIR();
+    ir.types.$global.relations.admin.setsWithin = ['org'];
+    ir.types.$global.relations.admin.companionsHold = true;
+    ir.types.folder.relations.owner.setsWithin = ['org', 'project'];
+    const { dsl } = writeOpenFga(ir);
+    expect(dsl).to.contain('define owner: [user] # spina:tuples {"setsWithin":["org","project"],"store":"authz_rebac_tuple"}');
+    const back = readOpenFga(dsl);
+    expect(canonicalize(back)).to.equal(canonicalize(ir));
+    expect(back.types.folder.relations.owner.source).to.deep.equal({ kind: 'tuples', store: 'authz_rebac_tuple' });
+  });
 });
 
 describe('irToRebacConfig', () => {

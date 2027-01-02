@@ -140,6 +140,13 @@ describe('authz-rebac: namespace compiler', () => {
       expect(s.caveatsReachable('folder', 'view')).to.deep.equal([]);
     });
 
+    it('an arrow reaches the caveats of its object subjects, not those of its subject sets', () => {
+      const doc = { relations: { parent: ['folder with not_expired', 'group#member with office_ip'] }, permissions: { read: 'parent->view', listed: { union: ['read', 'parent'] } } };
+      const s = NamespaceSchema.compile({ ...NS, doc }, {}, CAVEATS);
+      expect(s.caveatsReachable('doc', 'read')).to.deep.equal(['not_expired']);
+      expect(s.caveatsReachable('doc', 'listed')).to.deep.equal(['not_expired', 'office_ip']);
+    });
+
     it('admits a tuple by its shape and caveat name', () => {
       const viewer = NamespaceSchema.compile(NS, {}, CAVEATS).relation('doc', 'viewer')!;
       expect(admitsTuple(viewer, { subject: user('a') })).to.equal(true);
@@ -170,6 +177,7 @@ describe('authz-rebac: namespace compiler', () => {
     it('the hash changes with a caveat definition', () => {
       const a = NamespaceSchema.compile(NS, {}, CAVEATS).hash();
       const b = NamespaceSchema.compile(NS, {}, { ...CAVEATS, office_ip: { params: { 'env.ip': 'string' }, expr: { attr: 'env.ip', eq: '10.0.0.2' } } }).hash();
+      expect(a).to.equal('055d068b1c381f90');
       expect(a).to.not.equal(b);
     });
   });

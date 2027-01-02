@@ -40,10 +40,6 @@
       "types": "./lib/nonces/index.d.ts",
       "import": "./lib/nonces/index.js"
     },
-    "./bus": {
-      "types": "./lib/bus/index.d.ts",
-      "import": "./lib/bus/index.js"
-    },
     "./audit": {
       "types": "./lib/audit/authn-audit.d.ts",
       "import": "./lib/audit/authn-audit.js"
@@ -82,9 +78,6 @@
       ],
       "nonces": [
         "lib/nonces/index.d.ts"
-      ],
-      "bus": [
-        "lib/bus/index.d.ts"
       ],
       "audit": [
         "lib/audit/authn-audit.d.ts"

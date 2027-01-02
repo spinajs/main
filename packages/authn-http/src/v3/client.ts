@@ -1,5 +1,12 @@
+import { InvalidOperation } from '@spinajs/exceptions';
 import type { Request } from '@spinajs/http';
-import type { Principal, Session } from '@spinajs/authn/contracts';
+import type { Principal, Session, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
+import { SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '@spinajs/authn-session';
+
+import { unauthenticated } from '../policies/v3/errors.js';
+
+// A client sends the user agent, so the stored copy is bounded.
+const USER_AGENT_CAP = 512;
 
 /**
  * What `@ClientContext()` resolves to: the caller as the global middlewares left it. `ip` is ClientIp (the
@@ -24,4 +31,24 @@ export function clientOf(req: Request): AuthnClientContext {
     ...(session ? { session } : {}),
     ...(principal ? { principal } : {}),
   };
+}
+
+/**
+ * Runs `step` against the issuer; the session vanishing meanwhile (logout or ban in parallel) is the caller's session
+ * having ended, a 401, not a server error.
+ */
+export async function onLiveSession<T>(step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    if (err instanceof InvalidOperation) throw unauthenticated('the session has ended');
+    throw err;
+  }
+}
+
+/** Stores the client ip and user agent that GET /user/sessions shows (the issuer takes no request context, N2). */
+export async function stampClient(sessions: SessionIssuer, handle: SessionHandle, client: Pick<AuthnClientContext, 'ip' | 'userAgent'>): Promise<void> {
+  const { ip, userAgent } = client;
+  if (typeof ip === 'string' && ip !== '') await onLiveSession(() => sessions.set(handle, SESSION_IP_KEY, ip));
+  if (typeof userAgent === 'string' && userAgent !== '') await onLiveSession(() => sessions.set(handle, SESSION_USER_AGENT_KEY, userAgent.slice(0, USER_AGENT_CAP)));
 }

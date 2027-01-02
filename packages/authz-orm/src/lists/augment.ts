@@ -4,10 +4,9 @@ import { Injectable } from '@spinajs/di';
 import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
-import { RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
+import { AUTHZ_SOURCE, RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import { entryOf, nameOf, requireSingleKey } from '../registry.js';
-import { AUTHZ_SOURCE } from './cache-read.js';
 import { AccessListMiddleware } from './middleware.js';
 
 export interface WithAccessOptions {

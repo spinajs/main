@@ -9,6 +9,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
+import { stampClient } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 
 import { Authenticated, ImpersonationGuardRegistered, MfaSatisfied } from '../index.js';
@@ -17,7 +18,7 @@ import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { isSessionPrincipal } from '../../policies/v3/principal.js';
 import { narrowedBySwitch } from '../../resolvers/session.js';
 import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf, stampClient } from '../routes.js';
+import { answerFor, contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_target', message: 'target must be a user id or { type, id }' });

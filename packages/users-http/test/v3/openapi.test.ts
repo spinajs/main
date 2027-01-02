@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { FromBody, parseFnParamNames } from '@spinajs/http';
 import type { BaseController } from '@spinajs/http';
 import { OpenApiBuilder } from '@spinajs/http-swagger';
+import type { IMethodDocumentation } from '@spinajs/http-swagger';
 import { DtoSchemaProvider, SchemaProvider } from '@spinajs/validation';
 
 import { Security, UserMetadataController, Users } from '../../src/index.js';
@@ -15,7 +16,11 @@ const SNAPSHOT = resolve(process.cwd(), 'test', '__snapshots__', 'openapi-bodies
 const BODIES: Record<string, { required?: string[]; has: string }> = {
   Users_addUser: { required: ['Login', 'Email', 'Role'], has: 'Metadata' },
   Users_updateUser: { has: 'reauthPassword' },
+  Users_removeUser: { has: 'reauthPassword' },
+  Users_inviteUser: { has: 'mail' },
   Security_banUser: { has: 'duration' },
+  Security_deactivateUser: { has: 'reauthPassword' },
+  Security_revokeSession: { has: 'reauthPassword' },
   UserMetadataController_addMetadata: { required: ['Key', 'Type'], has: 'Value' },
   UserMetadataController_updateMetadata: { required: ['Key', 'Type'], has: 'Value' },
 };
@@ -26,8 +31,12 @@ class Builder extends OpenApiBuilder {
   protected override BodyArg: FromBody = new FromBody();
 }
 
+/** The JSDoc `@returns` of the handlers whose answer is checked; the scan reads it from the source. */
+const RETURNS: Record<string, IMethodDocumentation> = { inviteUser: { params: {}, returns: { type: 'InviteLink' } } };
+
 interface Operation {
   operationId: string;
+  responses?: Record<string, { content?: Record<string, { schema?: unknown }> }>;
   requestBody?: { content?: Record<string, { schema?: { properties?: Record<string, unknown>; required?: string[] } } | undefined> };
 }
 
@@ -37,6 +46,7 @@ interface Operation {
  */
 describe('OpenAPI request bodies of the users-http DTO routes', () => {
   const operations = new Map<string, { path: string; method: string; op: Operation }>();
+  let components: Record<string, unknown> = {};
 
   before(() => {
     const builder = new Builder({ enabled: true, title: 'users-http', version: '1.0.0' });
@@ -47,9 +57,10 @@ describe('OpenAPI request bodies of the users-http DTO routes', () => {
         const names = parseFnParamNames((instance as unknown as Record<string, (...args: unknown[]) => unknown>)[name as string]);
         for (const [index, param] of route.Parameters) if (names[index]) param.Name = names[index];
       }
-      builder.addController({ name: c.name, instance } as never, { className: c.name, methods: {} });
+      builder.addController({ name: c.name, instance } as never, { className: c.name, methods: c === Users ? RETURNS : {} });
     }
-    const doc = builder.build() as { paths: Record<string, Record<string, Operation>> };
+    const doc = builder.build() as { paths: Record<string, Record<string, Operation>>; components?: { schemas?: Record<string, unknown> } };
+    components = doc.components?.schemas ?? {};
     for (const [path, item] of Object.entries(doc.paths)) for (const [method, op] of Object.entries(item)) operations.set(op.operationId, { path, method, op });
   });
 
@@ -64,6 +75,11 @@ describe('OpenAPI request bodies of the users-http DTO routes', () => {
       expect(schema?.properties, id).to.have.property(want.has);
       if (want.required) expect(schema?.required, id).to.deep.eq(want.required);
     }
+  });
+
+  it('documents the fields of the invitation link', () => {
+    expect(operations.get('Users_inviteUser')!.op.responses?.['200']?.content?.['application/json']?.schema).to.deep.eq({ $ref: '#/components/schemas/InviteLink' });
+    expect((components.InviteLink as { properties?: object })?.properties).to.have.all.keys('url', 'expiresAt', 'mailed');
   });
 
   it('matches the committed snapshot', () => {

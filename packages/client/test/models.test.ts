@@ -339,6 +339,12 @@ describe('generateClientFiles with models', () => {
       expect(problem).to.deep.equal({ kind: 'validation', errors: ['email'] });
     });
 
+    it('decodes the rows of a header-paged list inside the page it resolves to', async () => {
+      const at = '2026-05-01T08:00:00.000Z';
+      const api = (await load(await client({ manifest: rich, includeSocket: false, moduleName: runtimeUrl }))).createAppClient({ baseUrl: 'http://h', fetch: server([{ id: 1, at }]).fetch, formats: { 'date-time': dateCodec } });
+      expect(await api.events.paged()).to.deep.equal({ items: [{ id: 1, at: new Date(at) }], total: 1 });
+    });
+
     it('encodes arguments: codecs, query values and closed-object projection', async () => {
       const { fetch, requests } = server([]);
       const api = (await load(await client({ manifest: rich, includeSocket: false, moduleName: runtimeUrl }))).createAppClient({ baseUrl: 'http://h', fetch, formats: { 'date-time': dateCodec } });

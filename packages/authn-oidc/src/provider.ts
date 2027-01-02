@@ -119,8 +119,8 @@ export class OidcProvider {
     if (!codeOk) refuse('code');
 
     const endpoints = await this.endpoints(now);
-    const issuer = this.options.issuer;
-    if (query.iss !== undefined && (issuer === null || query.iss !== issuer)) refuse('iss');
+    const issuer = this.options.issuer ?? this.options.endpoints?.issuer;
+    if (query.iss !== undefined && query.iss !== issuer) refuse('iss');
     if (query.iss === undefined && endpoints.issParameter) refuse('iss missing');
 
     const tokens = await exchangeCode(this.http, {

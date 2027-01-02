@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { Forbidden } from '@spinajs/exceptions';
-import { extractorType } from '@spinajs/authz-http';
 
 import { ownUser } from '../../src/services/own-user.js';
 
@@ -12,7 +11,7 @@ const requestOf = (principal: object | undefined): any => ({ storage: { Principa
 
 describe('users-http v3: ownUser extractor', () => {
   it('declares the user type', () => {
-    expect(extractorType(ownUser)).to.eq('user');
+    expect(ownUser.info?.type).to.eq('user');
   });
 
   it('answers the user ref of a user principal', async () => {

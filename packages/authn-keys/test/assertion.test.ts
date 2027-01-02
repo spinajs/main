@@ -82,6 +82,26 @@ describe('JwsAssertionStrategy', () => {
     assert.ok((await w.strategy.verify(w.assertion(b.kp, b.kid, { jti }), w.ctx())).ok, 'jti is scoped to the key');
   });
 
+  it('acceptedAt: judges iat and exp at that moment and claims no jti, but reads the key at now', async () => {
+    const w = await world();
+    const a = await w.add();
+    const b = await w.add(generateKeyPair('EdDSA'), { expiresAt: new Date(w.clock.now().getTime() + 200_000) });
+    const [c, d] = [w.assertion(a.kp, a.kid), w.assertion(b.kp, b.kid)];
+    const acceptedAt = w.clock.now();
+    assert.ok((await w.strategy.verify(c, w.ctx())).ok);
+    assert.ok((await w.strategy.verify(d, w.ctx())).ok);
+
+    w.clock.tick(150_000);
+    assert.strictEqual((await w.strategy.verify(c, w.ctx())).ok, false, 'past exp + skew');
+    for (let i = 0; i < 2; i++) assert.ok((await w.strategy.verify(c, w.ctx({ acceptedAt }))).ok, 'checked again');
+    assert.strictEqual((await w.strategy.verify(c, w.ctx({ acceptedAt: new Date(acceptedAt.getTime() + 90_000) }))).ok, false, 'expired at acceptedAt');
+
+    w.clock.tick(50_000);
+    assert.deepStrictEqual(await w.strategy.verify(d, w.ctx({ acceptedAt })), { ok: false, reason: 'expired' });
+    await w.p.registry.revoke(SVC, a.kid, w.ctx());
+    assert.deepStrictEqual(await w.strategy.verify(c, w.ctx({ acceptedAt })), { ok: false, reason: 'revoked' });
+  });
+
   it('throttles by kid, never by the token, and refuses the wrong kind', async () => {
     const w = await world();
     const { kp, kid } = await w.add();

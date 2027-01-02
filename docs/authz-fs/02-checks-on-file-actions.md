@@ -7,9 +7,9 @@
 1. A caller invokes a public method of a provider, for example `getFs('uploads').read('a.txt')`. The fs core builds one target per path and calls `AuthzFsMiddleware.before(ctx)` (order 100) when `isEnabled(fs)` is `true` for the filesystem of any target (a `copy` from an `off` filesystem into an `enforce` one runs it).
 2. `before` takes the principal from the async context, else `UNATTENDED`. `SYSTEM` passes unchecked.
 3. A written path longer than 512 characters throws `InvalidArgument` before any IO: the ACL cannot hold it.
-4. For each enabled target and each access of that target, the permission `fs:<access>` is checked on the ref from `fsRef(fs, path, kind)` with the subject `fsRow`, in the domain of the target's filesystem. `enforce` calls `assert`; a decision that is not definite (allowed with a residual other than `TRUE`) is `AccessDenied`. `audit` calls `check` and warns.
+4. For each enabled target and each access of that target, the permission `fs:<access>` is checked on the ref from `fsRef(fs, path, kind)` with the subject `fsRow`, in the domain of the target's filesystem. For `rm`, `copy`, `move`, `rename` and `zip`, `ctx.isDir` and `ctx.hasEntries` first tell whether the path is a folder; the ref then has the kind `dir`. `enforce` calls `assert`; a decision that is not definite (allowed with a residual other than `TRUE`) is `AccessDenied`. `audit` calls `check` and warns.
 5. For `signedUrl`, the lifetime is computed and written into `ctx.args` (see [Signed URLs](#signed-urls)).
-6. After every check passed, `before` probes the targets (`ctx.isDir`, `ctx.exists`, `ctx.hasEntries`) and clears stale ACL rows of a free write destination. A refused action leaves the ACL alone.
+6. After every check passed, `before` probes whether written and deleted paths exist and are folders (`ctx.exists`, and `ctx.isDir` and `ctx.hasEntries`, whose answers from step 4 are reused) and clears stale ACL rows of a free write destination. A refused action leaves the ACL alone.
 7. The provider's `doX` hook runs.
 8. `after(ctx, result)` updates the ACL rows (see [File ACL](03-file-acl.md)) and, for `list` with `list: 'each'`, filters the entries. A failed row update is logged at `error` and rethrown.
 
@@ -47,7 +47,7 @@ sequenceDiagram
 
 They are listed in `FS_PERMISSIONS` and apply to the types `fs`, `dir` and `file`. What each method needs per target is the action table of [`@spinajs/fs`](../fs/07-middlewares.md).
 
-A path is the ref `{ type: 'file' | 'dir', id: '<fs>:<path>' }`; the filesystem root is `{ type: 'fs', id: '<fs>' }`. Ancestors are the parent directories, then the `fs` ref, then global (`fsAncestors`). The policy IR has the same chain, so `authz:verify` and decision replay read a role held at a directory or a filesystem for what is under it: the import registers `fsToIR()`, which gives each file and directory its directory or the filesystem root as `parent` (`ancestor` via `fs`) and the filesystem `$global`. Helpers: `fsRef`, `parseFsRef`, `fsRow` and `fsRowOf`. The row is passed as the subject of every check, so relation grants and `resource.*` conditions answer definitely.
+A path is the ref `{ type: 'file' | 'dir', id: '<fs>:<path>' }`; the filesystem root is `{ type: 'fs', id: '<fs>' }`. `rm`, `copy`, `move`, `rename` and `zip` take files and folders: a path that is a directory, or has entries under it (an S3 prefix), is checked as `dir`, anything else as `file`, also a destination that does not exist yet. A role that removes or copies folders needs a `dir` grant. A rule or policy limited to `file` does not cover a folder in these actions: name `dir` too. Ancestors are the parent directories, then the `fs` ref, then global (`fsAncestors`). The policy IR has the same chain, so `authz:verify` and decision replay read a role held at a directory or a filesystem for what is under it: the import registers `fsToIR()`, which gives each file and directory its directory or the filesystem root as `parent` (`ancestor` via `fs`) and the filesystem `$global`. Helpers: `fsRef`, `parseFsRef`, `fsRow` and `fsRowOf`. The row is passed as the subject of every check, so relation grants and `resource.*` conditions answer definitely.
 
 ## Signed URLs
 
@@ -74,7 +74,7 @@ Time counts from the `AuthzClock` of the filesystem's domain. An `until` that is
 
 | Error | When |
 | --- | --- |
-| `AccessDenied` (403) | `enforce`: a missing permission or a conditional permit. |
+| `AccessDenied` (403) | `enforce`: a missing permission or a conditional permit. For `rm`, `copy`, `move`, `rename` and `zip` the message names the path, not whether it is a file or a folder. |
 | `InvalidArgument` | A path above the root, a NUL byte, a path outside the base path, a written path over 512 characters, an invalid signed URL `until`. |
 | `AuthzConfigError` | A malformed `authz.fs` entry, an unknown domain, a missing `Configuration` while an `AuthzService` runs, a checked provider whose paths are per scope (`ScopedPaths`). |
 | `InvalidConfiguration` | An unknown key at boot. |

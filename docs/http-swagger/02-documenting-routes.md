@@ -71,6 +71,8 @@ Express parameters `:name` become `{name}`.
 | `@response <code> {Type} text` | Inline response with the schema of `Type` |
 | `@response <code> text` for another code | Inline `{ description: text }` |
 | An argument read from the request (path, query, header, cookie, body, form, a `@FromModel` key) and no 400 from `@response 400` or a route middleware | `400` as `$ref: '#/components/responses/BadRequest'`: the argument is converted, validated and hydrated, and a value that fails answers 400. A middleware's own 400 (idempotency) stays. `@UserAgent()` and `@Referer()` are read as sent and add none |
+| An `@ExportRequest()` argument | The export types on the `200`, a `406` and a `400`; see [Paged lists and exports](#paged-lists-and-exports) |
+| `@Paged()` on the route | `X-Total-Count`, `Content-Range` and `Link` as headers of the 2xx answers; only `Link` with `{ by: 'cursor' }` |
 
 Standard codes and their components: `400` `BadRequest`, `401` `Unauthorized`, `403` `Forbidden`, `404` `NotFound`, `405` `MethodNotAllowed`, `406` `NotAcceptable`, `409` `Conflict`, `413` `PayloadTooLarge`, `422` `ValidationError`, `500` `ServerError`. A component is registered on first use; the first JSDoc text for a code becomes its description, else a built-in one, also when an earlier operation registered the component with the built-in text.
 
@@ -168,6 +170,54 @@ export class ExportController extends BaseController {
 ```
 
 The `200` of `metrics` is `{ 'text/plain; version=0.0.4': { schema: { type: 'string' } } }`. The `200` of `invoices` has an `application/json` array schema and a `text/csv` string. The `200` of `pdf` is `{ 'application/pdf': { schema: { type: 'string', format: 'binary' } } }`.
+
+### Paged lists and exports
+
+A route with [`@ExportRequest()`](../http/10-responses.md#exports-through-accept) needs no `@produces` for its files. The builder adds to the operation what the route answers at runtime:
+
+1. The `200` gets one entry per export type next to its JSON body: the `MediaType` of every [`TabularRenderer`](../templates/10-tabular-renderers.md) registered in the app, your own included. With `@ExportRequest({ types })` only those types.
+2. A `text/...` type has the schema `{ type: 'string' }`, any other type `{ type: 'string', format: 'binary' }`. A type that `@produces` names already keeps its entry, its `@example` included.
+3. A `406` without a body schema for a client whose `Accept` names no type on offer, and a `400` (`BadRequest`) for an export over the row cap, unless the JSDoc or a middleware documents that status.
+
+- Without a registered renderer, or with `types` that no renderer writes, the route never exports and nothing is added.
+- The JSON body is documented as on any other route. A return type that is a union, such as `PagedOk<OrderRow[]> | ExportResponse`, gives `{ type: 'object' }`: name the rows with `@returns {OrderRow[]}`.
+- The export types go to the `200` only. A route that documents another 2xx alone, such as `@response 202`, adds `@response 200 text` to show them.
+- The argument itself is no parameter.
+
+```ts sample
+import { BadRequest } from '@spinajs/exceptions';
+import { BaseController, BasePath, ExportRequest, ExportResponse, Get, IExportRequest, offsetLinks, Paged, PagedOk, Query } from '@spinajs/http';
+
+const ORDERS = [{ id: 1, status: 'open' }, { id: 2, status: 'paid' }];
+
+/** Stands for a query read in batches. */
+async function* rowsOf(orders: typeof ORDERS): AsyncGenerator<Record<string, unknown>> {
+  for (const order of orders) yield { ...order };
+}
+
+/** @tags Orders */
+@BasePath('orders')
+export class OrderListController extends BaseController {
+  /**
+   * List orders
+   * @returns {object[]} One page of orders
+   */
+  @Get('/')
+  @Paged()
+  public async list(@Query({ type: 'string', maxLength: 200 }) search?: string, @ExportRequest() exported?: IExportRequest) {
+    const found = ORDERS.filter((order) => order.status.includes(search ?? ''));
+    if (!exported) {
+      return new PagedOk(found.slice(0, 50), { total: found.length, offset: 0, limit: 50, links: offsetLinks() });
+    }
+    if (found.length > exported.maxRows) {
+      throw new BadRequest(`The export has ${found.length} rows, more than the ${exported.maxRows} allowed.`);
+    }
+    return new ExportResponse(rowsOf(found), [{ key: 'id', label: 'Order' }, { key: 'status' }], exported, 'orders');
+  }
+}
+```
+
+With a CSV renderer registered, the `200` has an `application/json` array, a `text/csv` string and the three paging headers. `search` is the only parameter.
 
 ## Examples
 

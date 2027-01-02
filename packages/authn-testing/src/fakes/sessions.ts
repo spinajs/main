@@ -3,6 +3,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { isNonEmptyString } from '@spinajs/util';
 import { SessionIssuer, resolveSession, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv } from '@spinajs/authn/env';
@@ -117,6 +118,9 @@ export class MemorySessionIssuer extends SessionIssuer {
   }
 
   async restore(rawId: string): Promise<Session | null> {
+    if (!isNonEmptyString(rawId)) {
+      return null;
+    }
     const key = sha256(rawId);
     const row = this.rows.get(key);
     if (!row) {
@@ -164,6 +168,7 @@ export class MemorySessionIssuer extends SessionIssuer {
       ...(change.assurance === 'aal2' ? { assurance: 'aal2' as const } : {}),
       ...(change.mfa ? { mfa: [...change.mfa] } : {}),
       ...(change.authenticatedAt ? { authenticatedAt: change.authenticatedAt } : {}),
+      ...(change.mfaAt ? { mfaAt: change.mfaAt } : {}),
     };
     this.rows.delete(key);
     return this.place(row);

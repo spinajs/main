@@ -159,7 +159,7 @@ Details: [Policies and `@SocketAccess`](../10-policies-and-access.md) and [Acces
 - Without `fields: 'filter'` nothing is stripped from a result, `neverRead` fields included.
 - An extractor must return a `{ type, id }` ref or a loaded row, never an unloaded ORM instance: the engine would read its default field values as the row.
 - An idempotent command replays a stored reply before the policies run: a resend gets the outcome of the run it repeats, even if a policy would refuse it now ([Idempotency before policies](../04-command-pipeline.md#idempotency-before-policies)).
-- authn-http's `NoSession`, `FreshAuth` and `PendingMfaEnrolment` read a session that socket calls do not carry. Do not attach them with `@SocketPolicy`.
+- authn-http's `NoSession`, `FreshAuth`, `FreshMfa` and `PendingMfaEnrolment` read a session that socket calls do not carry. Do not attach them with `@SocketPolicy`.
 
 ## See also
 

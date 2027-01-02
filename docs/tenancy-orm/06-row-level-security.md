@@ -153,7 +153,6 @@ runs as that role, while the kit reads and resets the tables as the connecting u
 | `tenantRlsTables()` | The tables, tenant columns and connections `tenant:rls` covers |
 | `generateTenantRls(driver, tables, { bypassRole })` | The `up` and `down` statements of those tables, written by the connection's `driver` |
 | `tenantRlsStatements(driver, table, { bypassRole })` | The statements of one table |
-| `tenantRlsMigrationSource(output, className, connection)` | The migration file `tenant:rls` writes |
 | `TENANT_RLS_SETTINGS`, `TENANT_ISOLATION_POLICY`, `TENANT_OPEN_POLICY` | The setting and policy names |
 
 ## Important behaviour

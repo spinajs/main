@@ -25,6 +25,8 @@
 | `password.reset.request` | `failure` | `status` | `identity` | `requestReset()`, deferred: the account cannot reset |
 | `password.reset.request` | `success` or `failure` | `no_mailer` on failure | `identity` | `requestReset()`, deferred |
 | `password.reset.request` | `success` or `failure` | `no_mailer` on failure | `identity`, `actor?`, `data: { purpose: 'invite' }` | `invite()` |
+| `password.reset.request` | `success` | | `identity`, `actor?`, `data: { purpose: 'invite', via: 'link', mailed }` | `inviteLink()`: the actor got an invitation link; the link is not in the event |
+| `password.reset.request` | `failure` | `status` | `identity`, `actor?`, `data: { purpose: 'invite', via: 'link' }` | `inviteLink()`: the account does not wait for an invitation |
 | `throttle.block` | `failure` | `throttled` | `data: { flow: 'reset' }` | `requestReset()`, `redeemReset()` |
 | `password.reset` | `failure` | `unknown_login` or `status` | `identity` with `status` | `redeemReset()` |
 | `password.reset` | `failure` | `secret` | `identity` | `redeemReset()`: no matching secret |
@@ -34,7 +36,7 @@
 | `password.change` | `failure` | `hook:<code>` or `hook_error` | `identity`, `actor?`, `data: { cause: 'set' }` | `set()`: an `authn.password.set` hook refused or failed |
 | `password.change` | `failure` | `hook:<code>` or `hook_error` | `identity`, `actor` (admin only), `data: { cause, expired: false }` | `expire()`: an `authn.password.expire` hook refused or failed |
 | `password.reset.request` | `failure` | `hook:<code>` or `hook_error` | | `requestReset()`: an `authn.password.reset.request` hook refused or failed |
-| `password.reset.request` | `failure` | `hook:<code>` or `hook_error` | `identity`, `actor?`, `data: { purpose: 'invite' }` | `invite()`: an `authn.password.invite` hook refused or failed |
+| `password.reset.request` | `failure` | `hook:<code>` or `hook_error` | `identity`, `actor?`, `data: { purpose: 'invite' }`, with `via: 'link'` from `inviteLink()` | `invite()`, `inviteLink()`: an `authn.password.invite` hook refused or failed |
 | `password.reset` | `failure` | `hook:<code>` or `hook_error` | | `redeemReset()`: an `authn.password.reset.redeem` hook refused or failed |
 | `address.verify.request`, `address.verify` | | | | [Address verification](14-address-verification.md#audit-events) |
 | `code.request` | | | | [Email codes](15-email-codes.md#audit-events) |

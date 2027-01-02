@@ -23,12 +23,7 @@ describe('RBAC stores on MySQL: ids are compared byte for byte', function () {
   let db: TestDb<'mysql'>;
 
   before(async function () {
-    try {
-      db = await bootDb(this, 'mysql', 'sx26_binary_ids');
-    } catch (err) {
-      if (process.env.ORM_TEST_REQUIRE_MYSQL === '1') throw new Error('ORM_TEST_REQUIRE_MYSQL=1 but MySQL at 127.0.0.1:13306 is unreachable', { cause: err });
-      throw err;
-    }
+    db = await bootDb(this, 'mysql', 'sx26_binary_ids');
   });
 
   after(async () => {

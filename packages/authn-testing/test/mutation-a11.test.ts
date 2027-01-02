@@ -29,6 +29,7 @@ interface Flaws {
   ignoresPurpose?: boolean;
   ignoresExpiry?: boolean;
   storesRaw?: boolean;
+  uniqueHash?: boolean;
 }
 
 /** A secret store with one deliberate flaw per flag; flags off, it behaves like MemorySecretStore. */
@@ -43,13 +44,14 @@ class FlawedSecretStore extends MemorySecretStore {
     return r.identity.type === id.type && r.identity.id === id.id && (this.flaws.ignoresPurpose || r.purpose === purpose);
   }
 
-  async issue(identity: Id, purpose: string, ttlSeconds: number): Promise<string> {
-    const raw = randomBytes(32).toString('base64url');
+  async issue(identity: Id, purpose: string, ttlSeconds: number, value?: string): Promise<string> {
+    const raw = value ?? randomBytes(32).toString('base64url');
     const now = Date.now();
     if (!this.flaws.keepsOlder) {
       const kept = this.stored.filter((r) => !(r.identity.type === identity.type && r.identity.id === identity.id && r.purpose === purpose));
       this.stored.splice(0, this.stored.length, ...kept);
     }
+    if (this.flaws.uniqueHash && this.stored.some((r) => r.raw === raw)) throw new Error('the hash is not unique');
     this.stored.push({ identity, purpose, raw, hash: this.flaws.storesRaw ? raw : sha256hex(raw), createdAt: new Date(now), expiresAt: new Date(now + ttlSeconds * 1000), usedAt: null });
     return raw;
   }
@@ -99,4 +101,5 @@ describe('mutation checks A11 (design §10.4)', function () {
   it('M11c purpose ignored', () => bites('A11 a secret is bound to its purpose', flawed({ ignoresPurpose: true })));
   it('M11d expiry ignored', () => bites('A11 a secret expires', flawed({ ignoresExpiry: true })));
   it('M11e raw secret stored', () => bites('A11 only the SHA-256 of a secret is stored', flawed({ storesRaw: true })));
+  it('M11f one value for all identities and purposes', () => bites('A11 one chosen value is live for several identities and purposes at once', flawed({ uniqueHash: true })));
 });

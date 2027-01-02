@@ -16,7 +16,7 @@ Give users a "Passkeys" page: list each passkey with its name and last use, and 
 
 ## Steps
 
-1. List and remove passkeys from the browser. Both routes act on the caller's own session only. `GET /user/passkeys` answers the passkeys oldest first; `DELETE /user/passkeys/:id` answers `null`, 404 `passkey_not_found` for an id that is not the caller's, and 403 `action_refused` with the hook's `code` when a rule refuses.
+1. List and remove passkeys from the browser. Both routes act on the caller's own session only. `GET /user/passkeys` answers the passkeys oldest first; `DELETE /user/passkeys/:id` answers `null`, 404 `passkey_not_found` for an id that is not the caller's, 403 `action_refused` with the hook's `code` when a rule refuses, and 403 `fresh_mfa_required` for a user enrolled in a step of `authn.mfa.steps` without a recent second factor: step up through `POST /auth/mfa/step-up` and retry.
 
 ```ts
 interface Passkey {
@@ -120,7 +120,7 @@ See [Action hooks](../06-action-hooks.md) and [Passkey management](../03-passkey
 
 ## Variations
 
-- **A recent login to remove a passkey.** `DELETE /user/passkeys/:id` has no fresh-auth check. Add one in a revoke hook:
+- **A recent login to remove a passkey.** `DELETE /user/passkeys/:id` asks an enrolled user for a recent second factor. To ask for a recent login as well, add a revoke hook; the second factor has passed by then, so a `false` means the login is too old:
 
 ```ts
 const fresh = await DI.resolve(FreshAuthCheck);

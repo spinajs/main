@@ -12,7 +12,7 @@ Five parameter decorators hand a route what [`AuthnMiddleware`](01-request-authe
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Identity()` | parameter | | `AuthnIdentity` `{ identity: { type, id }, facts }` of `req.storage.AuthnPrincipal`, or `null` without an authenticated principal (a pending session gives `null`). `facts` is the principal's `authn` (`method`, `strategy`, `assurance`, `mfa`, `authenticatedAt`, `impersonator?`, `sessionHandle?`). For an agent, `identity` is the agent, not `onBehalfOf`. |
+| `@Identity()` | parameter | | `AuthnIdentity` `{ identity: { type, id }, facts }` of `req.storage.AuthnPrincipal`, or `null` without an authenticated principal (a pending session gives `null`). `facts` is the principal's `authn` (`method`, `strategy`, `assurance`, `mfa`, `authenticatedAt`, `mfaAt?`, `impersonator?`, `sessionHandle?`). For an agent, `identity` is the agent, not `onBehalfOf`. |
 | `@AuthnSession()` | parameter | | The `SessionHandle` of `req.storage.AuthnSession`, pending included, or `null`. Not authentication: check `handle.state`. |
 | `@SessionId()` | parameter | | The raw id of the restored session, pending included, or `null`. An unknown or expired cookie gives `null`. Never log or return it. |
 | `@FromSession(key)` | parameter | `key`: non-empty string, checked when the decorator runs | The value stored under `key` in the session data (`SessionIssuer.set()`), or `undefined` without a session or key. Pending sessions included. |

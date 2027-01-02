@@ -47,7 +47,7 @@ function asSeenBy(route: RouteEntry, sub: NamedClass, declaring: ts.ClassDeclara
     return type ? [{ entry, type }] : [];
   });
   const response = ctx.typeRef(returnType, sub, `${hint}_Response`);
-  const pagination = paginationOf(returnType, typed, sub, { owner: sub.name.text, handler: route.handler }, ctx);
+  const pagination = paginationOf(returnType, typed, sub, { owner: sub.name.text, handler: route.handler, middlewares: route.middlewares }, ctx);
   const { pagination: _declared, ...rest } = route;
   return { ...rest, params, returnType: response, ...(pagination ? { pagination } : {}) };
 }

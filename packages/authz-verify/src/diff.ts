@@ -4,7 +4,7 @@ import type { Permission } from '@spinajs/authz';
 
 import { verifyAssertion } from './assertions.js';
 import { holderKey } from './graph.js';
-import { permissionMatrix } from './matrix.js';
+import { RANK, permissionMatrix } from './matrix.js';
 import type { Access, PermissionMatrix } from './matrix.js';
 import { reachers } from './monotone.js';
 import type { BoundedOptions } from './smt/solve.js';
@@ -41,15 +41,13 @@ export interface PermissionDiff {
   readonly note?: string;
 }
 
-const RANK: Record<Access, number> = { never: 0, conditional: 1, always: 2 };
 const OUTSIDE_MATRIX = 'the policies differ, but no holder x permission cell does: the change is outside what the matrix compares';
 const NOT_ONLY_CELLS = "the rows are the cells whose rating changed; a change that keeps a cell's rating is not listed";
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 /** A holder or a permission only the other policy has rates `never` here. */
-const cell = (m: PermissionMatrix, holder: string, permission: Permission): Access => (own(m.cells, holder) && own(m.cells[holder], permission) ? m.cells[holder][permission] : 'never');
+const cell = (m: PermissionMatrix, holder: string, permission: Permission): Access => (Object.hasOwn(m.cells, holder) && Object.hasOwn(m.cells[holder], permission) ? m.cells[holder][permission] : 'never');
 
-const opaqueOf = (m: PermissionMatrix, permission: Permission): OpaqueRef[] => (own(m.opaque, permission) ? m.opaque[permission] : []);
+const opaqueOf = (m: PermissionMatrix, permission: Permission): OpaqueRef[] => (Object.hasOwn(m.opaque, permission) ? m.opaque[permission] : []);
 
 /**
  * Holder x permission cells that differ between two policies, sorted by holder then permission. A widening gets a
@@ -81,7 +79,7 @@ function newlyOpaque(b: PermissionMatrix, h: PermissionMatrix, permissions: read
     const was = opaqueOf(b, permission);
     const added = opaqueOf(h, permission).filter((o) => !was.some((x) => x.kind === o.kind && x.name === o.name));
     if (added.length === 0) continue;
-    const before = own(b.everyone, permission) ? b.everyone[permission] : 'never';
+    const before = Object.hasOwn(b.everyone, permission) ? b.everyone[permission] : 'never';
     rows.push({ holder: 'opaque', permission, before, after: 'conditional', widening: true, code: 'AZV003', note: `the head policy reaches ${added.map((o) => `${o.kind} '${o.name}'`).join(', ')} here, which the analysis cannot see` });
   }
   return rows;

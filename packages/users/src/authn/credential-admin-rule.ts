@@ -21,8 +21,8 @@ export interface AuthzCredentialAdminRuleOptions {
 
 /**
  * authn's CredentialAdminRule over authz (A25, SR-10, B26): the first before hook of `authn.admin.credentials`, the
- * action of authn-http's credential admin routes and of users-http's admin routes that end a user's sessions or change
- * its login. `forbidden` when the actor is not a user signed in
+ * action of authn-http's credential admin routes and of users-http's admin routes that end a user's sessions, change its
+ * login or hand out its invitation link. `forbidden` when the actor is not a user signed in
  * interactively through authn, is impersonating, names itself (the owner routes change one's own credentials), or lacks
  * `authz.credentials.permission` at GLOBAL in the access domain, or when the target is not a user; then
  * {@link AuthzTargetGuard.checkIdentity}: `protected_role`, `escalation`, and `not_found` for an unknown or deleted
