@@ -11,13 +11,11 @@ import { OidcDiscovery } from '../src/discovery.js';
 import { OIDC_ID_TOKEN_KEY } from '../src/id-token-key.js';
 import { OidcLogoutExtension } from '../src/logout-extension.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
-import { OidcProviders } from '../src/providers.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { FAKE_CLIENT_ID, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { ORIGIN, SESSION_COOKIE, world } from './support/world.js';
 import type { World, WorldOptions } from './support/world.js';
-import { configurationViolations, disposeTestApps, fakeContainer } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { configurationViolations, disposeTestApps } from '@spinajs/testing';
 
 const END = `${FAKE_ISSUER}/protocol/openid-connect/logout`;
 const STRATEGY = 'oidc:corp';
@@ -41,18 +39,12 @@ async function loggedIn(w: World, claims: Record<string, unknown> = CLAIMS): Pro
   return (await w.sessions.restore(id!))!;
 }
 
-const extensionFor = (w: World, trust: { own?: unknown; shared?: unknown; publicOrigin?: string } = {}): OidcLogoutExtension => {
-  const providers = bindConfigurationContainer(new OidcProviders(), fakeContainer({ 'authn.http.trustProxy': trust.own ?? null, 'http.trustProxy': trust.shared ?? null, 'authn.http.publicOrigin': trust.publicOrigin ?? null }));
-  Object.assign(providers, { env: 'test', strategies: () => new Map([[w.name, w.strategy]]) });
-  const ext = new OidcLogoutExtension();
-  Object.defineProperty(ext, 'Providers', { value: providers });
-  return ext;
-};
+const extensionFor = (w: World): Promise<OidcLogoutExtension> => w.app.resolve(OidcLogoutExtension);
 const requestOf = (headers: Record<string, string> = {}, peer = '203.0.113.9'): Request =>
   ({ headers: { host: 'app.example.test', ...headers }, storage: {}, socket: { encrypted: true, remoteAddress: peer } }) as unknown as Request;
 /** Where the logout of `session` sends the browser, asked from the app's own origin unless `headers` say otherwise. */
 const endSessionUrl = async (w: World, session: Session, headers?: Record<string, string>): Promise<string | undefined> => {
-  const answer = await extensionFor(w).afterLogout(session, requestOf(headers));
+  const answer = await (await extensionFor(w)).afterLogout(session, requestOf(headers));
   return answer ? answer.redirect : undefined;
 };
 const payloadOf = (jwt: string): Record<string, unknown> => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) as Record<string, unknown>;
@@ -187,7 +179,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
         return parseTrustProxy(['203.0.113.0/24'], 'test');
       }
     }
-    const appRealIp = (): AppRealIp => bindConfigurationContainer(new AppRealIp(), fakeContainer({ 'authn.http.trustProxy': 0, 'http.trustProxy': null }));
+    const appRealIp = (w: World): Promise<AppRealIp> => w.app.resolve(AppRealIp);
 
     it('is registered as an AuthnLogoutExtension', () => {
       expect((DI.getRegisteredTypes(AuthnLogoutExtension) ?? []).map((t) => t.name)).to.include('OidcLogoutExtension');
@@ -195,7 +187,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
 
     it('answers the redirect to the end_session_endpoint for an OIDC session', async () => {
       const w = await worldWith();
-      const answer = await extensionFor(w).afterLogout(await loggedIn(w), requestOf());
+      const answer = await (await extensionFor(w)).afterLogout(await loggedIn(w), requestOf());
       const u = new URL((answer as { redirect: string }).redirect);
       expect(`${u.origin}${u.pathname}`).to.eq(END);
       expect(u.searchParams.get('post_logout_redirect_uri')).to.eq(`${ORIGIN}/`);
@@ -204,19 +196,22 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
     it('takes the origin from forwarded headers only through a proxy the request trusts', async () => {
       const w = await worldWith();
       const session = await loggedIn(w);
+      const realIp = await appRealIp(w);
       const forwarded = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'public.example.test' };
-      const trusted = (await extensionFor(w).afterLogout(session, throughRealIp(appRealIp(), forwarded))) as { redirect: string };
+      const trusted = (await (await extensionFor(w)).afterLogout(session, throughRealIp(realIp, forwarded))) as { redirect: string };
       expect(new URL(trusted.redirect).searchParams.get('post_logout_redirect_uri')).to.eq('https://public.example.test/');
-      const untrusted = (await extensionFor(w).afterLogout(session, throughRealIp(appRealIp(), forwarded, '198.51.100.7'))) as { redirect: string };
+      const untrusted = (await (await extensionFor(w)).afterLogout(session, throughRealIp(realIp, forwarded, '198.51.100.7'))) as { redirect: string };
       expect(new URL(untrusted.redirect).searchParams.get('post_logout_redirect_uri')).to.eq(`${ORIGIN}/`);
-      const noRealIp = (await extensionFor(w, { shared: '203.0.113.0/24' }).afterLogout(session, requestOf(forwarded))) as { redirect: string };
+      w.app.config.set(['http', 'trustProxy'], '203.0.113.0/24');
+      const noRealIp = (await (await extensionFor(w)).afterLogout(session, requestOf(forwarded))) as { redirect: string };
       expect(new URL(noRealIp.redirect).searchParams.get('post_logout_redirect_uri'), 'without RealIp no proxy is trusted').to.eq(`${ORIGIN}/`);
     });
 
     it('follows the trust of the RealIp registered for the app, not authn.http.trustProxy', async () => {
       const w = await worldWith();
       const forwarded = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'public.example.test' };
-      const answer = await extensionFor(w, { own: 0 }).afterLogout(await loggedIn(w), throughRealIp(appRealIp(), forwarded));
+      w.app.config.set(['authn', 'http', 'trustProxy'], 0);
+      const answer = await (await extensionFor(w)).afterLogout(await loggedIn(w), throughRealIp(await appRealIp(w), forwarded));
       expect(postLogoutOf(answer)).to.eq('https://public.example.test/');
     });
 
@@ -226,7 +221,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
       const w = await worldWith();
       const session = await loggedIn(w);
       for (const headers of [{ host: 'evil.example/x' }, { host: 'a@evil.example' }, { host: '' }]) {
-        const answer = await extensionFor(w).afterLogout(session, requestOf(headers));
+        const answer = await (await extensionFor(w)).afterLogout(session, requestOf(headers));
         const u = new URL((answer as { redirect: string }).redirect);
         expect(`${u.origin}${u.pathname}`, headers.host).to.eq(END);
         expect(u.searchParams.has('post_logout_redirect_uri'), headers.host).to.eq(false);
@@ -235,14 +230,16 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
 
     it('ignores a forged X-Forwarded-Host from an untrusted peer', async () => {
       const w = await worldWith();
-      const answer = await extensionFor(w).afterLogout(await loggedIn(w), requestOf({ 'x-forwarded-host': 'evil.example' }));
+      const answer = await (await extensionFor(w)).afterLogout(await loggedIn(w), requestOf({ 'x-forwarded-host': 'evil.example' }));
       expect(postLogoutOf(answer)).to.eq(`${ORIGIN}/`);
     });
 
     it('takes the origin from authn.http.publicOrigin when set, whatever Host and X-Forwarded-Host say', async () => {
       const w = await worldWith();
       const session = await loggedIn(w);
-      const ext = extensionFor(w, { shared: 1, publicOrigin: 'https://public.example.test' });
+      w.app.config.set(['http', 'trustProxy'], 1);
+      w.app.config.set(['authn', 'http', 'publicOrigin'], 'https://public.example.test');
+      const ext = await extensionFor(w);
       const forged: Record<string, string>[] = [{}, { host: 'evil.example' }, { host: 'evil.example/x' }, { 'x-forwarded-host': 'evil.example' }];
       for (const headers of forged) {
         expect(postLogoutOf(await ext.afterLogout(session, requestOf(headers))), JSON.stringify(headers)).to.eq('https://public.example.test/');
@@ -253,16 +250,15 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
       const w = await worldWith();
       const alice = w.identities.add({ login: 'alice' });
       const h = await w.passwordSession(alice);
-      expect(await extensionFor(w).afterLogout((await w.sessions.restore(h.id))!, requestOf())).to.eq(undefined);
+      expect(await (await extensionFor(w)).afterLogout((await w.sessions.restore(h.id))!, requestOf())).to.eq(undefined);
     });
 
     it('answers nothing, and does not throw, when the provider cannot be reached', async () => {
       const w = await worldWith();
-      const session = await loggedIn(w);
-      (w.provider.discovery as unknown as { metadata(): Promise<never> }).metadata = async () => {
-        throw new Error('discovery failed');
-      };
-      expect(await extensionFor(w).afterLogout(session, requestOf())).to.eq(undefined);
+      const facts = { method: 'oidc', strategy: STRATEGY, assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(), external: { provider: STRATEGY, sid: 'idp-1' } };
+      const session = (await w.sessions.restore((await w.sessions.issue(w.identities.add({ login: 'alice' }), facts)).id))!;
+      w.idp.fail(w.idp.discoveryUrl);
+      expect(await (await extensionFor(w)).afterLogout(session, requestOf())).to.eq(undefined);
     });
   });
 

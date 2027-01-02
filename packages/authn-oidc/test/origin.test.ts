@@ -8,11 +8,11 @@ import { disposeTestApps } from '@spinajs/testing';
 import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders } from '../src/providers.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
-import { oidcApp } from './support/oidc-app.js';
+import { oidcApp, useNoAppEnv } from './support/oidc-app.js';
 import { useRecordedLog } from './support/recorded-log.js';
 
-/** The providers of an app in `env`, read at its boot. */
-async function providersIn(env: string, publicOrigin: string | null, providers: Record<string, unknown> = {}): Promise<OidcProviders> {
+/** The providers of an app in `env`, read at its boot. Without `env` the process names it. */
+async function providersIn(env: string | undefined, publicOrigin: string | null, providers: Record<string, unknown> = {}): Promise<OidcProviders> {
   const app = await oidcApp(env, { http: { publicOrigin }, oidc: { providers } }, [
     [OidcHttpClient, new FakeIdp()],
     [NonceStore, new MemoryNonceStore()],
@@ -77,14 +77,21 @@ describe('authn-oidc request origin', () => {
   });
 
   describe('OidcProviders boot warning', () => {
+    useNoAppEnv();
+
     const generic = { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } };
     const fixed = { ...generic, redirectUri: 'https://app.example.test/cb' };
 
-    it('warns in production for each provider whose redirect URI comes from the request Host', async () => {
-      await providersIn('production', null, { corp: generic, fixed });
-      expect(log()).to.have.length(1);
-      expect(log()[0]).to.contain('corp').and.contain('authn.http.publicOrigin').and.contain('redirectUri');
-    });
+    for (const [when, env] of [
+      ['in production', 'production'],
+      ['where no env is named', undefined],
+    ] as const) {
+      it(`warns ${when} for each provider whose redirect URI comes from the request Host`, async () => {
+        await providersIn(env, null, { corp: generic, fixed });
+        expect(log()).to.have.length(1);
+        expect(log()[0]).to.contain('corp').and.contain('authn.http.publicOrigin').and.contain('redirectUri');
+      });
+    }
 
     for (const [when, env, publicOrigin, provider] of [
       ['with authn.http.publicOrigin', 'production', 'https://app.example.test', generic],

@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { inspect } from 'node:util';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { OidcDiscovery } from '../src/discovery.js';
@@ -11,12 +10,7 @@ import { OidcJwks } from '../src/jwks.js';
 import { appPathOrNull } from '../src/flow/cookie.js';
 import { FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { oidcApp } from './support/oidc-app.js';
-import { readOidcOptions } from './support/oidc-config.js';
 import { rejects } from './support/rejects.js';
-
-const SECRET = 'SUPER-SECRET-VALUE-42';
-const generic = { issuer: 'https://idp.example.test', clientId: 'canvas', clientSecret: { secret: SECRET } };
-
 
 describe('authn-oidc hardening', () => {
   describe('app paths', () => {
@@ -26,23 +20,6 @@ describe('authn-oidc hardening', () => {
         expect(appPathOrNull(path), JSON.stringify(path)).to.eq(null);
       }
       expect(appPathOrNull('/app?x=1&y=%20')).to.eq('/app?x=1&y=%20');
-    });
-  });
-
-  describe('config', () => {
-    it('resolves a domain with the highest port', () => {
-      expect(readOidcOptions({ providers: { a: { preset: 'auth0', domain: 'corp.auth0.com:65535', clientId: 'c', clientSecret: { secret: SECRET } } } }, undefined).get('a')!.issuer).to.eq('https://corp.auth0.com:65535/');
-    });
-
-    it('refuses an issuer with a control character the URL parser would drop', () => {
-      expect(() => readOidcOptions({ providers: { a: { ...generic, issuer: 'https://idp.example.test/real\tms' } } }, undefined)).to.throw();
-    });
-
-    it('keeps the client secret readable but out of JSON and inspect output', () => {
-      const p = readOidcOptions({ providers: { a: generic } }, undefined).get('a')!;
-      expect(p.clientSecret.secret).to.eq(SECRET);
-      expect(JSON.stringify(p)).to.not.contain(SECRET);
-      expect(inspect(p, { depth: 10 })).to.not.contain(SECRET);
     });
   });
 

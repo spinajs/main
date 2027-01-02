@@ -4,8 +4,8 @@ import { NewInstance } from '@spinajs/di';
 import { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProvider } from '../../src/provider.js';
 import type { OidcTokenSet } from '../../src/provider.js';
+import { OidcProviders } from '../../src/providers.js';
 import { oidcApp } from './oidc-app.js';
-import { readOidcOptions } from './oidc-config.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET } from './fake-idp.js';
 
 /** Opens the single requests of a provider, which `complete()` makes in one go. */
@@ -22,7 +22,11 @@ export class ProviderRequests extends OidcProvider {
 
 /** A provider configured with `config` over `http`. Close its app with `disposeTestApps`. */
 export async function providerRequests(http: OidcHttpClient, config: Record<string, unknown>): Promise<ProviderRequests> {
-  const app = await oidcApp('production', {}, [[OidcHttpClient, http], [NonceStore, new MemoryNonceStore()]]);
-  const options = readOidcOptions({ providers: { corp: { clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...config } } }, 'production').get('corp')!;
+  const corp = { clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...config };
+  const app = await oidcApp('production', { oidc: { providers: { corp } } }, [
+    [OidcHttpClient, http],
+    [NonceStore, new MemoryNonceStore()],
+  ]);
+  const { options } = (await app.resolve(OidcProviders)).strategy('corp').provider;
   return app.container.resolve(ProviderRequests, [options, false]);
 }
