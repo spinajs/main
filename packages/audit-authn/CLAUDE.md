@@ -12,11 +12,11 @@ From `packages/audit-authn`, one file or one test:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
 No live service is needed.
 
-- Without `--no-config` the `spec` glob of `.mocharc.json` adds every test file to the one you name.
 - `audit`, `authn`, `authn-testing` and `testing` are loaded from their built `lib/`: rebuild a changed one first.
-- Most cases are in `recorder.test.ts`. Its `appWith(audit)` boots a test application with the given `audit` section;
-  `MemoryAuditStore` of `@spinajs/audit/testing` is the store. Its rows are static: call `clear()` before each case,
-  `failNext(n)` to make the next writes fail, `events(trail)` to read.
+- Most cases are in `recorder.test.ts`. Its `appWith(authn)` boots a test application with the trails of `TRAILS`
+  and the given `audit.authn` section: add a trail for a new case to `TRAILS`. `MemoryAuditStore` of
+  `@spinajs/audit/testing` is the store. Its rows are static: call `clear()` before each case, `failNext(n)` to make
+  the next writes fail, `events(trail)` to read.
 - On a trail with `onFailure: 'continue'` the recorder only buffers: read the trail after `flush()`.
 - `login.test.ts` holds the rules that need a whole login, `log-conformance.test.ts` runs the shared behaviour cases of
   `authn-testing` and checks every log line they wrote.
@@ -62,14 +62,16 @@ No live service is needed.
   `docs/audit/05-authn.md` and `docs/authn/06-audit-events.md` describe the mapping field by field.
 - **The path rule of a trail** (`*` stands for one segment) is defined in `packages/audit/src/mask.ts`. It is copied
   here and, for `data.path`, in `packages/audit-fs/src/rules.ts`.
+- **`audit.authn.trail`** (schema in `src/schema.ts`) names the trail; unset is the built-in `security`.
 - **The time limit of the recorder** is `authn.audit.listenerTimeoutMs`, a key of `@spinajs/authn`.
 
 ## Old patterns
 
 They break the rules of `using-di`, `shared-helpers` and `using-testing`. Do not copy or extend them: `reachesIdentity`,
 a second copy of the core's path rule (let the audit core answer which paths a trail hides); the `Container` field that
-only feeds `audit(container)`, `auditStore()` and `trailConfig()` (inject `AuditService`); `LOG_STORE`, a class name as
-text (compare with the exported class); `logRedaction`, `securityInput` and `SecurityInputOptions`, exported for the
-tests only (test through the recorder). In `test/`: `bind`, `LineLog` and the hand-made configuration classes and child
-containers of `login.test.ts` and `log-conformance.test.ts` (use `createTestApp`, and the real log with a memory
-target); `config-defaults.test.ts` imports `@spinajs/log`, which `package.json` does not list.
+only feeds `audit(container)`, `auditStore()` and `trailConfig()` (inject `AuditService` for the first; the other two
+have no injectable form yet); `LOG_STORE`, a class name as text (compare with the exported class); `securityInput` and
+`SecurityInputOptions`, exported for the tests only, and `logRedaction`, which `docs/audit/05-authn.md` also names (test
+through the recorder). In `test/`: `bind`, `LineLog` and the hand-made configuration classes and child containers of
+`login.test.ts` and `log-conformance.test.ts` (use `createTestApp`, and the real log with a memory target);
+`config-defaults.test.ts` imports `@spinajs/log`, which `package.json` does not list.

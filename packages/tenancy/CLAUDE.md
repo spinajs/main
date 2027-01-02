@@ -10,7 +10,6 @@ the data of another, or runs work in the wrong tenant, and no error says so.
 From `packages/tenancy`, one file or one test; none needs a live service:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
 
-- Without `--no-config` the `spec` glob of `.mocharc.json` adds every test file to the one you name.
 - `tenancyApp({...})` of `test/support/app.ts` boots an application with only a `tenancy` section. The fs tests write
   real files, links and junctions below the temporary folder of the operating system.
 - `queue-subpath`, `scheduler.test.ts` and `workflow.test.ts` start a second process that loads the built `lib/` of this
@@ -28,8 +27,9 @@ From `packages/tenancy`, one file or one test; none needs a live service:
   began elsewhere (queue, scheduler, workflow, CLI), and `index.ts` does not export it. No test holds the export.
 - **The queue hook sets the scope of the message and never inherits**, because a consumer can run inside the context of
   its emitter: "carry: a message without a tenant runs with no scope, also inside the scope of whoever delivers it".
-  Schedule runs and workflow activations pass `inherit: false` too: no principal or request id comes along ("enters a
-  tenant as no principal …", "runs an activation as no principal, whoever drives the engine").
+  It replaces the scope and keeps the other keys of the store, as the CLI hook does. Only schedule runs and workflow
+  activations pass `inherit: false` and start with an empty store, with no principal or request id: "enters a tenant as
+  no principal …", "runs an activation as no principal, whoever drives the engine".
 - **`x-spinajs-tenant` is written only from the ambient scope.** `beforeEmit` drops what the caller put there, in any
   letter case: "drops a tenant header the caller wrote, and keeps the other headers".
 - **An unknown or suspended tenant fails a job for good; a registry that does not answer means a retry.** Swapped, one
@@ -58,9 +58,10 @@ From `packages/tenancy`, one file or one test; none needs a live service:
 - **`fsTenant` overrides every hook of `fsWrapper`.** One left out gives the backend a path without the tenant's prefix:
   "overrides every hook of fsWrapper …". `target()` normalizes a path before it puts the prefix in front.
 - **Directories are compared by file identity, never by text**, in the boot rules and in the upload check; `ReadOnly`
-  makes no disk call and answers `true` when it cannot tell. Held by `fs.test.ts` and `fs-upload-source.test.ts`.
+  makes no disk call and answers `true` when it cannot tell. Held by `fs.test.ts` and
+  `fs-upload-source.test.ts`, `ReadOnly` by `fs-behaviour.test.ts`.
 - **The entry points `./queue`, `./scheduler`, `./workflow`, `./cli` import `./index.js`**, not single files: the index
-  registers the registries, and a worker may load nothing else. Held by the tests that start a second process.
+  registers the registries, and a worker may load nothing else. Three second-process tests; none holds `./cli`.
 
 ## Where a change reaches further
 
