@@ -10,9 +10,8 @@ too strict turns their suites red.
 Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the working directory. No service needed.
 
 - The rules are proved on the real classes: the package of a class runs them and keeps the broken versions that they must
-  fail on (`test/mutation/` in `authn`, `authn-keys` and `authn-session`, `test/v3-app/behaviour/http-mutants.test.ts`
-  in `authn-http`, `test/log-conformance.test.ts` in `audit-authn`). Here `mutation*.test.ts` breaks the throttle and the
-  secret store of the kit.
+  fail on (`test/mutation/` in `authn`, `authn-keys`, `authn-orm` and `authn-session`,
+  `test/v3-app/behaviour/http-mutants.test.ts` in `authn-http`, `test/log-conformance.test.ts` in `audit-authn`).
 - `real-mocha.test.ts` starts a second mocha (12 s) and expects exact counts of passed and pending cases.
 
 ## Invariants
@@ -39,8 +38,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 
 ## Where a change reaches further
 
-- **Case titles are an interface.** The mutation tests here and in `authn`, `authn-http`, `authn-keys`, `authn-session` and
-  `audit-authn` find cases by title, and `authn-http` keeps lists of titles and of the needs of its pending cases
+- **Case titles are an interface.** The mutation tests in `authn`, `authn-http`, `authn-keys`, `authn-orm`, `authn-session`
+  and `audit-authn` find cases by title, and `authn-http` keeps lists of titles and of the needs of its pending cases
   (`test/v3-app/behaviour/`). Search the whole repository before you rename a case or add a need.
 - **A new case on an existing facet runs at once in every package that claims the facet.** Run it against the real
   implementations first: `A07/store`, `A08/store`, `A09/store` and `A34/store` run over the memory, SQL, Redis and
@@ -49,8 +48,7 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 - **A new rule** goes into `RULE_IDS`, `AUTHN_RULES`, the pins of `registry.test.ts` and
   `docs/authn-testing/05-behaviour-rules.md`. A new port goes into `Harness`, a new route builder into `HttpRoutes`.
 - **A new check for creating, validating or revoking a token** goes into A14 or A15, not into `conformance/token.ts`.
-- **The protected members of `FakeBackoffThrottle`** exist for the mutants here, those of `FakeAuthnService` for
-  subclasses in other packages' tests.
+- **The protected members of `FakeAuthnService`** exist for subclasses in other packages' tests.
 - **`MemorySessionIssuer` stays**: A07, A08, A09 and A34 hold it to the same rules as the real stores. New behaviour in
   it needs a rule first.
 

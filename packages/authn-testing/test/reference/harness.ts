@@ -1,11 +1,9 @@
-import type { AuthnThrottle, ThrottleParams } from '@spinajs/authn/contracts';
 import { throttleParams } from '../../src/behaviour/index.js';
 import type { HarnessContext } from '../../src/behaviour/index.js';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer, fakeSeedPort } from '../../src/fakes/index.js';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer, fakeSeedPort } from '../../src/fakes/index.js';
 import type { MemorySessionOptions } from '../../src/fakes/index.js';
 import { UnsupportedConfig } from '../../src/harness/index.js';
 import type { ConfigOverrides, Harness } from '../../src/harness/index.js';
-import { ReferenceBackoffThrottle } from './throttle.js';
 
 function leafKeys(o: unknown, prefix = ''): string[] {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) {
@@ -33,9 +31,9 @@ export function fakeStoreHarness(ctx: HarnessContext): Harness {
   return { sessions, sessionStorage: sessions.storage, seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()) };
 }
 
-/** Throttle store facets over ReferenceBackoffThrottle (or a mutant of it). */
-export function throttleHarness(ctx: HarnessContext, make: (p: ThrottleParams) => AuthnThrottle = (p) => new ReferenceBackoffThrottle(p)): Harness {
+/** Throttle store facets over FakeBackoffThrottle. */
+export function throttleHarness(ctx: HarnessContext): Harness {
   checkConfig(ctx.config, ['authn.throttle']);
   const params = throttleParams(ctx.config);
-  return { throttle: { throttle: make(params), params } };
+  return { throttle: { throttle: new FakeBackoffThrottle(params), params } };
 }

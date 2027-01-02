@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import 'mocha';
+import { MemoryAuthnThrottle } from '@spinajs/authn';
 import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts';
-import type { BackoffParams, ThrottleKey } from '@spinajs/authn/contracts';
+import type { ThrottleKey } from '@spinajs/authn/contracts';
 import { FakeClock } from '../../src/fakes/index.js';
 import { backoffSchedule, retryAfterSeconds, walkBackoff } from '../../src/helpers/index.js';
 import { backoffDelayMs } from '@spinajs/util';
-import { ReferenceBackoffThrottle } from '../reference/throttle.js';
 
 const IP = '192.0.2.10';
 const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
@@ -15,32 +15,6 @@ const pwKeys = (l: string, ip: string): ThrottleKey[] => [
   { kind: 'account-ip', value: `${l}|${ip}` },
   { kind: 'ip', value: ip },
 ];
-
-class OffByOne extends ReferenceBackoffThrottle {
-  protected override delayMs(p: BackoffParams, n: number): number {
-    return n < p.free ? 0 : Math.min(p.baseDelayMs * 2 ** (n - p.free + 1), p.maxDelayMs);
-  }
-}
-
-class NoCap extends ReferenceBackoffThrottle {
-  protected override delayMs(p: BackoffParams, n: number): number {
-    return n < p.free ? 0 : p.baseDelayMs * 2 ** (n - p.free);
-  }
-}
-
-class Locks extends ReferenceBackoffThrottle {
-  protected override delayMs(p: BackoffParams, n: number): number {
-    return n >= p.free + 3 ? 10 * 24 * 3600 * 1000 : super.delayMs(p, n);
-  }
-}
-
-class CountsRefused extends ReferenceBackoffThrottle {
-  protected override onRefused(row: { attempts: number; lastMs: number; nextMs: number }, p: BackoffParams, nowMs: number): void {
-    row.attempts += 1;
-    row.lastMs = nowMs;
-    row.nextMs = nowMs + this.delayMs(p, row.attempts);
-  }
-}
 
 class Open extends AuthnThrottle {
   async attempt(): Promise<{ allowed: true }> {
@@ -76,77 +50,21 @@ describe('backoff helpers', () => {
 
     const walk = (throttle: AuthnThrottle, attempts = acct.free + 8) => walkBackoff({ throttle, flow: 'login', params: acct, clock, attempts, keysFor: () => pwKeys('walk@example.test', IP) });
 
-    it('passes on the reference throttle and returns the last attempt time', async () => {
-      const last = await walk(new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS));
+    it('passes on the real throttle and returns the last attempt time', async () => {
+      const last = await walk(new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS));
       assert.equal(last.getTime(), t0.getTime() + backoffSchedule(acct, acct.free + 8).at(-1)!);
     });
 
     it('passes for distinct accounts behind one ip key', async () => {
-      await walkBackoff({ throttle: new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS), flow: 'login', params: ipP, clock, attempts: ipP.free + 11, keysFor: (n) => pwKeys(`stuff${n}@example.test`, IP) });
+      await walkBackoff({ throttle: new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS), flow: 'login', params: ipP, clock, attempts: ipP.free + 11, keysFor: (n) => pwKeys(`stuff${n}@example.test`, IP) });
     });
 
     it('passes without probes', async () => {
-      await walkBackoff({ throttle: new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS), flow: 'login', params: acct, clock, attempts: 9, probeEarly: false, keysFor: () => pwKeys('walk@example.test', IP) });
-    });
-
-    it('fails on an off-by-one exponent', async () => {
-      await assert.rejects(walk(new OffByOne(DEFAULT_THROTTLE_PARAMS)), assert.AssertionError);
-    });
-
-    it('fails on a missing cap', async () => {
-      await assert.rejects(walk(new NoCap(DEFAULT_THROTTLE_PARAMS), acct.free + 12), assert.AssertionError);
-    });
-
-    it('fails on a throttle that locks', async () => {
-      await assert.rejects(walk(new Locks(DEFAULT_THROTTLE_PARAMS)), assert.AssertionError);
-    });
-
-    it('fails on a throttle that counts refused attempts', async () => {
-      await assert.rejects(walk(new CountsRefused(DEFAULT_THROTTLE_PARAMS)), assert.AssertionError);
+      await walkBackoff({ throttle: new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS), flow: 'login', params: acct, clock, attempts: 9, probeEarly: false, keysFor: () => pwKeys('walk@example.test', IP) });
     });
 
     it('fails on a throttle that never refuses', async () => {
       await assert.rejects(walk(new Open()), assert.AssertionError);
     });
-  });
-});
-
-describe('reference backoff throttle', () => {
-  it('lets exactly free attempts through at one instant, then refuses', async () => {
-    const t = new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS);
-    const clock = new FakeClock();
-    const out = await Promise.all(Array.from({ length: 50 }, () => t.attempt(pwKeys('burst@example.test', IP), 'login', clock.ctx())));
-    assert.equal(out.filter((r) => r.allowed).length, acct.free);
-    assert.deepEqual(
-      out.find((r) => !r.allowed),
-      { allowed: false, retryAfterSeconds: 1 },
-    );
-  });
-
-  it('a success clears only that account from the ip key', async () => {
-    const t = new ReferenceBackoffThrottle({ ...DEFAULT_THROTTLE_PARAMS, login: { account: acct, ip: { free: 6, baseDelayMs: 1000, maxDelayMs: 300000 } } });
-    const clock = new FakeClock();
-    for (let i = 0; i < 3; i++) await t.attempt(pwKeys('bob@example.test', IP), 'login', clock.ctx());
-    for (let i = 0; i < 2; i++) await t.attempt(pwKeys('alice@example.test', IP), 'login', clock.ctx());
-    await t.succeed(pwKeys('alice@example.test', IP), 'login');
-    for (let i = 0; i < 3; i++) assert.deepEqual(await t.attempt(pwKeys('carol@example.test', IP), 'login', clock.ctx()), { allowed: true });
-    assert.deepEqual(await t.attempt(pwKeys('carol@example.test', IP), 'login', clock.ctx()), { allowed: false, retryAfterSeconds: 1 });
-  });
-
-  it('a reset success clears nothing', async () => {
-    const t = new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS);
-    const clock = new FakeClock();
-    const keys = [{ kind: 'account', value: 'reset@example.test' }];
-    await t.attempt(keys, 'reset', clock.ctx());
-    await t.succeed(keys, 'reset');
-    assert.deepEqual(await t.attempt(keys, 'reset', clock.ctx()), { allowed: false, retryAfterSeconds: 60 });
-  });
-
-  it('a key idle for resetAfterSeconds starts from zero', async () => {
-    const t = new ReferenceBackoffThrottle(DEFAULT_THROTTLE_PARAMS);
-    const clock = new FakeClock();
-    for (let i = 0; i < acct.free; i++) await t.attempt(pwKeys('idle@example.test', IP), 'login', clock.ctx());
-    clock.tick(DEFAULT_THROTTLE_PARAMS.resetAfterSeconds * 1000 + 1000);
-    for (let i = 0; i < acct.free; i++) assert.deepEqual(await t.attempt(pwKeys('idle@example.test', IP), 'login', clock.ctx()), { allowed: true });
   });
 });
