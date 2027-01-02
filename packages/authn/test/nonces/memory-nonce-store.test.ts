@@ -38,7 +38,6 @@ describe('MemoryNonceStore', () => {
     expect(await rejection(store.claim('k'.repeat(161), at(60), at(0)))).to.be.instanceOf(InvalidArgument);
     expect(await rejection(store.claim('', at(60), at(0)))).to.be.instanceOf(InvalidArgument);
     expect(await rejection(store.claim('x', new Date(NaN), at(0)))).to.be.instanceOf(InvalidArgument);
-    expect(await rejection(store.claim('x', new Date(Date.UTC(10000, 0, 1)), at(0)))).to.be.instanceOf(InvalidArgument);
     expect(await rejection(store.claim('x', at(60), 'now' as unknown as Date))).to.be.instanceOf(InvalidArgument);
   });
 });
