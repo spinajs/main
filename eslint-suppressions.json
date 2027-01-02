@@ -1297,16 +1297,6 @@
       "count": 1
     }
   },
-  "packages/authz-orm/src/ancestors/full.ts": {
-    "max-depth": {
-      "count": 1
-    }
-  },
-  "packages/authz-orm/src/ancestors/store.ts": {
-    "max-depth": {
-      "count": 1
-    }
-  },
   "packages/authz-orm/src/audit/db-audit.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
