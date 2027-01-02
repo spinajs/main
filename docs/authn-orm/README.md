@@ -20,7 +20,7 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Single-use secrets](02-secret-store.md) | `DbSecretStore`: reset, invite and key-challenge secrets in `authn_secret`, stored as SHA-256, redeemed once |
 | [Identity links](03-identity-links.md) | `DbIdentityLinkStore`: external subjects (OIDC, JWT issuers) linked to identities in `authn_identity` |
 | [Nonce store](04-nonce-store.md) | `DbNonceStore`, and the re-exported `NonceStore` and `MemoryNonceStore` of `@spinajs/authn`: values claimed exactly once until they expire, in `authn_nonce` |
-| [MFA store](05-mfa-store.md) | `DbMfaStore` and `DbMfaEnrolments`: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
+| [MFA store](05-mfa-store.md) | `DbMfaStore`, `DbRecoveryCodeStore` and `DbMfaEnrolments`: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
 | [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; an existing `authn_audit` table |
 | [Models and schema](07-models-and-schema.md) | The six models, their tables and columns, the migration, the `default` connection, identity keys, datetimes and driver support |
 
@@ -39,6 +39,7 @@ Each store implements a port of `@spinajs/authn` or of a strategy package. The s
 | `DbIdentityLinkStore` | `IdentityLinkStore` | Login step 4, mapping an external subject to an identity; account linking | [`@spinajs/authn`](../authn/README.md), [`@spinajs/authn-oidc`](../authn-oidc/README.md), [`@spinajs/authn-token`](../authn-token/README.md) (JWT bearer subjects) |
 | `DbNonceStore` | `NonceStore` | Login step 3 of an OIDC callback: the `state` is claimed once | [`@spinajs/authn-oidc`](../authn-oidc/README.md) |
 | `DbMfaStore` | `MfaSecretStore` | Login step 7 and `completeMfa`: TOTP codes and recovery codes; TOTP enrolment | [`@spinajs/authn-totp`](../authn-totp/README.md) |
+| `DbRecoveryCodeStore` | `RecoveryCodeStore` | `completeMfa` with a recovery code of the WebAuthn step; its enrolment | [`@spinajs/authn-webauthn`](../authn-webauthn/README.md) |
 | `DbMfaEnrolments` | `MfaEnrolments` | Login step 6: `DefaultMfaPolicy` looks for confirmed enrolments in unlisted steps | [`@spinajs/authn`](../authn/README.md) |
 
 ## Quick start

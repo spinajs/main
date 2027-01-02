@@ -2,12 +2,12 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PasskeyService } from '@spinajs/authn/contracts';
-import { FakeClock } from '@spinajs/authn-testing';
+import { FakeClock, MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { WebAuthnCredentialStore } from '../src/contracts.js';
 import '../src/service/index.js';
-import { MemoryWebAuthnRecoveryCodeStore, WebAuthnInvalidResponse, WebAuthnMfaStep } from '../src/step/index.js';
+import { WebAuthnInvalidResponse, WebAuthnMfaStep } from '../src/step/index.js';
 import { webauthnApp } from './support/app.js';
 import { ALICE, BOB, EVIL_ORIGIN, ORIGIN, RP_ID, START, authenticator, ceremonyOf } from './support/fixtures.js';
 import type { SoftAuthenticator } from '@spinajs/authn-testing';
@@ -19,14 +19,14 @@ describe('WebAuthnMfaStep', function () {
   let app: TestApp;
   let clock: FakeClock;
   let credentials: WebAuthnCredentialStore;
-  let recoveryCodes: MemoryWebAuthnRecoveryCodeStore;
+  let recoveryCodes: MemoryRecoveryCodeStore;
   let step: WebAuthnMfaStep;
   let key: SoftAuthenticator;
 
   beforeEach(async () => {
     app = await webauthnApp();
     credentials = await app.resolve(WebAuthnCredentialStore);
-    recoveryCodes = await app.resolve(MemoryWebAuthnRecoveryCodeStore);
+    recoveryCodes = await app.resolve(MemoryRecoveryCodeStore);
     step = await app.resolve(WebAuthnMfaStep);
     clock = new FakeClock(START);
     clock.install();

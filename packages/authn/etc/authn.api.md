@@ -830,6 +830,26 @@ export declare abstract class MfaSecretStore {
     abstract countRecoveryCodes(id: IdentityRef): Promise<number>;
     abstract removeRecoveryCodes(id: IdentityRef): Promise<void>;
 }
+/**
+ * The recovery codes of an identity, one set that every MFA step shares; DbRecoveryCodeStore in authn-orm. A code is 16
+ * base32 characters, shown as `XXXX-XXXX-XXXX-XXXX`. A store sees only the SHA-256 hex of a code.
+ */
+export declare abstract class RecoveryCodeStore {
+    /** Voids the old set and returns `count` new codes, once, in the shown form. */
+    issue(id: IdentityRef, count: number): Promise<readonly string[]>;
+    /** Takes a code as its owner types it. Single use: true for exactly one caller. */
+    redeem(id: IdentityRef, code: string): Promise<boolean>;
+    /** Leaves the identity without codes. */
+    abstract remove(id: IdentityRef): Promise<void>;
+    /** All or nothing: the old set stays when the new one cannot be stored. */
+    protected abstract replace(id: IdentityRef, hashes: readonly string[]): Promise<void>;
+    /** Marks an unused code of the identity used, in one conditional write. */
+    protected abstract spend(id: IdentityRef, hash: string): Promise<boolean>;
+}
+
+// values
+const RECOVERY_CODE_BYTES = 10;
+const RECOVERY_CODE = /^[A-Z2-7]{16}$/;
 ```
 
 ## src/contracts/nonce.ts

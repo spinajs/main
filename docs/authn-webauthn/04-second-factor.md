@@ -21,7 +21,7 @@ A session that signed in with a passkey gets 403 `same_factor` and no challenge:
 
 ## Recovery codes
 
-Confirmation issues `authn.webauthn.recoveryCodes` codes (`XXXX-XXXX-XXXX-XXXX`), stored as SHA-256. With the ORM store they share authn-orm's `authn_recovery_code` set with the TOTP step: confirming either step replaces it. `verifyRecovery` is single use; `regenerateRecoveryCodes` voids the old set and throws `WebAuthnNotEnrolled` without a credential. `disable` removes every credential and the codes. Codes are made and read by the functions of `@spinajs/authn-orm/recovery-codes`, which `@spinajs/authn-webauthn` re-exports; see [Recovery code format](../authn-orm/05-mfa-store.md#recovery-code-format).
+Confirmation issues `authn.webauthn.recoveryCodes` codes (`XXXX-XXXX-XXXX-XXXX`), stored as SHA-256. They are in the `RecoveryCodeStore` of `@spinajs/authn/contracts`, one set for each identity that the TOTP step shares: confirming either step replaces it. Without a registered store the confirmation gives no codes, and `regenerateRecoveryCodes` throws `InvalidOperation`. `verifyRecovery` is single use; `regenerateRecoveryCodes` voids the old set and throws `WebAuthnNotEnrolled` without a credential. `disable` removes every credential and the codes. See [Recovery code store](../authn-orm/05-mfa-store.md#recovery-code-store).
 
 ## Not yet
 

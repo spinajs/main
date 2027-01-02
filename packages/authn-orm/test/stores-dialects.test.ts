@@ -11,7 +11,7 @@ import 'mocha';
 
 import { createHash } from 'node:crypto';
 
-import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbSecretStore } from '../src/index.js';
+import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbRecoveryCodeStore, DbSecretStore } from '../src/index.js';
 import { sql } from './support/fake-drivers.js';
 import { bootFakeOrm } from './support/fake-orm.js';
 import type { FakeOrm } from './support/fake-orm.js';
@@ -137,6 +137,18 @@ for (const d of DIALECTS) {
       expect(driver.executed.map(sql)).to.deep.eq([d.acceptStep, d.redeemCode]);
       expect(driver.executed[0].params).to.deep.eq([58_000_000, `user:${ALICE.id}`, 'totp', 58_000_000]);
       expect(driver.executed[1].params.slice(1)).to.deep.eq([`user:${ALICE.id}`, sha256hex('code-1')]);
+    });
+
+    it('DbRecoveryCodeStore.redeem decides in one guarded update, and a malformed code runs none', async () => {
+      const driver = orm.driver;
+      driver.respond = () => ({ RowsAffected: 1 });
+      const store = new DbRecoveryCodeStore();
+
+      expect(await store.redeem(ALICE, 'x'.repeat(1025))).to.eq(false);
+      expect(await store.redeem(ALICE, 'aaaq-eaye-auda-ocaj')).to.eq(true);
+
+      expect(driver.executed.map(sql)).to.deep.eq([d.redeemCode]);
+      expect(driver.executed[0].params.slice(1)).to.deep.eq([`user:${ALICE.id}`, sha256hex('AAAQEAYEAUDAOCAJ')]);
     });
 
     it('DbMfaStore.put retries the insert when a parallel remove deleted the row', async () => {

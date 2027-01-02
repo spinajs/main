@@ -14,7 +14,7 @@ It also registers the schema of `authn.webauthn`, which checks the section and f
 
 Registered strategies and steps never run until the configuration lists them.
 
-`import '@spinajs/authn-webauthn/db'` registers the ORM stores (`DbWebAuthnCredentialStore`, `DbWebAuthnChallengeStore`, `DbWebAuthnRecoveryCodeStore`) and the `AuthnWebauthn_2026_10_21_00_00_00` migration, and loads `@spinajs/authn-orm`. Without it, or another registration of the three stores, every ceremony fails with an error naming the missing store. Tests register the memory stores instead (see [Stores](05-stores.md)).
+`import '@spinajs/authn-webauthn/db'` registers the ORM stores (`DbWebAuthnCredentialStore`, `DbWebAuthnChallengeStore`) and the `AuthnWebauthn_2026_10_21_00_00_00` migration, and loads `@spinajs/authn-orm`, which brings the [recovery code store](../authn-orm/05-mfa-store.md#recovery-code-store). Without it, or another registration of the two stores, a ceremony fails with an error naming the missing store. Tests register the memory stores instead (see [Stores](05-stores.md)).
 
 ## `authn.webauthn`
 

@@ -40,8 +40,8 @@ From this directory, no server needed (in-memory sqlite):
   credential id and can still refuse it.
 - **No event or log line carries a challenge, a public key or an attestation** ("no event carries ..."). The error
   messages of `@simplewebauthn/server` quote the challenge: do not log them as they are.
-- **The ORM stores load only from `/db`.** The root entry takes `/identity` and `/recovery-codes` of authn-orm: its main
-  entry registers a migration, tables and default services. No test pins this here.
+- **The ORM stores load only from `/db`.** The root entry takes `/identity` of authn-orm: its main entry registers a
+  migration, tables and default services. No test pins this here.
 - **The purge query needs its `orderBy`:** SQL Server pages only with one. Postgres returns `counter` as a string.
 
 ## Where a change reaches further
@@ -55,6 +55,5 @@ From this directory, no server needed (in-memory sqlite):
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`WebAuthnRecoveryCodeStore`, and in `store/orm.ts` `counterOf`, `transportsOf` and the constructor argument of
-`DbWebAuthnRecoveryCodeStore`.
+They break the rules of `using-orm` and `shared-helpers`. Do not copy or extend them: `counterOf` and `transportsOf` in
+`store/orm.ts`.
