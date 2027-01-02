@@ -245,7 +245,7 @@ An app created from `api` gets a database by hand in the same shape `api-orm` ha
 
 ## Working with coding agents
 
-Every app has an `AGENTS.md` and a one-line `CLAUDE.md` that imports it, so Claude Code and the agents that read `AGENTS.md` get the same text. It holds the build, doctor and test loop, the rules the checks enforce (access decorators, where classes live, DTO validation, ESM imports), where things are, and links to the documentation.
+Every app has an `AGENTS.md` and a one-line `CLAUDE.md` that imports it, so Claude Code and the agents that read `AGENTS.md` get the same text. It holds the build, doctor and test loop, the rules the checks enforce (access decorators, where classes live, DTO validation, ESM imports), the rules for new code, where things are, and links to the documentation.
 
 Give an agent the loop as its definition of done: a change is finished when `npm run build`, `npm run doctor` and `npm test` all pass. Every doctor finding names its rule code, and `npx spinajs doctor --format json` prints the findings as JSON for a tool to read.
 

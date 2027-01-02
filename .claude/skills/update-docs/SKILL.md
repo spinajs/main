@@ -49,8 +49,10 @@ A package page that predates this layout (one long page): move the touched featu
 
 A renamed or removed page breaks links into it: update every link to it in `docs/` and in `packages/*/README.md`, anchors included.
 
+A name that the change removes or renames: search `docs/`, `packages/*/README.md`, `packages/*/CLAUDE.md`, `.claude/skills/`, `packages/create-spinajs/templates/` and `.changeset/` for it. Correct the text in the docs of the package, and report every other hit in step 4.
+
 Done when every "document" item from step 1 is covered, each touched feature page has its flow, config, services, behaviour and examples sections current, and every name, signature, config key, default and import path matches current source.
 
 ## 4. Report
 
-End with one line per touched file, `<path>: <what changed>`, or `no doc changes: <reason>`.
+End with one line per touched file, `<path>: <what changed>`, or `no doc changes: <reason>`. Then one line for each place outside the docs of the package that still uses a removed name: `<path>:<line>: <name>`.

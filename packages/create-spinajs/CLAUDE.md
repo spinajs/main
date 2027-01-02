@@ -17,8 +17,8 @@ that touches `packages/**` and every night, also on PostgreSQL and MySQL. To run
 ## Invariants
 
 - **Shared sections are identical in every template.** Edit all three copies (`templates/{base,orm,full}/AGENTS.md`,
-  `templates/{api,orm,full}/README.md`). `test/scaffold.test.ts` compares `The loop`, `Rules the checks enforce` and
-  `Before you write your own` in `AGENTS.md`, and `Telemetry` and `Learn more` in `README.md`. In the first rule, only
+  `templates/{api,orm,full}/README.md`). `test/scaffold.test.ts` compares `The loop`, `Rules the checks enforce`,
+  `Rules for new code` and `Before you write your own` in `AGENTS.md`, and `Telemetry` and `Learn more` in `README.md`. In the first rule, only
   the text after ``HTTP002`).`` may differ.
 - **A later layer replaces a whole file**, it never merges. Put new configuration into a file of its own under
   `src/config/`. A change to a `base` file that `orm` or `full` replaces must be made there too.

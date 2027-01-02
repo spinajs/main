@@ -6,7 +6,8 @@ description: Use when a package keeps a computed value, query result or HTTP rep
 # Cache a value, tell other processes about a change
 
 For editing the packages themselves, read the `CLAUDE.md` of `cache`, `cache-orm`, `cache-http`, `cache-redis` or
-`message-bus` instead. Do not write a module-level `Map`, a poll loop or a pub/sub client: one of these exists.
+`message-bus` instead. Do not write a module-level `Map`, a poll loop, a pub/sub client or a contract of your own over the
+message bus: one of these exists.
 
 | Need | Mechanism | Page in `docs/` |
 | --- | --- | --- |
@@ -48,7 +49,7 @@ For editing the packages themselves, read the `CLAUDE.md` of `cache`, `cache-orm
 - Store plain data. An instance of a class, such as a model or a `DateTime`, is refused with `CacheValueNotSerializable`.
 - A bus listener can hear one message twice, and hears every tag of the application: be idempotent, use a tag prefix of
   your own. On `onGap` drop everything that a message could have changed, and only in this process: a `publish()` there
-  empties every other process too.
+  empties every other process too. In `dispose()` call the function that `subscribe()` returned.
 - `publish()` rejects when the transport refuses. Decide in the caller whether the change may go on without it. Publish
   after the commit: a rollback does not take back a message sent over Redis.
 - A route middleware that shapes the reply for the caller declares `static readonly PerPrincipalReply = true`, so that a
