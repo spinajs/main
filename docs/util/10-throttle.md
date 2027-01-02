@@ -124,7 +124,7 @@ const throttle = new Throttle({
 | `ThrottleStore` | Not registered by util; passed as `store` | `MemoryThrottleStore` | `DbThrottleStore` in `@spinajs/authn-orm`; your own (Redis, DynamoDB) | Implement the interface, see [Custom throttle stores](11-custom-throttle-stores.md) |
 | Key id, `keyId(flow, key)` | Option | `` `${flow}\|${kind}\|${value}` `` | A hash | Pass a function; it must include the flow when a store ignores the `flow` argument |
 | `Throttle` | Not registered by util; `@spinajs/authn` builds one inside its throttle services | `Throttle` | | Construct it with your rules; share one instance per process, eg. as a DI value |
-| `KeyedBackoff` per flow | `MemoryThrottleStoreOptions.limiter` | `new KeyedBackoff(options)` | A subclass such as authn's `FlowLimiter` | Pass a factory returning a new instance per flow |
+| `KeyedBackoff` per flow | `MemoryThrottleStoreOptions.limiter` | `new KeyedBackoff(options)` | A subclass | Pass a factory returning a new instance per flow |
 
 ### `keyId`: hash raw keys before they reach the store
 

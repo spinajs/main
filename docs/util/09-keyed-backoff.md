@@ -66,7 +66,7 @@ const verdict = signins.attempt([gate], [], Date.now());
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `KeyedBackoff` | Not registered by util; built with `new`. `@spinajs/authn` registers the subclass `FlowLimiter` as `@NewInstance()` | `KeyedBackoff` | `FlowLimiter` (authn) | Subclass it and override the public methods, calling `super`; hand instances to `MemoryThrottleStore` through its `limiter` factory, see [Custom throttle stores](11-custom-throttle-stores.md#memorythrottlestore-limiter-factory) |
+| `KeyedBackoff` | Not registered by util; built with `new` | `KeyedBackoff` | Your subclass | Subclass it and override the public methods, calling `super`; hand instances to `MemoryThrottleStore` through its `limiter` factory, see [Custom throttle stores](11-custom-throttle-stores.md#memorythrottlestore-limiter-factory) |
 | Delay curve, `delay(p, n)` | Option | `backoffDelayMs` | Linear, stepped, test clocks | Pass a function returning milliseconds; `0` means no delay |
 | Full-table notification, `onFull()` | Option | none | | Pass a function that logs or counts; keep it fast and non-throwing |
 
@@ -132,4 +132,4 @@ console.log(passwordResets.refusals, passwordResets.row(gate.key));
 
 - [Throttle](10-throttle.md): flow rules and pluggable storage on top of this table.
 - [Custom throttle stores](11-custom-throttle-stores.md): replacing the table per flow in `MemoryThrottleStore`.
-- [`@spinajs/authn`](../authn/README.md): `MemoryAuthnThrottle` keeps one `FlowLimiter` per login flow.
+- [`@spinajs/authn`](../authn/README.md): `MemoryAuthnThrottle` keeps one table per login flow.

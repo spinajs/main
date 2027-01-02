@@ -60,7 +60,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: `processKey`,
-`hashKeyOf`, `init()` and `load()` in `db-throttle.ts`; the constructor argument and `store()` of `DbMfaEnrolments` and
-`DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`); new re-exports of names from `authn` (the ones in
-`nonces/nonce-store.ts` and `throttle/index.ts` are documented and stay).
+They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: the constructor
+argument and `store()` of `DbMfaEnrolments` and `DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`);
+new re-exports of names from `authn` (the ones in `nonces/nonce-store.ts` and `throttle/index.ts` are documented and
+stay).

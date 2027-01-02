@@ -114,7 +114,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
     throttle: {
       type: 'object',
       default: {},
-      propertyNames: { enum: ['service', 'login', 'mfa', 'reset', 'reauth', 'register', 'resetAfterSeconds', 'global', 'maxRows', 'memory', 'ipv6Prefix'] },
+      propertyNames: { enum: ['service', 'login', 'mfa', 'reset', 'reauth', 'register', 'resetAfterSeconds', 'global', 'maxRows', 'ipv6Prefix'] },
       properties: {
         service: { type: 'string', minLength: 1, description: 'Unset: the only registered throttle, or the only one besides MemoryAuthnThrottle.' },
         login: flow({ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }, { free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }),
@@ -127,18 +127,6 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
         maxRows: { type: 'integer', minimum: 4, maximum: 16000000, default: 1000000, description: 'Rows a MemoryAuthnThrottle keeps per flow (memory grows with 4 × maxRows).' },
         // No default: unset, authn takes http.throttle.ipv6Prefix, so authn and the http limiters count one network.
         ipv6Prefix: { type: 'integer', minimum: 16, maximum: 128, description: 'IPv6 clients share the ip throttle keys of their prefix of this many bits (L3); IPv4 is keyed whole. Unset: http.throttle.ipv6Prefix, else 64.' },
-        memory: {
-          type: 'object',
-          default: {},
-          additionalProperties: false,
-          // The app validator removes additional properties instead of refusing them; a typo must fail the boot.
-          propertyNames: { enum: ['sweepBatch', 'fullRetrySeconds', 'holdOffMs'] },
-          properties: {
-            sweepBatch: { type: 'integer', minimum: 1, maximum: 1000, default: 8, description: 'Expired rows a MemoryAuthnThrottle checks per attempt.' },
-            fullRetrySeconds: { type: 'integer', minimum: 1, maximum: 3600, default: 60, description: 'Retry-After of a full memory table with no delay to wait for.' },
-            holdOffMs: { type: 'integer', minimum: 0, maximum: 60000, default: 1000, description: 'Pause before the next scan of a nearly full memory table.' },
-          },
-        },
       },
     },
     freshAuth: {

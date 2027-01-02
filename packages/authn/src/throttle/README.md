@@ -76,17 +76,7 @@ the flow and `maxRows`, never a key.
 ## Configuration
 
 `authn.throttle.*`, read once at first use, cloned and frozen. The per-flow keys, `resetAfterSeconds`, `global`
-and `maxRows` are described in `docs/authn/README.md` (Throttling). `memory` tunes `MemoryAuthnThrottle` only:
-
-| Key                                      | Default | Range     | Meaning                                                  |
-| ---------------------------------------- | ------- | --------- | -------------------------------------------------------- |
-| `authn.throttle.memory.sweepBatch`       | `8`     | 1 - 1000  | Expired rows checked per attempt.                        |
-| `authn.throttle.memory.fullRetrySeconds` | `60`    | 1 - 3600  | `Retry-After` of a full table with no delay to wait for. |
-| `authn.throttle.memory.holdOffMs`        | `1000`  | 0 - 60000 | Pause before the next scan of a nearly full table.       |
-
-An unknown key under `memory` fails the boot (the schema also has `propertyNames`, because the app validator
-would otherwise strip it silently). `DbAuthnThrottle` ignores `memory`. `DEFAULT_MEMORY_THROTTLE` holds the
-defaults; `MemoryThrottleConfig` is the type.
+and `maxRows` are described in `docs/authn/README.md` (Throttling).
 
 ## Dependency injection
 
@@ -95,16 +85,6 @@ defaults; `MemoryThrottleConfig` is the type.
   named one; when unset, `pickAuthnThrottle` picks the only registered throttle, or the only one besides
   `MemoryAuthnThrottle`. An unregistered name, or several
   candidates, fails boot. It never falls back to memory.
-- Each flow's table is a `FlowLimiter` (a `KeyedBackoff` plus its `flow`), `@NewInstance`, resolved by
-  `DI.resolve(FlowLimiter, [flow, options])` from the root container, matching the throttle's lifetime. The first
-  use of any flow resolves all four and caches them per flow.
-- To replace the limiter of every flow, register a subclass as `FlowLimiter`. It must keep the `(flow, options)`
-  constructor (DI passes resolved constructor dependencies before those arguments) and take its own dependencies
-  through property injection. A subclass with any DI decorator, such as `@Autoinject`, must declare
-  `@NewInstance()` again: the decorator gives the subclass its own descriptor, a singleton, so one instance would
-  serve every flow. The throttle checks what DI returns: an instance shared between flows, one of another flow, or
-  anything but a `FlowLimiter` (an `AsyncService` dependency makes it a Promise) fails each call that needs a
-  limiter with `InvalidOperation`, from the first attempt on.
 - `MemoryAuthnThrottle` keeps `delayMs`, `keyId` and `reportFull` protected for subclasses and tests. `limiter(flow)`
   is a read/patch seam for tests: overriding it does not steer the throttle. The delay formula stays in
   `@spinajs/authn/contracts`, which may import only `@spinajs/di`.

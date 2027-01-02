@@ -573,7 +573,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
+      "count": 10
     }
   },
   "packages/authn/test/contracts/config-schema.test.ts": {
@@ -613,7 +613,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 1
     },
     "promise/param-names": {
       "count": 1

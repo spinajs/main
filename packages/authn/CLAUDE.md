@@ -73,5 +73,5 @@ From `packages/authn`, one file or one test:
 
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
 the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `ipv6PrefixOf`,
-`identityThrottleKeys`, `canPeek`, `timedThrottle`, `FlowLimiter`, throttle limits by constructor, the `DEFAULT_*`
-throttle constants, `AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).
+`identityThrottleKeys`, `canPeek`, `timedThrottle`, throttle limits by constructor, the `DEFAULT_*` throttle constants,
+`AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).
