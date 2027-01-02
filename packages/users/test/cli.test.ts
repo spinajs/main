@@ -146,8 +146,8 @@ describe('rbac cli commands', function () {
 
     describe('a command line', () => {
       /** Runs `spinajs <args>` without the work of the command, and answers what its `execute` got. */
-      async function runLine(command: typeof BanUser, ...args: string[]): Promise<unknown[]> {
-        const execute = sinon.stub(command.prototype, 'execute').resolves();
+      async function runLine(command: typeof BanUser | typeof ActivateUser, ...args: string[]): Promise<unknown[]> {
+        const execute = sinon.stub(command.prototype as BanUser, 'execute').resolves();
         sinon.stub(command.prototype, 'resolve').resolves();
         const argv = () => ['node', 'spinajs', ...args];
         DI.get(Configuration)!.set('system.dirs.cli', [dir('../src/cli')]);
@@ -165,6 +165,15 @@ describe('rbac cli commands', function () {
         sinon.restore();
         DI.uncache(Cli);
         expect((await runLine(BanUser, 'rbac:user-ban', 'ada', 'false')).slice(0, 3)).to.deep.eq(['ada', false, 1440]);
+      });
+
+      it('rbac:user-activate takes true or false and refuses another word', async () => {
+        for (const [word, active] of [['true', true], ['false', false]] as const) {
+          expect((await runLine(ActivateUser, 'rbac:user-activate', 'ada', word)).slice(0, 2)).to.deep.eq(['ada', active]);
+          sinon.restore();
+          DI.uncache(Cli);
+        }
+        await expect(runLine(ActivateUser, 'rbac:user-activate', 'ada', 'yes')).to.be.rejectedWith(/Allowed choices are true, false/);
       });
 
       for (const [line, message] of [

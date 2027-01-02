@@ -41,5 +41,4 @@ export const oldBreaks = {
   'packages/email/src/cli/SendEmail.ts': 2,
   'packages/templates-image/src/cli/render-image.ts': 3,
   'packages/templates-pdf/src/cli/render-pdf.ts': 1,
-  'packages/users/src/cli/ActivateUser.ts': 1,
 };
