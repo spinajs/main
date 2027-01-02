@@ -341,11 +341,6 @@
       "count": 2
     }
   },
-  "packages/authn-orm/test/boot-defaults.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-orm/test/mfa-enrolments.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
