@@ -188,6 +188,7 @@ describe('session issuer contract', () => {
       expect(shape(c.SessionIssuer.members)).to.deep.eq([
         { name: 'issue', modifiers: ['abstract'], optional: false, params: ['identity', 'facts', 'opts'] },
         { name: 'restore', modifiers: ['abstract'], optional: false, params: ['rawId'] },
+        { name: 'peek', modifiers: ['abstract'], optional: false, params: ['rawId'] },
         { name: 'rotate', modifiers: ['abstract'], optional: false, params: ['h'] },
         { name: 'elevate', modifiers: ['abstract'], optional: false, params: ['h', 'facts'] },
         { name: 'reissue', modifiers: ['abstract'], optional: false, params: ['h', 'change'] },
