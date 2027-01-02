@@ -210,6 +210,7 @@ sequenceDiagram
 - **Declare tenant models before the boot.** `@Tenant()` or `registerTenantModel()` after the `Orm` resolved throws `InvalidOperation`.
 - **"No tenant" never means "all tenants".** Code that runs outside a request (a script, a job without a tenant) gets `TenantRequired` on a tenant model. Enter a tenant with `runInTenant`, or widen one statement with `acrossTenants(reason)`.
 - **List only leaf paths.** `tenancy.config.overridable` paths under `db`, `authn`, `authz`, `fs` and the other closed roots fail the boot. Never list a secret or a security switch.
+- **A sign-in from another package needs a tenant too.** With `TenantMiddleware` on every route, the login of `@spinajs/authn-http` answers 404 on `app.example.com`. Name its controllers in `tenancy.http.optionalControllers`; see [Sign-in routes of other packages](../tenancy-http/02-tenant-middleware.md#sign-in-routes-of-other-packages).
 - **Set `baseDomains` first.** Without it the `domain` and `subdomain` resolvers propose nothing and every request is refused.
 
 ## See also

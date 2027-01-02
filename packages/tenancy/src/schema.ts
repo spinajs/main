@@ -70,6 +70,7 @@ export const TENANCY_CONFIGURATION_SCHEMA = {
         resolvers: { ...texts, default: ['domain', 'subdomain', 'path', 'header', 'principal', 'session'] },
         header: { ...text, default: 'x-tenant' },
         unknownTenant: { enum: [404, 403], default: 404 },
+        optionalControllers: { ...texts, default: [] },
         baseDomains: { ...texts, default: [] },
         pathParam: { ...text, default: 'tenant' },
         principalAttribute: { ...text, default: 'tenant' },

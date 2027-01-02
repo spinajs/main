@@ -9,6 +9,7 @@ const HTTP_DEFAULTS = {
   resolvers: ['domain', 'subdomain', 'path', 'header', 'principal', 'session'],
   header: 'x-tenant',
   unknownTenant: 404,
+  optionalControllers: [],
   baseDomains: [],
   pathParam: 'tenant',
   principalAttribute: 'tenant',
