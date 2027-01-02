@@ -80,13 +80,13 @@ export async function acceptInvite(email: string, raw: string): Promise<boolean>
 ```
 
 - **Allow only known purposes.** Subclass `DbSecretStore`, check the purpose in `issue`, and register the subclass under `SecretStore`; see [Secret store: custom implementation](../02-secret-store.md#secret-store-custom-implementation).
-- **A short code instead of a link.** `issue(identity, purpose, ttlSeconds, value)` stores a value you choose, which is how `@spinajs/authn-local` issues its 6-digit [email codes](../../authn-local/15-email-codes.md). A short value can be guessed, so the caller must limit attempts itself; read the pitfall on chosen values below first.
+- **A short code instead of a link.** `issue(identity, purpose, ttlSeconds, value)` stores a value you choose, which is how `@spinajs/authn-local` issues its 6-digit [email codes](../../authn-local/15-email-codes.md). A short value can be guessed, so the caller must limit attempts itself.
 
 ## Pitfalls
 
 - **Logging the raw secret.** The table holds only the hash; a log line with the returned value is a usable copy of the link. Hand it to the mail and nowhere else.
 - **Changing the secret on the way back.** `redeem` hashes the input exactly as given. Trimmed, re-cased or double-encoded input resolves `false`.
-- **Chosen values must be unique in the table.** `secret_hash` has a unique index over all rows, spent and expired ones included until a purge. A `value` that another row already holds (the same short code drawn for another user, or one fixed marker issued under several purposes) makes the insert in `issue` fail. Random secrets from `issue` without `value` never collide.
+- **A short chosen value is weak.** A `value` may repeat across identities and purposes: two users can hold the same code at the same time. It is only as strong as the attempt limit of the caller, and its hash does not hide it from someone who can read the table ([What is hashed](../02-secret-store.md#what-is-hashed)).
 - **Parallel `issue` calls** for one identity and purpose run without a transaction, so both secrets may stay live. Issue from one request at a time per user.
 - **Values are never truncated.** A purpose over 32 characters or an identity key over 100 throws `InvalidArgument` instead of being cut.
 

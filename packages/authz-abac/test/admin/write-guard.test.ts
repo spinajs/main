@@ -77,6 +77,15 @@ describe('authz-abac: policy writes under the assertion guard', function () {
     expect((await d.store.load()).map((p) => p.id)).to.deep.equal(['editors']);
   });
 
+  it('refuses to widen a policy whose id gives the caveat name of another one', async () => {
+    const root = { attr: 'principal.id', eq: 'root' };
+    const nobody = { all: [root, { attr: 'principal.id', eq: 'admin' }] };
+    const d = await abacDomain('test', { policies: [stored('x-1', { permissions: ['file:edit'], principalTypes: ['service'] }), stored('x_1', { when: nobody })] });
+    const [result] = await d.admin.execute(alice, [put(policy('x_1', { when: root }))]);
+    expect(failed(result).code).to.equal('AZV001');
+    expect((await snapshot(d.store)).x_1.when).to.deep.equal(nobody);
+  });
+
   it('a batch that writes a policy back unchanged does not commit over a batch that changed it in between', async () => {
     const guard = new InterleavedGuard();
     const d = await abacDomain('test', { register: (c) => c.register(testHost.instance(guard)).as(PolicyWriteGuard) });

@@ -8,3 +8,4 @@ Task-by-task guides to `@spinajs/http-swagger`: serving Swagger UI from a runnin
 | [Describe parameters, responses and errors](02-describe-parameters-responses-and-errors.md) | A client generator needs real types, named schemas, examples and every error code |
 | [Document how callers authenticate](03-document-authentication.md) | Routes need a token or key, some are open, and Swagger UI should send the credential |
 | [Publish a trimmed API document and export it](04-publish-a-trimmed-document.md) | Internal routes must stay out, each deployment shows its own URL and release, or another repository needs the document as a file |
+| [Restrict the API documentation](05-restrict-the-api-documentation.md) | Only signed-in users, holders of a permission or callers your own rule admits may read the docs |

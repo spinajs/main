@@ -1,4 +1,4 @@
-import { AuthzAdminFailure, AuthzWriteHandler, BUILTIN_CONDITION_FUNCTIONS, ConditionCompiler, ConditionFunction, DefaultConditionCompiler, GLOBAL, adminActor, adminContainer, assertAdminPermission, invalid, readExpiry, readId, readPrincipal, readScope } from '@spinajs/authz';
+import { AuthzAdminFailure, AuthzWriteHandler, ConditionCompiler, DefaultConditionCompiler, GLOBAL, adminActor, adminContainer, assertAdminPermission, invalid, readExpiry, readId, readPrincipal, readScope, registeredFunctions } from '@spinajs/authz';
 import type { AdminContext, AuthzCommand, AuthzEvent, AuthzTx, Condition, DecisionRequest, EvaluationContext, ParsedCondition, Permission, PermissionRegistry, ResourceRef } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
 import { isStringArray } from '@spinajs/util';
@@ -9,7 +9,6 @@ import type { RuleFault } from '../model/rules/compile.js';
 import { actorRef, event, isPlainObject, quote, ruleStore } from './common.js';
 import { checkPermissionName, readSubject } from './fields.js';
 import { roleIndex } from './role-index.js';
-import { checkCondition } from './conditions.js';
 import type { RoleIndex } from './role-index.js';
 import { sameRef } from './rows.js';
 
@@ -80,6 +79,9 @@ function knownLadder(roles: RoleIndex, ladder: unknown, field: string): string {
   if (!roles.ladders.has(name)) throw new AuthzAdminFailure('unknown_ladder', `ladder ${quote(name)} does not exist`, field);
   return name;
 }
+
+/** The core reads an empty all or any as a constant; in a rule it is a form sent before it was filled in. */
+const hasEmptyList = (c: ParsedCondition): boolean => (c.kind === 'all' || c.kind === 'any' ? c.items.length === 0 || c.items.some(hasEmptyList) : c.kind === 'not' && hasEmptyList(c.item));
 
 /** rule.put (insert or replace by id, at the same scope) and rule.delete, on the AdminRuleStore. */
 @Singleton()
@@ -191,26 +193,21 @@ export class RbacRuleHandler extends AuthzWriteHandler {
     if (rule.subjects?.when !== undefined) conditions.push(['rule.subjects.when', rule.subjects.when]);
     if (conditions.length === 0) return;
     const container = adminContainer(ctx);
-    const hasCompiler = container.hasRegistered(ConditionCompiler);
-    const compiler = hasCompiler ? ((await container.resolve(ConditionCompiler)) as ConditionCompiler) : undefined;
-    // The core's DefaultConditionCompiler parses with its own functions; then it alone judges fn names. Any other compiler keeps the name check.
-    const parses = compiler instanceof DefaultConditionCompiler;
-    const registered = !parses && container.hasRegistered(ConditionFunction) ? ([...(await container.resolve(Array.chainOf(ConditionFunction)))] as ConditionFunction[]) : [];
-    const functions = registered.map((f) => f.name);
-    // No function registered: every fn is unknown, which matters only where conditions compile at all.
-    const fnKnown = (name: string) => parses || (functions.length > 0 ? functions.includes(name) : !hasCompiler);
-    for (const [field, condition] of conditions) checkCondition(condition, field, fnKnown);
+    const compiler = await container.resolveOptional(ConditionCompiler);
     if (!compiler) throw new AuthzAdminFailure('rule_not_compilable', `authz domain ${quote(ctx.domain)} has no ConditionCompiler, so a rule condition cannot be evaluated`, conditions[0][0]);
     // The rbac model parses rule conditions with the core grammar whatever compiler the domain has, so the rule must parse there too.
-    const parser = parses ? compiler : new DefaultConditionCompiler(registered.length > 0 ? registered : BUILTIN_CONDITION_FUNCTIONS);
+    const parser = compiler instanceof DefaultConditionCompiler ? compiler : new DefaultConditionCompiler(await registeredFunctions(container));
     const parsed = new Map<string, ParsedCondition>();
     for (const [field, condition] of conditions) {
+      let c: ParsedCondition;
       try {
-        parsed.set(field, parser.parse(condition, field));
+        c = parser.parse(condition, field);
       } catch (e) {
         // The parse error names the field already (its where).
         throw new AuthzAdminFailure('rule_not_compilable', e instanceof Error ? e.message : String(e), field);
       }
+      if (hasEmptyList(c)) throw new AuthzAdminFailure('rule_not_compilable', `${field}: all and any need at least one condition`, field);
+      parsed.set(field, c);
     }
     notCompilable(ruleConditionFault(rule.kind, parsed.get('rule.when'), parsed.get('rule.subjects.when')));
     const literal = rule.permissions?.find((p) => !p.includes('*'));

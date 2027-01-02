@@ -72,13 +72,7 @@ for (const { kind, unreadable, also } of DIALECTS) {
     const assignment = (id: string, p: PrincipalRef) => ({ id, subject_type: p.type, subject_id: p.id, subject_role: '', subject_key: keyOf(p), role: 'editor', scope_type: P1.type, scope_id: P1.id, tags: '', source: 'db', created_at: '2026-09-30 08:15:30' });
 
     before(async function () {
-      // MySQL skips like the package's other MySQL suites; ORM_TEST_REQUIRE_MYSQL=1 turns a missing server into a failure.
-      try {
-        db = await bootDb(this, kind, `sx19_${kind}`);
-      } catch (err) {
-        if (kind === 'mysql' && process.env.ORM_TEST_REQUIRE_MYSQL === '1') throw new Error('ORM_TEST_REQUIRE_MYSQL=1 but MySQL at 127.0.0.1:13306 is unreachable', { cause: err });
-        throw err;
-      }
+      db = await bootDb(this, kind, `sx19_${kind}`);
     });
 
     after(async () => {

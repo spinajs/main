@@ -4,6 +4,7 @@ import * as fc from 'fast-check';
 import type { Manifest } from '@spinajs/manifest';
 import { buildClientModel, generateClientFiles, type GeneratedFile } from '../../src/index.js';
 import { appBasicManifest, corpusManifest } from '../support/fixture.js';
+import { pagedManifest } from '../support/paged.js';
 import { clearMocks, loadMocks, mockFunction, serverCheck, type MocksModule } from '../support/mocks.js';
 import { mockCorpusManifest, UNSCHEMAED_REPLIES, UNSUPPORTED_IDS } from './corpus.js';
 
@@ -24,6 +25,7 @@ describe('client.mocks.ts: parity with the server validation', function () {
   const fixtures: [string, () => Promise<Manifest>][] = [
     ['app-basic', appBasicManifest],
     ['schema-corpus', corpusManifest],
+    ['paged-app', pagedManifest],
     ['mock-corpus', async () => mockCorpusManifest(await appBasicManifest())],
   ];
 
@@ -81,7 +83,13 @@ describe('client.mocks.ts: parity with the server validation', function () {
               const label = `${controller.key}.${route.name}`;
               const call = client[controller.key][route.name]();
               if (route.returns === 'void') expect(await call, label).to.equal(undefined);
-              else if (route.returnSchema !== undefined) expect(check(route.returnSchema, await call), label).to.equal(undefined);
+              else if (route.headerPage) {
+                const { items, ...rest } = (await call) as { items: unknown; total?: number; next?: string | null };
+                expect(check(route.returnSchema!, items), label).to.equal(undefined);
+                if (route.headerPage.kind === 'offset') expect(rest.total, label).to.satisfy(Number.isInteger).and.to.be.at.least(0);
+                else expect(rest.next, label).to.satisfy((next: unknown) => next === null || typeof next === 'string');
+                expect(Object.keys(rest), label).to.have.length(1);
+              } else if (route.returnSchema !== undefined) expect(check(route.returnSchema, await call), label).to.equal(undefined);
               else if (PRIMITIVES.includes(route.returns)) expect(typeof (await call), label).to.equal(route.returns);
               else {
                 unschemaed.add(label);

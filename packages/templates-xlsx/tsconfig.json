@@ -25,6 +25,9 @@
     },
     {
       "path": "../templates/tsconfig.json"
+    },
+    {
+      "path": "../testing/tsconfig.json"
     }
   ]
 }

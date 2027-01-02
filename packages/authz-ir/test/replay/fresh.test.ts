@@ -3,13 +3,15 @@ import { expect } from 'chai';
 import fc from 'fast-check';
 import type { Condition, Principal } from '@spinajs/authz';
 
-import { IREvaluator, MemoryChangeLog, MemoryTupleSource, canonicalize, changeLogReplay, policyHash, replayDecision } from '../../src/index.js';
+import { IREvaluator, MemoryTupleSource, canonicalize, policyHash, replayDecision } from '../../src/index.js';
 import type { PolicyIR, PrincipalFacts, Rewrite } from '../../src/index.js';
-import { CANDIDATES, irAndTuples } from './arbitraries.js';
-import type { World } from './arbitraries.js';
+import { changeLogReplay } from '../fixtures/changelog-ports.js';
 import { Switches, TupleStore, tupleKey } from '../fixtures/history-store.js';
 import type { Tuple } from '../fixtures/history-store.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 import { tapped } from '../fixtures/tap.js';
+import { CANDIDATES, irAndTuples } from './arbitraries.js';
+import type { World } from './arbitraries.js';
 
 const HOUR = 3_600_000;
 const D1 = { type: 'doc', id: 'd1' };

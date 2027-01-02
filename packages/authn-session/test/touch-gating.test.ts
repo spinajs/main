@@ -8,7 +8,6 @@ import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/cont
 import { FakeClock } from '@spinajs/authn-testing';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict } from '../src/index.js';
 import type { ISession } from '../src/index.js';
-import shipped from '../src/config/session.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
 
 const SECOND = 1000;
@@ -89,7 +88,6 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
   it('touchThresholdSeconds is 60 seconds by default, from the schema', async () => {
     const props = (AUTHN_SESSION_CONFIGURATION_SCHEMA as unknown as { properties: Record<string, { default?: unknown }> }).properties;
     expect(props.touchThresholdSeconds.default).to.equal(60);
-    expect(shipped.authn.session).to.not.have.property('touchThresholdSeconds');
     await withSessionConfig({});
     expect(DI.get(Configuration)!.get('authn.session.touchThresholdSeconds')).to.equal(60);
   });

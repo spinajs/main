@@ -1,3 +1,4 @@
+import { importIfInstalled } from '@spinajs/util';
 import type { Arith, Bool, Context } from 'z3-solver';
 
 import { Unsupported } from './formula.js';
@@ -18,16 +19,9 @@ interface Loaded {
 
 let loading: Promise<Loaded | undefined> | undefined;
 
-const missing = (e: unknown): boolean => (e as NodeJS.ErrnoException | undefined)?.code === 'ERR_MODULE_NOT_FOUND';
-
 async function load(): Promise<Loaded | undefined> {
-  let z3: Z3Module;
-  try {
-    z3 = await import('z3-solver');
-  } catch (e) {
-    if (missing(e)) return undefined;
-    throw e;
-  }
+  const z3 = await importIfInstalled('z3-solver', () => import('z3-solver'));
+  if (z3 === undefined) return undefined;
   const api = await z3.init();
   return { z3, api, ctx: api.Context('main') };
 }

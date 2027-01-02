@@ -1,6 +1,6 @@
 # Runtime schemas
 
-`DataValidator` keeps a registry of schemas by `$id`. Sources fill it at startup; `addSchema()` and `removeSchema()` change it later, for schemas that a plugin installs, a tenant defines or an admin stores in a database. `validateSchema()` checks such a schema before you accept it.
+`DataValidator` keeps a registry of schemas by `$id`. Sources fill it at startup; `addSchema()` and `removeSchema()` change it later, for schemas that a plugin installs, a tenant defines or an admin stores in a database. `validateSchema()` checks such a schema before you accept it. `tryValidateRuntimeSchema()` checks data against a schema that you build on the spot and never register.
 
 ## How it works
 
@@ -28,6 +28,16 @@ Removes the schema from Ajv when `hasSchema(schemaId)` is `true`; otherwise does
 
 `validateSchema()` never registers the schema, with or without `$id`; call `addSchema()` after it passes.
 
+### `tryValidateRuntimeSchema(schema, data)`: validate without registering
+
+For a schema that your code builds from data, such as the fields an administrator defined in a table. Results and errors are those of `tryValidate(schema, data, { coerceTypes: false })`. The difference is what stays in memory:
+
+1. The schema is looked up by its JSON text. An equal one is compiled once, also when you build a new object for each call.
+2. A new one is compiled, without its `$id`, by an Ajv instance that holds only such schemas and the registered ones, so a `$ref` to a registered `$id` works. Refer to a part of the schema itself with `#/...`, not through its own `$id`.
+3. When that instance holds 2000 of them, a new instance replaces it, and a schema used again later is compiled again. This is the only way to free them: Ajv keeps the code of each schema it compiled, also after `removeSchema()`. `removeSchema()` replaces the instance too, so a schema added again under the same id applies at once.
+
+With more than 2000 schemas in use at the same time, any call may have to compile, which takes about 10 ms for a schema of 20 fields and blocks the process. 2000 such schemas hold about 90 MB.
+
 ## API
 
 | Method | Returns | Meaning |
@@ -37,6 +47,7 @@ Removes the schema from Ajv when `hasSchema(schemaId)` is `true`; otherwise does
 | `hasSchema(schemaId: string)` | `boolean` | Whether the id resolves. Compiles the schema. |
 | `getSchema(schemaId: string)` | `Record<string, unknown> \| undefined` | The registered schema object. |
 | `validateSchema(schema: object)` | `[boolean, IValidationError[] \| null]` | Meta-schema check plus a compile attempt. Never throws. |
+| `tryValidateRuntimeSchema(schema: Record<string, unknown>, data: object)` | `[boolean, IValidationError[] \| null]` | Checks `data` without type conversion against a JSON Schema that is not registered. Throws for a schema that does not compile. |
 
 ## Services and extension points
 
@@ -57,6 +68,7 @@ Removes the schema from Ajv when `hasSchema(schemaId)` is `true`; otherwise does
 
 - Run `validateSchema()` where a schema is written (an admin form, a migration), so a bad one is refused there instead of throwing on every later validation.
 - Keep ids stable and versioned (`.../order.v2.schema.json`); a new version is a new id, not a replace.
+- Use `tryValidateRuntimeSchema()`, not `tryValidate()`, for a schema object that you build per call: `tryValidate()` keeps the compiled code of every such object until the process ends.
 - For schemas that exist at boot, prefer a [`SchemaSource`](05-schema-sources.md): they are loaded before any request and logged when invalid.
 
 ## Patterns and antipatterns

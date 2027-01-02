@@ -4,7 +4,7 @@ import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import { FreshAuthCheck } from '@spinajs/authn';
-import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult } from '@spinajs/authn/contracts';
 
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
@@ -66,7 +66,7 @@ class StubTokenService extends TokenService {
 interface World {
   readonly controller: AuthnTokensController;
   readonly tokens: StubTokenService;
-  /** Passwords the stub FreshAuthCheck was asked to verify. */
+  /** Passwords the stub AuthnService was asked to verify. */
   readonly verified: string[];
   request(body: unknown, authenticatedAgoMs?: number): Request;
 }
@@ -76,7 +76,8 @@ function world(correctPassword = 'Correct-Pass-1'): World {
   const verified: string[] = [];
   const services = new Map<unknown, unknown>([
     [TokenService, tokens],
-    [FreshAuthCheck, { maxAgeSeconds: FRESH_MAX_AGE_SECONDS, check: async (_handle: unknown, _ctx: unknown, credentials: { password: string }) => (verified.push(credentials.password), credentials.password === correctPassword) }],
+    [FreshAuthCheck, { maxAgeSeconds: FRESH_MAX_AGE_SECONDS, needsMfa: async () => false }],
+    [AuthnService, { reauthenticate: async (_handle: unknown, credentials: { password: string }) => (verified.push(credentials.password), credentials.password === correctPassword) }],
     [IdentityStore, { display: async () => ({ email: 'alice@example.test' }) }],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;

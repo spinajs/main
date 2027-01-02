@@ -15,7 +15,7 @@ const flag = (description: string): JsonSchema => ({ type: 'boolean', descriptio
 const page: Record<string, JsonSchema> = {
   limit: { ...pageField.properties.limit, minimum: 1, description: 'page size; the server sets the default' },
   offset: { ...pageField.properties.offset, description: 'rows to skip' },
-  after: { ...pageField.properties.after, description: 'the `next` of the previous page: continues behind its last row; give it instead of `offset`' },
+  after: { ...pageField.properties.after, description: 'the cursor in the `Link` rel="next" of the previous page: continues behind its last row; give it instead of `offset`' },
 };
 const { after: _after, ...offsetPage } = page;
 

@@ -143,7 +143,7 @@ describe('generated RLS on Postgres', function () {
 
   it('runs the down of a table whose name holds a quote, a dot and dollar signs', async () => {
     const name = `sx04 o'd"q.$$t`;
-    const { up, down } = await generate([{ type: 'note', table: name, idColumn: 'id', ancestorTable: 'authz_resource_ancestor', relations: () => undefined, mode: true }]);
+    const { up, down } = await generate([{ type: 'note', table: name, idColumn: 'id', ancestorTable: 'authz_resource_ancestor', parents: [], relations: () => undefined, mode: true }]);
     await runAll([`CREATE TABLE ${ident(name)} (id TEXT PRIMARY KEY, author_id TEXT)`, ...up, `CREATE POLICY other ON ${ident(name)} USING (true)`]);
     try {
       await runAll(down);

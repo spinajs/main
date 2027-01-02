@@ -67,11 +67,15 @@ describe('authz.http through @Config and its schema', () => {
       [{ admin: { domain: '' } }, 'authz.http.admin.domain'],
       [{ links: { query: '' } }, 'authz.http.links.query'],
       [{ services: [{ header: 'X', token: 't' }] }, 'authz.http.services.0.name'],
+      [{ services: [{ name: '', header: 'X', token: 't' }] }, 'authz.http.services.0.name'],
       [{ services: [{ name: 'a', token: 't' }] }, 'authz.http.services.0.header'],
       [{ services: [{ name: 'a', header: 'X', token: '' }] }, 'authz.http.services.0.token'],
       [{ services: [{ name: 'a', header: 'X', token: [] }] }, 'authz.http.services.0.token'],
       [{ services: [{ name: 'a', header: 'X', token: 't', attributes: 1 }] }, 'authz.http.services.0.attributes'],
       [{ services: 'x' }, 'authz.http.services'],
+      [{ services: [{ name: 'a', header: 'X', token: 'docker-secret://api-token' }] }, 'authz.http.services.0.token'],
+      [{ services: [{ name: 'a', header: 'X', token: ['t', 'docker-secret://api-token'] }] }, 'authz.http.services.0.token'],
+      [{ webhooks: [{ url: 'https://example.com/hook', secret: { secret: 'docker-secret://webhook' } }] }, 'authz.http.webhooks.0.secret.secret'],
       [{ explainRoute: { enabled: 'yes' } }, 'authz.http.explainRoute.enabled'],
       [{ explainRoute: { permission: '' } }, 'authz.http.explainRoute.permission'],
       [{ decisionsRoute: { enabled: 'yes' } }, 'authz.http.decisionsRoute.enabled'],
@@ -86,6 +90,14 @@ describe('authz.http through @Config and its schema', () => {
         expect(await refused(value)).to.include(path);
       });
     }
+  });
+
+  it('takes a token and a webhook secret that hold :// further on', async () => {
+    const services = [{ name: 'a', header: 'X', token: '+t://t' }];
+    const { configuration } = await boot({ services, webhooks: [{ url: 'https://example.com/hook', secret: { secret: '+s://s' } }] });
+
+    expect(configuration.get('authz.http.services.0.token')).to.equal('+t://t');
+    expect(configuration.get('authz.http.webhooks.0.secret.secret')).to.equal('+s://s');
   });
 
   it('ServicePrincipalSource reads the services of the Configuration its container resolves', async () => {

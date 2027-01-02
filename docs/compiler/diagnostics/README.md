@@ -22,7 +22,7 @@ Codes marked **doctor** come from `spinajs doctor`, which reads `app.manifest.js
 | [HTTP004](HTTP004.md) | warning | `spinajs doctor` | A route that an earlier parameterised route of the same controller and method shadows. |
 | [HTTP005](HTTP005.md) | warning | `spinajs doctor` | A whole-body `@Body() x: T` or `@AsModel() x: T` where `T` has a property `x`. |
 | [HTTP006](HTTP006.md) | warning | `spinajs doctor` | A route marked `@Public` that also has `@Access` or `@Policy` on it or on its class. |
-| [HTTP007](HTTP007.md) | warning | `spinajs doctor`, `spinajs build` | A route that returns `Page<T>` or `CursorPage<T>` but has no page parameter. |
+| [HTTP007](HTTP007.md) | warning | `spinajs doctor`, `spinajs build` | A route that returns `Page<T>` or `CursorPage<T>`, or a `@Paged` cursor list, without a page parameter. |
 
 ## CFG · Configuration
 

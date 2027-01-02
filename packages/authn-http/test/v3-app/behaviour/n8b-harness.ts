@@ -2,12 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AuthnEventListener, AuthnService, KeyRegistry, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
@@ -96,7 +96,7 @@ class N8bInviteActivation extends AuthnEventListener {
 interface PasswordState {
   readonly identities: FakeIdentityStore;
   readonly mailer: LaneMailer;
-  readonly secrets: DbSecretStore;
+  readonly secrets: SecretStore;
   service?: LocalPasswordService;
 }
 
@@ -141,16 +141,21 @@ export const passwordPart: LanePart = {
       DI.register(N8bInviteActivation).as(AuthnEventListener);
     }
   },
-  strategies: [{ name: 'local', service: 'LocalPasswordStrategy' }],
+  strategies: [
+    { name: 'local', service: 'LocalPasswordStrategy' },
+    { name: 'email-code', service: 'EmailCodeStrategy' },
+  ],
   supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds'],
   routes: PASSWORD_ROUTES,
   ports: ['password', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
   async open(c) {
     const l = loaded(local, 'authn-local');
-    for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy]) DI.uncache(type as unknown as Class<unknown>);
+    for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy, l.EmailCodeMfaStep]) DI.uncache(type as unknown as Class<unknown>);
     const db = tokenDb();
     for (const table of ['authn_secret', 'users']) await db.del().from(table).where(true);
-    passwordState = { identities: c.fakes.identities, mailer: new LaneMailer(), secrets: new (loaded(secretModule, 'authn-orm').DbSecretStore)() };
+    // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
+    const secrets = c.ctx.rule === 'A36' ? new MemorySecretStore() : new (loaded(secretModule, 'authn-orm').DbSecretStore)();
+    passwordState = { identities: c.fakes.identities, mailer: new LaneMailer(), secrets };
   },
   async addPorts(c) {
     const l = loaded(local, 'authn-local');
@@ -298,10 +303,11 @@ export const laneTotpServiceClass = (): TotpModules['TotpService'] => loaded(tot
 export async function laneMfaConfig(over: { steps?: unknown; encryptionKey?: unknown }): Promise<void> {
   const state = totpNow();
   for (const [key, value] of Object.entries(over)) state.undo.push(setConfig(`authn.mfa.${key}`, value));
-  // An MfaPolicy lists its steps once, and AuthnService keeps the policy it resolved. Rebuilding AuthnService reruns
+  // An MfaPolicy lists its steps once; AuthnService and FreshAuthCheck keep the policy they resolved. Rebuilding AuthnService reruns
   // its boot checks, which refuse a secret-storing step without the key, so a key change alone rebuilds nothing.
   if (!('steps' in over)) return;
-  for (const base of [MfaPolicy, AuthnService]) {
+  const { FreshAuthCheck } = await import('@spinajs/authn');
+  for (const base of [MfaPolicy, AuthnService, FreshAuthCheck]) {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
@@ -322,6 +328,8 @@ export const totpPart: LanePart = {
     const { DbMfaStore } = await ormModule<{ DbMfaStore: TotpModules['DbMfaStore'] }>('mfa/db-mfa-store.js');
     // As the authn-orm root would: the policy's MfaEnrolments source over authn_mfa, through DI's DbMfaStore.
     const { DbMfaEnrolments } = await ormModule<{ DbMfaEnrolments: TotpModules['DbMfaEnrolments'] }>('mfa/db-mfa-enrolments.js');
+    // The marks of authn-local's EmailCodeMfaStep, beside the TOTP rows.
+    await ormModule('mfa/db-mfa-enrolment-marks.js');
     // A second copy of the module graph would register a second TotpMfaStep beside the subpath's.
     if (!(DI.getRegisteredTypes(MfaStep as unknown as Class<unknown>) ?? []).includes(TotpMfaStep as unknown as Class<unknown>)) throw new Error('authn-totp is loaded twice: the step loaded by file is not the one the subpath registered');
     totp = { TotpService, TotpMfaStep, MfaSecretStore, DbMfaStore, DbMfaEnrolments };
@@ -339,7 +347,7 @@ export const totpPart: LanePart = {
   ports: ['mfa'],
   async open() {
     const t = loaded(totp, 'authn-totp');
-    for (const type of [t.TotpService, t.TotpMfaStep, t.DbMfaEnrolments, t.DbMfaStore]) DI.uncache(type as unknown as Class<unknown>);
+    for (const type of [MfaEnrolmentMarks, t.TotpService, t.TotpMfaStep, t.DbMfaEnrolments, t.DbMfaStore]) DI.uncache(type as unknown as Class<unknown>);
     const db = tokenDb();
     for (const table of ['authn_mfa', 'authn_recovery_code']) await db.del().from(table).where(true);
     laneEvents.length = 0;

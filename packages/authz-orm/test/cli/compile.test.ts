@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IRFragmentSource, policyHash } from '@spinajs/authz-ir';
 import type { IRFragment, PolicyIR } from '@spinajs/authz-ir';
+import { AuthorizationModel } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
@@ -45,7 +46,9 @@ describe('authz:compile', function () {
 
   const file = () => join(dir, 'authz.ir.json');
   const run = async (opts: Record<string, unknown>, orm: Orm = db.orm) => {
-    const cmd = Object.assign(new CompileCommand(), { Orm: orm, Container: DI.RootContainer });
+    await execute(Object.assign(new CompileCommand(), { Orm: orm, Container: DI.RootContainer }), opts);
+  };
+  const execute = async (cmd: CompileCommand, opts: Record<string, unknown>) => {
     sinon.stub(cmd as unknown as { out(l: string): void }, 'out').callsFake((l: string) => void out.push(l));
     // The real fail() prints and sets the exit code; the fake keeps the exit code, which the tests assert.
     sinon.stub(cmd as unknown as { fail(l: string): void }, 'fail').callsFake((l: string) => {
@@ -135,6 +138,30 @@ describe('authz:compile', function () {
   it('--live says its hash is not a policy version', async () => {
     await run({ live: true });
     expect(out.find((l) => l.startsWith('policyHash '))).to.contain('effective policy');
+  });
+
+  describe('--domain, on the command as spinajs resolves it', () => {
+    beforeEach(() => {
+      testHost.registerInRoot(AuthorizationModel, testHost.named('ops-model', testHost.instance(new StaticModel({ name: 'ops-model', votes: {} }))));
+      testHost.config().set(['authz', 'domains', 'ops', 'models'], ['ops-model']);
+    });
+
+    it('compiles a domain authz.domains configures', async () => {
+      await execute(await DI.resolve(CompileCommand), { domain: 'ops' });
+      expect(out.filter((l) => l.startsWith('FAIL'))).to.deep.equal([]);
+      expect(out.find((l) => l.startsWith('opaque '))).to.contain('ops-model');
+    });
+
+    it('refuses an unknown domain and lists the live ones', async () => {
+      await execute(await DI.resolve(CompileCommand), { domain: 'nope' });
+      expect(failed('Authz domain "nope" does not exist (live domains: root, ops)')).to.equal(true);
+      expect(existsSync(file())).to.equal(false);
+    });
+
+    it('compiles root without it', async () => {
+      await execute(await DI.resolve(CompileCommand), {});
+      expect(out.find((l) => l.startsWith('opaque '))).to.not.contain('ops-model');
+    });
   });
 
   it('the file feeds authz:export and authz:verify unchanged (a bare PolicyIR)', async () => {

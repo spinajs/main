@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn/audit';
+import { MessageBus } from '@spinajs/message-bus';
 import { AuthnEventListener, AuthnThrottle, JwsVerifier, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import type { AuthnContext, KeyChallenge, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
@@ -312,6 +313,15 @@ describe('DefaultKeyRegistry', () => {
       const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx());
       assert.ok(r.ok);
       assert.strictEqual(SpySink.last?.all().length, 1, 'the registered sink got the event');
+
+      const heard: string[] = [];
+      const leave = (await DI.resolve(MessageBus)).subscribe(
+        ({ tags }) => heard.push(...tags),
+        () => undefined,
+      );
+      assert.strictEqual(await registry.revoke(SVC, r.key.kid, new FakeClock().ctx()), true);
+      leave();
+      assert.deepStrictEqual(heard, [`authn:key:${r.key.kid}`], 'the injected bus got the revoke');
 
       type Wired = { registry: KeyRegistry; nonces: NonceStore; verifier?: JwsVerifier };
       const httpsig = (await DI.resolve(HttpSignatureStrategy)) as unknown as Wired;

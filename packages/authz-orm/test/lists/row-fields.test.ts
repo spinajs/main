@@ -114,11 +114,12 @@ describe('.withFields()', function () {
         expect(Object.keys(rows[0]).some((k) => k.startsWith('__authz_fields_'))).to.equal(false);
       });
 
-      it('makes one group of a plan without terms', async () => {
+      it('decides per row when the plan grants every row', async () => {
         const rows = await as(() => Task.query().withFields('task:list').unscoped('test'));
 
-        expect(checkAll.firstCall.args[1]).to.have.length(1);
-        expect(new Set(rows.map((r) => JSON.stringify(rowFieldsOf(r)))).size).to.equal(1);
+        expect(checkAll.callCount).to.equal(1);
+        expect(checkAll.firstCall.args[1].map((r) => r.resource.id).sort()).to.deep.equal(['t1', 't2', 't3', 't4']);
+        expect(fieldsById(rows)).to.deep.equal({ t1: ['id', 'title'], t2: ['id'], t3: ['title'], t4: [] });
       });
 
       it('gives every row of a none plan no field, without a decision', async () => {

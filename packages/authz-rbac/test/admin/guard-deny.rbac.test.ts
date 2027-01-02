@@ -4,7 +4,7 @@ import { fixtureDsl, userPrincipal } from '@spinajs/authz-testing';
 import type { HarnessSession, World } from '@spinajs/authz-testing';
 
 import { GLOBAL, SYSTEM } from '@spinajs/authz';
-import type { AuthzAdmin, AuthzCommandResult, AuthzService, Principal } from '@spinajs/authz';
+import type { AuthzAdmin, AuthzCommand, AuthzCommandResult, AuthzService, Principal } from '@spinajs/authz';
 
 import type { Assignment } from '../../src/contracts.js';
 
@@ -27,7 +27,7 @@ const world = (holders: readonly string[], extra: readonly Assignment[] = []): W
   principals: people,
   combine: fixtureDsl.combine('deny-overrides', 'rbac'),
   rbac: {
-    roles: [role('admin', ['users:update', 'authz:assignments.manage']), role('ops', ['authz:assignments.manage']), role('team.member', [], { subjectSet: true }), blocked, strict],
+    roles: [role('admin', ['users:update', 'authz:assignments.manage']), role('ops', ['authz:assignments.manage']), role('team.member', [], { subjectSet: true }), role('team.lead', [], { extends: ['team.member'] }), blocked, strict],
     assignments: [...holders.map((h) => assignment(`a-${h}`, people[h], 'admin', GLOBAL)), assignment('o-ops', ops, 'ops', GLOBAL), ...extra],
   },
 });
@@ -96,19 +96,28 @@ describe('DefaultAdminGuard and deny roles (design §4.2)', function () {
 
   describe('joining a set that holds a deny of the privileged permission', () => {
     const denied = { id: 's-team', subject: { set: { role: 'team.member', scope: T1 } }, role: 'blocked', scope: GLOBAL, source: 'test' } as Assignment;
-    const join = (actor: Principal, member: Principal) => admin.execute(actor, [{ kind: 'set.addMember', set: { role: 'team.member', scope: T1 }, member }]);
+    const joins: Record<string, (member: Principal) => AuthzCommand> = {
+      'set.addMember': (member) => ({ kind: 'set.addMember', set: { role: 'team.member', scope: T1 }, member }),
+      'assignment.grant of the set role': (member) => ({ kind: 'assignment.grant', subject: member, role: 'team.member', scope: T1 }),
+      'assignment.grant of a role that extends the set role': (member) => ({ kind: 'assignment.grant', subject: member, role: 'team.lead', scope: T1 }),
+      'assignment.setExpiry of a lapsed membership': (member) => ({ kind: 'assignment.setExpiry', id: `m-${member.id}`, expiresAt: null }),
+    };
+    const lapsed = [root, dave].map((p) => assignment(`m-${p.id}`, p, 'team.member', T1, { expiresAt: new Date('2026-10-01T00:00:00.000Z') }));
 
-    it('is self_lockout for the actor', async () => {
-      await open(['root', 'erin'], [denied]);
-      expect(code(await join(root, root))).to.equal('self_lockout');
-      expect(code(await join(ops, root))).to.equal('ok');
-    });
+    for (const [name, join] of Object.entries(joins)) {
+      it(`${name} is self_lockout for the actor`, async () => {
+        await open(['root', 'erin'], [denied, ...lapsed]);
+        expect(code(await admin.execute(root, [join(root)]))).to.equal('self_lockout');
+        expect(code(await admin.execute(ops, [join(root)]))).to.equal('ok');
+        expect(await holds(root)).to.equal(false);
+      });
 
-    it('is last_holder for the last holder', async () => {
-      await open(['root'], [denied]);
-      expect(code(await join(ops, root))).to.equal('last_holder');
-      expect(code(await join(ops, dave))).to.equal('ok');
-    });
+      it(`${name} is last_holder for the last holder`, async () => {
+        await open(['root'], [denied, ...lapsed]);
+        expect(code(await admin.execute(ops, [join(root)]))).to.equal('last_holder');
+        expect(code(await admin.execute(ops, [join(dave)]))).to.equal('ok');
+      });
+    }
   });
 
   it('renewing a lapsed deny row counts as a removal', async () => {

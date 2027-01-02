@@ -6,6 +6,7 @@ import { runWithPrincipal } from '@spinajs/authz';
 import type { AccessPlan, AuthzService, Principal } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
+import { HasMany, Relation } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
@@ -23,19 +24,17 @@ const plans: Record<string, AccessPlan> = {
   'task:delete': { kind: 'none', reason: { code: 'no_access' } },
 };
 
-type Q = Promise<(ModelBase & Record<string, unknown>)[]> & { accessible(p: string): Q; unscoped(r: string): Q; withAccess(p: string[]): Q; asRaw<T>(): Promise<T> };
+type Q = Promise<(ModelBase & Record<string, unknown>)[]> & { accessible(p: string): Q; unscoped(r: string): Q; where(column: string, value: unknown): Q; withAccess(p: string[]): Q; populate(relation: string, callback: (this: Q) => void): Q; asRaw<T>(): Promise<T> };
 type M = Omit<typeof ModelBase, 'query'> & { query(): Q };
 
 describe('.withAccess()', function () {
   this.timeout(60000);
   let db: TestDb;
-  let pg = false;
   let service: AuthzService;
   const undo: (() => void)[] = [];
 
   before(async () => {
-    pg = await TestDb.postgresReachable();
-    db = await TestDb.open({ postgres: pg });
+    db = await TestDb.open({ postgres: await TestDb.postgresReachable(), mysql: await TestDb.mysqlReachable() });
   });
 
   after(async () => {
@@ -56,12 +55,12 @@ describe('.withAccess()', function () {
     await testHost.resetRoot();
   });
 
-  for (const dialect of ['sqlite', 'postgres'] as const satisfies readonly Dialect[]) {
+  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const satisfies readonly Dialect[]) {
     describe(dialect, () => {
       let Task: M;
 
       before(function () {
-        if (dialect === 'postgres' && !pg) this.skip();
+        if (!db.dialects.includes(dialect)) this.skip();
       });
 
       beforeEach(async () => {
@@ -69,12 +68,16 @@ describe('.withAccess()', function () {
         Task = (await db.define(
           {
             name: 'Task',
-            columns: { flag: 'TEXT', title: 'TEXT' },
+            columns: { flag: 'TEXT', title: 'TEXT', parent_id: 'VARCHAR(64)' },
             rows: [
               { id: 't1', flag: "o'green", title: 'a' },
-              { id: 't2', flag: 'red', title: 'b' },
+              { id: 't2', flag: 'red', title: 'b', parent_id: 't1' },
             ],
-            decorate: (c) => AccessResource('task')(c),
+            decorate: (c, p) => {
+              AccessResource('task')(c);
+              Reflect.defineMetadata('design:type', Relation, p, 'children');
+              (HasMany(c, { foreignKey: 'parent_id', primaryKey: 'id' }) as PropertyDecorator)(p, 'children');
+            },
           },
           dialect,
         )) as M;
@@ -112,6 +115,23 @@ describe('.withAccess()', function () {
         const json = JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
         expect(json.$access).to.deep.equal({ 'task:update': true });
         expect((row as unknown as { dehydrateWithRelations(): Record<string, unknown> }).dehydrateWithRelations().$access).to.deep.equal({ 'task:update': true });
+      });
+
+      it('serialises $access of a populated row, and omit leaves it out', async () => {
+        const [parent] = await as(() =>
+          Task.query()
+            .unscoped('test')
+            .where('id', 't1')
+            .populate('children', function () {
+              void this.unscoped('test').withAccess(['task:update']);
+            }),
+        );
+        const output = parent.dehydrateWithRelations();
+        expect(output).to.have.property('children').that.deep.equals([{ id: 't2', flag: 'red', title: 'b', parent_id: 't1', $access: { 'task:update': false }, children: [] }]);
+        expect(output).to.not.have.property('$access');
+        const [row] = await as(() => Task.query().withAccess(['task:update']).unscoped('test'));
+        expect(row.dehydrate({ omit: ['$access'] })).to.not.have.property('$access');
+        expect(row.IsDirty).to.equal(false);
       });
 
       it('uses authz.orm.accessField', async () => {

@@ -3,10 +3,11 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { CredentialChangeBus } from '@spinajs/authn/contracts';
+import { identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
+import { MessageBus } from '@spinajs/message-bus';
 
 import '../../src/generator.js';
 import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
@@ -72,7 +73,7 @@ describe('agent tokens (A15)', function () {
 
   /** What the code that changes an identity does, so cached validations see the change. */
   async function identityChanged(who: IdentityRef): Promise<void> {
-    await (await DI.resolve(CredentialChangeBus)).publish({ kind: 'identity', identity: who });
+    await (await DI.resolve(MessageBus)).publish([identityTag(who)]);
   }
 
   async function owner(): Promise<IdentityRef> {

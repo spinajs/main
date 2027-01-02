@@ -518,6 +518,13 @@ describe('JwtBearerStrategy', function () {
         await refused(tight, sign(kp1, { exp: NOW_S }), 'expired');
       });
 
+      it('a re-check of an accepted token still expires it: acceptedAt changes nothing here', async () => {
+        const s = await make([remote()]);
+        const token = bearer(sign(kp1, { exp: NOW_S + 60 }));
+        expect((await s.verify(token, ctx())).ok).to.equal(true);
+        expect(await s.verify(token, ctx(new Date((NOW_S + 90) * 1000), { acceptedAt: NOW }))).to.deep.equal({ ok: false, reason: 'expired' });
+      });
+
       it('an expired token with a bad signature is invalid, not expired', async () => {
         const s = await make([remote()]);
         const good = sign(kp1, { exp: NOW_S - 60 });

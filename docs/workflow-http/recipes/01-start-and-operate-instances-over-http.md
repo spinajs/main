@@ -81,38 +81,37 @@ curl -b session.txt localhost:3000/workflow/instances/ledger-sync-INV-1001
 }
 ```
 
-5. Page through instances and act on them. The list is ordered by id; `next` is the id to pass as `after` for the following page, `null` on a short page. This script retries every failed ledger sync once the accounting system is back:
+5. Page through instances and act on them. The list is an array ordered by id. A full page has a `Link` header with the address of the next one, filters included, such as `</workflow/instances?workflow=ledger-sync&limit=200&after=ledger-sync-INV-1200>; rel="next"`; a short page is the last one and has none. This script retries every failed ledger sync once the accounting system is back:
 
 ```ts sample
 import type { WorkflowInstanceSummary } from '@spinajs/workflow-http';
 
 const BASE = 'https://backoffice.example.com/workflow/instances';
 
-interface Page {
-  items: WorkflowInstanceSummary[];
-  next: string | null;
+async function call(method: 'GET' | 'POST', url: string, cookie: string): Promise<Response> {
+  const res = await fetch(url, { method, headers: { 'content-type': 'application/json', cookie } });
+  if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${await res.text()}`);
+  return res;
 }
 
-async function call<T>(path: string, init: RequestInit, cookie: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { ...init, headers: { 'content-type': 'application/json', cookie } });
-  if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path}: ${res.status} ${await res.text()}`);
-  return (await res.json()) as T;
+// the link is a path without a host, so it is resolved against the address that was called
+function nextPage(res: Response): string | undefined {
+  const target = /<([^>]+)>; rel="next"/.exec(res.headers.get('link') ?? '')?.[1];
+  return target === undefined ? undefined : new URL(target, res.url).href;
 }
 
 export async function retryFailedSyncs(cookie: string): Promise<string[]> {
   const retried: string[] = [];
-  let after: string | null = null;
-  do {
-    const query = new URLSearchParams({ workflow: 'ledger-sync', status: 'failed', limit: '200' });
-    if (after) query.set('after', after);
-    const page: Page = await call<Page>(`?${query}`, { method: 'GET' }, cookie);
-    for (const instance of page.items) {
+  let url: string | undefined = `${BASE}?workflow=ledger-sync&status=failed&limit=200`;
+  while (url) {
+    const res = await call('GET', url, cookie);
+    for (const instance of (await res.json()) as WorkflowInstanceSummary[]) {
       if (instance.error?.step !== 'push') continue;
-      await call<WorkflowInstanceSummary>(`/${encodeURIComponent(instance.id)}/retry`, { method: 'POST' }, cookie);
+      await call('POST', `${BASE}/${encodeURIComponent(instance.id)}/retry`, cookie);
       retried.push(instance.id);
     }
-    after = page.next;
-  } while (after);
+    url = nextPage(res);
+  }
   return retried;
 }
 ```
@@ -130,7 +129,7 @@ curl -X POST localhost:3000/workflow/instances/ledger-sync-INV-1002/cancel \
 
 | Route | Calls | Permission | Answers |
 | --- | --- | --- | --- |
-| `GET /workflow/instances` | `list({ workflow, status, limit, after })` | `workflow:read` | 200 `{ items, next }`; `limit` 1-500, default 50 |
+| `GET /workflow/instances` | `list({ workflow, status, limit, after })` | `workflow:read` | 200 an array, the next page in `Link`; `limit` 1-500, default 50 |
 | `GET /workflow/instances/:id` | `details(id)` | `workflow:read` | 200 the instance, `steps`, `pendingEvents`; 404 |
 | `GET /workflow/instances/:id/payload` | `details(id)` | `workflow:read-payload` | 200 the same with the input, the result and full errors; 404 |
 | `POST /workflow/instances` | `start(workflow, input, { id, version })` | `workflow:manage` | 201 or 200 `{ id, created }`; 400 unknown workflow; 409 |
@@ -157,7 +156,8 @@ The full route list is in the [package README](../README.md).
 - **409 on start** means the `id` belongs to another workflow, or a start with the same `id` committed concurrently inside a transaction that cannot see it (`WorkflowStartConflict`). Retry the start in the second case.
 - **Cancel answers 202 for every instance it finds.** Only `running`, `sleeping` and `waiting` instances are cancelled; a completed, failed or compensating one is left as it is, and `cancelRequested` in the answer stays `false`.
 - **Retry answers 409** for an instance that is not `failed`, that failed by passing its deadline (`reason: "timeout"`), or that changed while it was being retried.
-- **The last full page has one more request.** `next` is set whenever a page is full, so a client reads one empty page at the end.
+- **The last full page has one more request.** `Link` is sent whenever a page is full, so when the last page is exactly full a client reads one empty page after it.
+- **The `Link` address is a path without a host.** Resolve it against the address you called, as `nextPage` does. Behind a proxy that strips a path prefix it lacks that prefix too; then send the id of the last instance as `after` yourself ([Link targets](../../http/10-responses.md#list-replies)).
 
 ## See also
 

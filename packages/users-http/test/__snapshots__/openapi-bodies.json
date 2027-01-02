@@ -28,6 +28,44 @@
       }
     }
   },
+  "Security_deactivateUser": {
+    "route": "POST /users/security/deactivate/{user}",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reauthPassword": {
+                "type": "string",
+                "description": "The caller's password, for fresh authentication"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "Security_revokeSession": {
+    "route": "DELETE /users/security/sessions/{user}/{handle}",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reauthPassword": {
+                "type": "string",
+                "description": "The caller's password, for fresh authentication"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "UserMetadataController_addMetadata": {
     "route": "POST /user/metadata",
     "requestBody": {
@@ -241,6 +279,49 @@
                 "type": "object",
                 "description": "Optional key-value metadata to attach to the user account",
                 "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "Users_inviteUser": {
+    "route": "POST /users/{user}/invite",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "mail": {
+                "type": "boolean",
+                "description": "Also mail the same link to the owner. Defaults to false."
+              },
+              "reauthPassword": {
+                "type": "string",
+                "description": "The caller's password, for fresh authentication"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  },
+  "Users_removeUser": {
+    "route": "DELETE /users/{user}",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reauthPassword": {
+                "type": "string",
+                "description": "The caller's password, for fresh authentication"
               }
             }
           }

@@ -19,7 +19,7 @@ An access review asks three questions: who can do this on this resource, what do
 1. Ask `GET /authz/holders` for every subject that holds a permission on the resource, with `expandSets=true` to list team and group members one by one.
 2. Ask `GET /authz/assignments` with `subject=user:<id>` and `includeExpired=true` for everything one user holds.
 3. Ask `GET /authz/links` with `scope` for the share links on the resource.
-4. Follow `next` as `after` until a page has none.
+4. Follow the `Link` `rel="next"` of each page until a page has none.
 
 ```ts sample
 const ADMIN = 'https://app.example.com/internal/authz';
@@ -57,16 +57,18 @@ const refText = (r: Ref): string => (r.id === undefined ? r.type : `${r.type}:${
 const subjectText = (s: Subject): string => ('set' in s ? `set:${s.set.role}@${refText(s.set.scope)}` : `${s.type}:${s.id}`);
 
 async function* rows<T>(bearer: string, path: string, query: Record<string, string>): AsyncGenerator<T> {
-  let after: string | undefined;
-  do {
-    const params = new URLSearchParams(query);
-    if (after) params.set('after', after);
-    const res = await fetch(`${ADMIN}${path}?${params}`, { headers: { Authorization: `Bearer ${bearer}` } });
-    const page = (await res.json()) as { items: T[]; next?: string; error?: { code: string; field?: string } };
-    if (res.status !== 200) throw new Error(`${path}: ${res.status} ${page.error?.code}${page.error?.field ? ` on ${page.error.field}` : ''}`);
-    yield* page.items;
-    after = page.next;
-  } while (after);
+  let url: string | undefined = `${ADMIN}${path}?${new URLSearchParams(query)}`;
+  while (url) {
+    const res: Response = await fetch(url, { headers: { Authorization: `Bearer ${bearer}` } });
+    if (res.status !== 200) {
+      const { error } = (await res.json()) as { error?: { code: string; field?: string } };
+      throw new Error(`${path}: ${res.status} ${error?.code}${error?.field ? ` on ${error.field}` : ''}`);
+    }
+    yield* (await res.json()) as T[];
+    // The target is a path without a host, which Node's fetch refuses.
+    const next = /<([^>]+)>; rel="next"/.exec(res.headers.get('Link') ?? '')?.[1];
+    url = next && new URL(next, res.url).href;
+  }
 }
 
 /** One line per holder: who, through which assignments, and what a fresh check answers for them. */
@@ -118,7 +120,7 @@ sequenceDiagram
   M->>M: roles that grant the permission, their live assignments
   M->>M: fresh inspect() per principal on the page
   M-->>A: items, total, next
-  A-->>S: 200 with the page
+  A-->>S: 200 with the rows, the next page in Link
 ```
 
 - The holders list walks the path a check walks: assignments on the resource, on every ancestor (the org above a project) and on `$global`. A subject that holds the permission through several assignments appears once, with one `via` entry each.

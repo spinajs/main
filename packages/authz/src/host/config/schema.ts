@@ -21,21 +21,23 @@ const ROLE_NAME = { type: 'string', pattern: ROLE_NAME_PATTERN, maxLength: ROLE_
 // A default only at the root: inside authz.domains.<n> an unset key must stay unset, or the domain would stop inheriting it from its parent.
 const rootDefault = (root: boolean, value: unknown): { default?: unknown } => (root ? { default: value } : {});
 
-const combineEntry = {
+const combineEntry = (withDefault: boolean) => ({
   type: 'object',
+  ...rootDefault(withDefault, {}),
   properties: {
-    algorithm: { type: 'string', minLength: 1 },
+    algorithm: { type: 'string', minLength: 1, ...rootDefault(withDefault, D.combine.default.algorithm) },
     models: stringList,
   },
   required: ['algorithm'],
-};
+});
 
 const combine = (root: boolean) => ({
   type: 'object',
-  ...rootDefault(root, D.combine),
+  ...rootDefault(root, {}),
   properties: {
-    default: combineEntry,
-    types: { type: 'object', additionalProperties: combineEntry },
+    default: combineEntry(root),
+    // An entry of one type names its algorithm: a missing one is refused, not guessed.
+    types: { type: 'object', additionalProperties: combineEntry(false) },
   },
   required: ['default'],
 });

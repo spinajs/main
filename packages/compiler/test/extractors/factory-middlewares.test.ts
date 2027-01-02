@@ -48,6 +48,7 @@ describe('middlewares mounted by factory decorators', () => {
       Deprecated: '@spinajs/http:DeprecationMiddleware',
       Consumes: '@spinajs/http:ConsumesMiddleware',
       NoCompression: '@spinajs/http:NoCompressionMiddleware',
+      Paged: '@spinajs/http:PagedMiddleware',
       RateLimit: '@spinajs/http:RateLimitMiddleware',
       Deadline: '@spinajs/http:DeadlineMiddleware',
       SlowThreshold: '@spinajs/http:SlowThresholdMiddleware',

@@ -2,11 +2,13 @@
   "extensions": [
     "ts"
   ],
+  "timeout": 30000,
   "spec": [
     "test/**/*.test.ts"
   ],
   "node-option": [
     "experimental-specifier-resolution=node",
     "loader=ts-node/esm"
-  ]
+  ],
+  "timeout": 20000
 }

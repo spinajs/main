@@ -56,6 +56,14 @@ describe('ServicePrincipalSource', () => {
     }
   });
 
+  it('yields nothing for a header on more than one line, though node joins the lines to a token', async () => {
+    configure([{ name: 'telemetry', header: 'X-Telemetry-Token', token: 'a, b' }]);
+    const sent = (...rawHeaders: string[]) => ({ headers: { 'x-telemetry-token': 'a, b' }, rawHeaders, storage: {} }) as unknown as Request;
+
+    expect(await source.authenticate(sent('X-Telemetry-Token', 'a, b'))).to.deep.include({ id: 'telemetry' });
+    expect(await source.authenticate(sent('X-Telemetry-Token', 'a', 'x-telemetry-token', 'b'))).to.eq(null);
+  });
+
   it('yields nothing for a header longer than 1024 characters, even one equal to a configured token', async () => {
     const longest = 't'.repeat(1024);
     configure([{ name: 'long', header: 'X-Long-Token', token: [longest, `${longest}t`] }]);
