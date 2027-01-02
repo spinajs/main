@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { ActionRefused } from '@spinajs/hooks';
 import type { AuthnEventType, IdentityRef, KeyOwner, KeyRegistration, PrincipalRef, TokenCreateOptions } from '@spinajs/authn/contracts';
 import { generateKeyPair } from '../helpers/index.js';
-import type { FlowHookCall, FlowHooksPort } from '../harness/ports.js';
+import type { FlowHooksPort } from '../harness/ports.js';
 import { ALICE, BOB, NEW_PW, auth, expectFail, expectSuccess, factsAal1, pw, seedUser, storedHash } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
@@ -13,12 +13,12 @@ const SERVICE_OWNER: KeyOwner & { type: 'service' } = { type: 'service', id: 'ki
 const DAY = 86_400_000;
 const MAX_TTL_DAYS = 90;
 
-const phases = (hooks: FlowHooksPort, action: string): string[] => hooks.calls(action).map((c) => c.phase);
+const phases = (hooks: FlowHooksPort, action: string): string[] => hooks.callsOf(action).map((c) => c.phase);
 
-const afterOutput = (hooks: FlowHooksPort, action: string): unknown => hooks.calls(action).find((c) => c.phase === 'after')?.output;
+const afterOutput = (hooks: FlowHooksPort, action: string): unknown => hooks.callsOf(action).find((c) => c.phase === 'after')?.output;
 
 /** Every value a call carries, as text; a secret in an input or an output shows up here. */
-function textOf(calls: readonly FlowHookCall[]): string {
+function textOf(calls: FlowHooksPort['calls']): string {
   return JSON.stringify(calls, (_k, v: unknown) => (v instanceof Date ? v.toISOString() : v instanceof Error ? v.name : v));
 }
 
@@ -61,8 +61,8 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.strictEqual((await change()).status, 'changed');
       assert.deepStrictEqual(phases(h.flowHooks, 'authn.password.change'), ['before', 'after']);
       assert.deepStrictEqual(afterOutput(h.flowHooks, 'authn.password.change'), { status: 'changed' }, 'the after hook sees the status, not the rotated session');
-      const calls = h.flowHooks.calls('authn.password.change');
-      assert.deepStrictEqual(Object.keys(calls[0].input).sort(), ['ctx', 'id', 'session']);
+      const calls = h.flowHooks.callsOf('authn.password.change');
+      assert.deepStrictEqual(Object.keys(calls[0].input as object).sort(), ['ctx', 'id', 'session']);
       assert.ok(!textOf(calls).includes(ALICE.password) && !textOf(calls).includes(NEW_PW), 'no password reaches a hook');
     },
   }),
@@ -108,7 +108,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.strictEqual((await h.password.set(a, NEW_PW, k.ctx({ purpose: 'request' }), { actor: ADMIN })).status, 'set');
       assert.deepStrictEqual(phases(h.flowHooks, 'authn.password.set'), ['before', 'after']);
       assert.deepStrictEqual(afterOutput(h.flowHooks, 'authn.password.set'), { status: 'set' });
-      assert.ok(!textOf(h.flowHooks.calls()).includes(NEW_PW), 'no password reaches a hook');
+      assert.ok(!textOf(h.flowHooks.calls).includes(NEW_PW), 'no password reaches a hook');
     },
   }),
   defineCase({
@@ -121,7 +121,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx({ purpose: 'login' }))) }, { status: 'accepted' }, 'the same answer as for any login');
       assert.strictEqual(await h.outbox.sent(a, 'reset'), 0, 'no mail');
       assert.ok(audited(h, 'password.reset.request', `hook:${CODE}`));
-      assert.deepStrictEqual(Object.keys(h.flowHooks.calls('authn.password.reset.request')[0].input).sort(), ['ctx', 'login'], 'the input names no identity');
+      assert.deepStrictEqual(Object.keys(h.flowHooks.callsOf('authn.password.reset.request')[0].input as object).sort(), ['ctx', 'login'], 'the input names no identity');
     },
   }),
   defineCase({
@@ -154,7 +154,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       // `address` is optional: a PasswordService that does not bind the verified mark to it leaves it out.
       const { address: _address, ...seen } = afterOutput(h.flowHooks, 'authn.password.reset.redeem') as Record<string, unknown>;
       assert.deepStrictEqual(seen, { status: 'reset', purpose: 'reset', id: a }, 'after sees the identity it reset');
-      assert.ok(!textOf(h.flowHooks.calls()).includes(secret) && !textOf(h.flowHooks.calls()).includes(NEW_PW), 'neither the secret nor the password reaches a hook');
+      assert.ok(!textOf(h.flowHooks.calls).includes(secret) && !textOf(h.flowHooks.calls).includes(NEW_PW), 'neither the secret nor the password reaches a hook');
     },
   }),
   defineCase({
@@ -203,7 +203,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.deepStrictEqual({ ...(await p.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'invalid' });
       h.flowHooks.reset();
       assert.deepStrictEqual({ ...(await p.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'verified' }, 'the secret was not spent');
-      assert.deepStrictEqual(Object.keys(h.flowHooks.calls('authn.address.verify')[0].input), ['ctx'], 'the input names no identity');
+      assert.deepStrictEqual(Object.keys(h.flowHooks.callsOf('authn.address.verify')[0].input as object), ['ctx'], 'the input names no identity');
     },
   }),
 
@@ -215,7 +215,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       const a = await seedUser(h, ALICE);
       const t = await mint(h, k, a);
       assert.deepStrictEqual(phases(h.flowHooks, 'authn.token.create'), ['before', 'after']);
-      assert.ok(!textOf(h.flowHooks.calls()).includes(t.plaintext), 'the plaintext reaches no hook');
+      assert.ok(!textOf(h.flowHooks.calls).includes(t.plaintext), 'the plaintext reaches no hook');
     },
   }),
   defineCase({
@@ -270,7 +270,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       h.flowHooks.refuse('authn.token.selfRevoke', CODE);
       assert.strictEqual(await h.tokens.revokeByPlaintext(t.plaintext, k.ctx()), true);
       assert.strictEqual((await h.tokens.validate(t.plaintext, k.ctx())).ok, false, 'the token is revoked');
-      assert.ok(!textOf(h.flowHooks.calls()).includes(t.plaintext), 'the plaintext reaches no hook');
+      assert.ok(!textOf(h.flowHooks.calls).includes(t.plaintext), 'the plaintext reaches no hook');
     },
   }),
   defineCase({
@@ -283,7 +283,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       h.flowHooks.reset();
       h.flowHooks.refuse('*', CODE);
       assert.strictEqual(await h.tokens.revokeAllFor(a, k.ctx()), 1);
-      assert.deepStrictEqual(h.flowHooks.calls(), []);
+      assert.deepStrictEqual(h.flowHooks.calls, []);
     },
   }),
   defineCase({

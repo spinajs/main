@@ -183,11 +183,11 @@ describe('TotpService action hooks', () => {
     assert.ok(begun.ok);
     const confirmed = await service.confirm(s, totpFromProvisioning(begun.provisioning, clock.now()), ctx());
     assert.ok(confirmed.ok);
-    const text = JSON.stringify(hook.calls());
+    const text = JSON.stringify(hook.calls);
     assert.ok(!text.includes(begun.provisioning));
     for (const code of confirmed.recoveryCodes) assert.ok(!text.includes(code));
     assert.deepStrictEqual(
-      hook.calls().map((c) => `${c.action}:${c.phase}`),
+      hook.calls.map((c) => `${c.action}:${c.phase}`),
       ['authn.mfa.enrol.begin:before', 'authn.mfa.enrol.begin:after', 'authn.mfa.enrol.confirm:before', 'authn.mfa.enrol.confirm:after'],
     );
   });

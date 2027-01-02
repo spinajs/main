@@ -38,7 +38,7 @@ async function nothingWritten(login: string): Promise<void> {
   expect(await User.query().withDeleted().whereLogin(login).first(), 'no row, not even a soft-deleted one').to.not.exist;
 }
 
-const createCalls = (hook: ScriptedActionHook) => hook.calls('users.create');
+const createCalls = (hook: ScriptedActionHook) => hook.callsOf('users.create');
 
 describe('users actions on action hooks (HOOK-4)', function () {
   this.timeout(30000);
@@ -138,7 +138,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
       await withHook(hook, () => create({ Email: 'seen@spinajs.pl', Login: 'seen', Password: PASSWORD, Metadata: { 'user:locale': 'pl' } }, ['editor']));
 
       const [before] = createCalls(hook);
-      const input = before.input as unknown as UsersCreateInput;
+      const input = before.input as UsersCreateInput;
       expect(before.phase).to.eq('before');
       expect(input.data).to.deep.eq({ Email: 'seen@spinajs.pl', Login: 'seen', Metadata: { 'user:locale': 'pl' } });
       expect(input.roles).to.deep.eq(['editor']);
@@ -146,7 +146,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
       expect(input.user.Uuid).to.be.a('string').that.is.not.empty;
       expect(input.user).to.not.have.property('Password');
       expect(input.actor).to.include({ type: 'system' });
-      expect(JSON.stringify(hook.calls())).to.not.contain(PASSWORD);
+      expect(JSON.stringify(hook.calls)).to.not.contain(PASSWORD);
     });
 
     it('a column set on ctx.input.user, in place, is on the inserted row', async () => {
@@ -356,7 +356,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
           await act(actor);
         });
 
-        const seen = (hook.calls(action)[0].input as { actor: Record<string, unknown> }).actor;
+        const seen = (hook.callsOf(action)[0].input as { actor: Record<string, unknown> }).actor;
         expect(seen).to.deep.eq({ type: 'user', id: admin.Uuid, authenticated: true, source: 'session', attributes: { team: 'ops' } });
         expect(seen).to.not.have.property('identity');
         expect(Object.isFrozen(seen)).to.eq(true);
@@ -374,7 +374,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
         await deactivate(await storedUser((await seedUser({ login: 'deactivated-by-team' })).user.Uuid), { ...actor, attributes: { team } });
       });
 
-      const seen = (hook.calls('users.deactivate')[0].input as { actor: Principal }).actor.attributes.team as typeof team;
+      const seen = (hook.callsOf('users.deactivate')[0].input as { actor: Principal }).actor.attributes.team as typeof team;
       expect(seen).to.deep.eq(team);
       expect(seen).to.not.eq(team);
       expect(Object.isFrozen(seen)).to.eq(true);
@@ -392,7 +392,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
       });
 
       for (const action of ['users.deactivate', 'users.ban', 'users.delete']) {
-        expect((hook.calls(action)[0].input as { actor: unknown }).actor, action).to.deep.eq({ type: 'system', id: 'system', authenticated: true, source: 'runAs', attributes: {} });
+        expect((hook.callsOf(action)[0].input as { actor: unknown }).actor, action).to.deep.eq({ type: 'system', id: 'system', authenticated: true, source: 'runAs', attributes: {} });
       }
     });
 
@@ -414,7 +414,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
       const { User: u } = await withHook(hook, () => create({ Email: 'meta-own@spinajs.pl', Login: 'meta-own', Metadata: { 'user:locale': 'pl' } }));
 
       expect((await storedUser(u.Uuid)).Metadata['user:locale']).to.eq('pl');
-      expect(hook.calls('users.metadata.set')).to.deep.eq([]);
+      expect(hook.callsOf('users.metadata.set')).to.deep.eq([]);
       expect(passwordCalls.map((c) => c.method)).to.deep.eq(['invite']);
     });
 
@@ -501,7 +501,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
       expect(RecordingSessionIssuer.calls).to.deep.eq([{ subject: userRef(user.Uuid), opts: { includeImpersonations: true } }]);
       expect(RecordingTokenService.calls.map((c) => c.owner)).to.deep.eq([userRef(user.Uuid)]);
       expect(queued().some((e) => e instanceof UserBanned)).to.eq(true);
-      expect(hook.calls('users.ban').map((c) => c.phase)).to.deep.eq(['before', 'after']);
+      expect(hook.callsOf('users.ban').map((c) => c.phase)).to.deep.eq(['before', 'after']);
     });
 
     it('a reason and duration a hook sets are the ones stored, checked again', async () => {

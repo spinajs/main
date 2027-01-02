@@ -36,7 +36,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `FakeImpersonationStartHook(() => guard)` | `ActionHook` on `authn.impersonation.start` | The start check as users registers it: asks the guard about `input.actor` and `input.target` and refuses with its code. Register it beside the guard, or every start is refused (`no_guard`) | none |
 | `FakeRoleSource` | `RoleSource` | Roles you grant per identity | none |
 | `fakeSeedPort(identities, passwords)` | `SeedPort` | Seeds users into the two fakes; passwords stored with `fakeHash` | none |
-| `ScriptedActionHook` | `ActionHook` (`@spinajs/hooks`), `FlowHooksPort` | One hook on every action; refuses, fails or changes the input as a case scripts it | `calls()`, `landed()` |
+| `ScriptedActionHook` | `ActionHook` (`@spinajs/hooks`), `FlowHooksPort` | One hook on every action; refuses, fails or changes the input as a case scripts it | `calls`, `landed()` |
 | `kitHooks(hooks, opts?)` | `Hooks` (`@spinajs/hooks`) | A `DefaultHooks` runner over the given hooks, built without a container | none |
 
 ### `FakeClock`
@@ -120,11 +120,11 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 ### `ScriptedActionHook` and `kitHooks`
 
-`ScriptedActionHook` is the kit's [`flowHooks` port](04-behaviour-runner.md#the-flowhooks-port): one `ActionHook` with `actions: ['*']` that records every phase it runs and refuses, fails or changes the input as a case scripts it. `kitHooks` builds the `Hooks` runner a service built with `new` takes, so the hook runs without a booted container.
+`ScriptedActionHook` is the kit's [`flowHooks` port](04-behaviour-runner.md#the-flowhooks-port): a [`RecordingActionHook`](../hooks/01-writing-a-hook.md#testing-kit) on every action that also refuses, fails or changes the input as a case scripts it. `kitHooks` builds the `Hooks` runner a service built with `new` takes, so the hook runs without a booted container.
 
 | Member | Effect |
 | --- | --- |
-| `calls(action?)` | Every phase seen so far, in order, as `FlowHookCall`; only those of `action` when given |
+| `calls`, `callsOf(action)` | Every phase seen so far, in order; those of one action. Inherited from `RecordingActionHook` |
 | `refuse(pattern, code)` | Later `before` calls of matching actions call `ctx.refuse(code)` |
 | `fail(pattern)` | Later `before` calls throw a `ScriptedHookFailure`, which the runner turns into `ActionHookFailed` |
 | `mutate(pattern, patch)` | Later `before` calls assign `patch` onto the input; a function patch gets a shallow copy of the input and returns the keys to assign |

@@ -112,10 +112,10 @@ describe('DbTokenService action hooks', function () {
     it('after hooks see the record but never the plaintext', async () => {
       const a = await owner();
       const t = await pat(a);
-      expect(hook.calls('authn.token.create').map((c) => c.phase)).to.deep.equal(['before', 'after']);
-      const output = hook.calls('authn.token.create')[1].output as Record<string, unknown>;
+      expect(hook.callsOf('authn.token.create').map((c) => c.phase)).to.deep.equal(['before', 'after']);
+      const output = hook.callsOf('authn.token.create')[1].output as Record<string, unknown>;
       expect(output).to.not.have.property('plaintext');
-      expect(JSON.stringify(hook.calls())).to.not.contain(t.plaintext);
+      expect(JSON.stringify(hook.calls)).to.not.contain(t.plaintext);
     });
   });
 
@@ -236,8 +236,8 @@ describe('DbTokenService action hooks', function () {
       expect(await tokens.revokeByPlaintext(t.plaintext, ctx())).to.equal(true);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(false);
       expect(warnings.length, 'the refusal is logged').to.be.greaterThan(0);
-      expect(hook.calls('authn.token.selfRevoke').map((c) => c.phase)).to.deep.equal(['before', 'after']);
-      expect(JSON.stringify(hook.calls())).to.not.contain(t.plaintext);
+      expect(hook.callsOf('authn.token.selfRevoke').map((c) => c.phase)).to.deep.equal(['before', 'after']);
+      expect(JSON.stringify(hook.calls)).to.not.contain(t.plaintext);
     });
 
     it('revokeAllFor never runs hooks', async () => {
@@ -246,7 +246,7 @@ describe('DbTokenService action hooks', function () {
       hook.reset();
       hook.refuse('*', CODE);
       expect(await tokens.revokeAllFor(a, ctx())).to.equal(1);
-      expect(hook.calls()).to.deep.equal([]);
+      expect(hook.calls).to.deep.equal([]);
     });
   });
 });

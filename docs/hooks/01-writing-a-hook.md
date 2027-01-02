@@ -186,13 +186,14 @@ ctx.refuse('password_rejected');
 
 ## Testing kit
 
-`@spinajs/hooks/testing` holds three helpers, so tests need no hand-written hook.
+`@spinajs/hooks/testing` holds these helpers, so tests need no hand-written hook.
 
 | Export | Effect |
 | --- | --- |
-| `RecordingActionHook` | Records every call in `calls`: `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input`, and `output` or `error`. |
+| `RecordingActionHook` | Records every call in `calls`: `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input`, and `output` or `error`. `callsOf(action)` gives those of one action. |
 | `refusingHook(pattern, code, opts?)` | A hook that refuses matching actions with `code`. `opts.order` sets `order`. |
 | `mutatingHook(pattern, patch, opts?)` | A hook that assigns `patch` to `ctx.input` in `before`. Only the mutable keys of the action reach it. |
+| `matches(pattern, action)` | `true` when the runner calls a hook with this pattern for the action. For a test hook that holds patterns of its own. |
 
 ```ts
 import { RecordingActionHook, refusingHook, mutatingHook } from '@spinajs/hooks/testing';

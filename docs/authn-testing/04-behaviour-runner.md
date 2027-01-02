@@ -96,7 +96,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 
 The hooks runner of `@spinajs/hooks` reads its hooks once, when it boots, so a case cannot register one later. A lane registers one `KitActionHooks` as an `ActionHook` before its `Hooks` resolves and hands it out as the `hooks` port; `h.hooks.add(...hooks)` makes the lane's actions run those hooks for the rest of the case, matched by their own patterns and ordered by their own `order`, as if they had been registered at boot. Clear it between cases with `clear()` when the lane reuses one app.
 
-To the runner the port is one hook, and a hook cannot see `refusable`. For the actions that are not refusable (`KIT_NOT_REFUSABLE`: `authn.impersonation.stop`, `authn.logout.backchannel`; or `new KitActionHooks({ notRefusable })`) it runs every added `before` hook past a refusal or an error and then rethrows the first, which the runner logs, as it would for hooks registered one by one.
+To the runner the port is one hook. It runs every added `before` hook past a refusal or an error and then rethrows the first. An action that cannot be refused then runs its later hooks, as it would for hooks registered one by one. For any other action the runner would stop at the first refusal; the port does not.
 
 ```ts
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
@@ -114,7 +114,7 @@ child.register(() => hooks).as(ActionHook);
 
 | Member | Effect |
 | --- | --- |
-| `calls(action?)` | Every phase seen so far, in order; only those of `action` when given |
+| `calls`, `callsOf(action)` | Every phase seen so far, in order; those of one action |
 | `refuse(pattern, code)` | Matching actions are refused with `code` |
 | `fail(pattern)` | The `before` hook throws something other than a refusal; the action answers as for `ActionHookFailed` |
 | `mutate(pattern, patch)` | Assigns `patch` onto the `before` input; a function gets a copy of the input and returns the keys to assign |
@@ -122,7 +122,7 @@ child.register(() => hooks).as(ActionHook);
 
 - A pattern is what `ActionHook.actions` takes: an action, a prefix glob (`'authn.token.*'`) or `'*'`.
 - Only the keys an action declares mutable reach it; a `mutate` of any other key does not reach the action.
-- A `FlowHookCall` holds `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input` (a shallow copy taken when the phase ran), `output` on `after` and `error` on `failed`.
+- An entry of `calls` holds `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input` (a shallow copy taken when the phase ran), `output` on `after` and `error` on `failed`.
 
 A lane wires the port in one of two ways:
 

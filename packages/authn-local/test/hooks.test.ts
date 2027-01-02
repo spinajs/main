@@ -112,8 +112,8 @@ async function resetSecret(x: Awaited<ReturnType<typeof setup>>): Promise<string
   return mail.secret;
 }
 
-const phases = (hook: ScriptedActionHook, action: string) => hook.calls(action).map((c) => c.phase);
-const afterOf = (hook: ScriptedActionHook, action: string) => hook.calls(action).find((c) => c.phase === 'after')?.output;
+const phases = (hook: ScriptedActionHook, action: string) => hook.callsOf(action).map((c) => c.phase);
+const afterOf = (hook: ScriptedActionHook, action: string) => hook.callsOf(action).find((c) => c.phase === 'after')?.output;
 
 describe('LocalPasswordService action hooks', function () {
   this.timeout(60_000);
@@ -286,12 +286,12 @@ describe('LocalPasswordService action hooks', function () {
       const secret = await resetSecret(x);
       await x.service.redeemReset(LOGIN, secret, NEW, ctx());
 
-      const calls = x.hook.calls().filter((c) => c.action.startsWith('authn.password.'));
+      const calls = x.hook.calls.filter((c) => c.action.startsWith('authn.password.'));
       expect(new Set(calls.map((c) => c.action))).to.deep.equal(new Set(['authn.password.change', 'authn.password.set', 'authn.password.reset.request', 'authn.password.reset.redeem']));
       for (const call of calls) {
         expect(call.input, call.action).to.not.have.any.keys('oldPassword', 'newPassword', 'password', 'secret');
       }
-      const text = JSON.stringify(x.hook.calls());
+      const text = JSON.stringify(x.hook.calls);
       for (const value of [OLD, NEW, secret]) expect(text).to.not.contain(value);
     });
   });
