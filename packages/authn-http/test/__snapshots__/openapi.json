@@ -3963,7 +3963,7 @@
         },
         "message": {
           "type": "string",
-          "description": "in a 429, in place of detail"
+          "description": "in a 429 and in challenge_store_full, in place of detail"
         }
       }
     },

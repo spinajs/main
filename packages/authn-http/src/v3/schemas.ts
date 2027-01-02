@@ -112,7 +112,7 @@ export const AUTHN_HTTP_SCHEMAS: Readonly<Record<string, JsonSchema>> = {
       code: { ...text, description: 'with action_refused: the code of the hook that refused' },
       violations: { ...texts, description: 'with password_rejected' },
       field: { ...text, description: 'with invalid_registration' },
-      message: { ...text, description: 'in a 429, in place of detail' },
+      message: { ...text, description: 'in a 429 and in challenge_store_full, in place of detail' },
     },
     'The problem document of a refused request',
   ),
