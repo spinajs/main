@@ -182,7 +182,7 @@ runThrottleConformance((ctx) => {
 import 'mocha';
 import { randomUUID } from 'node:crypto';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import type { Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, runStrategyConformance } from '@spinajs/authn-testing';
 import type { StrategySubject } from '@spinajs/authn-testing';
 
@@ -198,13 +198,9 @@ class KioskPinStrategy extends AuthenticationStrategy {
     super();
   }
 
-  throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  throttleKeys(c: Credentials): readonly ThrottleKey[] {
     if (c.kind !== 'kiosk-pin') return [];
-    const login = String((c as { login?: unknown }).login).toLowerCase();
-    return [
-      { kind: 'account', value: login },
-      { kind: 'account-ip', value: `${login}|${ctx.ip ?? ''}` },
-    ];
+    return [{ kind: 'account', value: String((c as { login?: unknown }).login).toLowerCase() }];
   }
 
   async verify(c: Credentials): Promise<StrategyOutcome> {
