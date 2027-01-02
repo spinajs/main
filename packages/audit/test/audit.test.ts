@@ -8,9 +8,11 @@ import type { IContainer } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { TenantContext } from '@spinajs/principal';
 import { AuditConfigError, AuditContext, AuditStore, AuditWriteFailed, audit, trailConfig } from '../src/index.js';
 import type { AuditAppend, AuditInput } from '../src/index.js';
 import { MemoryAuditStore, TestAuditContext } from '../src/testing.js';
+import { TestTenantContext, inTenant } from './support/tenant.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -154,12 +156,10 @@ describe('audit().record', function () {
   });
 
   it("stamps each event with its own request's tenant scope, and none after a request with one", async () => {
-    const als = DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>;
-    const within = (Tenant: unknown, action: string) => als.run(Tenant === undefined ? {} : { Tenant }, () => audit().record({ kind: 'action', action, data: { tenant: 'globex' } }));
-    await Promise.all([within({ kind: 'tenant', tenant: { id: 'acme' } }, 'a'), within({ kind: 'tenant', tenant: { id: 'globex' } }, 'b')]);
-    await within({ kind: 'all', reason: 'nightly billing' }, 'c');
-    await within(undefined, 'd');
-    await audit().record({ kind: 'action', action: 'e' });
+    const within = (tenant: string, action: string) => inTenant(tenant, () => audit().record({ kind: 'action', action, data: { tenant: 'globex' } }));
+    await Promise.all([within('acme', 'a'), within('globex', 'b')]);
+    await within('*', 'c');
+    await audit().record({ kind: 'action', action: 'd' });
 
     await audit().flush();
     expect(MemoryAuditStore.events().map((e) => [e.action, e.tenant])).to.deep.eq([
@@ -167,7 +167,23 @@ describe('audit().record', function () {
       ['b', 'globex'],
       ['c', '*'],
       ['d', undefined],
-      ['e', undefined],
+    ]);
+  });
+
+  it('asks for the tenant at each event, so a TenantContext registered after the first one counts', async () => {
+    const write = (action: string) => inTenant('acme', () => audit().record({ kind: 'action', action }));
+    DI.unregister(TenantContext, TestTenantContext);
+    try {
+      await write('before');
+    } finally {
+      DI.register(TestTenantContext).as(TenantContext);
+    }
+    await write('after');
+
+    await audit().flush();
+    expect(MemoryAuditStore.events().map((e) => [e.action, e.tenant])).to.deep.eq([
+      ['before', undefined],
+      ['after', 'acme'],
     ]);
   });
 

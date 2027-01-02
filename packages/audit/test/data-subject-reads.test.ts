@@ -1,14 +1,13 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import '@spinajs/log';
-import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, audit, auditHash, isErasureRecord, trailConfig } from '../src/index.js';
 import type { AuditFilter, AuditInput, AuditPage, StoredAuditEvent, TrailConfig } from '../src/index.js';
 import { MemoryAuditReader, MemoryAuditStore } from '../src/testing.js';
+import { inTenant } from './support/tenant.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -103,8 +102,6 @@ const TRAILS = {
 };
 
 const order = (id: string, dataSubject?: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { after: { Note: `n${id}` } } });
-
-const inTenant = (tenant: string, fn: () => Promise<void>): Promise<void> => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run({ Tenant: { kind: 'tenant', tenant: { id: tenant } } }, fn);
 
 describe('audit().trail data subjects', function () {
   this.timeout(15000);

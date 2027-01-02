@@ -90,7 +90,7 @@ it is listed itself.
 ## The tenant of an event
 
 The audit service takes an event's `tenant` from `AuditContext.tenant()` and from nowhere else. The shipped
-`AmbientAuditContext` answers the tenancy scope `@spinajs/tenancy` keeps in the request store: the tenant id inside
+`AmbientAuditContext` answers the scope of `@spinajs/tenancy`, through the `TenantContext` it registers: the tenant id inside
 `runInTenant`, `*` inside `runAcrossTenants`, nothing outside a scope. A read of `uploads:a.txt` inside
 `runInTenant('acme', ...)` is stored with `tenant: 'acme'`, the same read for `globex` with `tenant: 'globex'`. The
 audit service never reads the tenant from the file path, a header or the request body itself: on an HTTP route the

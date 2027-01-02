@@ -3,6 +3,7 @@ import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { AmbientAuditContext, AuditContext, auditContext } from '../src/index.js';
+import { inTenant } from './support/tenant.js';
 
 const expect = chai.expect;
 const TRACE = '0af7651916cd43dd8448eb211c80319c';
@@ -23,7 +24,7 @@ class FixedContext extends AuditContext {
 }
 
 describe('AmbientAuditContext', () => {
-  const ctx = new AmbientAuditContext();
+  const ctx = auditContext();
   const run = <T>(store: Record<string, unknown>, fn: () => T): T => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run(store, fn);
 
   it('takes the authz principal first, then the authn one, then the unattended one', () => {
@@ -59,33 +60,11 @@ describe('AmbientAuditContext', () => {
     expect(run({ ClientIp: '', realIp: '10.0.0.2' }, () => ctx.origin())).to.eq('10.0.0.2');
   });
 
-  it("names the store's tenant scope: the tenant id, * across all tenants, nothing without one or for a malformed one", () => {
-    expect(run({ Tenant: { kind: 'tenant', tenant: { id: 'acme' } } }, () => ctx.tenant())).to.eq('acme');
-    expect(run({ Tenant: { kind: 'all', reason: 'nightly billing' } }, () => ctx.tenant())).to.eq('*');
-    expect(run({}, () => ctx.tenant())).to.eq(undefined);
-    expect(ctx.tenant()).to.eq(undefined);
-    expect(run({ Tenant: { kind: 'tenant', tenant: { id: 'Acme Inc' } } }, () => ctx.tenant())).to.eq(undefined);
-    expect(run({ Tenant: 'acme' }, () => ctx.tenant())).to.eq(undefined);
-    expect(run({ Tenant: { kind: 'other', tenant: { id: 'acme' } } }, () => ctx.tenant())).to.eq(undefined);
-    expect(run({ Tenant: { kind: 'all', reason: '' } }, () => ctx.tenant())).to.eq(undefined);
-  });
-
-  it('reads the tenant only from the scope, never from request data under another name', () => {
+  it('takes the tenant of the registered TenantContext, never of request data', () => {
+    expect(inTenant('acme', () => ctx.tenant())).to.eq('acme');
+    expect(inTenant('*', () => ctx.tenant())).to.eq('*');
     const request = { tenant: 'globex', TenantId: 'globex', headers: { 'x-tenant': 'globex' }, body: { tenant: 'globex' }, params: { tenant: 'globex' } };
     expect(run(request, () => ctx.tenant())).to.eq(undefined);
-    expect(run({ ...request, Tenant: { kind: 'tenant', tenant: { id: 'acme' } } }, () => ctx.tenant())).to.eq('acme');
-  });
-
-  it('names the scope each read runs in: nested scopes, timers started inside one, and none after one', async () => {
-    const acme = { kind: 'tenant', tenant: { id: 'acme' } };
-    const later = (): Promise<string | undefined> => new Promise((resolve) => setTimeout(() => resolve(ctx.tenant()), 5));
-    const seen = await run({ Tenant: acme }, async () => {
-      const timer = later();
-      const nested = run({ Tenant: { kind: 'all', reason: 'report' } }, () => ctx.tenant());
-      return [ctx.tenant(), nested, await timer, ctx.tenant()];
-    });
-    expect(seen).to.deep.eq(['acme', '*', 'acme', 'acme']);
-    expect(run({}, () => ctx.tenant())).to.eq(undefined);
   });
 
   it('takes the id of the allowing decision authz left on the store', () => {
