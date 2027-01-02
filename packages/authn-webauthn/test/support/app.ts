@@ -3,11 +3,11 @@ import '@spinajs/log';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { MemoryWebAuthnChallengeStore, WebAuthnChallengeStore } from '../../src/challenge.js';
+import { WebAuthnChallengeStore } from '../../src/challenge.js';
 import { WebAuthnCredentialStore } from '../../src/contracts.js';
 import type { WebAuthnOptions } from '../../src/options.js';
 import { MemoryWebAuthnRecoveryCodeStore, WebAuthnRecoveryCodeStore } from '../../src/step/index.js';
-import { MemoryWebAuthnCredentialStore } from '../../src/store/index.js';
+import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore } from '../../src/store/index.js';
 import { webauthnOptions } from './fixtures.js';
 
 /** An app on the memory stores; `register` adds the fakes of a test. */

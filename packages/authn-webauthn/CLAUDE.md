@@ -15,15 +15,18 @@ From this directory, no server needed (in-memory sqlite):
   `{ uv: false }` is a key without PIN, `counter` sets where it starts.
 - `store.test.ts` runs each case on the memory and the sqlite store: put a store rule there, not in a test of one.
 - `webauthnApp()` in `test/support/app.ts` starts an app on the memory stores and takes the fakes of a test.
-- The routes run only in authn-http (`test/v3-app/behaviour/behaviour.test.ts`, title "A33 passkeys"), with memory stores.
+- The routes run only in authn-http: the whole `test/v3-app/behaviour/behaviour.test.ts`, with memory stores. A new class
+  that keeps a store goes into `uncache` in `webauthn-harness.ts` beside it, or its cases share one store.
 
 ## Invariants
 
-- **Take the challenge first, and use it up also when it does not fit.** `takeChallenge` checks purpose and identity
+- **Every ceremony goes through `WebAuthnCeremonyService`.** The passkey service, the second factor and the login only
+  read the request and shape the answer.
+- **Take the challenge first, and use it up also when it does not fit.** Its `takeChallenge` checks purpose and identity
   after the delete, so nobody can try one challenge twice. A store accepts it only when its own delete removed the row.
 - **A challenge is good for one purpose.** A registration or second-factor challenge must never log in
   ("a registration or MFA challenge does not log in").
-- **An unknown credential goes through the same verification**, against the `UNKNOWN` key, or the answer time tells
+- **An unknown credential goes through the same verification**, against a key nobody holds, or the answer time tells
   which keys are registered ("an unknown credential id fails invalid_credentials through the same verification ...").
 - **The identity comes from the stored credential**, never from the response. A user handle in the response may only
   confirm it.
@@ -53,5 +56,5 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-the three `*Deps` types and `given`, `newChallenge`, `takeChallenge` and the functions of `ceremony.ts` that take the
-options, `WebAuthnRecoveryCodeStore`, `counterOf` and `transportsOf` in `store/orm.ts`, the private `runHooked`.
+`WebAuthnRecoveryCodeStore`, and in `store/orm.ts` `counterOf`, `transportsOf` and the constructor argument of
+`DbWebAuthnRecoveryCodeStore`.

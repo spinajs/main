@@ -2,11 +2,13 @@ import 'mocha';
 import assert from 'node:assert/strict';
 
 import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
+import { randomToken } from '@spinajs/util/crypto';
 
 import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../src/contracts.js';
 import type { WebAuthnCredential } from '../src/contracts.js';
-import { MemoryWebAuthnChallengeStore, WebAuthnChallengeStore, newChallenge } from '../src/challenge.js';
-import { MemoryWebAuthnCredentialStore } from '../src/store/index.js';
+import { WebAuthnChallengeStore } from '../src/challenge.js';
+import type { WebAuthnChallenge } from '../src/challenge.js';
+import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore } from '../src/store/index.js';
 import { DbWebAuthnChallengeStore, DbWebAuthnCredentialStore } from '../src/db.js';
 import { ALICE, BOB, START } from './support/fixtures.js';
 import { bootSqlite, clearTables } from './support/sqlite.js';
@@ -58,6 +60,8 @@ const credential = (over: Partial<WebAuthnCredential> = {}): WebAuthnCredential 
   createdAt: new Date('2026-10-21T10:00:00.000Z'),
   ...over,
 });
+
+const challenge = (over: Partial<WebAuthnChallenge> = {}): WebAuthnChallenge => ({ id: randomToken(16), challenge: randomToken(32), purpose: 'login', expiresAt: new Date(START.getTime() + 300_000), ...over });
 
 for (const kind of KINDS)
   describe(`credential and challenge stores: ${kind.name}`, function () {
@@ -163,7 +167,7 @@ for (const kind of KINDS)
       });
 
       it('take gives a challenge once', async () => {
-        const c = newChallenge('register', START, 300, ALICE);
+        const c = challenge({ purpose: 'register', identity: ALICE });
         await store.put(c);
         const taken = await store.take(c.id, START);
         assert.ok(taken);
@@ -172,7 +176,7 @@ for (const kind of KINDS)
       });
 
       it('a login challenge has no identity', async () => {
-        const c = newChallenge('login', START, 300);
+        const c = challenge();
         await store.put(c);
         const taken = await store.take(c.id, START);
         assert.strictEqual(taken?.purpose, 'login');
@@ -180,14 +184,15 @@ for (const kind of KINDS)
       });
 
       it('take is null for an expired challenge', async () => {
-        const c = newChallenge('login', START, 300);
+        const c = challenge();
         await store.put(c);
         assert.strictEqual(await store.take(c.id, new Date(START.getTime() + 301_000)), null);
       });
 
       it('refuses a put at the row cap and frees a slot when a challenge is taken', async () => {
         const now = new Date();
-        const [a, b, c] = [newChallenge('login', now, 300), newChallenge('login', now, 300), newChallenge('login', now, 300)];
+        const expiresAt = new Date(now.getTime() + 300_000);
+        const [a, b, c] = [challenge({ expiresAt }), challenge({ expiresAt }), challenge({ expiresAt })];
         await store.put(a, 2);
         await store.put(b, 2);
         await assert.rejects(store.put(c, 2), PasskeyChallengesFull);
@@ -196,7 +201,7 @@ for (const kind of KINDS)
       });
 
       it('takes no cap unless one is given', async () => {
-        for (let i = 0; i < 5; i++) await store.put(newChallenge('login', START, 300));
+        for (let i = 0; i < 5; i++) await store.put(challenge());
       });
 
       it('take is null for an unknown id', async () => {
@@ -204,15 +209,3 @@ for (const kind of KINDS)
       });
     });
   });
-
-describe('newChallenge', () => {
-  it('draws a fresh 128-bit id and 256-bit challenge each time, live for the ttl', () => {
-    const a = newChallenge('login', START, 300);
-    const b = newChallenge('login', START, 300);
-    assert.notStrictEqual(a.id, b.id);
-    assert.notStrictEqual(a.challenge, b.challenge);
-    assert.strictEqual(Buffer.from(a.id, 'base64url').length, 16);
-    assert.strictEqual(Buffer.from(a.challenge, 'base64url').length, 32);
-    assert.strictEqual(a.expiresAt.getTime(), START.getTime() + 300_000);
-  });
-});
