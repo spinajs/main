@@ -111,7 +111,7 @@ Register the subclass before `fsService` resolves: importing the module runs `@I
 - `writeStream(path, source)` destroys the write stream when the source fails or closes before its end: the stream emits `error`, then `close`. The partial file stays.
 - `tmppath()` returns an absolute path under `basePath`. Without `basePath` it is under the current working directory, where relative paths resolve too.
 - `unzip()` reports a source read error as `IOFail` instead of crashing the process.
-- `zip()` resolves when the destination confirmed the archive (`close` of its write stream), not when the last byte was sent. When the destination or a source fails it rejects with `IOFail`; the original error is its `inner`. An archive this call started on a local destination is removed. On a remote destination nothing is removed, because the store may still hold an earlier archive under that key. The source file being read is closed in the background, after it was read to its end.
+- `zip()` resolves when the destination confirmed the archive (`close` of its write stream), not when the last byte was sent. When the destination or a source fails it rejects with `IOFail`; the original error is its `inner`. An exception of `@spinajs/exceptions` that the destination throws, such as a `CodedHttpException` or `ResourceDuplicated`, reaches the caller unchanged, as with `copy()` and `move()`. An archive this call started on a local destination is removed. On a remote destination nothing is removed, because the store may still hold an earlier archive under that key. The source file being read is closed in the background, after it was read to its end.
 
 ## Best practices
 
