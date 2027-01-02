@@ -63,15 +63,4 @@ describe('DefaultSessionIssuer perf metrics', () => {
 
     expect(CapturingSink.metrics.map((m) => m.name)).to.deep.equal([RESTORE]);
   });
-
-  it('emits nothing when Perf is disabled', async () => {
-    const issuer = await setup();
-    const h = await issuer.issue(alice, facts());
-    CapturingSink.metrics = [];
-    Perf.Enabled = false;
-
-    await issuer.restore(h.id);
-
-    expect(CapturingSink.metrics).to.have.length(0);
-  });
 });

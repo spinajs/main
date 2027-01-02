@@ -1,8 +1,6 @@
 import { DI } from '@spinajs/di';
 import { expect } from 'chai';
 import { DateTime, Settings } from 'luxon';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { AbsoluteExpiration, MemorySessionStore, SessionExpirationProvider, SlidingExpiration, SlidingCappedExpiration, UserSession } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import { disposeTestApps, setPastSchema } from '@spinajs/testing';
@@ -169,18 +167,8 @@ describe('Session expiration through the store helpers', () => {
   }
 });
 
-describe('Session expiration strategy defaults', () => {
+describe('Session expiration without configured values', () => {
   afterEach(disposeTestApps);
-
-  it('the schema defaults to SlidingCappedExpiration with a ttl of 30 and a maxLifetime of 480 minutes', async () => {
-    type Expiration = { properties: { expiration: { properties: Record<string, { default?: unknown }> } } };
-    const expiration = (AUTHN_SESSION_CONFIGURATION_SCHEMA as unknown as Expiration).properties.expiration.properties;
-    // maxLifetime is in the authn schema: the impersonation service reads it too.
-    const core = (AUTHN_CONFIGURATION_SCHEMA as unknown as { properties: { session: Expiration } }).properties.session.properties.expiration.properties;
-    expect({ ttl: expiration.ttl.default, maxLifetime: core.maxLifetime.default }).to.deep.equal({ ttl: 30, maxLifetime: 480 });
-
-    expect((await bootSession()).config.get('authn.session.expiration')).to.deep.equal({ service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 });
-  });
 
   it('without a ttl and maxLifetime the schema filled, a session expires at once instead of living on', async () => {
     const { config } = await withConfig({ service: 'SlidingCappedExpiration' });

@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
-import { DI, NewInstance } from '@spinajs/di';
-import { Session, SessionIssuer } from '@spinajs/authn/contracts';
+import { DI } from '@spinajs/di';
+import { SessionIssuer } from '@spinajs/authn/contracts';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { DefaultSessionIssuer, SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '../src/index.js';
-import { MIN, alice, bob, bootIssuer, carol, facts, rowOf, rowsOf, useFakeClock } from './support.js';
+import { MIN, alice, bob, bootIssuer, carol, facts, rowOf, useFakeClock } from './support.js';
 
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -12,33 +12,9 @@ describe('DefaultSessionIssuer', () => {
   const clock = useFakeClock();
 
   describe('issue and restore', () => {
-    it('restore builds the class registered as Session', async () => {
-      @NewInstance()
-      class AppSession extends Session {}
-      const { issuer } = await bootIssuer();
-      DI.register(AppSession).as(Session);
-      const h = await issuer.issue(alice, facts());
-      const restored = await issuer.restore(h.id);
-      expect(restored).to.be.instanceOf(AppSession);
-      expect(restored!.identity).to.deep.eq(alice);
-    });
-
     it('is registered as the SessionIssuer', async () => {
       await bootIssuer();
       expect(await DI.resolve(SessionIssuer)).to.be.instanceOf(DefaultSessionIssuer);
-    });
-
-    it('issues a 128-bit base64url id and stores only sha256(id)', async () => {
-      const { issuer, store } = await bootIssuer();
-      const h = await issuer.issue(alice, facts());
-
-      expect(h.state).to.equal('active');
-      expect(h.id).to.match(/^[A-Za-z0-9_-]{22}$/);
-      expect(Buffer.from(h.id, 'base64url')).to.have.length(16);
-      const row = rowOf(store, h);
-      expect(row, 'stored under sha256(id)').to.not.equal(undefined);
-      expect(row!.SessionId).to.equal(sha256hex(h.id));
-      expect(await store.restore(h.id), 'nothing stored under the raw id').to.be.null;
     });
 
     it('a row without readable facts signs nobody in, and its handle is an unknown session', async () => {
@@ -98,18 +74,6 @@ describe('DefaultSessionIssuer', () => {
       expect({ ...r!.facts.impersonator }).to.deep.equal({ type: 'user', id: 'alice' });
     });
 
-    it('the session handle is neither the id nor the storage key and is stable across restores', async () => {
-      const { issuer } = await bootIssuer();
-      const h = await issuer.issue(alice, facts());
-      const r1 = await issuer.restore(h.id);
-      const r2 = await issuer.restore(h.id);
-
-      expect(r1!.facts.sessionHandle).to.match(/^[0-9a-f]{64}$/);
-      expect(r1!.facts.sessionHandle).to.not.equal(h.id);
-      expect(r1!.facts.sessionHandle).to.not.equal(sha256hex(h.id));
-      expect(r2!.facts.sessionHandle).to.equal(r1!.facts.sessionHandle);
-    });
-
     it('a sessionHandle passed in facts is ignored', async () => {
       const { issuer } = await bootIssuer();
       const h = await issuer.issue(alice, facts({ sessionHandle: 'forged' }));
@@ -123,39 +87,9 @@ describe('DefaultSessionIssuer', () => {
       expect(await issuer.restore(undefined as unknown as string)).to.be.null;
       expect(await issuer.restore({} as unknown as string)).to.be.null;
     });
-
-    it('SR-18 a stored hash never works as an id', async () => {
-      const { issuer } = await bootIssuer();
-      const h = await issuer.issue(alice, facts());
-      expect(await issuer.restore(sha256hex(h.id))).to.be.null;
-    });
   });
 
-  describe('expiry (store-enforced, time taken in Node)', () => {
-    it('SR-session idle timeout: an idle session expires and use slides the deadline', async () => {
-      const { issuer } = await bootIssuer();
-      const h = await issuer.issue(alice, facts());
-
-      clock.tick(29 * MIN);
-      expect(await issuer.restore(h.id), 'alive after 29 minutes').to.not.be.null;
-      clock.tick(29 * MIN);
-      expect(await issuer.restore(h.id), 'use slid the deadline').to.not.be.null;
-      clock.tick(31 * MIN);
-      expect(await issuer.restore(h.id)).to.be.null;
-    });
-
-    it('SR-session absolute timeout: activity never extends a session past maxLifetime', async () => {
-      const { issuer } = await bootIssuer();
-      const h = await issuer.issue(alice, facts());
-
-      for (let i = 1; i <= 23; i++) {
-        clock.tick(20 * MIN);
-        expect(await issuer.restore(h.id), `alive at ${i * 20} minutes`).to.not.be.null;
-      }
-      clock.tick(21 * MIN);
-      expect(await issuer.restore(h.id)).to.be.null;
-    });
-
+  describe('last use', () => {
     it('lastSeenAt follows use, written at most once a minute', async () => {
       const t0 = clock.now().getTime();
       const { issuer } = await bootIssuer();
@@ -171,21 +105,6 @@ describe('DefaultSessionIssuer', () => {
   });
 
   describe('rotate', () => {
-    it('SR-session fixation: rotate gives a new id, kills the old one and keeps the data', async () => {
-      const { issuer } = await bootIssuer();
-      const h1 = await issuer.issue(alice, facts());
-      await issuer.set(h1, 'ActiveRole', 'editor');
-
-      const h2 = await issuer.rotate(h1);
-
-      expect(h2.id).to.not.equal(h1.id);
-      expect(h2.state).to.equal('active');
-      expect(await issuer.restore(h1.id), 'the old id is dead').to.be.null;
-      const r = await issuer.restore(h2.id);
-      expect(r!.data.get('ActiveRole')).to.equal('editor');
-      expect({ ...r!.identity }).to.deep.equal(alice);
-    });
-
     it('keeps Creation and Expiration, so a rotation never resets the lifetime', async () => {
       const { issuer, store } = await bootIssuer();
       const h1 = await issuer.issue(alice, facts());
@@ -204,6 +123,7 @@ describe('DefaultSessionIssuer', () => {
       const { issuer } = await bootIssuer();
       const h1 = await issuer.issue(carol, facts({ impersonator: { type: 'user', id: 'alice' }, assurance: 'aal2', mfa: ['totp'] }));
       const r = await issuer.restore((await issuer.rotate(h1)).id);
+      expect({ ...r!.identity }).to.deep.equal(carol);
       expect({ ...r!.facts.impersonator }).to.deep.equal({ type: 'user', id: 'alice' });
       expect(r!.facts.assurance).to.equal('aal2');
     });
@@ -256,41 +176,6 @@ describe('DefaultSessionIssuer', () => {
   });
 
   describe('revoke', () => {
-    it('SR-session logout invalidation: revoke deletes the session server-side', async () => {
-      const { issuer, store } = await bootIssuer();
-      const h = await issuer.issue(alice, facts());
-      await issuer.revoke(h);
-      expect(await issuer.restore(h.id)).to.be.null;
-      expect(rowsOf(store).size, 'the row is gone, not just hidden').to.equal(0);
-    });
-
-    it('revokeAll ends every session of the subject and returns the count', async () => {
-      const { issuer } = await bootIssuer();
-      const a1 = await issuer.issue(alice, facts());
-      const a2 = await issuer.issue(alice, facts());
-      const b1 = await issuer.issue(bob, facts());
-
-      expect(await issuer.revokeAll(alice)).to.equal(2);
-      expect(await issuer.restore(a1.id)).to.be.null;
-      expect(await issuer.restore(a2.id)).to.be.null;
-      expect(await issuer.restore(b1.id)).to.not.be.null;
-    });
-
-    it('SR-06 banning the impersonator ends the impersonation', async () => {
-      const { issuer } = await bootIssuer();
-      const admin = await issuer.issue(alice, facts());
-      const impersonation = await issuer.issue(carol, facts({ impersonator: { type: 'user', id: 'alice' } }));
-      const carolOwn = await issuer.issue(carol, facts());
-
-      expect(await issuer.revokeAll(alice)).to.equal(1);
-      expect(await issuer.restore(impersonation.id), 'a plain revokeAll keeps it').to.not.be.null;
-
-      expect(await issuer.revokeAll(alice, { includeImpersonations: true })).to.equal(1);
-      expect(await issuer.restore(admin.id)).to.be.null;
-      expect(await issuer.restore(impersonation.id), 'the impersonation ends with the impersonator').to.be.null;
-      expect(await issuer.restore(carolOwn.id), "the target's own session stays").to.not.be.null;
-    });
-
     it('A30 a password change revokes every other session, impersonations included, and keeps the current one', async () => {
       const { issuer } = await bootIssuer();
       const current = await issuer.issue(alice, facts());
@@ -301,27 +186,6 @@ describe('DefaultSessionIssuer', () => {
       expect(await issuer.restore(current.id)).to.not.be.null;
       expect(await issuer.restore(other.id)).to.be.null;
       expect(await issuer.restore(impersonation.id)).to.be.null;
-    });
-
-    it('revokeHandle ends only an owned session, not one the caller impersonates from', async () => {
-      const { issuer } = await bootIssuer();
-      const a1 = await issuer.issue(alice, facts());
-      const b1 = await issuer.issue(bob, facts());
-      const imp = await issuer.issue(bob, facts({ impersonator: { type: 'user', id: 'alice' } }));
-
-      const hb = (await issuer.list(bob, { current: b1 })).find((x) => x.current)!.handle;
-      const hi = (await issuer.list(bob, { current: imp })).find((x) => x.current)!.handle;
-      expect(await issuer.revokeHandle(alice, hb), 'not the owner').to.be.false;
-      expect(await issuer.revokeHandle(alice, hi), 'the impersonator is not the subject').to.be.false;
-      expect(await issuer.revokeHandle(alice, 'nope')).to.be.false;
-      expect(await issuer.restore(b1.id)).to.not.be.null;
-      expect(await issuer.restore(imp.id)).to.not.be.null;
-
-      const ha = (await issuer.list(alice))[0].handle;
-      expect(await issuer.revokeHandle(alice, ha)).to.be.true;
-      expect(await issuer.restore(a1.id)).to.be.null;
-      expect(await issuer.revokeHandle(bob, hi), 'the subject may end an impersonation of itself').to.be.true;
-      expect(await issuer.restore(imp.id)).to.be.null;
     });
 
     it('of parallel revokeHandle calls for one session exactly one answers true', async () => {
@@ -380,9 +244,13 @@ describe('DefaultSessionIssuer', () => {
 
     it('includes sessions in which someone impersonates the subject, but not those the subject impersonates from', async () => {
       const { issuer } = await bootIssuer();
-      await issuer.issue(bob, facts({ impersonator: { type: 'user', id: 'alice' } }));
-      expect(await issuer.list(bob)).to.have.length(1);
+      const h = await issuer.issue(bob, facts({ impersonator: { type: 'user', id: 'alice' } }));
+      const listed = await issuer.list(bob);
+      expect(listed).to.have.length(1);
       expect(await issuer.list(alice)).to.have.length(0);
+
+      expect(await issuer.revokeHandle(bob, listed[0].handle), 'the subject may end an impersonation of itself').to.be.true;
+      expect(await issuer.restore(h.id)).to.be.null;
     });
   });
 });

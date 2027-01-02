@@ -19,7 +19,7 @@ No live service is needed.
 ## Invariants
 
 - **A raw id never reaches a store or a log.** `storageKeyOf` hashes it before every store call; log
-  `facts.sessionHandle`. Pinned in `issuer.test.ts`: "stores only sha256(id)", "SR-18 a stored hash".
+  `facts.sessionHandle`. Pinned by the kit cases of A07, which `kit-conformance.test.ts` runs.
 - **`storageKeyOf`, `sessionHandleOf` and `externalKeyOf` are stored or shown formats.** A changed one signs everybody
   out or breaks back-channel logout. `storage-key-vectors.test.ts` pins them.
 - **The order in `moveTo` is the revocation guarantee**: save the copy, check it for expiry, read the old row, delete
