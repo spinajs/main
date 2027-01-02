@@ -55,7 +55,7 @@ describe('SessionCookies', () => {
           const { name } = cookies;
           const readers = {
             'request, parser with the secret': () => cookies.fromRequest(requestOf(name, value, SECRET)),
-            'request, parser without a secret': () => cookies.fromRequest(requestOf(name, value)),
+            ...(value?.startsWith('s:') ? {} : { 'request, parser without a secret': () => cookies.fromRequest(requestOf(name, value)) }),
             handshake: () => cookies.fromHandshake({ cookies: value === undefined ? {} : { [name]: value }, address: '10.0.0.1' }),
           };
 
@@ -68,6 +68,14 @@ describe('SessionCookies', () => {
         });
       }
     }
+
+    it('refuses the s: form of a request whose cookie parser has no secret', async () => {
+      const cookies = await cookiesOf();
+      const warnings: unknown[] = [];
+      Object.defineProperty(cookies, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
+      expect(cookies.fromRequest(requestOf(cookies.name, `s:${signed}`))).to.eq(null);
+      expect(warnings).to.have.length(1);
+    });
 
     it('reads no cookie of another name', async () => {
       const cookies = await cookiesOf();

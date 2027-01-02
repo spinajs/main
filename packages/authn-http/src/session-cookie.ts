@@ -88,8 +88,8 @@ export class SessionCookies extends SyncService {
 
   /**
    * The session id a request names; null for no cookie, a bad signature or an empty id. cookie-parser verifies the `s:`
-   * form into `signedCookies` (false: a bad signature); the raw form, and every form when it has no secret, stays in
-   * `cookies` and is verified here.
+   * form into `signedCookies` (false: a bad signature) and leaves the raw form in `cookies`, which is verified here. A
+   * parser without a secret leaves the `s:` form there too; it is refused.
    */
   public fromRequest(req: Request): string | null {
     const ip = req.storage.ClientIp;
@@ -100,10 +100,10 @@ export class SessionCookies extends SyncService {
     return typeof parsed === 'string' && parsed !== '' ? parsed : null;
   }
 
-  /** `fromRequest` for a socket handshake, whose cookies no parser has verified. */
+  /** `fromRequest` for a socket handshake: no parser has verified its cookies, so both forms are verified here. */
   public fromHandshake(handshake: { readonly cookies: Readonly<Record<string, string>>; readonly address?: string }): string | null {
     const value = handshake.cookies[this.name];
-    return value ? this.verified(value, handshake.address) : null;
+    return value ? this.verified(value.startsWith('s:') ? value.slice(2) : value, handshake.address) : null;
   }
 
   /** Logs that `id`, read from a cookie, restored no session. */
@@ -125,7 +125,7 @@ export class SessionCookies extends SyncService {
   }
 
   private verified(value: string, ip: unknown): string | null {
-    const id = cs.unsign(value.startsWith('s:') ? value.slice(2) : value, this.Secret);
+    const id = cs.unsign(value, this.Secret);
     if (id === false) this.warnForged(value, ip);
     return id || null;
   }

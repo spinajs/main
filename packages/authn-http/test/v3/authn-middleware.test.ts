@@ -13,13 +13,14 @@ import { CONFIGURATION_CONTAINER_KEY, Configuration } from '@spinajs/configurati
 import { InvalidOption } from '@spinajs/exceptions';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, Controllers, HTTP_PUBLIC_COOKIE_SECRET, HttpServer, ServerMiddleware } from '@spinajs/http';
+import { BaseController, Controllers, HTTP_CONFIGURATION_SCHEMA, HttpServer, ServerMiddleware } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
-import { DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
+import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA, DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
 
 import * as barrel from '../../src/index.js';
@@ -33,7 +34,7 @@ import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { AUTHN_PROBE_PATH, authnProbeHits } from './probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
 import { COOKIE_SECRET, TestConfiguration, appOrigin, appPort, req, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
-import { fakeContainer, setPastSchema } from '@spinajs/testing';
+import { createTestApp, disposeTestApps, fakeContainer, setPastSchema } from '@spinajs/testing';
 import { mounted } from '../support/server-hooks.js';
 
 const PUBLIC_ORIGIN = 'https://api.example.test';
@@ -733,8 +734,15 @@ describe('AuthnMiddleware units', () => {
   const STRONG = 'unit-' + 'Zx8q'.repeat(10);
 
   describe('boot', () => {
-    it('SR-16 refuses the public cookie secret without an app env', () => {
-      expect(() => unit({ 'http.cookie.secret': HTTP_PUBLIC_COOKIE_SECRET })).to.throw(InvalidOption, 'http.cookie.secret');
+    afterEach(disposeTestApps);
+
+    it('does not start without a cookie secret', async () => {
+      const middlewareWith = async (cookie: Record<string, unknown>) => {
+        const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, barrel.AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA], config: { http: { cookie } } });
+        return container.resolve(AuthnMiddleware);
+      };
+      expect(await middlewareWith({ secret: STRONG })).to.be.instanceOf(AuthnMiddleware);
+      await expect(middlewareWith({})).to.be.rejectedWith(InvalidOption, 'http.cookie.secret is not set');
     });
 
     it('warns once when authn.http.publicOrigin is unset and refuses a malformed one', async () => {

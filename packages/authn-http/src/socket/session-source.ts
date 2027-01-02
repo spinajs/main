@@ -1,4 +1,4 @@
-import { Autoinject, Injectable, LazyInject } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal } from '@spinajs/authn/contracts';
@@ -29,9 +29,8 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   @Autoinject(SessionPrincipalResolver)
   protected Resolver!: SessionPrincipalResolver;
 
-  // Lazy: it refuses a missing cookie secret, which a socket app without sessions need not set.
-  @LazyInject(SessionCookies)
-  protected Cookies!: Promise<SessionCookies>;
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
   public async authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
     // inert until the 3.0 session layer is registered, as AuthnCredentialSource is without an AuthnService
@@ -39,15 +38,14 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
       return null;
     }
 
-    const cookies = await this.Cookies;
-    const rawId = cookies.fromHandshake(handshake);
+    const rawId = this.Cookies.fromHandshake(handshake);
     if (rawId === null) {
       return null;
     }
 
     const session = await this.Sessions.restore(rawId);
     if (!session) {
-      cookies.warnNoLiveSession(rawId, handshake.address);
+      this.Cookies.warnNoLiveSession(rawId, handshake.address);
       return null;
     }
 
