@@ -18,9 +18,9 @@ export const rule = {
   },
 };
 
-/** Files that broke the rule before it existed: a warning there. Take files out, never add one. */
-export const oldBreaks = [
-  'packages/authn/src/service/boot/check-config.ts',
-  'packages/authn/src/service/boot/env.ts',
-  'packages/tenancy/src/services.ts',
-];
+/** How often each file broke the rule before it existed: a warning there. Lower a number or take a file out, never raise or add one. */
+export const oldBreaks = {
+  'packages/authn/src/service/boot/check-config.ts': 1,
+  'packages/authn/src/service/boot/env.ts': 1,
+  'packages/tenancy/src/services.ts': 1,
+};

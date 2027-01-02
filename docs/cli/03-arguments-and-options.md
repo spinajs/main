@@ -131,7 +131,7 @@ export class ResendInvoicesCommand extends CliCommand {
 - `conflicts` and `implies` take those camel-case keys: `conflicts: 'dryRun'`.
 - Do not name an option after one of the program: `--version`, or an option a [`CliCommandHook`](04-lifecycle-hooks.md#clicommandhook-wrap-the-action-of-every-command) adds, such as `--tenant` of `@spinajs/tenancy`. The program takes it before the command sees it.
 - The object form types `defaultValue` as `string | boolean | string[]`; for another type use the positional form.
-- The object form types `parser` as `(value: string, previous: any) => unknown`, so any converter such as `(v) => parseInt(v, 10)` fits.
+- The object form types `parser` as `(value: string, previous: any) => unknown`, so any converter fits the type. Let it throw `InvalidArgumentError` for a bad value: `parseInt('2h', 10)` is 2, and the command would run with it.
 
 ## Best practices
 
@@ -153,10 +153,10 @@ const level = Number(options.level);
 
 ```ts
 // Don't: a string default is never parsed, so `retries` is '3' when the flag is omitted and 3 when it is given
-@Option('-r, --retries <n>', false, 'retries', '3', (v) => parseInt(v, 10))
+@Option('-r, --retries <n>', false, 'retries', '3', positiveInt)
 
 // Do
-@Option('-r, --retries <n>', false, 'retries', 3, (v) => parseInt(v, 10))
+@Option('-r, --retries <n>', false, 'retries', 3, positiveInt)
 ```
 
 ## Examples

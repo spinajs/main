@@ -36,11 +36,11 @@ export const rule = {
   },
 };
 
-/** Files that broke the rule before it existed: a warning there. Take files out, never add one. */
-export const oldBreaks = [
-  'packages/authn-local/src/strategy.ts',
-  'packages/authn/src/service/default-authn-service.ts',
-  'packages/http/src/server.ts',
-  'packages/orm-http/src/index.ts',
-  'packages/validation/src/validator.ts',
-];
+/** How often each file broke the rule before it existed: a warning there. Lower a number or take a file out, never raise or add one. */
+export const oldBreaks = {
+  'packages/authn-local/src/strategy.ts': 1,
+  'packages/authn/src/service/default-authn-service.ts': 1,
+  'packages/http/src/server.ts': 1,
+  'packages/orm-http/src/index.ts': 1,
+  'packages/validation/src/validator.ts': 1,
+};

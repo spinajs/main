@@ -18,6 +18,8 @@ new RuleTester({ languageOptions: { parser: tseslint.parser } }).run('no-service
     '@HandleException(NotFound) @Injectable(Response) class A { constructor(error: NotFound) {} }',
     // no service
     'class A { constructor(readonly name: string) {} }',
+    // no contract: its owner resolves it with options, in a container of its own
+    '@PerChildInstance() export class OrmMigrationGuard { constructor(protected Options: IOrmMigrationGuardOptions = {}) {} }',
   ],
   invalid: [
     { code: '@PerChildInstance() @Injectable(AuthnThrottle) class DbAuthnThrottle { constructor(private readonly fixedParams?: ThrottleParams) { super(); } }', errors: [{ messageId: 'argument' }] },
