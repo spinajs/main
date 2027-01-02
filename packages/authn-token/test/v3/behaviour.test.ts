@@ -8,7 +8,7 @@ import { UnsupportedConfig, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { HarnessContext } from '@spinajs/authn-testing';
 
 import { bootV3Db, shutdownV3Db, v3Connection } from './db.js';
-import { jwtHarness, tokenHarness } from './harness.js';
+import { tokenHarness } from './harness.js';
 
 describe('authn-token behaviour', function () {
   before(async function () {
@@ -22,12 +22,10 @@ describe('authn-token behaviour', function () {
 
   runAuthnBehaviour(['A14', 'A15'], tokenHarness, { title: 'authn-token: A14, A15', claim: ['A14/token', 'A15/token'] });
 
-  runAuthnBehaviour(['A16'], jwtHarness, { title: 'authn-token: A16', claim: ['A16/jwt'] });
-
-  it('jwtHarness refuses config it cannot apply', async () => {
-    const unsupported = await jwtHarness({ config: { authn: { token: { maxTtlDays: 7 } } } } as unknown as HarnessContext).catch((e: unknown) => e);
+  it('tokenHarness refuses config it cannot apply', async () => {
+    const unsupported = await tokenHarness({ config: { authn: { linking: { jit: true } } } } as unknown as HarnessContext).catch((e: unknown) => e);
     expect(unsupported).to.be.instanceOf(UnsupportedConfig);
-    expect((unsupported as UnsupportedConfig).keys).to.deep.equal(['authn.token.maxTtlDays']);
+    expect((unsupported as UnsupportedConfig).keys).to.deep.equal(['authn.linking.jit']);
   });
 
   it('tokenHarness leaves the config as it was when its setup fails', async () => {

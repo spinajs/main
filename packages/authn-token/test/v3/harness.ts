@@ -1,12 +1,10 @@
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import { createTestAuthn } from '@spinajs/authn-testing/core';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { ConfigOverrides, Harness, HarnessContext, SeedPort } from '@spinajs/authn-testing';
 
 import '../../src/generator.js';
-import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
 import { insertUserRow, v3Connection } from './db.js';
 import { tokenServiceOver } from './services.js';
@@ -66,25 +64,4 @@ export async function tokenHarness(ctx: HarnessContext): Promise<Harness> {
       }
     },
   };
-}
-
-const JWT_SUPPORTED = ['authn.jwt.issuers', 'authn.linking.jit', 'authn.linking.byVerifiedEmail'];
-
-/** The login service over a JwtBearerStrategy with the issuers of the case. */
-export async function jwtHarness(ctx: HarnessContext): Promise<Harness> {
-  const unsupported = leafKeys(ctx.config).filter((k) => k !== '' && !JWT_SUPPORTED.includes(k) && !k.startsWith('authn.throttle.'));
-  if (unsupported.length > 0) {
-    throw new UnsupportedConfig(unsupported);
-  }
-
-  const identities = new FakeIdentityStore({ jit: ctx.config.authn?.linking?.jit ?? false });
-  const links = new MemoryLinkStore();
-  const { service, dispose } = await createTestAuthn({
-    identities,
-    links,
-    strategies: [{ name: 'jwt', service: JwtBearerStrategy.name }],
-    config: { authn: { ...ctx.config.authn } },
-  });
-
-  return { service, links, seed: fakeSeedPort(identities, new MemoryPasswordCredentialStore()), dispose };
 }

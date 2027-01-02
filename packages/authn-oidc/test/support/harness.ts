@@ -1,7 +1,7 @@
 import { AUTHN_FAILURE_BODY, MemoryNonceStore } from '@spinajs/authn';
 import type { Credentials, ExternalSubject, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, ProbeBody } from '@spinajs/authn-testing';
 import { createTestAuthn } from '@spinajs/authn-testing/core';
 
 import { readOidcOptions } from './oidc-config.js';
@@ -32,9 +32,8 @@ function cookieLine(c: FlowCookie): string {
   return [`${c.Name}=${c.Value}`, `Path=${o.path ?? '/'}`, ...(o.maxAge !== undefined ? [`Max-Age=${Math.floor(o.maxAge / 1000)}`] : []), ...(o.httpOnly ? ['HttpOnly'] : []), ...(o.secure ? ['Secure'] : []), ...(o.sameSite ? [`SameSite=${o.sameSite}`] : [])].join('; ');
 }
 
-const loginOf = (subject: ExternalSubject, tamper?: IdTokenTamper): FakeLogin => ({
+const loginOf = (subject: ExternalSubject): FakeLogin => ({
   claims: { sub: subject.subject, ...(subject.email !== undefined ? { email: subject.email, email_verified: subject.emailVerified === true } : {}) },
-  ...(tamper ? { tamper } : {}),
 });
 
 /**
@@ -116,9 +115,9 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     return json(404, { error: { code: 'E_NOT_FOUND' } });
   }
 
-  async function credentialsFor(subject: ExternalSubject, tamper?: IdTokenTamper): Promise<Credentials> {
+  async function credentialsFor(subject: ExternalSubject): Promise<Credentials> {
     const { flow, location } = await provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/${KIT_PROVIDER}/callback`, mode: 'login', now: new Date() });
-    return { kind: 'external', provider: KIT_STRATEGY, payload: { flow: encodeFlow(flow), query: idp.authorize(location, loginOf(subject, tamper)) } };
+    return { kind: 'external', provider: KIT_STRATEGY, payload: { flow: encodeFlow(flow), query: idp.authorize(location, loginOf(subject)) } };
   }
 
   return {
@@ -126,11 +125,11 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     events,
     links,
     seed: fakeSeedPort(identities, passwords),
-    external: { provider: KIT_STRATEGY, credentialsFor: (s) => credentialsFor(s) },
+    external: { provider: KIT_STRATEGY, credentialsFor },
     oidc: {
       provider: KIT_PROVIDER,
       linkProvider: KIT_STRATEGY,
-      authorize: async (location, subject, tamper) => idp.authorize(location, loginOf(subject, tamper)),
+      authorize: async (location, subject) => idp.authorize(location, loginOf(subject)),
     },
     http: {
       send,

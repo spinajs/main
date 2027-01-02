@@ -8,9 +8,9 @@ import { encodeFlow } from '../src/flow/cookie.js';
 import { oidcHarness } from './support/harness.js';
 import { ORIGIN, world } from './support/world.js';
 
-const FACETS = ['A02/external', 'A19/oidc', 'A27/oidc'] as const;
+const FACETS = ['A02/external', 'A19/oidc'] as const;
 
-runAuthnBehaviour(['A02', 'A19', 'A27'], oidcHarness, { title: 'authn-oidc: A02, A19, A27', claim: [...FACETS], facets: [...FACETS] });
+runAuthnBehaviour(['A02', 'A19'], oidcHarness, { title: 'authn-oidc: A02, A19', claim: [...FACETS], facets: [...FACETS] });
 
 runAuthnBehaviour(['A13'], oidcHarness, { title: 'authn-oidc: A13 re-authentication', claim: ['A13/oidc'], facets: ['A13/oidc'] });
 

@@ -23,10 +23,10 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 | An `IdentityLinkStore` | `A19/store` |
 | The local password strategy | `A02/local` |
 | An `MfaStep` | `A10/step`; a TOTP step also `A10/totp` |
-| A `TokenService` and token strategies | `A14/token`, `A15/token`, `A16/jwt` |
-| Key registration, JWS and HTTP signatures | `A17/keys`, `A17/jws`, `A17/core`, `A18/core` |
+| A `TokenService` | `A14/token`, `A15/token` |
+| Key registration and JWS | `A17/keys`, `A17/jws`, `A17/core` |
 | The HTTP layer | the `*/http` facets |
-| OIDC login | `A02/external`, `A13/oidc`, `A19/oidc`, `A27/oidc` |
+| OIDC login | `A02/external`, `A13/oidc`, `A19/oidc` |
 
 Claim facets, not rule ids. Claiming a rule id claims every facet of the rule: an `AuthnService` that claims `A21` also claims `A21/log`, which fails without a `logs` port. Claim `A21/core`.
 
@@ -48,15 +48,12 @@ The repository's `packages/authn-testing/README.md` lists which SpinaJS package 
 | A13 sensitive actions need fresh authentication | `reauthenticate` passes with the right password and changes nothing; failures count into the `reauth` flow; minting a token needs fresh auth; `POST /auth/reauth` refreshes `authenticatedAt` under a new id and counts wrong passwords; an OIDC re-authentication asks for `prompt=login` and `max_age=0` and refreshes `authenticatedAt` | `core`, `http`, `oidc` | `service`, `seed`, `sessions`, `links`, `oidc`, `http`, routes `login`, `reauth`, `tokenCreate`, `tokenList`, `fakeDate` |
 | A14 API tokens are strong, bounded, revocable and checked on every use | Prefix and 256 bits; a token without expiry, already expired or beyond `maxTtlDays` is refused; plaintext shown once; owner-bound revoke; expiry; each use checks the owner; `revokeAllFor` includes agent tokens | `token`, `http` | `tokens`, `seed`, `http` |
 | A15 agent tokens act for their owner inside a ceiling | An agent token yields an agent identity for its owner; lifetime at most `agentMaxTtlMinutes`; kind and scope must agree | `token`, `core` | `tokens`, `seed`, `service` |
-| A16 JWT bearers only from configured issuers and links | A JWT from a configured issuer maps `sub` through its link; bad tokens are refused; `exp` and `nbf` skew; JWKS refresh at most once a minute; unknown subject is `not_linked` with JIT off | `jwt` | `service`, `links`, `seed`, `fakeDate` |
 | A17 keys are Ed25519 or P-256 and JWS follows the C8 rules | Only Ed25519 and P-256 keys register; a user's key needs a proof over a register challenge; `kid` is the RFC 7638 thumbprint; JWS error codes; assertions live at most 300 s; `jti` single use; challenges single use and throttled | `keys`, `jws`, `core`, `http` | `keys`, `keyProofs`, `assertion`, `jws`, `seed`, `service`, `throttle`, `fakeDate`, `http`, routes `keyChallenge`, `keyLogin` |
-| A18 HTTP signatures cover method, target and digest, once | A signed request authenticates; bad signatures are refused; a nonce is single use | `core` | `service`, `keys`, `keyProofs`, `seed`, `fakeDate` |
 | A19 one identity, many links, unique subjects, guarded changes | Many links per identity; `(provider, subject)` unique; linking needs the identity's own fresh session; the last usable credential cannot be unlinked; email matching only with `byVerifiedEmail` | `store`, `core`, `oidc` | `links`, `seed`, `accountLinks`, `service`, `external`, `sessions`, `fakeDate`, `oidc`, `http` |
 | A20 impersonation is guarded, rotated, bounded and audited | Start rotates into a session carrying `authn.impersonator`; the guard decides; fresh auth; stop issues a new session; expiry after `maxMinutes`; banning or losing the right ends it | `core`, `http` | `impersonation`, `service`, `sessions`, `seed`, `mfa`, `guard`, `events`, `fakeDate`, `http`, routes `login`, `mfaVerify`, `impersonateStart`, `logout` |
 | A21 every event reaches every sink and carries no secret | Every sink gets every event; a login publishes its success and `session.issue` events; no passwords, secrets or raw session ids; `session` is the listed handle; failed-login events carry no login string (`core`); failed logins log no login string (`log`) | `core`, `log` | `service`, `seed`, `listeners`, `events`, `mfa`, `sessions`; `log` also `logs` |
 | A22 cookie-authenticated unsafe requests need the app's own origin | Own and listed origins pass; cross-origin, `null`, other port, scheme or host are refused; fetch metadata rules; safe methods and cookie-less requests are exempt; the guard can be turned off | `http` | `http`, `seed`, route `login` |
 | A23 a success becomes a principal with authn facts | Results become principals with facts; MFA gives `aal2`; `sessionHandle` is the listed handle; strategy attributes reach `PrincipalFactory`; sessions do not keep them | `core`, `http` | `service`, `seed`, `mfa`, `sessions`, `principals`, `attributed`, `http`, route `login` |
-| A27 OIDC login is code flow with PKCE and full ID token checks | Code flow with PKCE S256; a linked subject logs in; every tampered ID token fails like a failed login; a replayed state fails; JIT off and on | `oidc` | `oidc`, `http`, `links`, `seed`, route `login` |
 | A30 a voluntary change keeps tokens and ends other sessions | `PATCH /user/password` keeps API tokens and the session that asked, and ends the other sessions | `http` | `tokens`, `seed`, `http`, routes `login`, `passwordChange` |
 | A34 step-up raises an active session to aal2 under a new id | `reissue` raises an active session, stores `mfaAt` and keeps its data under a new id, and refuses a pending one; a route behind `MfaSatisfied` refuses `aal1` and passes the same cookie jar after `POST /auth/mfa/step-up` | `store`, `http` | `sessions`, `seed`, `mfa`, `http`, routes `login`, `mfaStepUp`, `mfaGated` |
 

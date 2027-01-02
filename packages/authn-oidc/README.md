@@ -1,6 +1,6 @@
 # `@spinajs/authn-oidc`
 
-OpenID Connect and OAuth2 login for SpinaJS (design §22.15, rule A27): the
+OpenID Connect and OAuth2 login for SpinaJS (design §22.15): the
 authorization code flow with PKCE S256, discovery, full ID token checks,
 userinfo, claims mapping, account linking and provider presets (Google,
 Microsoft Entra ID, Keycloak, Auth0, Okta, GitHub).

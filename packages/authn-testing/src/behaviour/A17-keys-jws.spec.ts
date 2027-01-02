@@ -13,11 +13,11 @@ const SECOND = 1000;
 const SERVICE_OWNER: KeyOwner = { type: 'service', id: 'kit-svc' };
 const ADMIN = { type: 'user', id: 'kit-admin' } as const;
 
-export type UserOwner = KeyOwner & { readonly type: 'user' };
+type UserOwner = KeyOwner & { readonly type: 'user' };
 
-export const userOwner = (a: IdentityRef): UserOwner => ({ type: 'user', id: a.id });
+const userOwner = (a: IdentityRef): UserOwner => ({ type: 'user', id: a.id });
 
-export const nowSeconds = (k: CaseKit): number => Math.floor(k.clock.now().getTime() / SECOND);
+const nowSeconds = (k: CaseKit): number => Math.floor(k.clock.now().getTime() / SECOND);
 
 const registered = (r: KeyRegisterResult): KeyRecord => {
   assert.ok(r.ok, `registration ${JSON.stringify(r)}`);
@@ -30,7 +30,7 @@ const reg = (keys: KeyRegistry, k: CaseKit, kp: KitKeyPair, over: { owner?: KeyO
 type WithKeyProofs = Harness & Required<Pick<Harness, 'keys' | 'keyProofs'>>;
 
 /** The user path: a register challenge, the key's signature over it, then the registration. */
-export async function registerUserKey(h: WithKeyProofs, k: CaseKit, kp: KitKeyPair, owner: UserOwner, over: { expiresAt?: Date; signature?: string; signWith?: KitKeyPair; purpose?: 'register' | 'login'; challenge?: KeyChallenge } = {}): Promise<KeyRegisterResult> {
+async function registerUserKey(h: WithKeyProofs, k: CaseKit, kp: KitKeyPair, owner: UserOwner, over: { expiresAt?: Date; signature?: string; signWith?: KitKeyPair; purpose?: 'register' | 'login'; challenge?: KeyChallenge } = {}): Promise<KeyRegisterResult> {
   let challenge = over.challenge;
   if (!challenge) {
     const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
@@ -181,7 +181,7 @@ function assertionFor(h: AssertionHarness, k: CaseKit, kp: KitKeyPair, kid: stri
 }
 
 /** A seeded user with a key (Ed25519 by default) registered through the proof path. */
-export async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date; alg?: KeyAlgorithm } = {}) {
+async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date; alg?: KeyAlgorithm } = {}) {
   const a = await seedUser(h, ALICE);
   const owner = userOwner(a);
   const kp = generateKeyPair(over.alg ?? 'EdDSA');

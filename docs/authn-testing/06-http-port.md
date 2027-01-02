@@ -44,7 +44,7 @@ A case that needs a route builder lists it as `http.routes.<name>`; without that
 | `impersonateStart(target, password?)`, `impersonateStop()` | Impersonation |
 | `activeRoleSet(role, password?)` | Role switch |
 
-Each builder returns an `HttpRequest`. The kit does not fix paths or body shapes; your builder decides them. The one exception is OIDC: the A27 cases send requests to `/auth/oidc/<provider>` and `/auth/oidc/<provider>/callback` directly, with `provider` from the `oidc` port.
+Each builder returns an `HttpRequest`. The kit does not fix paths or body shapes; your builder decides them. The one exception is OIDC: the cases of `A13/oidc` and `A19/oidc` send requests to `/auth/oidc/<provider>` and `/auth/oidc/<provider>/callback` directly, with `provider` from the `oidc` port.
 
 ## Request helpers
 
