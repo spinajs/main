@@ -22,7 +22,7 @@ export async function reauthOf(container: IContainer, client: AuthnClientContext
   if (typeof password !== 'string' || password === '') return {};
   // An over-long password is a failed attempt even for a pending session.
   if (password.length <= PASSWORD_HARD_CAP && session.handle.state !== 'active') return {};
-  const credentials = await (await container.resolve(FreshAuthCheck)).passwordOf(session, password, contextOf(client, 'reauth', session.handle));
+  const credentials = await (await container.resolve(FreshAuthCheck)).passwordCredentials(session, password, contextOf(client, 'reauth', session.handle));
   return credentials ? { credentials } : { answer: authnFailureResponse() };
 }
 

@@ -74,12 +74,10 @@ export class FreshAuthCheck extends AsyncService {
    * `password` is looked at only when the login is not recent; a failed or throttled one answers `reauth_failed`.
    */
   public async confirm(stored: Session, password: unknown, ctx: AuthnContext, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<FreshAuthAnswer> {
-    if (stored.handle.state !== 'active' || stored.facts.impersonator !== undefined) return { ok: false, code: 'session_required' };
-    if (await this.needsMfa(stored.identity, stored.facts, ctx.now, maxAgeSeconds)) return { ok: false, code: 'fresh_mfa_required' };
-    if (isFresh(stored.facts, ctx.now, maxAgeSeconds)) return { ok: true };
-    if (!isNonEmptyString(password)) return { ok: false, code: 'fresh_auth_required' };
+    const code = await this.missing(stored, ctx.now, maxAgeSeconds);
+    if (code !== 'fresh_auth_required' || !isNonEmptyString(password)) return code ? { ok: false, code } : { ok: true };
     const reauth: AuthnContext = { ...ctx, session: stored.handle, purpose: 'reauth' };
-    const credentials = await this.passwordOf(stored, password, reauth);
+    const credentials = await this.passwordCredentials(stored, password, reauth);
     if (!credentials || !(await this.Authn.reauthenticate(stored.handle, credentials, reauth))) return { ok: false, code: 'reauth_failed' };
     return { ok: true, credentials };
   }
@@ -89,7 +87,7 @@ export class FreshAuthCheck extends AsyncService {
    * PASSWORD_HARD_CAP, or an identity without a login (a store defect that looks like a wrong password). `reauthenticate`
    * never sees these attempts, so it cannot audit them.
    */
-  public async passwordOf(stored: Session, password: string, ctx: AuthnContext): Promise<Credentials | null> {
+  public async passwordCredentials(stored: Session, password: string, ctx: AuthnContext): Promise<Credentials | null> {
     let reason = 'password_too_long';
     if (password.length <= PASSWORD_HARD_CAP) {
       // A session carries no login. IdentityStore.findByLogin takes an email, so display's email is one; reauthenticate
@@ -106,9 +104,14 @@ export class FreshAuthCheck extends AsyncService {
   /** `reauth` is verified only when the session is not fresh. */
   public async check(session: SessionHandle, ctx: AuthnContext, reauth?: Credentials): Promise<boolean> {
     const stored = await this.Sessions.restore(session.id);
-    if (!stored || stored.handle.state !== 'active' || stored.facts.impersonator !== undefined) return false;
-    if (await this.needsMfa(stored.identity, stored.facts, ctx.now)) return false;
-    if (isFresh(stored.facts, ctx.now, this.MaxAgeSeconds)) return true;
-    return reauth !== undefined && (await this.Authn.reauthenticate(session, reauth, ctx));
+    const code = stored ? await this.missing(stored, ctx.now, this.MaxAgeSeconds) : 'session_required';
+    return code === null || (code === 'fresh_auth_required' && reauth !== undefined && (await this.Authn.reauthenticate(session, reauth, ctx)));
+  }
+
+  /** What `stored` lacks without a password; null when its login is recent. */
+  private async missing(stored: Session, now: Date, maxAgeSeconds: number): Promise<Exclude<FreshAuthCode, 'reauth_failed'> | null> {
+    if (stored.handle.state !== 'active' || stored.facts.impersonator !== undefined) return 'session_required';
+    if (await this.needsMfa(stored.identity, stored.facts, now, maxAgeSeconds)) return 'fresh_mfa_required';
+    return isFresh(stored.facts, now, maxAgeSeconds) ? null : 'fresh_auth_required';
   }
 }

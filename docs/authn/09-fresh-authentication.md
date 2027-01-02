@@ -2,6 +2,14 @@
 
 Sensitive actions (change a password, enrol MFA, create a token, start an impersonation, link an account) need proof that the user is at the keyboard now, not only that a session exists. `FreshAuthCheck` answers that for code that holds a session handle. `@spinajs/authn-http` wraps it in the `FreshAuth` route policy.
 
+## Which one to take
+
+| You have | Take |
+| --- | --- |
+| A route of `@spinajs/http` | The [`FreshAuth` policy](../authn-http/05-policies.md) |
+| A service with the restored `Session` and the password the user sent | `FreshAuthCheck.confirm` |
+| A service with a session handle and credentials of any kind, that needs only yes or no | `FreshAuthCheck.check` |
+
 ## How it works
 
 `FreshAuthCheck.check(session, ctx, reauth?)`:
@@ -25,7 +33,7 @@ Code that holds the restored `Session` and the password from a request body call
 | `{ ok: false, code: 'fresh_auth_required' }` | The login is not recent and there is no password |
 | `{ ok: false, code: 'reauth_failed' }` | The password is wrong, throttled, or longer than 1024 characters (audited as `password_too_long`) |
 
-`passwordOf(session, password, ctx)` only builds the credentials of the session's identity, for code that calls `reauthenticate` itself.
+`passwordCredentials(session, password, ctx)` only builds the credentials of the session's identity, for code that calls `reauthenticate` itself.
 
 ### Refreshing the session
 
