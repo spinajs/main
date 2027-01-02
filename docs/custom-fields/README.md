@@ -12,14 +12,59 @@ Import the package before the `Orm` resolves, so its model and its migration are
 
 ## Quick start
 
-```ts sample
-import { CustomFieldDefinition } from '@spinajs/custom-fields';
+Mark a model that has a metadata relation, then read the fields that are defined for it.
 
-/** The custom fields of the customers table, in the order a form shows them. */
-export async function customerFields(): Promise<CustomFieldDefinition[]> {
-  return await CustomFieldDefinition.where({ Entity: 'customers' }).orderBy('Position');
+```ts sample
+import { CustomFieldDefinitions, CustomFields } from '@spinajs/custom-fields';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { Connection, HasMany, Hidden, MetadataModel, MetadataRelation, Model, ModelBase, Primary } from '@spinajs/orm';
+
+@Connection('default')
+@Model('customers_metadata')
+export class CustomerMetadata extends MetadataModel<CustomerMetadata> {
+  @Hidden()
+  public customer_id: number;
+}
+
+@CustomFields()
+@Connection('default')
+@Model('customers')
+export class Customer extends ModelBase<Customer> {
+  @Primary()
+  public Id: number;
+
+  @Hidden()
+  @HasMany(CustomerMetadata, { foreignKey: 'customer_id' })
+  public Metadata: MetadataRelation<CustomerMetadata, Customer>;
+}
+
+@Injectable()
+export class CustomerForm {
+  @Autoinject(CustomFieldDefinitions)
+  protected Definitions: CustomFieldDefinitions;
+
+  /** The keys of the fields to show, in the order of the form. */
+  public async keys(): Promise<string[]> {
+    const { fields } = await this.Definitions.of('customers');
+    return fields.map((f) => f.Key);
+  }
 }
 ```
+
+## Marked models
+
+| Option of `@CustomFields()` | Default | Meaning |
+| --- | --- | --- |
+| `relation` | `Metadata` | The `MetadataRelation` that holds the values |
+| `entity` | The table name | Names the model in the definitions |
+
+- For a model of another package call `registerCustomFields(User)` before the application boots. After the boot both refuse.
+- Custom fields are answered under the property `meta`, so a marked model has no column and no relation of that name.
+- The relation is a `@HasMany` of a `MetadataModel` whose table has the columns `Key`, `Type` and `Value`, and it is the only one to that metadata model.
+- Two models cannot share an entity. A subclass of a marked model uses the fields of its base.
+- A mark that breaks a rule about the table or the relation is refused at the first use of `CustomFieldModels`, because the tables are not read before the boot.
+
+`CustomFieldModels` answers the marked models: `of(Model)`, `byEntity(name)` and `all()` give the entity, the relation, the metadata model and the key columns.
 
 ## Field types
 
@@ -49,7 +94,7 @@ The migration creates the table `custom_field_definitions` on the default connec
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `Id` | integer | Primary key |
-| `Entity` | string(128) | The model the field belongs to |
+| `Entity` | string(128) | The model the field belongs to, see [Marked models](#marked-models) |
 | `Key` | string(63) | Name of the field: `a` to `z`, digits and `_`, a letter first |
 | `Type` | string(16) | One of the field types |
 | `Labels` | JSON text | Language code to text |

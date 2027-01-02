@@ -5,7 +5,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import '../src/index.js';
+import { CustomFields } from '../src/index.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -59,6 +59,7 @@ export class CustomerMetadata extends MetadataModel<CustomerMetadata> {
   public customer_id: number;
 }
 
+@CustomFields()
 @Connection('default')
 @Model('cfx_customers')
 export class Customer extends ModelBase<Customer> {
