@@ -73,6 +73,7 @@ describe('set-in-set membership for teams (teams design §3)', function () {
   async function verified(): Promise<void> {
     const cmd = new MembershipVerifyCommand();
     cmd.Authz = passThrough;
+    cmd.Container = d.container;
     cmd.Membership = { roles: await loadRoleIndex(d.container, 'test'), assignments: d.assignments, memberships: m, backend: new MemoryAuthzAdminBackend(), maxDepth: 8 };
     const io = capture();
     try {

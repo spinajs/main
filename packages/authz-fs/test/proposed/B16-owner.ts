@@ -35,6 +35,22 @@ const ownerWorld: World = {
   lane: { fs: { providers: [{ name: 'uploads', files: { 'old.txt': 'O' } }] } },
 };
 
+/** The grants of docs/authz-fs/recipes/01, and a file pattern over the other folders. */
+const homeWorld: World = {
+  ...ownerWorld,
+  config: { fs: { uploads: { mode: 'enforce' } } },
+  rbac: {
+    roles: [
+      role('user', [
+        ...['fs:read', 'fs:write', 'fs:list', 'fs:delete'].map((permission) => ({ permission, on: [{ type: 'dir', id: 'uploads:users/{principal.id}' }] })),
+        { permission: 'fs:delete', on: [{ type: 'file', id: 'uploads:shared/**' }] },
+      ]),
+    ],
+    assignments: [assignment('u1', alice, 'user')],
+  },
+  lane: { fs: { providers: [{ name: 'uploads', files: { 'users/alice/notes/a.txt': 'A', 'users/bob/b.txt': 'B', 'shared/team/c.txt': 'C' } }] } },
+};
+
 const read = (path: string, expect: 'resolves' | typeof DENIED) => fsCall('uploads', 'read', [path], expect);
 const write = (path: string) => fsCall('uploads', 'write', [path, 'x'], 'resolves');
 
@@ -117,6 +133,16 @@ const cases: Case[] = [
       as('bob', write('b.txt'), fsCall('uploads', 'zip', [['b.txt'], { fs: 'uploads' }, 'bob.zip'], 'resolves'), fsCall('uploads', 'unzip', ['bob.zip', 'alice-dir', { fs: 'uploads' }], 'resolves'), fsCall('uploads', 'rm', ['alice-dir'], DENIED)),
       as('alice', read('alice-dir/a.txt', 'resolves')),
     ],
+  },
+  {
+    name: 'a grant on the home folder lets its user remove the folder itself, not the folder of another user',
+    world: homeWorld,
+    steps: [as('alice', fsCall('uploads', 'rm', ['users/bob'], DENIED), fsCall('uploads', 'rm', ['users/alice/notes'], 'resolves'), write('users/alice/b.txt'), fsCall('uploads', 'rm', ['users/alice'], 'resolves'))],
+  },
+  {
+    name: 'a file pattern covers the removal of a file, not of a folder',
+    world: homeWorld,
+    steps: [as('alice', fsCall('uploads', 'rm', ['shared/team'], DENIED), fsCall('uploads', 'rm', ['shared/team/c.txt'], 'resolves'))],
   },
 ];
 

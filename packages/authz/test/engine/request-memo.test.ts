@@ -66,6 +66,33 @@ const attributeReader = (): StaticModel =>
 const authorizer = (adapter: GatedAdapter, models: StaticModel[] = [], config?: { readonly modelTimeoutMs: number }): Authorizer =>
   new Authorizer({ domain: 'root', registry: registryOf([{ name: 'doc:read', types: ['doc'] }]), models, adapters: [adapter], clock: fakeClock().clock, log: new RecordingLog(), ...(config ? { config } : {}) });
 
+describe('engine request memo (L1): the memo of a model', () => {
+  /** Decides on the first principal it sees and keeps the answer in `ctx.cache`. */
+  const remembering = (): StaticModel =>
+    new StaticModel('m', {
+      capabilities: { sync: 'never' },
+      vote: async (req, ctx) => {
+        if (!ctx.cache.has('mine')) ctx.cache.set('mine', req.principal.id === 'alice');
+        return { model: 'm', permitWhen: ctx.cache.get('mine') === true ? TRUE : FALSE, denyWhen: FALSE, cacheable: false };
+      },
+    });
+  // A function has no canonical form, so the state of such a principal cannot name its memo.
+  const opaque = (id: string) => principal('user', id, { attributes: { open: () => true } });
+
+  it('is not shared by two principals without a canonical state', async () => {
+    const a = authorizer(new GatedAdapter(), [remembering()]);
+    const scope = { cache: new Map<string, unknown>() };
+    expect((await a.check({ principal: opaque('alice'), permission: 'doc:read' }, scope)).allowed).to.equal(true);
+    expect((await a.check({ principal: opaque('bob'), permission: 'doc:read' }, scope)).allowed).to.equal(false);
+  });
+
+  it('is not shared by them through two Authorizers of one request either', async () => {
+    const scope = { cache: new Map<string, unknown>() };
+    expect((await authorizer(new GatedAdapter(), [remembering()]).check({ principal: opaque('alice'), permission: 'doc:read' }, scope)).allowed).to.equal(true);
+    expect((await authorizer(new GatedAdapter(), [remembering()]).check({ principal: opaque('bob'), permission: 'doc:read' }, scope)).allowed).to.equal(false);
+  });
+});
+
 describe('engine request memo (L1): a read is shared once settled, never while it runs', () => {
   describe('ancestors', () => {
     it('overlapping first reads of one ref read each; a check after they settled reads none', async () => {

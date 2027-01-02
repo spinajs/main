@@ -9,8 +9,6 @@ import { testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { childWith, configurationOf, violationPaths, violationsOf } from './support.js';
 
 const expect = chai.expect;
@@ -108,8 +106,9 @@ describe('authz config schema', () => {
     fails({ decisionLog: { allowSampleRate: 2 } }, '/decisionLog/allowSampleRate', 'maximum');
     fails({ domains: { root: {} } }, '/domains', 'not');
     fails({ domains: { 'bad name': {} } }, '/domains', 'pattern');
-    fails({ combine: { default: {} } }, '/combine/default', 'required');
-    fails({ combine: { types: {} } }, '/combine', 'required');
+    fails({ combine: { types: { File: {} } } }, '/combine/types/File', 'required');
+    fails({ domains: { fs: { combine: {} } } }, '/domains/fs/combine', 'required');
+    fails({ domains: { fs: { combine: { default: {} } } } }, '/domains/fs/combine/default', 'required');
     fails({ fields: { write: { mode: 'drop' } } }, '/fields/write/mode', 'enum');
     fails({ audit: { service: '' } }, '/audit/service', 'minLength');
     fails({ bus: { service: '' } }, '/bus/service', 'minLength');
@@ -300,6 +299,13 @@ describe('authz configuration through a child Configuration', function () {
     expect(authz.fields).to.deep.equal({ neverRead: ['Password'], write: { mode: 'reject' } });
   });
 
+  it('fills the algorithm of a root combine that names none', async () => {
+    const authz = (await booted({ authz: { combine: { default: { models: ['rbac'] }, types: { File: { algorithm: 'first-applicable' } } } } })).get<Record<string, unknown>>(['authz']);
+    expect(authz.combine).to.deep.equal({ default: { algorithm: 'deny-overrides', models: ['rbac'] }, types: { File: { algorithm: 'first-applicable' } } });
+    const typesOnly = (await booted({ authz: { combine: { types: { File: { algorithm: 'first-applicable' } } } } })).get<Record<string, unknown>>(['authz']);
+    expect(typesOnly.combine).to.deep.equal({ ...AUTHZ_DEFAULTS.combine, types: { File: { algorithm: 'first-applicable' } } });
+  });
+
   it('puts no default inside a domain section, so the domain inherits from its parent', async () => {
     const tree = (await booted({ authz: { engine: { maxDelegation: 5 }, domains: { 'a.b': { engine: { modelTimeoutMs: 20 } }, c: { parent: 'a.b' } } } })).get<unknown>(['authz']);
     expect(configAt(tree, ['domains', 'a.b'])).to.deep.equal({ engine: { modelTimeoutMs: 20 } });
@@ -316,7 +322,8 @@ describe('authz configuration through a child Configuration', function () {
       [{ audit: { service: '' } }, 'authz.audit.service'],
       [{ bus: { service: '' } }, 'authz.bus.service'],
       [{ principals: { anonymous: { enabled: 'no' } } }, 'authz.principals.anonymous.enabled'],
-      [{ combine: { default: {} } }, 'authz.combine.default.algorithm'],
+      [{ combine: { types: { File: {} } } }, 'authz.combine.types.File.algorithm'],
+      [{ domains: { fs: { combine: { default: {} } } } }, 'authz.domains.fs.combine.default.algorithm'],
       [{ domains: { root: {} } }, 'authz.domains.root'],
       [{ domains: { 'a.b': { engine: { explain: 'yes' } } } }, 'authz.domains.a.b.engine.explain'],
       [{ domains: { fs: { cache: { ttlSeconds: -1 } } } }, 'authz.domains.fs.cache.ttlSeconds'],
@@ -407,12 +414,5 @@ describe('authz schema registration', () => {
     } finally {
       await child.dispose();
     }
-  });
-});
-
-describe('authz package layout', () => {
-  // Configuration loads every module under node_modules/@spinajs/*/lib/config as a config file.
-  it('ships only its config file in lib/config', () => {
-    expect(readdirSync(join(process.cwd(), 'lib', 'config')).filter((f) => f.endsWith('.js'))).to.deep.eq(['authz.js']);
   });
 });

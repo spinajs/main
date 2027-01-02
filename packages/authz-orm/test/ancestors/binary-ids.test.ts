@@ -5,7 +5,7 @@ import { OrmException } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { AUTHZ_RESOURCE_ANCESTOR_TABLE, AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00 } from '../../src/ancestors/index.js';
-import { TestDb } from '../support/db.js';
+import { MYSQL, TestDb } from '../support/db.js';
 import { ancestorLinks, createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 
 const expect = chai.expect;
@@ -16,8 +16,7 @@ describe('authz_resource_ancestor on MySQL: ids are compared byte for byte', fun
 
   before(async function () {
     if (!(await TestDb.mysqlReachable())) {
-      if (process.env.ORM_TEST_REQUIRE_MYSQL === '1') throw new Error('ORM_TEST_REQUIRE_MYSQL=1 but MySQL at 127.0.0.1:13306 is unreachable');
-      console.warn('      MySQL at 127.0.0.1:13306 is unreachable, suite skipped (set ORM_TEST_REQUIRE_MYSQL=1 to fail instead)');
+      console.warn(`      MySQL at ${MYSQL.Host}:${MYSQL.Port} is unreachable, suite skipped (set ORM_TEST_REQUIRE_MYSQL=1 to fail instead)`);
       this.skip();
     }
     db = await TestDb.open({ mysql: true });

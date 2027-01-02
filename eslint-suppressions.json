@@ -1020,11 +1020,6 @@
       "count": 2
     }
   },
-  "packages/authz-fs/src/acl/orm-store.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authz-fs/src/acl/relation.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
@@ -1060,7 +1055,7 @@
   },
   "packages/authz-fs/src/middleware/index.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "complexity": {
       "count": 1
@@ -1132,7 +1127,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 107
+      "count": 96
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 11
@@ -1151,7 +1146,7 @@
   },
   "packages/authz-http-admin/test/support/app.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 3
     }
   },
   "packages/authz-http-admin/test/swagger.test.ts": {
@@ -1162,7 +1157,7 @@
       "count": 12
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 80
+      "count": 79
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 9
@@ -1289,7 +1284,7 @@
   },
   "packages/authz-http/test/support/app.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 3
     }
   },
   "packages/authz-http/test/support/http-harness.ts": {
@@ -1299,16 +1294,6 @@
   },
   "packages/authz-orm/src/adapter.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    }
-  },
-  "packages/authz-orm/src/ancestors/full.ts": {
-    "max-depth": {
-      "count": 1
-    }
-  },
-  "packages/authz-orm/src/ancestors/store.ts": {
-    "max-depth": {
       "count": 1
     }
   },
@@ -1513,11 +1498,6 @@
       "count": 1
     }
   },
-  "packages/authz-rbac/src/admin/conditions.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authz-rbac/src/admin/facts.ts": {
     "complexity": {
       "count": 1
@@ -1563,9 +1543,6 @@
     }
   },
   "packages/authz-rbac/src/admin/rules.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "complexity": {
       "count": 2
     }
@@ -1581,11 +1558,6 @@
     },
     "complexity": {
       "count": 1
-    }
-  },
-  "packages/authz-rbac/src/cli/membership.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "packages/authz-rbac/src/host/audience.ts": {
@@ -1708,11 +1680,6 @@
     }
   },
   "packages/authz-rbac/src/plan/args.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "packages/authz-rbac/src/stores/config-rule-store.ts": {
     "complexity": {
       "count": 1
     }
@@ -1894,7 +1861,7 @@
   },
   "packages/authz-rbac/test/stores/config-role-store.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/authz-rbac/test/stores/db-assignment-store.test.ts": {
@@ -2163,7 +2130,7 @@
   },
   "packages/authz-testing/test/behaviour/b25-authn-host.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-testing/test/behaviour/lanes.test.ts": {
@@ -2226,7 +2193,7 @@
   },
   "packages/authz-testing/test/e2e/client-access.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 2
@@ -2612,11 +2579,6 @@
   "packages/authz/test/contracts/fields.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
-    }
-  },
-  "packages/authz/test/contracts/filter.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authz/test/contracts/model.test.ts": {
@@ -4068,7 +4030,7 @@
   },
   "packages/http/src/responses.ts": {
     "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 4
+      "count": 1
     },
     "promise/always-return": {
       "count": 4
@@ -4877,11 +4839,8 @@
     }
   },
   "packages/orm-http/src/route-arg.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
+      "count": 1
     },
     "prefer-const": {
       "count": 1
@@ -7014,7 +6973,7 @@
   },
   "packages/teams-http/test/members.test.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 43
+      "count": 38
     }
   },
   "packages/teams-http/test/support/app.ts": {
@@ -7046,7 +7005,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 88
+      "count": 85
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 4
@@ -7062,7 +7021,7 @@
   },
   "packages/teams/src/host.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/teams/src/invitations/mailer.ts": {
@@ -7639,7 +7598,7 @@
   },
   "packages/users/src/authn/target-guard.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
@@ -7690,12 +7649,12 @@
   },
   "packages/users/test/acceptance-c3.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/users/test/acceptance.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/users/test/access-response.test.ts": {

@@ -1,6 +1,7 @@
 import { _check_arg, _non_empty } from '@spinajs/util';
 import type { _non_nil } from '@spinajs/util';
 import type { IRelationDescriptor } from './interfaces.js';
+import { createQuery, SelectQueryBuilder } from './builders.js';
 import { ModelBase } from './model.js';
 import { Primary, UniversalConverter } from './decorators.js';
 import { OneToManyRelationList } from './relation-objects.js';
@@ -50,6 +51,10 @@ export abstract class MetadataModel<T> extends ModelBase<MetadataModel<T>> {
 
     if (val === null || val === undefined) {
       return 'string';
+    }
+
+    if (typeof val === 'number') {
+      return Number.isInteger(val) ? 'number' : 'float';
     }
 
     if (typeof val === 'object') {
@@ -102,22 +107,34 @@ export class MetadataRelation<R extends MetadataModel<R>, O extends ModelBase<O>
   /**
    * A row is identified by (owner, Key), a composite unique index the generic upsert cannot target:
    * it conflicts on the primary key only. A new entry whose key already exists in the DB ( the
-   * relation was not populated first ) adopts the stored row's id, so it updates it instead of
-   * violating the index.
+   * relation was not populated first ) becomes that stored row with the columns the caller set, so the
+   * write is an UPDATE: @spinajs/tenancy-orm refuses an upsert inside a tenant.
    */
   protected override async _update() {
     const fresh = this.filter((x) => _.isNil(x.PrimaryKeyValue));
 
     if (fresh.length !== 0) {
-      const stored = await this.Relation.TargetModel.where({ [this.Relation.ForeignKey]: this.OwnerJoinValue }).whereIn(
-        'Key',
-        fresh.map((x) => x.Key),
-      );
+      const stored = await this.ownStatement(createQuery(this.Relation.TargetModel, SelectQueryBuilder<unknown>).query)
+        .onPrimary()
+        .where(this.Relation.ForeignKey, this.OwnerJoinValue)
+        .whereIn(
+          'Key',
+          fresh.map((x) => x.Key),
+        );
 
       for (const row of stored as unknown as R[]) {
         const match = fresh.find((x) => x.Key === row.Key);
         if (match) {
-          match.PrimaryKeyValue = row.PrimaryKeyValue;
+          const { Type } = match;
+          const columns = [...row.Snapshot!.Columns.keys()];
+          const notSet = [...match.defaultedColumns(), ...match.PrimaryKeyName, match.ModelDescriptor!.Timestamps.CreatedAt];
+          const own = _.omitBy(_.pick(match, _.difference(columns, notSet)), (value) => value === undefined);
+
+          Object.assign(match, _.pick(row, columns));
+          match.takeSnapshot();
+          // Hydration re-types a row ( a `json` one without a value reads as `string` ), so what the table holds is unknown.
+          match.snapshotColumn('Type', undefined);
+          Object.assign(match, own, { Type });
         }
       }
     }

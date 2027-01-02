@@ -82,10 +82,9 @@ interface AssignmentRow {
 
 export async function accessAdmins(baseUrl: string, bearer: string): Promise<string[]> {
   const res = await fetch(`${baseUrl}/internal/authz/assignments?role=access.admin`, { headers: { Authorization: `Bearer ${bearer}` } });
-  const body = (await res.json()) as { items?: AssignmentRow[]; error?: { code: string } };
   // 403 forbidden: the caller lacks authz:assignments.read at $global.
-  if (res.status !== 200) throw new Error(`listing refused: ${res.status} ${body.error?.code}`);
-  return body.items!.map((row) => `${row.subject.type}:${row.subject.id}`);
+  if (res.status !== 200) throw new Error(`listing refused: ${res.status} ${((await res.json()) as { error?: { code: string } }).error?.code}`);
+  return ((await res.json()) as AssignmentRow[]).map((row) => `${row.subject.type}:${row.subject.id}`);
 }
 ```
 

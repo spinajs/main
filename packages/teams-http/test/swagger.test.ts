@@ -93,11 +93,18 @@ describe('teams-http swagger', function () {
     expect((doc as IOpenApiDocument).paths['/teams'].post.responses['429']).to.deep.eq({ $ref: '#/components/responses/TooManyRequests' });
   });
 
+  it('documents every list as an array of rows with its paging headers', () => {
+    const lists = { '/teams': 'TeamsTeam', '/teams/{team}/groups': 'TeamsGroup', '/teams/{team}/members': 'TeamsMember', '/groups/{group}/members': 'TeamsMember', '/teams/{team}/invitations': 'TeamsInvitation' };
+    for (const [path, row] of Object.entries(lists)) {
+      const answer = (doc as IOpenApiDocument).paths[path].get.responses['200'];
+      expect(answer.content?.['application/json'].schema, path).to.deep.eq({ type: 'array', items: { $ref: `#/components/schemas/${row}` } });
+      expect(answer.headers, path).to.include.keys('X-Total-Count', 'Content-Range', 'Link');
+    }
+  });
+
   it('refers the answers to the Teams* components, and every $ref resolves', () => {
     const answer = (path: string, method: string, status = '200') => doc.paths[path][method].responses[status].content['application/json'].schema.$ref;
-    expect(answer('/teams', 'get')).to.eq('#/components/schemas/TeamsTeamPage');
     expect(answer('/teams/{team}', 'get')).to.eq('#/components/schemas/TeamsTeam');
-    expect(answer('/teams/{team}/members', 'get')).to.eq('#/components/schemas/TeamsMemberPage');
     expect(answer('/teams/{team}/invitations', 'post')).to.eq('#/components/schemas/TeamsInvitationCreated');
     expect(answer('/invitations/accept', 'post', '409')).to.eq('#/components/schemas/TeamsError');
     expect(answer('/user/teams', 'get')).to.eq('#/components/schemas/TeamsUserTeams');

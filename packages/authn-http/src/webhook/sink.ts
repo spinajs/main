@@ -5,8 +5,7 @@ import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { Log, Logger } from '@spinajs/log';
 import { errorClassOf } from '@spinajs/exceptions';
-
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './sign.js';
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
 
 const DEFAULT_TIMEOUT_MS = 2000;
 

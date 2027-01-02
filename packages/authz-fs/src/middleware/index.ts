@@ -1,4 +1,4 @@
-import { AuthzConfigError, AuthzService, SYSTEM, currentPrincipal, definite, engineLog, thrownError } from '@spinajs/authz';
+import { AccessDenied, AuthzConfigError, AuthzService, SYSTEM, currentPrincipal, definite, engineLog, thrownError } from '@spinajs/authz';
 import type { Decision, Permission, Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
@@ -65,6 +65,8 @@ interface Plan {
 const PLAN = Symbol('authz-fs.plan');
 const OFF: FsAccessConfig = Object.freeze({ mode: 'off', domain: 'root' });
 const MOVES: ReadonlySet<string> = new Set(['move', 'rename']);
+/** @spinajs/fs names every path of these a file, also a folder's. */
+const TREE_ACTIONS: ReadonlySet<string> = new Set(['rm', 'copy', 'move', 'rename', 'zip']);
 
 const writes = (t: FsTarget): boolean => t.access.includes('write');
 const deletes = (t: FsTarget): boolean => t.access.includes('delete');
@@ -72,13 +74,18 @@ const where = (t: FsTarget): string => `${t.fs.Name}:${t.path}`;
 /** No row can sit at a longer path, nor under it. */
 const holdsRows = (t: FsTarget): boolean => t.path.length <= FS_ACL_LIMITS.path;
 
+/** A directory, or on a key store a prefix with keys under it. */
+async function isFolder(ctx: FsActionContext, t: FsTarget): Promise<boolean> {
+  return (await ctx.isDir(t)) || (await ctx.hasEntries(t));
+}
+
 /**
  * Whether anything answers at the target's path, whatever its kind: a file, a directory, or keys under it as a
  * prefix. On a key store (S3) a key and the prefix of the same name share one ACL path, so a key written there must
  * neither clear the folder's rows nor claim them.
  */
 async function occupied(ctx: FsActionContext, t: FsTarget): Promise<boolean> {
-  return (await ctx.exists({ ...t, kind: 'file' })) || (await ctx.isDir(t)) || (await ctx.hasEntries(t));
+  return (await ctx.exists({ ...t, kind: 'file' })) || (await isFolder(ctx, t));
 }
 
 /**
@@ -108,7 +115,7 @@ export class AuthzFsMiddleware extends FsMiddleware {
 
     const principal = (this.options.principal ?? currentPrincipal)();
     const checked: Checked[] = [];
-    for (const { target, config } of enabled) checked.push({ target, config, decisions: principal === SYSTEM ? [] : await this.decide(principal, target, config) });
+    for (const { target, config } of enabled) checked.push({ target, config, decisions: principal === SYSTEM ? [] : await this.decide(ctx, principal, target, config) });
     if (ctx.action === 'signedUrl' && checked.length > 0) await this.narrowSignedUrl(ctx, checked[0], asked);
 
     // Only after every check passed: a refused action leaves the ACL alone.
@@ -174,14 +181,24 @@ export class AuthzFsMiddleware extends FsMiddleware {
     return this.options.store ? this.options.store() : fileAclStore(this.container);
   }
 
-  private async decide(principal: Principal, target: FsTarget, config: FsAccessConfig): Promise<Decision[]> {
+  private async decide(ctx: FsActionContext, principal: Principal, target: FsTarget, config: FsAccessConfig): Promise<Decision[]> {
     const service = await this.service(config.domain);
     const fsName = target.fs.Name;
-    const ref = refOf(fsName, target.path, target.kind);
-    const subject = fsRowOf(fsName, target.path, target.kind);
+    const kind = TREE_ACTIONS.has(ctx.action) && (await isFolder(ctx, target)) ? 'dir' : target.kind;
+    const ref = refOf(fsName, target.path, kind);
+    const subject = fsRowOf(fsName, target.path, kind);
     const mode = config.mode === 'enforce' ? 'enforce' : 'audit';
     const decisions: Decision[] = [];
-    for (const access of target.access) decisions.push(await decideFs({ fsName, mode, service, log: this.log, principal, permission: `fs:${access}` as Permission, ref, subject }));
+    for (const access of target.access) {
+      const permission: Permission = `fs:${access}`;
+      try {
+        decisions.push(await decideFs({ fsName, mode, service, log: this.log, principal, permission, ref, subject }));
+      } catch (e) {
+        // The ref and the reason depend on what the path is, which a refused caller must not learn from the text.
+        if (TREE_ACTIONS.has(ctx.action) && e instanceof AccessDenied) throw new AccessDenied(e.decision, `Access denied: ${permission} on ${where(target)}`);
+        throw e;
+      }
+    }
     return decisions;
   }
 

@@ -90,7 +90,7 @@ It does not pass driver options through to `pg`: of `db.Connections[].Options` i
 | `driver.clock().now()` | `CURRENT_TIMESTAMP`, the start of the transaction |
 | Set membership, `whereInSet()` | `=` and `LIKE` on the comma-joined text |
 | Bound values per statement, `MaxBindings` | `65535`; a larger insert is split into several statements |
-| Errors | `UniqueViolation`, `ConstraintViolation` or `DataException` by SQLSTATE, else `OrmException` |
+| Errors | `UniqueViolation`, `ConstraintViolation`, `DataException` or `LockTimeout` by SQLSTATE, else `OrmException` |
 | Scheduled events | Not supported: `createEvent()` and `dropEvent()` throw `MethodNotImplemented` |
 | Views | `OR REPLACE`, `TEMPORARY`, `security()` from PostgreSQL 15, every `CHECK OPTION`; no `IF NOT EXISTS`, no `ALGORITHM` |
 

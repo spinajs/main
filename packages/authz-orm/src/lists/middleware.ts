@@ -1,17 +1,16 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
-import type { AccessPlan, AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
+import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, queryOf, supportsRowLocks } from '@spinajs/orm';
+import { ColumnMethodStatement, DeleteQueryBuilder, GroupByStatement, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, queryOf, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
-import { RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
+import { AUTHZ_SOURCE, RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
 import { entryOf, isResourceModel, nameOf, requireSingleKey } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { AccessFieldMiddleware, accessColumn, accessField } from './access-field.js';
-import { AUTHZ_SOURCE, accessRead } from './cache-read.js';
 import { applyWithin, planFilter } from './render.js';
 import { RowFieldsMiddleware, fieldConditions, fieldsColumn } from './row-fields.js';
 import { planRow } from './row.js';
@@ -26,8 +25,6 @@ interface ListFilters {
   readonly filters: Filter[];
   /** The plan of `.accessible()` added a filter, as opposed to `.within()` alone. */
   readonly byPlan: boolean;
-  /** The plan of `.accessible()`, when it was asked. */
-  readonly plan?: AccessPlan;
 }
 
 /** A filtered sync() statement, checked after it ran. */
@@ -47,10 +44,9 @@ function denied(domain: string, principal: Principal, permission: Permission, ty
 /**
  * The ORM joins where statements without grouping them, so `(caller) AND (filters)` needs the caller's
  * statements moved into one group first; HAVING statements stay where they are. `apply` runs before the
- * query changes, so a filter that throws leaves the query as the caller wrote it. Answers the statements it added: one
- * group per filter.
+ * query changes, so a filter that throws leaves the query as the caller wrote it.
  */
-export function restrict(query: QueryBuilder, apply: (where: Where) => void): readonly IQueryStatement[] {
+export function restrict(query: QueryBuilder, apply: (where: Where) => void): void {
   const filters = detached(query, apply);
   const statements = (query as unknown as Statements)._statements;
   const callers = statements.filter((s) => s.IsAggregate !== true);
@@ -63,7 +59,6 @@ export function restrict(query: QueryBuilder, apply: (where: Where) => void): re
     } as never);
   }
   statements.push(...filters.Statements, ...aggregates);
-  return filters.Statements;
 }
 
 /** Conditions built in a group of `query` that is not attached to it yet. */
@@ -73,9 +68,9 @@ function detached(query: QueryBuilder, apply: (where: Where) => void): Where {
   return where;
 }
 
-/** One restrict: the caller's where becomes one group, ANDed with every filter; the statements it added. */
-function restrictAll(query: QueryBuilder, filters: readonly Filter[]): readonly IQueryStatement[] {
-  return restrict(query, (where) => {
+/** One restrict: the caller's where becomes one group, ANDed with every filter. */
+function restrictAll(query: QueryBuilder, filters: readonly Filter[]): void {
+  restrict(query, (where) => {
     for (const apply of filters) {
       where.where(function () {
         apply(this);
@@ -99,6 +94,14 @@ function statementOf(sub: SelectQueryBuilder): QueryBuilder {
     if (outer === undefined) return query;
     query = queryOf(outer);
   }
+}
+
+/**
+ * COUNT, SUM and the like over several resources: no row is one of them, and PostgreSQL refuses a per-row column next to
+ * the aggregate. Grouped by the resource id, each row is still one resource.
+ */
+function isAggregate(query: SelectQueryBuilder, idColumn: string): boolean {
+  return query.getColumns().some((column) => column instanceof ColumnMethodStatement) && !query.GroupStatements.some((group) => group instanceof GroupByStatement && group.Expression === idColumn);
 }
 
 /** On a sub-query only `.accessible()`, `.within()` and `.unscoped()` mean something: its rows reach nobody. */
@@ -180,22 +183,17 @@ export class AccessListMiddleware extends QueryMiddleware {
     const run: ListRun = { domain, principal, service: authz(domain), entry, marks };
     const row = planRow(query, entry);
     const sync = syncOf(query);
-    const { filters, byPlan, plan } = await this.filters(run, row, sync !== undefined);
+    const { filters, byPlan } = await this.filters(run, row, sync !== undefined);
     // Every condition is compiled before the first change to the query.
-    const access = rows !== undefined && marks.withAccess !== undefined ? await this.accessConditions(rows, run, row) : undefined;
+    const access = rows !== undefined && marks.withAccess !== undefined && !isAggregate(rows, entry.idColumn) ? await this.accessConditions(rows, run, row) : undefined;
     const fields = rows !== undefined ? await this.fieldConditions(rows, run, row) : undefined;
     if (sync !== undefined && filters.length > 0) this.syncChecks.set(query, { ...sync, run, byPlan, conditions: sync.statement.Statements.map((s) => cloneInto(query, s)) });
     // One restrict: the caller's where becomes one group, ANDed with the plan and every .within().
-    const added = filters.length > 0 ? restrictAll(query, filters) : [];
+    if (filters.length > 0) restrictAll(query, filters);
     if (rows !== undefined && access !== undefined) this.withAccess(rows, run, access);
     if (rows !== undefined && fields !== undefined) this.withFields(rows, fields);
-    this.describeRead(query, run, plan, added);
-  }
-
-  /** What this filtering run read, for a result cache; the mark methods also add the scope, but every filter passes here. */
-  protected describeRead(query: QueryBuilder, run: ListRun, plan: AccessPlan | undefined, added: readonly IQueryStatement[]): void {
+    // The mark methods add the scope too, but every filter passes here.
     if (!query.Context.principalScopes?.includes(AUTHZ_SOURCE)) query.Context.principalScopes = [...(query.Context.principalScopes ?? []), AUTHZ_SOURCE];
-    query.Context.principalReads = { ...query.Context.principalReads, [AUTHZ_SOURCE]: accessRead(run.marks, run.domain, plan, added) };
   }
 
   /**
@@ -216,9 +214,8 @@ export class AccessListMiddleware extends QueryMiddleware {
   protected async filters(run: ListRun, row: PlanRow, inSync: boolean): Promise<ListFilters> {
     const { marks } = run;
     const filters: Filter[] = [];
-    let plan: AccessPlan | undefined;
     if (marks.accessible !== undefined) {
-      plan = await run.service.accessPlan(run.principal, marks.accessible, run.entry.type, marks.env);
+      const plan = await run.service.accessPlan(run.principal, marks.accessible, run.entry.type, marks.env);
       const filter = planFilter(plan, row);
       if (filter.kind === 'none') {
         if (marks.onNone !== 'empty' || inSync) throw new AccessDenied(denied(run.domain, run.principal, marks.accessible, run.entry.type, filter.reason));
@@ -227,7 +224,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     }
     const byPlan = filters.length > 0;
     for (const refs of marks.within ?? []) filters.push((where) => applyWithin(where, refs, row));
-    return { filters, byPlan, plan };
+    return { filters, byPlan };
   }
 
   /**
@@ -248,10 +245,13 @@ export class AccessListMiddleware extends QueryMiddleware {
   protected async fieldConditions(query: SelectQueryBuilder, run: ListRun, row: PlanRow): Promise<{ conditions: Where[]; middleware: RowFieldsMiddleware } | undefined> {
     const permission = run.marks.withFields ?? (authzStorage().getStore()?.AuthzRowFields === true ? run.marks.accessible : undefined);
     if (permission === undefined) return undefined;
+    const target = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn };
+    // No row to decide on, so a hydrated one reads nothing.
+    if (isAggregate(query, run.entry.idColumn)) return { conditions: [], middleware: new RowFieldsMiddleware(0, { ...target, none: { code: 'no_access' } }) };
     const plan = await run.service.accessPlan(run.principal, permission, run.entry.type, run.marks.env);
     const applies = plan.kind === 'filter' ? fieldConditions(plan, row) : [];
     const conditions = applies.map((apply) => detached(query, apply));
-    const request = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn, ...(plan.kind === 'none' ? { none: plan.reason } : {}) };
+    const request = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn, ...(plan.kind === 'none' ? { none: plan.reason } : {}), perRow: plan.kind === 'filter' && plan.permit === 'all' };
     return { conditions, middleware: new RowFieldsMiddleware(conditions.length, request) };
   }
 

@@ -1,17 +1,16 @@
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
 import { mfaEnrolmentRefusal } from '@spinajs/authn';
 import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
-import { SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '@spinajs/authn-session';
 
 import { publishAuthnEvent } from '../policies/v3/audit.js';
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { narrowedBySwitch } from '../resolvers/session.js';
+import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
 import { NO_STORE, authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
@@ -22,18 +21,8 @@ export { contextOf, publishAuthnEvent };
 
 export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami';
 
-// A client sends the user agent, so the stored copy is bounded.
-const USER_AGENT_CAP = 512;
-
 /** A browser navigation (Sec-Fetch-Mode: navigate, or Accept lists text/html) as opposed to a script's request. */
 export const isNavigation = (fetchMode: string | undefined, accept: string | undefined): boolean => fetchMode === 'navigate' || /\btext\/html\b/i.test(accept ?? '');
-
-/** Stores the client ip and user agent that GET /user/sessions shows (the issuer takes no request context, N2). */
-export async function stampClient(sessions: SessionIssuer, handle: SessionHandle, client: AuthnClientContext): Promise<void> {
-  const { ip, userAgent } = client;
-  if (typeof ip === 'string' && ip !== '') await onLiveSession(() => sessions.set(handle, SESSION_IP_KEY, ip));
-  if (typeof userAgent === 'string' && userAgent !== '') await onLiveSession(() => sessions.set(handle, SESSION_USER_AGENT_KEY, userAgent.slice(0, USER_AGENT_CAP)));
-}
 
 /**
  * A login route's answer: ends a session the caller already holds, then authenticates `credentials` (null: missing or
@@ -58,7 +47,7 @@ export async function completeLogin(container: IContainer, sessions: SessionIssu
     await stampClient(sessions, result.pending, client);
     const pending = await sessions.restore(result.pending.id);
     if (!pending) return authnFailureResponse(undefined, cleared);
-    const body = await pendingAnswer(container, config.get<string>('authn.mfa.policy.service'), pending.identity, result.steps);
+    const body = await pendingAnswer(container, config.get<string>('authn.mfa.policy.service'), pending.identity, secondSteps(pending, result.steps));
     return new Ok(body, { Coockies: [authnSessionCookie(config, result.pending)], Headers: [NO_STORE] });
   }
   // A strategy that takes these credentials but issues no session cannot log anyone in here.
@@ -90,19 +79,6 @@ export async function auditEnded(container: IContainer, client: AuthnClientConte
   if (impersonator) await publishAuthnEvent(container, client, { type: 'impersonation.end', outcome: 'success', reason, ...about, ...actor });
 }
 
-/**
- * Runs `step` against the issuer; the session vanishing meanwhile (logout or ban in parallel) is the caller's session
- * having ended, a 401, not a server error.
- */
-export async function onLiveSession<T>(step: () => Promise<T>): Promise<T> {
-  try {
-    return await step();
-  } catch (err) {
-    if (err instanceof InvalidOperation) throw unauthenticated('the session has ended');
-    throw err;
-  }
-}
-
 /** What every successful answer says about the principal; never a session id, handle or storage key. */
 export function summaryOf(p: Principal): Record<string, unknown> {
   const a = p.authn;
@@ -130,17 +106,20 @@ export async function answerFor(container: IContainer, kind: AnswerKind, princip
   return body;
 }
 
+/** `steps` without the factor `session` signed in with, which is no second factor for it (AuthnService refuses it). */
+export const secondSteps = (session: Session, steps: Iterable<string>): string[] => [...steps].filter((name) => name !== session.facts.method);
+
 /**
- * The steps a pending session waits for; for one issued with no steps the MFA policy `policyService`
+ * The steps a pending session waits for, its own login factor left out; for one issued with no steps the MFA policy `policyService`
  * (authn.mfa.policy.service) is asked as completeMfa asks it. A policy refusal over the stored enrolments gives no step:
  * MFA verify then answers its usual failure, whoami an empty list.
  */
 export async function pendingSteps(container: IContainer, session: Session, policyService: string): Promise<string[]> {
   const stored = session.pendingSteps;
-  if (stored) return [...stored];
+  if (stored) return secondSteps(session, stored);
   const policy = await mfaPolicyOf(container, policyService);
   try {
-    return [...(await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy }))];
+    return secondSteps(session, await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy }));
   } catch (err) {
     if (mfaEnrolmentRefusal(err)) return [];
     throw err;

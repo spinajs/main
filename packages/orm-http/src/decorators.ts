@@ -210,6 +210,14 @@ export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator 
   });
 }
 
+/** Lets a list's `search` text match this column, which must be a text column: case ignored, anywhere in the value. */
+export function Searchable(): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    // A copy, as in @Groupable: the inherited Set is the parent's own.
+    model.SearchableColumns = new Set(model.SearchableColumns).add(propertyKey);
+  });
+}
+
 /** Lets a request load this relation through `include`. */
 export function Includable(): PropertyDecorator {
   return propertyDecorator((model, propertyKey) => {

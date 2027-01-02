@@ -46,7 +46,7 @@ wrote .../build/authz-convert/authz-generated.ts
 wrote .../build/authz-convert/authn-generated.ts
 wrote .../build/authz-convert/authn-generated.prod.ts
 wrote .../build/authz-convert/authz-warnings.md
-0 key(s) to convert by hand, 9 warning(s), 3 note(s); see authz-warnings.md
+0 key(s) to convert by hand, 10 warning(s), 3 note(s); see authz-warnings.md
 0
 ```
 

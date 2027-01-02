@@ -109,6 +109,18 @@ describe('authz-abac: list plan', () => {
     expect(await plan(policies)).to.deep.equal({ kind: 'all' });
   });
 
+  it('skips a permit the principal lacks the attribute for', async () => {
+    const noDept = { principal: userPrincipal('carol') };
+    const ops = policy('ops', { when: { attr: 'principal.attributes.dept', eq: 'ops' } });
+    expect(await plan([ops], noDept)).to.deep.equal({ kind: 'abstain' });
+    expect(await plan([ops, policy('open')], noDept)).to.deep.equal({ kind: 'all' });
+  });
+
+  it('an undecided deny denies the list, with the policy reason', async () => {
+    const policies = [policy('open'), policy('no-ops', { effect: 'deny', when: { attr: 'principal.attributes.dept', eq: 'ops' }, reason: 'ops_only' })];
+    expect(await plan(policies, { principal: userPrincipal('carol') })).to.deep.equal({ kind: 'deny-all', reason: { code: 'ops_only', policy: 'no-ops', priority: 500, sortKey: 'no-ops' } });
+  });
+
   it('bounds the plan by the earliest expiry of the policies that held', async () => {
     const soon = new Date(NOW.getTime() + 60_000);
     const later = new Date(NOW.getTime() + 120_000);

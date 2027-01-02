@@ -48,11 +48,9 @@ async function rejection(p: Promise<unknown>): Promise<Error> {
 describe('changelog horizon', function () {
   this.timeout(60000);
   let db: TestDb;
-  let pg = false;
 
   before(async () => {
-    pg = await TestDb.postgresReachable();
-    db = await TestDb.open({ postgres: pg });
+    db = await TestDb.open({ postgres: await TestDb.postgresReachable(), mysql: await TestDb.mysqlReachable() });
   });
 
   after(async () => {
@@ -77,13 +75,13 @@ describe('changelog horizon', function () {
     expect(relationFingerprint([{ ...doc, idColumn: 'uuid' }, note])).to.not.equal(base);
   });
 
-  for (const dialect of ['sqlite', 'postgres'] as const satisfies readonly Dialect[]) {
+  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const satisfies readonly Dialect[]) {
     describe(dialect, () => {
       let driver: OrmDriver;
       const log = new DbChangeLog();
 
       before(function () {
-        if (dialect === 'postgres' && !pg) this.skip();
+        if (!db.dialects.includes(dialect)) this.skip();
       });
 
       beforeEach(async () => {
@@ -128,6 +126,17 @@ describe('changelog horizon', function () {
         expect(await log.coveredSince('column')).to.equal(undefined);
         expect(await rejection(recordCoverage(['nope' as never], [], []))).to.be.instanceOf(AuthzConfigError);
         expect(await rejection(recordCoverage([], ['x'.repeat(65)], []))).to.be.instanceOf(AuthzConfigError);
+      });
+
+      it('an instance is addressed by its kind and its type: update() and destroy() reach that row alone', async () => {
+        await recordCoverage(['tuple'], ['doc', 'folder'], [], T1);
+        const row = await HorizonRecord.where('kind', 'column').where('resource_type', 'doc').firstOrFail();
+        expect(row.PrimaryKeyValue).to.deep.equal(['column', 'doc']);
+        row.since = DateTime.fromJSDate(T2);
+        await row.update();
+        expect([await log.coveredSince('column', 'doc'), await log.coveredSince('column', 'folder'), await log.coveredSince('tuple')]).to.deep.equal([T2, T1, T1]);
+        await row.destroy();
+        expect((await HorizonRecord.all()).map((r) => `${r.kind}#${r.resource_type}`).sort()).to.deep.equal(['column#folder', 'tuple#']);
       });
 
       it('restartCoverage moves the horizon forward, never back; column without a type restarts every type', async () => {
@@ -180,7 +189,7 @@ describe('changelog horizon', function () {
       it('before the migration, lost() warns once, inserts nothing and leaves the write alone', async () => {
         const error = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'error');
         const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
-        await db.raw(`DROP TABLE "${LOST_TABLE}"`, [], dialect);
+        await db.raw(`DROP TABLE ${TestDb.quote(LOST_TABLE, dialect)}`, [], dialect);
         const fresh = new DbChangeLog();
         await fresh.lost('policy', undefined, 'test');
         await driver.transaction(async () => {
@@ -205,7 +214,7 @@ describe('changelog horizon', function () {
         expect((await log.coveredSince('tuple'))!.toISOString()).to.equal('2025-10-02T00:00:00.000Z');
         expect((await LostRecord.all()).map((r) => r.kind)).to.deep.equal(['rule']);
         await driver.transaction(() => log.append([{ kind: 'tuple', op: 'add', key: 'old2', at: old }]));
-        await db.raw(`DROP TABLE "${HORIZON_TABLE}"`, [], dialect);
+        await db.raw(`DROP TABLE ${TestDb.quote(HORIZON_TABLE, dialect)}`, [], dialect);
         await rejection(pruneChangeLog(400, now));
         expect((await log.since(0)).map((c) => c.key)).to.deep.equal(['new', 'old2']);
       });
@@ -369,7 +378,7 @@ describe('changelog horizon', function () {
       });
 
       it('a boot that finds no horizon table warns once and does not fail', async () => {
-        await db.raw(`DROP TABLE "${HORIZON_TABLE}"`, [], dialect);
+        await db.raw(`DROP TABLE ${TestDb.quote(HORIZON_TABLE, dialect)}`, [], dialect);
         const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         const fresh = new DbChangeLog();
         fresh.track('assignment');

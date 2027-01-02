@@ -9,7 +9,7 @@ Test code that calls `authz().can()`, `assert()` or `check()` against the real e
 3. `testHost.activate(DI.RootContainer, 'root', model)` registers a kit model under `AuthorizationModel` as a factory named after `model.name` (through `registerInRoot`) and appends that name to `authz.models`. `authz.combine` routes the same name. `FakeRbacModel` is named `rbac` by default; a `StaticModel` takes `name`.
 4. `(await testHost.domains()).service('root')` boots the root `AuthzService` with that model, as at app boot. An unregistered permission then throws `UnknownPermission`.
 5. Checks run through the engine: combining, the L1/L2 caches, the decision audit and the reason codes are the real ones.
-6. `testHost.resetHost()` between tests disposes the domains, the root service and the root registrations, and empties the config. `testHost.uninstallHost()` in the last hook also removes `TestConfiguration`.
+6. `testHost.resetHost()` between tests disposes the domains, the root service and the root registrations, and empties the config. `testHost.uninstallHost()` in the last hook puts the root container back as it was before `installHost()`.
 
 ## Configuration
 
@@ -47,7 +47,7 @@ The host reads the same keys as an app ([authz config](../authz/04-host-boot-and
 - The root service boots once. A model registered after `service('root')` is not routed until `testHost.resetRoot()` and a new `service('root')`.
 - `StaticModel.respond()` does not change `version()`. With L2 on, a repeated check returns the old decision until `bump()`.
 - The default `LogDecisionAudit` logs one line per deny (`authz audit deny principal=... reason=no_access`). Register a `RecordingAudit` to assert on denials instead.
-- `uninstallHost()` uncaches only the root types it found uncached at install. It never calls `DI.clearCache()`.
+- `uninstallHost()` restores the root container of before `installHost()`; what root held then stays. Import a module that registers itself at the top of the file, not after `installHost()` ([why](05-test-host-and-di.md#important-behaviour)).
 - Load the host from `@spinajs/authz` (the built lib), never from authz `src`: two copies register two `DefaultAuthzService` classes in one DI root.
 
 ## Best practices

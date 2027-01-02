@@ -2,8 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { listResponseSchema } from '../src/dto.js';
-import { readList } from '../src/list.js';
+import { listRowsSchema } from '../src/dto.js';
+import { IAggregateRequest } from '../src/interfaces.js';
+import { readAggregates, readList } from '../src/list.js';
+import { DEFAULT_PAGE } from '../src/paging.js';
 import { bootListFixture, compileSchema, Order } from './list-fixture.js';
 
 const ids = (rows: Record<string, unknown>[]) => rows.map((row) => row.Id);
@@ -17,8 +19,7 @@ describe('readList', function () {
   it('answers every row in primary key order and the total when nothing is asked', async () => {
     const answer = await readList(Order);
     expect(ids(answer.rows)).to.deep.equal([1, 2, 3, 4, 5]);
-    expect(answer.total).to.equal(5);
-    expect(answer).to.not.have.property('aggregates');
+    expect(answer).to.include({ total: 5, offset: 0, limit: DEFAULT_PAGE.limit });
   });
 
   it('filters, and counts the filtered rows', async () => {
@@ -35,27 +36,11 @@ describe('readList', function () {
   it('pages after sorting; the total is of every matching row', async () => {
     const answer = await readList(Order, { pagination: { limit: 2, page: 1 }, sorting: { by: [{ column: 'Amount', order: 'ASC' }] } });
     expect(ids(answer.rows)).to.deep.equal([1, 2]);
-    expect(answer.total).to.equal(5);
+    expect(answer).to.include({ total: 5, offset: 2, limit: 2 });
   });
 
-  it('answers the aggregates of the filtered rows, whatever the page', async () => {
-    const answer = await readList(Order, {
-      filter: { filters: [{ Column: 'Status', Operator: 'eq', Value: 'open' }] },
-      pagination: { limit: 1 },
-      aggregate: { measures: [{ name: 'total', fn: 'sum', column: 'Amount' }] },
-    });
-    expect(answer.rows).to.have.length(1);
-    expect(answer.aggregates).to.deep.equal([{ total: 200 }]);
-  });
-
-  it('answers the aggregates alone for a page of no rows', async () => {
-    const answer = await readList(Order, { pagination: { limit: 0 }, aggregate: { groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }], order: [{ column: 'Status' }] } });
-    expect(answer.rows).to.deep.equal([]);
-    expect(answer.total).to.equal(5);
-    expect(answer.aggregates).to.deep.equal([
-      { Status: 'open', n: 3 },
-      { Status: 'paid', n: 2 },
-    ]);
+  it('answers the total alone for a page of no rows', async () => {
+    expect(await readList(Order, { pagination: { limit: 0 } })).to.deep.equal({ rows: [], total: 5, offset: 0, limit: 0 });
   });
 
   it('loads the relations asked for', async () => {
@@ -66,6 +51,7 @@ describe('readList', function () {
   it('clamps the page to maxLimit', async () => {
     const answer = await readList(Order, { pagination: { limit: 500 } }, { maxLimit: 2 });
     expect(answer.rows).to.have.length(2);
+    expect(answer.limit).to.equal(2);
   });
 
   it('refuses a sort column outside the model sortable columns', async () => {
@@ -79,20 +65,46 @@ describe('readList', function () {
   });
 });
 
-describe('listResponseSchema', () => {
-  const row = { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } };
+describe('readAggregates', function () {
+  this.timeout(15000);
 
-  it('describes rows of the given schema, a total and optional aggregates', () => {
-    const validate = compileSchema(listResponseSchema('test.OrderList', row));
-    expect(validate({ rows: [{ id: 1 }], total: 1 })).to.equal(true);
-    expect(validate({ rows: [{ id: 1 }], total: 1, aggregates: [{ total: 5 }] })).to.equal(true);
-    expect(validate({ rows: [{ id: 'x' }], total: 1 })).to.equal(false);
-    expect(validate({ rows: [] })).to.equal(false);
+  before(bootListFixture);
+  after(() => DI.clearCache());
+
+  const perStatus: IAggregateRequest = { groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }], order: [{ column: 'Status' }] };
+
+  it('answers the aggregates as plain rows', async () => {
+    expect(await readAggregates(Order, { aggregate: perStatus })).to.deep.equal([
+      { Status: 'open', n: 3 },
+      { Status: 'paid', n: 2 },
+    ]);
   });
 
-  it('leaves aggregates out when the list has none', () => {
-    const schema = listResponseSchema('test.PlainList', row, { aggregates: false });
-    expect(schema.properties).to.not.have.property('aggregates');
-    expect(schema.$id).to.equal('test.PlainList');
+  it('takes only the rows the filter keeps', async () => {
+    const rows = await readAggregates(Order, {
+      filter: { filters: [{ Column: 'Status', Operator: 'eq', Value: 'open' }] },
+      aggregate: { measures: [{ name: 'total', fn: 'sum', column: 'Amount' }] },
+    });
+    expect(rows).to.deep.equal([{ total: 200 }]);
+  });
+
+  it('takes only the rows the search matches', async () => {
+    expect(await readAggregates(Order, { search: 'urgent', aggregate: perStatus })).to.deep.equal([
+      { Status: 'open', n: 1 },
+      { Status: 'paid', n: 1 },
+    ]);
+  });
+});
+
+describe('listRowsSchema', () => {
+  const row = { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } };
+
+  it('describes an array of the given row', () => {
+    const schema = listRowsSchema('test.OrderList', row);
+    const validate = compileSchema(schema);
+    expect(schema.$id).to.equal('test.OrderList');
+    expect(validate([{ id: 1 }])).to.equal(true);
+    expect(validate([{ id: 'x' }])).to.equal(false);
+    expect(validate({ rows: [{ id: 1 }], total: 1 })).to.equal(false);
   });
 });

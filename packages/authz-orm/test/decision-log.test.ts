@@ -140,12 +140,7 @@ describe('authz-orm DbDecisionLog', function () {
       it("as the domain's DecisionLog: a denial writes a row under the decision's id", async () => {
         await reset();
         const undo: (() => void)[] = [];
-        const setConfig = (path: string[], value: unknown) => {
-          const config = testHost.config();
-          const prev = config.get<unknown>(path);
-          config.set(path, value);
-          undo.push(() => (prev === undefined ? config.unset(path) : config.set(path, prev)));
-        };
+        const setConfig = (path: string[], value: unknown) => undo.push(testHost.setConfig(path, value));
         const ds = await testHost.domains();
         const name = `dlog${dialect}`;
         setConfig(['authz', 'domains', name], { permissions: { 'ldoc:read': { types: ['ldoc'] } }, combine: { default: { algorithm: 'deny-overrides', models: ['m1'] } }, cache: { maxEntries: 0 } });

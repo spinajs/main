@@ -144,6 +144,8 @@ export interface StepContext {
   readonly world: World;
   /** The name of the domain that plays the world's root (`session.domain ?? harness.domain ?? 'root'`), the value of `$domain`. */
   readonly domain: string;
+  /** What a step of this case keeps for a later one. */
+  readonly vars: Map<string, unknown>;
   /** session.authz, or the domain's service for a step with `domain`. */
   authz(domain?: string): BehaviourAuthz;
   principal(who: Who): Principal;

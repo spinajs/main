@@ -19,7 +19,7 @@ Use it to drive an admin UI or a script over HTTP with the same answers an in-pr
 5. `AuthzAdmin` validates, checks the actor's permission, runs the guard and applies the batch in one transaction. See [AuthzAdmin](../authz/10-authz-admin.md).
 6. The route answers:
    - a write: `{ results }` with `200` when every command succeeded, else the status of the failed command (`resultsStatus`);
-   - a list: `{ items, total, next? }` with `200`;
+   - a list: the rows as a plain array with `200`, the paging data in headers (see [Paging](#paging));
    - an `AuthzAdminFailure` thrown on the way: `{ error: { code, message, field? } }` with the status of its code ([`adminErrorStatus`](../authz-http/01-protecting-routes.md#refused-admin-commands) of `@spinajs/authz-http`).
    Any other error propagates to the http error handling.
 
@@ -123,7 +123,7 @@ authz: {
 | `permission`, `expandSets` query | `/authz/holders` only: `permission` is required, a permission name of up to 256 characters matching the name pattern; `expandSets` is `true` or `false`. `scope` is required there too. |
 | `includeExpired`, `expandSets`, `dryRun` query | `true` or `false`. |
 | `limit`, `offset` query | non-negative integers, `limit` at most `500`; `AuthzAdmin` defaults the one you leave out and may refuse a value, such as `limit=0`. |
-| `after` query | the `next` of the previous page, taken as is, 1 to 512 characters. It replaces `offset`: both together, or an empty `after`, answer `400 invalid_query` on `after`. `/authz/policies` takes no `after`. |
+| `after` query | the cursor in the `Link` `rel="next"` of the previous page, taken as is, 1 to 512 characters. It replaces `offset`: both together, or an empty `after`, answer `400 invalid_query` on `after`. `/authz/policies` takes no `after`. |
 | `reason`, `idempotencyKey` query | text, on the single-command write routes: `reason` up to 512 characters, `idempotencyKey` 1 to 128. `POST /authz/commands` takes them in the body. |
 | expiry dates in a body | ISO 8601 date-time with `Z` or an offset, such as `2027-01-01T00:00:00Z`. Seconds are required (JSON schema `date-time`), the fraction is optional. `null` clears the expiry. |
 
@@ -152,7 +152,7 @@ Each input is checked against its schema before the route runs. A refusal answer
 | Answer | Body |
 | --- | --- |
 | A write | `{ results: AuthzCommandResult[] }`, one entry per command up to the first failure. A success entry is `{ ok: true, kind, id?, token?, affected, notes? }`; the failed one is `{ ok: false, kind, error: { code, message, field?, detail? } }`. `notes` lists what a [policy write guard](../authz/10-authz-admin.md#policy-write-guards) did not check; `detail` carries the facts of its refusal, such as a counterexample. |
-| A list | `{ items, total, next? }`; `total` counts the matching rows before paging. `next` is there when more rows follow a first or `after` page; pass it as `after` to read them. See [Keyset paging](#keyset-paging). |
+| A list | The rows as a plain array; `X-Total-Count` holds the matching rows before paging and `Link` the other pages. See [Paging](#paging). The scope attributes answer an array of one entry, with `X-Total-Count: 1`. |
 | A refused request | `{ error: { code, message, field? } }`, when the failure came before any command ran. |
 
 | Status | Codes |
@@ -167,20 +167,38 @@ Each input is checked against its schema before the route runs. A refusal answer
 
 An unknown error code maps to `400`.
 
-### Keyset paging
+### Paging
 
-The list routes for assignments, holders, links and rules page by cursor as well as by `offset`. A page with more rows after it carries `next`, an opaque string. Send it back as `after` to read the following page:
+The list routes answer the [`PagedOk` and `CursorOk`](../http/10-responses.md#list-replies) replies of `@spinajs/http`. The headers depend on how the request asks for the page:
 
+| Request | `X-Total-Count` | `Content-Range` | `Link` |
+| --- | --- | --- | --- |
+| with `offset` | yes | `items <first>-<last>/<total>` | `first`, `prev`, `next` and `last`, each with `offset` and `limit` |
+| without `offset` and `after`, more rows follow and the list can page by cursor | yes | no | `next`, with the cursor as `after` |
+| without `offset` and `after`, in every other case | yes | as with `offset=0` | as with `offset=0` |
+| with `after` | yes | no | `next`, while more rows follow |
+
+To page by number, send `offset=0` for the first page: without it the first page of a longer list has no `Content-Range` and no link to the last page. `/authz/policies` cannot page by cursor, so it always answers as with an `offset`.
+
+A request without a `limit` gets 50 rows to a page (`ADMIN_DEFAULT_PAGE` of `@spinajs/authz`), and its links say so. A link repeats the filters of the request. It is a path without a host: resolve it against the address you called, `new URL(target, res.url)`; Node's `fetch` refuses the bare path. Behind a proxy that strips a path prefix the links lack that prefix.
+
+```http
+GET /authz/assignments?scope=project:p1&offset=100&limit=100
+
+HTTP/1.1 200 OK
+X-Total-Count: 250
+Content-Range: items 100-199/250
+Link: </authz/assignments?scope=project%3Ap1&offset=0&limit=100>; rel="first", </authz/assignments?scope=project%3Ap1&offset=0&limit=100>; rel="prev", </authz/assignments?scope=project%3Ap1&offset=200&limit=100>; rel="next", </authz/assignments?scope=project%3Ap1&offset=200&limit=100>; rel="last"
 ```
 GET /authz/assignments?scope=project:p1&limit=100
 GET /authz/assignments?scope=project:p1&limit=100&after=eyJoIjoiYUw1TkhKNktzT0NKREdpOCIsInYiOlt7IiRkIjoiMjAyNi0xMC0wMVQxMjowMDowMC4wMDBaIn0sImE0MiJdfQ
 ```
 
 - The cursor names the last row read, in `(created_at, id)` order (holders: its subject key), so a row added or removed between two reads never repeats or skips a row you already have. Rows added later appear on a later page.
-- The last page has no `next`. A page read with `offset` has none either: `offset` paging works as before.
-- `total` still counts every matching row, whatever `after` is.
+- The shipped lists read one row ahead, so the last page has no `rel="next"`, also when it is exactly full. A page read with `offset` links to the next `offset`, never to a cursor.
+- `X-Total-Count` counts every matching row, whatever `after` is.
 - A cursor the store did not issue answers `400` with `invalid_page` on `page.after`. Do not build or edit one.
-- A custom `AuthzAdminReader` or store that cannot page by cursor returns no `next`.
+- A custom `AuthzAdminReader` or store that cannot page by cursor returns no `next`; the route then links by `offset`. One that returns `next` for every full page links a full last page to an empty one.
 
 ## Services and extension points
 

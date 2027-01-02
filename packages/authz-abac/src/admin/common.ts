@@ -1,5 +1,6 @@
 import { AuthzConfigError, GLOBAL, adminActor, adminContainer } from '@spinajs/authz';
 import type { AdminContext, AuthzEvent, AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import { requireTransaction } from '@spinajs/authz-orm/records';
 import type { Policy } from '../contracts.js';
 import { quote } from '@spinajs/util';
 
@@ -7,7 +8,7 @@ import { PolicyStore } from '../contracts.js';
 import { AbacModel } from '../model/model.js';
 import { DbPolicyStore, hydrateRecords, recordToPolicy } from '../model/stores/db.js';
 import { MemoryPolicyStore } from '../model/stores/memory.js';
-import { PolicyRecord, requirePolicyTransaction } from '../model/stores/policy-record.js';
+import { PolicyRecord } from '../model/stores/policy-record.js';
 
 export type WritablePolicyStore = MemoryPolicyStore | DbPolicyStore;
 
@@ -55,7 +56,7 @@ export async function policiesInTx(store: WritablePolicyStore, tx: AuthzTx, wher
   if (store instanceof MemoryPolicyStore) {
     return (await store.load()).filter((p) => (where.id === undefined || p.id === where.id) && (where.scope === undefined || sameScope(p, { scope: where.scope })));
   }
-  requirePolicyTransaction(tx, 'policiesInTx');
+  requireTransaction(PolicyRecord, tx, 'policiesInTx');
   const query = PolicyRecord.query();
   if (where.id !== undefined) query.where('id', where.id);
   if (where.scope !== undefined) {

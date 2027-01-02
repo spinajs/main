@@ -36,7 +36,7 @@ The input and output types are exported from `@spinajs/authn` (`AuthnLoginInput`
 
 ## `authn.admin.credentials` and `CredentialAdminRule`
 
-`@spinajs/authn/hooks` declares `authn.admin.credentials`, the action of an administrator acting on another user's credentials. Two route sets run it: authn-http's [credential admin routes](../authn-http/16-credential-admin-routes.md), and users-http's admin routes that end a user's sessions or change its login ([lifecycle and sessions](../users-http/07-lifecycle-and-sessions.md)).
+`@spinajs/authn/hooks` declares `authn.admin.credentials`, the action of an administrator acting on another user's credentials. Two route sets run it: authn-http's [credential admin routes](../authn-http/16-credential-admin-routes.md), and users-http's admin routes that end a user's sessions ([lifecycle and sessions](../users-http/07-lifecycle-and-sessions.md)), change its login or hand out its invitation link ([user administration](../users-http/06-user-administration.md)).
 
 | Input | Type |
 | --- | --- |

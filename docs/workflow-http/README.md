@@ -5,7 +5,7 @@ controller mounts at `workflow/instances`.
 
 | Route | Permission | What |
 | --- | --- | --- |
-| `GET /workflow/instances` | `workflow:read` | page of instances; `workflow`, `status=running,waiting`, `limit` (≤ 500), `after`; answers `{ items, next }` |
+| `GET /workflow/instances` | `workflow:read` | page of instances as an array; `workflow`, `status=running,waiting`, `limit` (≤ 500), `after`; the next page is in [`Link: rel="next"`](../http/10-responses.md#list-replies), which every full page has, so an exactly full last page is followed by an empty one |
 | `GET /workflow/instances/:id` | `workflow:read` | the instance, its journal rows and pending signals |
 | `GET /workflow/instances/:id/payload` | `workflow:read-payload` | the same, with the input, the result and every error in full |
 | `POST /workflow/instances` | `workflow:manage` | `{ workflow, input?, id?, version? }`; 201 created, 200 when `id` existed, 409 when `id` belongs to another workflow, or a start with the same `id` committed concurrently inside a transaction that cannot see it (`WorkflowStartConflict`: retry the start) |

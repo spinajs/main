@@ -1,4 +1,4 @@
-import { UnexpectedServerError } from '@spinajs/exceptions';
+import { AuthenticationFailed, UnexpectedServerError } from '@spinajs/exceptions';
 import { formUrlEncode } from '@spinajs/util';
 import type { OidcTokenEndpointAuth } from '../contracts.js';
 import type { OidcHttpClient } from '../http/client.js';
@@ -34,6 +34,10 @@ export async function exchangeCode(http: OidcHttpClient, x: CodeExchange): Promi
     headers.authorization = `Basic ${Buffer.from(`${formUrlEncode(x.clientId)}:${formUrlEncode(x.clientSecret)}`, 'utf8').toString('base64')}`;
   }
   const { status, json } = await http.postForm(x.endpoint, form, headers);
+  // RFC 6749 §5.2, and GitHub's own name for it (sent with HTTP 200): the code is at fault, not the provider or the client's settings.
+  if (isPlainObject(json) && (json.error === 'invalid_grant' || json.error === 'bad_verification_code')) {
+    throw new AuthenticationFailed('authn-oidc: the token endpoint refused the code');
+  }
   if (status !== 200 || !isPlainObject(json)) {
     throw new UnexpectedServerError(`authn-oidc: the token endpoint answered HTTP ${status}`);
   }

@@ -17,6 +17,16 @@ class PgDtDoc extends ModelBase<PgDtDoc> {
   public at: DateTime;
 }
 
+@Connection('pg')
+@Model('pg_dt_doc')
+class PgDtStrictDoc extends ModelBase<PgDtStrictDoc> {
+  @Primary()
+  public id: number;
+
+  @DateTimeColumn({ nullable: true, unreadable: 'invalid' })
+  public at: DateTime | null;
+}
+
 async function inZone<T>(zone: string, fn: () => PromiseLike<T>): Promise<T> {
   const tz = process.env.TZ;
   const system = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -112,6 +122,15 @@ describe('postgres datetimes (integration)', function () {
     await pgdb!.driver.executeOnDb('INSERT INTO pg_dt_default (id) VALUES (1)', [], QueryContext.Insert);
     const [row] = await query<{ stamped: Date }>('SELECT stamped FROM pg_dt_default');
     expect(row.stamped.getTime()).to.be.within(before - 60_000, Date.now() + 60_000);
+  });
+
+  it("reads an infinite timestamp as null, and as an invalid DateTime under unreadable: 'invalid'", async () => {
+    await pgdb!.driver.executeOnDb("INSERT INTO pg_dt_doc (id, at) VALUES (1, '2026-10-19 12:00:00.123+00'), (2, 'infinity'), (3, '-infinity'), (4, NULL)", [], QueryContext.Insert);
+
+    expect((await PgDtDoc.all().orderBy('id')).map((d) => d.at?.toMillis() ?? null)).to.deep.eq([AT, null, null, null]);
+    const strict = await PgDtStrictDoc.all().orderBy('id');
+    expect(strict.map((d) => d.at?.isValid ?? null)).to.deep.eq([true, false, false, null]);
+    expect(strict[0].at!.toMillis()).to.eq(AT);
   });
 
   it('casts a stored instant to UTC text', async () => {

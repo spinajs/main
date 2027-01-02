@@ -3294,9 +3294,9 @@ what each fix changes for an app.
 - New tables: `authz_assignment`, `authz_rule`, `authz_rule_subject`, `authz_link`, `authz_version`,
   `authz_policy`, `authz_scope_attribute`, `authz_scope_attribute_version`, `authz_admin_idempotency`, `authz_audit` (optional),
   `fs_acl` (authz-fs file rights and owners), `authn_identity`, `authn_throttle`, `authn_audit`, `authn_secret`,
-  `authn_mfa`, `authn_recovery_code`, `authn_nonce`, `authn_key`. The data migration moves TOTP
-  secrets, resets and invites out of `users_metadata`, widens `user_sessions.SessionId` and drops
-  `users.Role`. Section 7 of the migration guide has every migration and its checks.
+  `authn_mfa`, `authn_recovery_code`, `authn_nonce`, `authn_key`. No migration copies
+  data of a 2.x database into them; see "Before the first 3.0 start". Section 7 of the migration guide
+  has every migration and its checks.
 - MySQL and MSSQL default collations ignore case: give identity, subject, role and hash columns a binary
   collation. MSSQL cannot create the composite keys of `authz_scope_attribute` and
   `authz_admin_idempotency` yet.
