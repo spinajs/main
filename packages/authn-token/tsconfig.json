@@ -33,9 +33,6 @@
       "path": "../exceptions/tsconfig.json"
     },
     {
-      "path": "../http/tsconfig.json"
-    },
-    {
       "path": "../log-common/tsconfig.json"
     },
     {
@@ -45,13 +42,7 @@
       "path": "../message-bus/tsconfig.json"
     },
     {
-      "path": "../queue/tsconfig.json"
-    },
-    {
       "path": "../util/tsconfig.json"
-    },
-    {
-      "path": "../validation/tsconfig.json"
     },
     {
       "path": "../authn-testing/tsconfig.json"
