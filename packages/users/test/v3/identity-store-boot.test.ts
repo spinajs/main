@@ -110,7 +110,7 @@ describe('a cli command that resolves only the IdentityStore', function () {
     expect(await testHasher.verify((await storedUser(TEST_USER_UUID)).Password, PIPED)).to.eq(true);
   });
 
-  // authn:password-expire resolves only PasswordExpirationJob, which reads the age source first.
+  // authn:password-expire resolves only PasswordExpiration, which reads the age source first.
   it('the password age source brings the Orm up too', async () => {
     await migrateUpFirst();
     const source: PasswordAgeSource = await DI.resolve(UserPasswordAgeSource);

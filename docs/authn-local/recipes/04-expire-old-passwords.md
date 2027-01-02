@@ -30,7 +30,7 @@ export default {
 };
 ```
 
-2. Write a scheduled task that runs `PasswordExpiration`. The job revokes each old password's sessions, stores the `!expired` marker and mails a reset link. It skips identities with no password or an already expired one, so a rerun sends no second mail.
+2. Write a scheduled task that runs `PasswordExpiration`. The run revokes each old password's sessions, stores the `!expired` marker and mails a reset link. It skips identities with no password or an already expired one, so a rerun sends no second mail.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -47,7 +47,7 @@ export class PasswordExpiry extends ScheduledTask {
 }
 ```
 
-3. Warn users before the job locks them out. The age source answers who set their password before a cutoff; the difference of two cutoffs one day apart is the users who reached the warning age today, so each gets one mail. `notifyPasswordWillExpire()` of `@spinajs/users` sends the `passwordWillExpire` mail and changes nothing.
+3. Warn users before the expiry locks them out. The age source answers who set their password before a cutoff; the difference of two cutoffs one day apart is the users who reached the warning age today, so each gets one mail. `notifyPasswordWillExpire()` of `@spinajs/users` sends the `passwordWillExpire` mail and changes nothing.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -102,7 +102,7 @@ See [Password expiry](../08-password-expiry.md) and [Password age source](../09-
 
 ## Pitfalls
 
-- **No mailer, no way back.** Expired users without a reset mail cannot log in until an admin sets a password. Check the mail setup before enabling the job.
+- **No mailer, no way back.** Expired users without a reset mail cannot log in until an admin sets a password. Check the mail setup before enabling the expiry.
 - **`maxAgeDays` of `0` or less** fails the boot with `InvalidConfiguration` instead of expiring everyone.
 - **Keep the warning age in step with `maxAgeDays`.** The warning task above holds its own copy of 90 days.
 - **The expiry keeps API tokens** on purpose. To end them too, expire with `cause: 'admin'`, or revoke them through the token service.

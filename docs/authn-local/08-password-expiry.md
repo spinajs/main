@@ -30,7 +30,7 @@ The `authn.password.expire` [action hooks](16-action-hooks.md) run around every 
 2. No `PasswordAgeSource` registered: logs a warning and answers `{ idle: 'no_source' }`.
 3. `PasswordAgeSource.passwordsSetBefore(now − maxAgeDays)` lists the identities.
 4. For each one, `PasswordCredentialStore.get(id)`. `null` (no password) or `!expired` counts as `skipped`.
-5. Otherwise `PasswordService.expire(id, { cause: 'aged' }, { now, purpose: 'request' })` and counts `expired`. An error counts `failed`, is logged by error name, and the job goes on.
+5. Otherwise `PasswordService.expire(id, { cause: 'aged' }, { now, purpose: 'request' })` and counts `expired`. An error counts `failed`, is logged by error name, and the run goes on.
 6. It answers `{ expired, skipped, failed }`.
 
 The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`).
@@ -62,8 +62,8 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.local.expiration.enabled` | `boolean` | `false` | `true`, `false` | Lets the job expire passwords. Off: `run()` does nothing. |
-| `authn.local.expiration.maxAgeDays` | `number` | `31` | `> 0`, fractions allowed | A password set longer ago than this is expired by the job. |
+| `authn.local.expiration.enabled` | `boolean` | `false` | `true`, `false` | Lets the expiry run expire passwords. Off: `run()` does nothing. |
+| `authn.local.expiration.maxAgeDays` | `number` | `31` | `> 0`, fractions allowed | A password set longer ago than this is expired by the run. |
 | `authn.local.reset.revokeTokens` | `true \| false` | `true` | `true`, `false` | An admin expiry also revokes every token. The aged expiry never does. |
 | `authn.local.reset.ttlSeconds` | `integer` | `3600` | `>= 1` | Lifetime of the secret in the reset mail. |
 
@@ -88,25 +88,25 @@ export default {
 
 ## Important behaviour
 
-- **Off by default.** The job does nothing until `authn.local.expiration.enabled` is `true`.
+- **Off by default.** `run()` does nothing until `authn.local.expiration.enabled` is `true`.
 - **The package runs no timer.** Schedule `spinajs authn:password-expire`, or call `run()` from your own scheduler.
 - **An expired password never logs in.** `!expired` fails every verify, at the cost of a normal verify. A reset sets a new password and restores login.
 - **The aged expiry keeps tokens (H32);** the admin expiry revokes them under `revokeTokens`.
-- **Order makes the job retry-safe.** For `aged`, sessions are revoked before the marker is stored. A failed revoke leaves the password unmarked, so the next run tries again. For `admin`, the password dies first and the admin sees any error.
+- **Order makes the run retry-safe.** For `aged`, sessions are revoked before the marker is stored. A failed revoke leaves the password unmarked, so the next run tries again. For `admin`, the password dies first and the admin sees any error.
 - **Identities without a password are skipped,** with no marker and no mail. An OIDC-only identity listed by mistake gets no reset mail.
 - **One failing identity does not stop the run.** Its error is logged by name only, as a store error may carry the hash. [`authn:password-expire`](10-cli-commands.md#authnpassword-expire) then exits with code 1.
 - **A non-positive `maxAgeDays` stops the run** instead of expiring every password at once.
 
 ## Best practices
 
-- Run the job daily. Passwords it already expired are skipped, so a rerun sends no second mail.
-- Schedule `@spinajs/users`' `notifyPasswordWillExpire()` ahead of the job, so users can change their password before it stops working.
-- Register a `PasswordMailer` before you enable the job: without one, users are locked out with no reset mail.
+- Run the expiry daily. Passwords it already expired are skipped, so a rerun sends no second mail.
+- Schedule `@spinajs/users`' `notifyPasswordWillExpire()` ahead of the expiry run, so users can change their password before it stops working.
+- Register a `PasswordMailer` before you enable the expiry: without one, users are locked out with no reset mail.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: maxAgeDays 0 is refused by the schema and stops the job; it would expire everyone at once.
+// Don't: maxAgeDays 0 is refused by the schema and stops the run; it would expire everyone at once.
 authn: { local: { expiration: { enabled: true, maxAgeDays: 0 } } }
 
 // Do: a real age, and a mailer so users get their reset link.
@@ -147,7 +147,7 @@ export async function forceReset(user: IdentityRef, securityOfficer: PrincipalRe
 
 ## Related
 
-- [Password age source](09-password-age-source.md): which passwords the job sees as old.
+- [Password age source](09-password-age-source.md): which passwords the run sees as old.
 - [CLI commands](10-cli-commands.md): `authn:password-expire`.
 - [Password mailer](07-password-mailer.md): the reset mail after an expiry.
 - [Audit events](12-audit-events.md): the `password.change` event with `expired: true`.
