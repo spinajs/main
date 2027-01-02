@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
@@ -31,6 +31,8 @@ import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import { configurationOf } from '@spinajs/testing';
+import { getOwnPath } from '@spinajs/util';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
@@ -135,10 +137,6 @@ function leafKeys(o: unknown, prefix = ''): string[] {
   return Object.entries(o).flatMap(([k, v]) => leafKeys(v, prefix ? `${prefix}.${k}` : k));
 }
 
-function leafValue(o: unknown, path: string): unknown {
-  return path.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], o);
-}
-
 function checkSupported(config: ConfigOverrides, supported: readonly string[]): string[] {
   const leaves = leafKeys(config).filter((k) => k !== '');
   const unsupported = leaves.filter((k) => !supported.some((s) => k === s || k.startsWith(`${s}.`)));
@@ -198,7 +196,7 @@ function applyConfig(leaves: readonly string[], overrides: ConfigOverrides, stra
     set('authn.session.expiration.maxLifetime', 480);
     for (const path of leaves) {
       if (path === 'env') continue;
-      set(path, leafValue(overrides, path));
+      set(path, getOwnPath(overrides, path));
     }
     if (overrides.env !== undefined) {
       set(ENV_PATH, overrides.env);
@@ -421,24 +419,6 @@ function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, 
   return out;
 }
 
-function isolatedConfiguration(values: Record<string, unknown>, env: string | undefined): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class BehaviourCheckConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      if (env !== undefined) this.Env = env;
-    }
-
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
-
 const BOOT_SUPPORTED: readonly string[] = ['env', 'authn.http', 'http.cors', 'http.trustProxy'];
 const strong = (): string => randomBytes(32).toString('hex');
 
@@ -466,7 +446,7 @@ function bootPort(): BootPort {
       );
       const child: IContainer = DI.RootContainer.child();
       try {
-        child.register(isolatedConfiguration(values, spec.env ?? given.env)).as(Configuration);
+        child.register(configurationOf(values, spec.env ?? given.env)).as(Configuration);
         await child.resolve(Configuration);
         const { checkAuthnConfig } = await import('@spinajs/authn/boot');
         return await checkAuthnConfig(child);
