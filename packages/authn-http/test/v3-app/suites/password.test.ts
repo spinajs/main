@@ -2,90 +2,19 @@ import 'mocha';
 import { expect } from 'chai';
 import { isNonEmptyString } from '@spinajs/util';
 import { randomUUID } from 'node:crypto';
-import { DI } from '@spinajs/di';
-import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
-import type {
-  AuthnContext,
-  IdentityRef,
-  PasswordChangeResult,
-  PasswordPolicy,
-  PasswordResetRequestResult,
-  PasswordResetResult,
-  PasswordSetResult,
-  PasswordViolation,
-  SessionHandle,
-} from '@spinajs/authn/contracts';
+import { PasswordService } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, bind, clearLog, fakeTokenOf, guard, logLines, loggedIn, loggedInAal2, loggedInPending, probe, read, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
 import type { AppOptions } from '../app.js';
 import { FREE, ipThrottle } from './ip-gate.js';
+import { RecordingPasswordService } from './password-service.js';
 import { mountedRoutes } from './route-table.js';
 
 const PASSWORD_ROUTES_V3 = ['GET /auth/password/policy', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'PATCH /user/password'];
 
-type Call = { method: string; args: unknown[] };
-
-/** Records every call; each flow answers what its `answer` hook says, or the happy path. */
-class RouteFakePasswordService extends PasswordService {
-  public calls: Call[] = [];
-  public described: PasswordPolicy = { minLength: 8, maxLength: 128 };
-  public answer: {
-    change?: (session: SessionHandle) => Promise<PasswordChangeResult>;
-    requestReset?: () => Promise<PasswordResetRequestResult>;
-    redeemReset?: () => Promise<PasswordResetResult>;
-  } = {};
-
-  public reset(): void {
-    this.calls = [];
-    this.answer = {};
-    this.described = { minLength: 8, maxLength: 128 };
-  }
-
-  public of(method: string): Call[] {
-    return this.calls.filter((c) => c.method === method);
-  }
-
-  public async change(id: IdentityRef, oldPassword: string, newPassword: string, session: SessionHandle, ctx: AuthnContext): Promise<PasswordChangeResult> {
-    this.calls.push({ method: 'change', args: [id, oldPassword, newPassword, session, ctx] });
-    if (this.answer.change) return this.answer.change(session);
-    return { status: 'changed', session: await (await DI.resolve(SessionIssuer)).rotate(session) };
-  }
-
-  public async requestReset(login: string, ctx: AuthnContext): Promise<PasswordResetRequestResult> {
-    this.calls.push({ method: 'requestReset', args: [login, ctx] });
-    return this.answer.requestReset ? this.answer.requestReset() : { status: 'accepted' };
-  }
-
-  public async redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
-    this.calls.push({ method: 'redeemReset', args: [login, secret, newPassword, ctx] });
-    return this.answer.redeemReset ? this.answer.redeemReset() : { status: 'reset', purpose: 'reset' };
-  }
-
-  public async invite(): Promise<void> {
-    throw new Error('not a route');
-  }
-
-  public policy(): PasswordPolicy {
-    this.calls.push({ method: 'policy', args: [] });
-    return this.described;
-  }
-
-  public async check(): Promise<readonly PasswordViolation[]> {
-    return [];
-  }
-
-  public async set(): Promise<PasswordSetResult> {
-    throw new Error('not a route');
-  }
-
-  public async expire(): Promise<void> {
-    throw new Error('not a route');
-  }
-}
-
-const fake = new RouteFakePasswordService();
+const fake = new RecordingPasswordService();
 
 const RESET_ACK = { Ok: true };
 
@@ -125,7 +54,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq(RESET_ACK);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const [login, ctx] = fake.of('requestReset')[0].args as [string, AuthnContext];
+      const [login, ctx] = fake.calls.requestReset[0];
       expect(login).to.eq('me@example.test');
       expect(ctx.ip).to.eq(await clientIp());
       expect(ctx.purpose).to.eq('login');
@@ -154,13 +83,13 @@ describe('password routes over a recording PasswordService', function () {
         const res = await new Client().post('/auth/password/reset-request', body);
         expectRefused(res, 400, 'invalid_login', JSON.stringify(body));
       }
-      expect(fake.of('requestReset')).to.deep.eq([]);
+      expect(fake.calls.requestReset).to.deep.eq([]);
     });
 
     it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
       const res = await new Client().post('/auth/password/reset-request', { login: 'me@example.test', captcha: 'x' });
       expectBadRequest(res, 'invalid_field');
-      expect(fake.of('requestReset')).to.deep.eq([]);
+      expect(fake.calls.requestReset).to.deep.eq([]);
     });
   });
 
@@ -172,7 +101,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq(RESET_ACK);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const [login, secret, password, ctx] = fake.of('redeemReset')[0].args as [string, string, string, AuthnContext];
+      const [login, secret, password, ctx] = fake.calls.redeemReset[0];
       expect([login, secret, password]).to.deep.eq(['me@example.test', 'kit-secret-123', 'Brand-New-Pass-1']);
       expect(ctx.ip).to.eq(await clientIp());
     });
@@ -180,7 +109,7 @@ describe('password routes over a recording PasswordService', function () {
     it('rejects a mismatched confirmation before the secret is touched', async () => {
       const res = await new Client().post('/auth/password/reset', body({ confirmPassword: 'Other-Pass-1234' }));
       expectRefused(res, 400, 'password_mismatch');
-      expect(fake.of('redeemReset')).to.deep.eq([]);
+      expect(fake.calls.redeemReset).to.deep.eq([]);
     });
 
     it('an invalid, used or expired secret answers the login failure body', async () => {
@@ -224,7 +153,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(tooLong.body).to.deep.include({ error: 'password_rejected', violations: ['too_long'] });
       const missing = await new Client().post('/auth/password/reset', body({ password: undefined }));
       expectRefused(missing, 400, 'invalid_password');
-      expect(fake.of('redeemReset')).to.deep.eq([]);
+      expect(fake.calls.redeemReset).to.deep.eq([]);
     });
 
     it('a credential route: a secret that is a number and an unknown field fail like a wrong secret (D1, D5, D6)', async () => {
@@ -232,7 +161,7 @@ describe('password routes over a recording PasswordService', function () {
       expectFailureBody(await new Client().post('/auth/password/reset', body({ remember: true })));
       const confirm = await new Client().post('/auth/password/reset', body({ confirmPassword: 42 }));
       expectRefused(confirm, 400, 'password_mismatch');
-      expect(fake.of('redeemReset')).to.deep.eq([]);
+      expect(fake.calls.redeemReset).to.deep.eq([]);
     });
   });
 
@@ -246,7 +175,7 @@ describe('password routes over a recording PasswordService', function () {
       const res = await c.patch('/user/password', body({ confirmPassword: 'Brand-New-Pass-1' }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const [id, oldPassword, newPassword, session, ctx] = fake.of('change')[0].args as [IdentityRef, string, string, SessionHandle, AuthnContext];
+      const [id, oldPassword, newPassword, session, ctx] = fake.calls.change[0];
       expect(id).to.deep.eq(u.ref);
       expect([oldPassword, newPassword]).to.deep.eq(['Old-Pass-1234', 'Brand-New-Pass-1']);
       expect(session.state).to.eq('active');
@@ -296,7 +225,7 @@ describe('password routes over a recording PasswordService', function () {
       expectRefused(missing, 400, 'invalid_password');
       const unknown = await c.patch('/user/password', body({ currentPassword: 'Old-Pass-1234' }));
       expectRefused(unknown, 400, 'invalid_field');
-      expect(fake.of('change')).to.deep.eq([]);
+      expect(fake.calls.change).to.deep.eq([]);
     });
 
     it('needs an authenticated caller: anonymous and pending sessions get 401', async () => {
@@ -304,7 +233,7 @@ describe('password routes over a recording PasswordService', function () {
       const u = await seedUser();
       const pending = await loggedInPending(u);
       expect((await pending.patch('/user/password', body({ oldPassword: u.password }))).status).to.eq(401);
-      expect(fake.of('change')).to.deep.eq([]);
+      expect(fake.calls.change).to.deep.eq([]);
     });
 
     it('a cookie PATCH from a foreign origin is refused before the route and changes nothing (A22)', async () => {
@@ -314,7 +243,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(res.status).to.eq(403);
       expect(res.body).to.have.nested.property('error.code', 'E_CSRF_ORIGIN');
       expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
-      expect(fake.of('change')).to.deep.eq([]);
+      expect(fake.calls.change).to.deep.eq([]);
       expect(c.cookie).to.eq(before);
       expect((await c.get('/auth')).status, 'the session stays').to.eq(200);
     });
@@ -323,7 +252,7 @@ describe('password routes over a recording PasswordService', function () {
       const u = await seedUser();
       const res = await withToken(fakeTokenOf(u.ref)).patch('/user/password', body());
       expectRefused(res, 403, 'session_required');
-      expect(fake.of('change')).to.deep.eq([]);
+      expect(fake.calls.change).to.deep.eq([]);
     });
 
     describe('while impersonating', () => {
@@ -336,7 +265,7 @@ describe('password routes over a recording PasswordService', function () {
         expect((await c.post('/auth/impersonate', { target: target.ref.id })).status).to.eq(200);
         const res = await c.patch('/user/password', body());
         expectRefused(res, 403, 'impersonating');
-        expect(fake.of('change')).to.deep.eq([]);
+        expect(fake.calls.change).to.deep.eq([]);
       });
     });
   });
@@ -384,12 +313,12 @@ describe('password routes behind the IP throttle gate (V8)', function () {
     expect(refused.headers['retry-after']).to.eq('60');
     const valid = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
     expect(valid.status).to.eq(429);
-    expect(fake.of('requestReset')).to.deep.eq([]);
+    expect(fake.calls.requestReset).to.deep.eq([]);
   });
 
   it('a reset redemption, a credential route, answers the throttled login failure body with Retry-After', async () => {
     for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 7, password: 'Brand-New-Pass-1' }));
     expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), { retryAfter: '60' });
-    expect(fake.of('redeemReset')).to.deep.eq([]);
+    expect(fake.calls.redeemReset).to.deep.eq([]);
   });
 });

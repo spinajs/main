@@ -1,76 +1,17 @@
 import 'mocha';
 import { expect } from 'chai';
 import { PasswordService } from '@spinajs/authn/contracts';
-import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectRefused } from '../answers.js';
 import { Client, bind, fakeTokenOf, loggedIn, loggedInPending, seedUser, startApp, stopApp, withToken } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
+import { RecordingPasswordService } from './password-service.js';
 import { mountedRoutes } from './route-table.js';
 
 const VERIFICATION_ROUTES_V3 = ['POST /auth/verify/request', 'POST /auth/verify'];
 
-type Call = { method: 'requestVerification' | 'redeemVerification'; args: unknown[] };
-
-/** Records the verification calls; the password flows are not routes of this suite. */
-class VerifyingPasswordService extends PasswordService {
-  public calls: Call[] = [];
-  public answer: { request?: () => Promise<AddressVerificationRequestResult>; redeem?: () => Promise<AddressVerificationResult> } = {};
-
-  public reset(): void {
-    this.calls = [];
-    this.answer = {};
-  }
-
-  public of(method: Call['method']): Call[] {
-    return this.calls.filter((c) => c.method === method);
-  }
-
-  public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
-    this.calls.push({ method: 'requestVerification', args: [id, ctx] });
-    return this.answer.request ? this.answer.request() : { status: 'accepted' };
-  }
-
-  public async redeemVerification(secret: string, ctx: AuthnContext): Promise<AddressVerificationResult> {
-    this.calls.push({ method: 'redeemVerification', args: [secret, ctx] });
-    return this.answer.redeem ? this.answer.redeem() : { status: 'verified' };
-  }
-
-  public policy(): PasswordPolicy {
-    return { minLength: 8, maxLength: 128 };
-  }
-
-  public change(): never {
-    throw new Error('not a route');
-  }
-
-  public requestReset(): never {
-    throw new Error('not a route');
-  }
-
-  public redeemReset(): never {
-    throw new Error('not a route');
-  }
-
-  public invite(): never {
-    throw new Error('not a route');
-  }
-
-  public check(): never {
-    throw new Error('not a route');
-  }
-
-  public set(): never {
-    throw new Error('not a route');
-  }
-
-  public expire(): never {
-    throw new Error('not a route');
-  }
-}
-
-const fake = new VerifyingPasswordService();
+const fake = new RecordingPasswordService();
 
 const ACK = { Ok: true };
 
@@ -80,11 +21,10 @@ function expectInvalidSecret(res: HttpResponse): void {
   expect(res.headers['cache-control']).to.eq('no-store');
 }
 
-/** The routes over a recording PasswordService that offers verification. */
 describe('address verification routes over a recording PasswordService', function () {
   this.timeout(60000);
 
-  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppVerifyingPasswordService', () => fake) }));
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
   after(stopApp);
 
   beforeEach(() => fake.reset());
@@ -98,7 +38,7 @@ describe('address verification routes over a recording PasswordService', functio
     it('without a session answers 401 and never reaches the service', async () => {
       const res = await new Client().post('/auth/verify/request', {});
       expectRefused(res, 401, 'unauthenticated');
-      expect(fake.of('requestVerification')).to.deep.eq([]);
+      expect(fake.calls.requestVerification).to.deep.eq([]);
     });
 
     it('with a session answers 202 without caching and asks for the session identity, with the client ip', async () => {
@@ -108,15 +48,15 @@ describe('address verification routes over a recording PasswordService', functio
       expect(res.status, JSON.stringify(res.body)).to.eq(202);
       expect(res.body).to.deep.eq(ACK);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const [id, ctx] = fake.of('requestVerification')[0].args as [IdentityRef, AuthnContext];
+      const [id, ctx] = fake.calls.requestVerification[0];
       expect(id).to.deep.eq(u.ref);
       expect(ctx.purpose).to.eq('request');
-      expect(typeof ctx.ip).to.eq('string');
+      expect(ctx.ip).to.be.a('string');
     });
 
     it('a throttled request answers 429 with Retry-After', async () => {
       const c = await loggedIn(await seedUser());
-      fake.answer.request = async () => ({ status: 'throttled', retryAfterSeconds: 59.5 });
+      fake.answer.requestVerification = async () => ({ status: 'throttled', retryAfterSeconds: 59.5 });
       const res = await c.post('/auth/verify/request', {});
       expectRefused(res, 429, 'throttled');
       expect(res.headers['retry-after']).to.eq('60');
@@ -130,7 +70,7 @@ describe('address verification routes over a recording PasswordService', functio
       const v = await seedUser();
       const byToken = await withToken(fakeTokenOf(v.ref)).post('/auth/verify/request', {});
       expectRefused(byToken, 403, 'session_required');
-      expect(fake.of('requestVerification')).to.deep.eq([]);
+      expect(fake.calls.requestVerification).to.deep.eq([]);
     });
   });
 
@@ -140,25 +80,25 @@ describe('address verification routes over a recording PasswordService', functio
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body).to.deep.eq(ACK);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const [secret, ctx] = fake.of('redeemVerification')[0].args as [string, AuthnContext];
+      const [secret, ctx] = fake.calls.redeemVerification[0];
       expect(secret).to.eq('kit-verify-secret');
       expect(ctx.purpose).to.eq('request');
     });
 
     it('an invalid secret answers 400 with one body, the same for a missing or over-long secret, which never reach the service', async () => {
-      fake.answer.redeem = async () => ({ status: 'invalid' });
+      fake.answer.redeemVerification = async () => ({ status: 'invalid' });
       expectInvalidSecret(await new Client().post('/auth/verify', { secret: 'wrong' }));
-      expect(fake.of('redeemVerification')).to.have.length(1);
+      expect(fake.calls.redeemVerification).to.have.length(1);
       for (const body of [{}, { secret: '' }, { secret: 42 }, { secret: 'x'.repeat(PASSWORD_HARD_CAP + 1) }]) {
         expectInvalidSecret(await new Client().post('/auth/verify', body));
       }
-      expect(fake.of('redeemVerification')).to.have.length(1);
+      expect(fake.calls.redeemVerification).to.have.length(1);
     });
 
     it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
       const res = await new Client().post('/auth/verify', { secret: 'kit-verify-secret', token: 'x' });
       expectRefused(res, 400, 'invalid_field');
-      expect(fake.of('redeemVerification')).to.deep.eq([]);
+      expect(fake.calls.redeemVerification).to.deep.eq([]);
     });
   });
 });

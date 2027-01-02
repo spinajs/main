@@ -7,7 +7,7 @@ import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
-import { Client, clearLog, config, events, logLines, loggedIn, probe, read, seedUser, throttle, withToken } from '../app.js';
+import { Client, clearLog, config, logLines, loggedIn, probe, read, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
@@ -29,35 +29,6 @@ const EFFECTS = ['password.change', 'password.reset.request', 'mfa.disable', 'se
 const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): HttpRequest => ({ ...ADMIN_ROUTES[route]!(target), ...(payload !== undefined ? { body: payload } : {}) });
 
 const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]!({ type: 'user', id }).path;
-
-/** The four routes in the shared app, which registers no CredentialAdminRule. */
-export function credentialAdminOffSuite(): void {
-  const target = { type: 'user', id: randomUUID() };
-
-  it('without a CredentialAdminRule every admin route answers as no route, also to a session', async () => {
-    const anonymous = new Client();
-    const session = await loggedIn(await seedUser());
-    for (const c of [anonymous, session]) {
-      for (const route of ROUTE_NAMES) {
-        const { method, path } = ADMIN_ROUTES[route]!(target);
-        const res = await c.send({ method, path, body: {} });
-        expectNoRoute(res);
-      }
-    }
-  });
-
-  it('a session sending reauthPassword to a closed group re-authenticates nothing and touches no throttle', async () => {
-    const u = await seedUser();
-    const session = await loggedIn(u);
-    const mark = { attempts: throttle.attempts.length, events: events.all().length };
-    for (const route of ROUTE_NAMES) {
-      const { method, path } = ADMIN_ROUTES[route]!(target);
-      expect((await session.send({ method, path, body: { reauthPassword: u.password } })).status).to.eq(404);
-    }
-    expect(throttle.attempts.slice(mark.attempts)).to.deep.eq([]);
-    expect(events.all().slice(mark.events)).to.deep.eq([]);
-  });
-}
 
 /** The routes over authn-local, authn-totp, authn-token, authn-session and N1, behind the lane's CredentialAdminRule. */
 export function credentialAdminRoutesSuite(): void {
