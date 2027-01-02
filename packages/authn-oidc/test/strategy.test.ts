@@ -114,7 +114,7 @@ describe('authn-oidc login', () => {
     it('completes a login into the mapped subject', async () => {
       const w = await world();
       const { flow, query } = await complete(w);
-      const s = await w.provider.complete(flow, query, new Date());
+      const { external: s } = await w.provider.complete(flow, query, new Date());
       expect(s).to.deep.include({ provider: 'oidc:corp', subject: 'kc-1', email: 'a@example.test', emailVerified: true });
       expect(s.claims.raw).to.have.property('iss', w.idp.issuer);
     });
@@ -150,7 +150,7 @@ describe('authn-oidc login', () => {
       let c = await complete(w, (q) => ({ ...q, iss: 'https://evil.example.test' }));
       await rejects(w.provider.complete(c.flow, c.query, new Date()), 'iss');
       c = await complete(w, (q) => ({ ...q, iss: w.idp.issuer }));
-      expect((await w.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await w.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
 
       const idp = await FakeIdp.create();
       idp.discovery.authorization_response_iss_parameter_supported = true;
@@ -158,7 +158,7 @@ describe('authn-oidc login', () => {
       c = await complete(v);
       await rejects(v.provider.complete(c.flow, c.query, new Date()), 'iss missing');
       c = await complete(v, (q) => ({ ...q, iss: idp.issuer }));
-      expect((await v.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await v.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
     });
 
     it('needs the userinfo sub to equal the ID token sub, and skips userinfo when turned off', async () => {
@@ -167,7 +167,7 @@ describe('authn-oidc login', () => {
       await rejects(w.provider.complete(c.flow, c.query, new Date()), 'userinfo sub');
       const off = await world({ provider: { userinfo: false } });
       c = await complete(off, undefined, { claims: { sub: 'kc-1' }, userinfo: { sub: 'kc-2' } } );
-      expect((await off.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await off.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
       expect(off.idp.count(off.idp.userinfoUrl)).to.eq(0);
     });
 
@@ -184,7 +184,7 @@ describe('authn-oidc login', () => {
       let c = await complete(w, undefined, { claims: { sub: 'kc-1', hd: 'evil.com' } });
       await rejects(w.provider.complete(c.flow, c.query, new Date()), 'required');
       c = await complete(w, undefined, { claims: { sub: 'kc-1', hd: 'example.com' } });
-      expect((await w.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await w.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
     });
   });
 
@@ -233,14 +233,14 @@ describe('authn-oidc login', () => {
 
     it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
       const failed = { ok: false, reason: 'invalid_credentials' };
+      const refusing = await world();
       for (const answer of [
         { status: 400, json: { error: 'invalid_grant' } },
         { status: 200, json: { error: 'bad_verification_code' } },
       ]) {
-        const w = await world();
-        const c = await credentialsFor(w, { sub: 'kc-1' });
-        w.idp.fail(w.idp.tokenUrl, answer);
-        expect(await w.strategy.verify(c, w.ctx()), answer.json.error).to.deep.eq(failed);
+        const c = await credentialsFor(refusing, { sub: 'kc-1' });
+        refusing.idp.fail(refusing.idp.tokenUrl, answer);
+        expect(await refusing.strategy.verify(c, refusing.ctx()), answer.json.error).to.deep.eq(failed);
       }
       const tokens = {
         'a changed payload': (t: string) => t.replace(/\.[^.]+\./, `.${Buffer.from('{"sub":"kc-2"}').toString('base64url')}.`),
@@ -248,10 +248,10 @@ describe('authn-oidc login', () => {
         'a cut signature': (t: string) => t.slice(0, -8),
         'no token at all': () => 'not-a-jwt',
       };
+      const w = await world();
+      const mint = w.idp.idToken.bind(w.idp);
       for (const [what, change] of Object.entries(tokens)) {
-        const w = await world();
         const c = await credentialsFor(w, { sub: 'kc-1' });
-        const mint = w.idp.idToken.bind(w.idp);
         w.idp.idToken = async (...a) => change(await mint(...a));
         expect(await w.strategy.verify(c, w.ctx()), what).to.deep.eq(failed);
       }

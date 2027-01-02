@@ -5,8 +5,13 @@ import { AuthenticationFailed } from '@spinajs/exceptions';
 import type { OidcExternalSubject, OidcStrategyName } from './contracts.js';
 import { decodeFlow, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow } from './flow/cookie.js';
-import type { OidcCallbackQuery, OidcProvider, OidcTokenCapture } from './provider.js';
+import type { OidcCallbackQuery, OidcCallbackResult, OidcProvider } from './provider.js';
 import { isPlainObject } from './support.js';
+
+/** The ID token of a login, for its logout: the core answers a session and no data of the strategy. */
+export interface OidcTokenCapture {
+  idToken?: string;
+}
 
 /** What the callback route passes as `Credentials.payload` of kind 'external'. */
 export interface OidcCallbackPayload {
@@ -74,14 +79,15 @@ export class OidcStrategy extends AuthenticationStrategy {
     const reauth = ctx.purpose === 'reauth';
     if (input.flow === null || input.flow.m !== (reauth ? 'reauth' : 'login')) return FAILED;
     if (reauth && (ctx.session === undefined || input.flow.h !== sessionBindingOf(ctx.session.id))) return FAILED;
-    let external: OidcExternalSubject;
+    let done: OidcCallbackResult;
     try {
-      external = await this.provider.complete(input.flow, input.query, ctx.now, input.capture);
+      done = await this.provider.complete(input.flow, input.query, ctx.now);
     } catch (err) {
       if (err instanceof AuthenticationFailed) return FAILED;
       throw err;
     }
-    return { ok: true, external, method: 'oidc' };
+    if (input.capture && done.idToken !== undefined) input.capture.idToken = done.idToken;
+    return { ok: true, external: done.external, method: 'oidc' };
   }
 
   /** The provider's own linking switches: the core links or provisions only with these and authn.linking both on. Off for another provider. */
@@ -99,7 +105,7 @@ export class OidcStrategy extends AuthenticationStrategy {
     if (input === null || input.flow === null || input.flow.m !== 'link' || input.flow.h !== sessionHash) {
       throw new AuthenticationFailed('authn-oidc: not a link callback of this session');
     }
-    return this.provider.complete(input.flow, input.query, ctx.now);
+    return (await this.provider.complete(input.flow, input.query, ctx.now)).external;
   }
 
   protected callbackOf(c: Credentials): { flow: OidcFlow | null; query: OidcCallbackQuery; capture?: OidcTokenCapture } | null {

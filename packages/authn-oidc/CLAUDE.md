@@ -59,5 +59,5 @@ From `packages/authn-oidc`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them: functions that take
-`http` or `jwks`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in `rate-limits.ts`,
+`jwks`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in `rate-limits.ts`,
 the re-exports in `support.ts`.

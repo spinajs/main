@@ -11,7 +11,7 @@ The checks run in the order of the [login flow](01-login-flow.md). Any failed ch
 | Guarantee | Enforced by |
 | --- | --- |
 | Authorization code flow only: no implicit flow, no hybrid flow. `response_type` is always `code`. | `authorizationUrl()` |
-| PKCE S256 on every flow, OIDC and plain OAuth2. | `authorizationUrl()`, `exchangeCode()` |
+| PKCE S256 on every flow, OIDC and plain OAuth2. | `authorizationUrl()`, `OidcProvider` |
 | `response_mode`, `request`, `request_uri`, `max_age` and `acr_values` are never sent. | `authorizationUrl()`, the schema's `OIDC_RESERVED_PARAMS` |
 | Confidential clients only: a `clientSecret` is required. | the schema |
 | Discovery must list `code` and `S256` when it lists supported values. | `OidcDiscovery.validate()` |
@@ -24,7 +24,7 @@ The checks run in the order of the [login flow](01-login-flow.md). Any failed ch
 | Replayed callback | The state is claimed once in `NonceStore` before any call to the IdP. | `stateClaim()`, `NonceStore.claim()` |
 | Stale flow | A flow lives 600 seconds and may be at most 60 seconds in the future. | `flowIsLive()` |
 | IdP mix-up | The flow's provider must be the callback's provider. The RFC 9207 `iss` must equal the issuer when sent, and must be sent when discovery advertises it. | `OidcProvider.complete()` |
-| Code interception | The token request carries the PKCE verifier, derived from a 32-byte random seed. | `exchangeCode()` |
+| Code interception | The token request carries the PKCE verifier, derived from a 32-byte random seed. | `OidcProvider` |
 | Open redirect | `returnTo` and `redirects.*` must be app-relative paths: one leading `/`, never `//` or `/\`, no space, backslash or control character. | `appPathOrNull()`, the schema's `OIDC_APP_PATH_PATTERN` |
 | Host header injection in the redirect URI | A provider's `redirectUri` gives the `redirect_uri` and the origin of the default `post_logout_redirect_uri`. Without it, the default `redirect_uri` and `post_logout_redirect_uri` use `authn.http.publicOrigin` when set. Otherwise `Host`, or `X-Forwarded-Host` from a trusted proxy, must give an origin `parseOrigin()` accepts, or the flow answers 400 `E_OIDC_ORIGIN`. A well-formed forged `Host` is refused by the IdP's exact match of the registered URI. | `OidcProviders.originsOf()`, `OidcLogin`, `OidcProviders` (boot warning) |
 | Account-linking CSRF | Link flows start by `POST` only, refuse a cross-site `Sec-Fetch-Site`, and are bound to the starting session. | `OidcLogin.beginLink()`, `OidcStrategy.verifyLink()` |

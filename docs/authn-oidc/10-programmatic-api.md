@@ -10,14 +10,14 @@ The layers, from the outside in:
 2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `AuthnService`, `AccountLinkService`, `SessionIssuer` and `IdentityLinkStore`.
 3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `verifyLink()`, `linkingFor()`, `throttleKeys()`.
 4. `OidcProvider` is one configured IdP at run time: `endpoints()`, `begin()`, `complete()`. It owns one `OidcDiscovery` and one `OidcJwks`.
-5. Pure functions do each step: the flow cookie, the authorization URL, the token exchange, the ID token checks, userinfo and the claims mapping.
+5. Pure functions do each step: the flow cookie, the authorization URL, the ID token checks and the claims mapping.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Route logic | `OidcLogin`, `@PerChildInstance()` | `OidcLogin` | your own controller over it | Inject it. To change a step, register a subclass with `@Injectable(OidcLogin)`. |
-| Provider runtime | none; `new OidcProvider(options, http, states, relaxed)` | `OidcProvider` | none | `states` is any `OidcStateStore` (`claim(key, expiresAt, now)`); `NonceStore` fits. Build one per provider and keep it: the caches live in it. |
+| Provider runtime | `OidcProvider`, `@NewInstance()`, resolved with `[options, relaxed]` | `OidcProvider` | none | It injects `OidcHttpClient` and `NonceStore`. `OidcProviders` resolves one per provider and keeps it: the caches live in it. To change a request, register a subclass with `@Injectable(OidcProvider)` and `@NewInstance()`. |
 | Strategy | none; `new OidcStrategy(provider)` | `OidcStrategy` | none | One per `OidcProvider`; `OidcProviders` builds it. |
 
 ## Exports by feature
@@ -28,12 +28,12 @@ The layers, from the outside in:
 | Presets | `OidcPresetId`, `OIDC_PRESET_IDS`, `OidcPreset`, `OidcEndpoints`, `OIDC_PRESETS`, `DEFAULT_CLAIMS`, `resolveIssuer`, `resolveEndpoints` ([Presets](03-presets.md)) |
 | Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims`, `MAX_SUBJECT_LENGTH`, `MAX_EMAIL_LENGTH` ([Claims mapping](04-claims-mapping.md)) |
 | Registration | `OidcBootstrapper`, `OidcProviders`, `registerOidcStrategies`, `providerNamesOf`, `OidcStrategyName` |
-| Strategy | `OidcStrategy`, `OidcCallbackPayload` |
-| Provider runtime | `OidcProvider`, `OidcStateStore`, `OidcEndpointSet`, `OidcCallbackQuery` |
+| Strategy | `OidcStrategy`, `OidcCallbackPayload`, `OidcTokenCapture` |
+| Provider runtime | `OidcProvider`, `OidcEndpointSet`, `OidcCallbackQuery`, `OidcCallbackResult`, `OidcTokenSet` |
 | Routes | `OidcLogin`, `OidcRequest` |
 | Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
 | Authorization request | `authorizationUrl`, `AuthorizationRequest` |
-| Tokens | `exchangeCode`, `CodeExchange`, `OidcTokenSet`, `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `atHashOf`, `fetchUserinfo`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
+| Tokens | `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `atHashOf`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
 | HTTP, discovery, keys | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse`, `OIDC_HTTP_TIMEOUT_MS`, `OIDC_HTTP_MAX_BODY_BYTES`, `OidcDiscovery`, `OidcProviderMetadata`, `discoveryUrlOf`, `DISCOVERY_MAX_AGE_MS`, `DISCOVERY_RETRY_MS`, `OidcJwks`, `JwksUriSource`, `JWKS_MAX_AGE_MS`, `JWKS_REFRESH_MS` ([Provider HTTP client](08-http-client.md)) |
 
 ### Serving the routes from your own controller
@@ -78,46 +78,29 @@ The route schemas of `OidcController` (the `:provider` pattern, the closed begin
 
 ## Examples
 
-### Build a GitHub authorization URL without booting the app
+### Get the authorization URL of a provider
 
 ```ts sample
-import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { FetchOidcHttpClient, OidcProvider, buildOidcOptions, flowCookie } from '@spinajs/authn-oidc';
+import { OidcProviders, flowCookie } from '@spinajs/authn-oidc';
+import { Autoinject } from '@spinajs/di';
 
-const options = buildOidcOptions(
-  {
-    providers: {
-      github: {
-        preset: 'github',
-        clientId: 'Iv1.0123456789abcdef',
-        clientSecret: { secret: 'resolved-secret' },
-        clockSkewSeconds: 30,
-        algorithms: ['RS256'],
-        requiredClaims: {},
-        authorizationParams: {},
-        linking: { jit: false, byVerifiedEmail: false },
-        logout: { storeIdToken: false },
-      },
-    },
-    redirects: { success: '/', failure: '/login' },
-  },
-  'production',
-);
+export class SignInLink {
+  @Autoinject(OidcProviders)
+  protected Providers: OidcProviders;
 
-const provider = new OidcProvider(options.providers.get('github')!, new FetchOidcHttpClient(), new MemoryNonceStore(), false);
-
-provider
-  .begin({ redirectUri: 'https://app.example.com/auth/oidc/github/callback', returnTo: '/settings', mode: 'login', now: new Date() })
-  .then(({ flow, location }) => {
-    console.log(location); // https://github.com/login/oauth/authorize?response_type=code&client_id=…&code_challenge_method=S256
-    console.log(flowCookie(flow, 'production').Name); // __Host-spinajs-oidc
-  });
+  /** Where to send the browser, and the cookie it needs when it comes back. */
+  public async start(returnTo: string) {
+    const provider = this.Providers.strategy('github').provider;
+    const { flow, location } = await provider.begin({ redirectUri: 'https://app.example.com/auth/oidc/github/callback', returnTo, mode: 'login', now: new Date() });
+    return { location, cookie: flowCookie(flow, this.Providers.env) };
+  }
+}
 ```
 
-The `github` preset has fixed endpoints, so `begin()` makes no network call.
+`location` is `https://github.com/login/oauth/authorize?response_type=code&client_id=…&code_challenge_method=S256`. The `github` preset has fixed endpoints, so `begin()` makes no network call; for the other presets it reads the discovery document.
 
 ## Related
 
 - [Login flow](01-login-flow.md): the routes these classes serve.
 - [`@spinajs/authn`](../authn/README.md): `AuthnService` and the strategy contract.
-- [Nonce store](../authn-orm/04-nonce-store.md): `MemoryNonceStore` for tests.
+- [Nonce store](../authn-orm/04-nonce-store.md): where the state of a flow is claimed.

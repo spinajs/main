@@ -3,13 +3,12 @@ import { expect } from 'chai';
 
 import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { OidcJwks } from '../src/jwks.js';
-import { exchangeCode } from '../src/token/exchange.js';
-import type { CodeExchange } from '../src/token/exchange.js';
 import { atHashOf, validateIdToken } from '../src/token/id-token.js';
 import type { IdTokenRules } from '../src/token/id-token.js';
-import { fetchUserinfo } from '../src/token/userinfo.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp, atHash } from './support/fake-idp.js';
 import type { FakeLogin, FakeTamper } from './support/fake-idp.js';
+import { providerRequests } from './support/provider-requests.js';
+import { disposeTestApps } from '@spinajs/testing';
 
 const NONCE = 'n-0S6_WzA2Mj';
 const ACCESS = 'access-token-abc';
@@ -34,24 +33,16 @@ describe('authn-oidc tokens', () => {
     idp = await FakeIdp.create();
     jwks = new OidcJwks(idp.jwksUri, idp, false);
   });
+  afterEach(disposeTestApps);
 
   describe('code exchange', () => {
-    const exchange = (over: Partial<CodeExchange> = {}): CodeExchange => ({
-      endpoint: idp.tokenUrl,
-      clientId: FAKE_CLIENT_ID,
-      clientSecret: FAKE_CLIENT_SECRET,
-      auth: 'client_secret_basic',
-      code: 'the-code',
-      redirectUri: REDIRECT,
-      codeVerifier: 'v'.repeat(43),
-      idToken: true,
-      ...over,
-    });
+    const GRANT = { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'v'.repeat(43) };
+    const exchange = async (config: Record<string, unknown> = { issuer: FAKE_ISSUER }) => (await providerRequests(idp, config)).exchangeCode(idp.tokenUrl, GRANT);
     const answering = (json: unknown, status = 200) => idp.on(idp.tokenUrl, () => ({ status, json }));
 
     it('sends the code, redirect_uri and PKCE verifier with client_secret_basic', async () => {
       answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s' });
-      expect(await exchangeCode(idp, exchange())).to.deep.eq({ accessToken: 'a', idToken: 'h.p.s' });
+      expect(await exchange()).to.deep.eq({ accessToken: 'a', idToken: 'h.p.s' });
       const req = idp.requests[0];
       expect(req.method).to.eq('POST');
       expect(req.form).to.deep.eq({ grant_type: 'authorization_code', code: 'the-code', redirect_uri: REDIRECT, code_verifier: 'v'.repeat(43) });
@@ -60,14 +51,14 @@ describe('authn-oidc tokens', () => {
 
     it('form-urlencodes the id and secret before the Basic encoding (RFC 6749 §2.3.1)', async () => {
       answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s' });
-      await exchangeCode(idp, exchange({ clientId: 'a:b c', clientSecret: 'p@ss/w:rd+' }));
+      await exchange({ issuer: FAKE_ISSUER, clientId: 'a:b c', clientSecret: { secret: 'p@ss/w:rd+' } });
       const basic = Buffer.from(idp.requests[0].headers.authorization!.slice(6), 'base64').toString('utf8');
       expect(basic).to.eq('a%3Ab+c:p%40ss%2Fw%3Ard%2B');
     });
 
     it('sends the client in the form with client_secret_post', async () => {
       answering({ access_token: 'a', token_type: 'bearer' });
-      expect(await exchangeCode(idp, exchange({ auth: 'client_secret_post', idToken: false }))).to.deep.eq({ accessToken: 'a' });
+      expect(await exchange({ preset: 'github' })).to.deep.eq({ accessToken: 'a' });
       expect(idp.requests[0].form).to.deep.include({ client_id: FAKE_CLIENT_ID, client_secret: FAKE_CLIENT_SECRET });
       expect(idp.requests[0].headers.authorization).to.eq(undefined);
     });
@@ -85,16 +76,17 @@ describe('authn-oidc tokens', () => {
         [{ access_token: 'a', token_type: 'Bearer' }, 200],
         [{ access_token: 'a', token_type: 'Bearer', id_token: 42 }, 200],
       ];
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
       for (const [json, status] of bad) {
         answering(json, status);
-        const err = await rejects(exchangeCode(idp, exchange()));
+        const err = await rejects(provider.exchangeCode(idp.tokenUrl, GRANT));
         expect(err.message).to.not.contain(FAKE_CLIENT_SECRET).and.not.contain('the-code');
       }
     });
 
     it('lets a transport failure through', async () => {
       idp.fail(idp.tokenUrl);
-      await rejects(exchangeCode(idp, exchange()));
+      await rejects(exchange());
     });
   });
 
@@ -214,17 +206,19 @@ describe('authn-oidc tokens', () => {
   describe('userinfo', () => {
     it('sends the access token as Bearer and returns the claims', async () => {
       idp.accessTokens.set(ACCESS, { sub: 'user-1', email: 'a@example.test' });
-      expect(await fetchUserinfo(idp, idp.userinfoUrl, ACCESS)).to.deep.eq({ sub: 'user-1', email: 'a@example.test' });
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
+      expect(await provider.fetchUserinfo(idp.userinfoUrl, ACCESS)).to.deep.eq({ sub: 'user-1', email: 'a@example.test' });
       expect(idp.requests[0].headers.authorization).to.eq(`Bearer ${ACCESS}`);
       expect(idp.requests[0].headers['user-agent']).to.be.a('string');
     });
 
     it('refuses an error answer or a body that is not a JSON object', async () => {
-      await rejects(fetchUserinfo(idp, idp.userinfoUrl, 'unknown-token'));
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
+      await rejects(provider.fetchUserinfo(idp.userinfoUrl, 'unknown-token'));
       idp.on(idp.userinfoUrl, () => ({ status: 200, json: ['x'] }));
-      await rejects(fetchUserinfo(idp, idp.userinfoUrl, ACCESS));
+      await rejects(provider.fetchUserinfo(idp.userinfoUrl, ACCESS));
       idp.fail(idp.userinfoUrl);
-      await rejects(fetchUserinfo(idp, idp.userinfoUrl, ACCESS));
+      await rejects(provider.fetchUserinfo(idp.userinfoUrl, ACCESS));
     });
   });
 
@@ -235,13 +229,14 @@ describe('authn-oidc tokens', () => {
       const challenge = createHash('sha256').update(verifier).digest('base64url');
       const loc = `${idp.discovery.authorization_endpoint as string}?response_type=code&client_id=${FAKE_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT)}&state=s1&nonce=${NONCE}&code_challenge=${challenge}&code_challenge_method=S256`;
       const q = idp.authorize(loc, { claims: { sub: 'user-1' } });
-      const base = { endpoint: idp.tokenUrl, clientId: FAKE_CLIENT_ID, clientSecret: FAKE_CLIENT_SECRET, auth: 'client_secret_basic' as const, code: q.code, redirectUri: REDIRECT, idToken: true };
-      await rejects(exchangeCode(idp, { ...base, codeVerifier: 'w'.repeat(43) }));
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
+      const exchange = (code: string, codeVerifier: string) => provider.exchangeCode(idp.tokenUrl, { code, redirectUri: REDIRECT, codeVerifier });
+      await rejects(exchange(q.code, 'w'.repeat(43)));
       const q2 = idp.authorize(loc, { claims: { sub: 'user-1' } });
-      const set = await exchangeCode(idp, { ...base, code: q2.code, codeVerifier: verifier });
+      const set = await exchange(q2.code, verifier);
       const claims = await validateIdToken(set.idToken!, jwks, { issuer: FAKE_ISSUER, issuerAliases: [], clientId: FAKE_CLIENT_ID, algorithms: OIDC_SIGNING_ALGORITHMS, clockSkewSeconds: 30, nonce: NONCE, accessToken: set.accessToken, now: new Date() });
       expect(claims.sub).to.eq('user-1');
-      await rejects(exchangeCode(idp, { ...base, code: q2.code, codeVerifier: verifier }));
+      await rejects(exchange(q2.code, verifier));
     });
   });
 });
