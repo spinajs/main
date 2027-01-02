@@ -219,14 +219,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/src/options/options.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/src/provider.ts": {
     "complexity": {
       "count": 1
@@ -7282,7 +7274,7 @@
   },
   "packages/users/test/acceptance.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/users/test/access-response.test.ts": {
