@@ -51,7 +51,7 @@ authn: {
 | `ExternalKey` | `string`, optional | sha256 hex of the provider and the session id (`sid`) of an external login. Stores index it, so a back-channel logout (`deleteByExternalKey`) finds the session |
 | `Tenant` | `string`, optional | The tenant id the session is bound to, never `*`. Stores index it, so the revocation of a tenant (`deleteByTenant`) finds the session |
 
-`UserSession` is the class the issuer builds rows with. `new UserSession(partial)` assigns the given fields over the defaults: `State: 'active'`, `Creation: DateTime.now()`, `Expiration: undefined`, an empty `Data`. `SessionId` has no default. It is `@NewInstance()`.
+`UserSession` is the class the issuer builds rows with. `new UserSession(partial)` assigns the given fields over the defaults: `State: 'active'`, `Creation: DateTime.now()`, `Expiration: undefined`, an empty `Data`. `SessionId` has no default.
 
 ## Services and extension points
 

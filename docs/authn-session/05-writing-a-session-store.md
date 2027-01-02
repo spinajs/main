@@ -45,7 +45,7 @@ authn: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider`, singleton, selected by `authn.session.service` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` | `@Injectable(SessionProvider)` on your class, imported before the issuer is first resolved; name it in config |
-| Row class | `UserSession`, `@NewInstance()` | `UserSession` | any object of the `ISession` shape | Build the rows `restore` returns with `new UserSession(partial)` |
+| Row class | `UserSession`, built with `new` | `UserSession` | any object of the `ISession` shape | Build the rows `restore` returns with `new UserSession(partial)` |
 | Reader of stored rows | `StoredSessionReader`, `@Injectable()`, singleton | itself | | Inject it with `@Autoinject()`; see [Damaged rows](#damaged-rows) |
 | Data codec | functions `encodeSessionData`, `decodeSessionData` | | | Use them as they are; see [Session data codec](06-session-data-codec.md) |
 | Owner matching | functions `belongsTo`, `refMatches`, `refFromKey` | | | Use them as they are, so every store revokes the same sessions. `belongsTo(session, subject, includeImpersonations?)` is the rule of `deleteBySubject` and `listBySubject`; `refMatches(a, b)` compares one ref and is `false` for a missing one; `refFromKey(key)` reads a ref stored as `principalKey` text and gives `undefined` for anything else |
