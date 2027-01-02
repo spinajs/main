@@ -100,7 +100,7 @@ runMfaStoreConformance('RedisMfaSecretStore conformance', async () => {
 });
 ```
 
-- **The owner service.** `new TotpService({ step, sessions, authn, throttle, listeners, maxAgeSeconds })` runs `begin`, `confirm` and `disable` without DI; pass every dependency the calls under test need. See [Wiring and testing](../09-wiring-and-testing.md#totpservicedeps-totpservicedeps).
+- **The owner service.** `app.resolve(TotpService)` gives `begin`, `confirm` and `disable`; register the `SessionIssuer`, `AuthnService` and `AuthnThrottle` they use in `register`. See [Wiring and testing](../09-wiring-and-testing.md#totpservice).
 
 ## Pitfalls
 

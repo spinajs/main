@@ -1,15 +1,16 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import assert from 'node:assert/strict';
-import { ActionRefused } from '@spinajs/hooks';
+import { ActionHook, ActionRefused } from '@spinajs/hooks';
+import { AuthnEventListener, AuthnService, AuthnThrottle, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, fakeSeedPort, kitHooks, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, fakeSeedPort, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 
 import { TotpService } from '../src/service/index.js';
-import type { TotpMfaStep } from '../src/step/index.js';
+import { TotpMfaStep } from '../src/step/index.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../src/store/index.js';
-import { totpStep } from './v3/support/totp-app.js';
+import { totpApp } from './v3/support/totp-app.js';
 
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
 const CODE = 'not-today';
@@ -82,8 +83,19 @@ describe('TotpService action hooks', () => {
     throttle = new KeyThrottle(throttleParams());
     events = new RecordingEventListener();
     store = new CountingStore();
-    step = await totpStep({ store });
-    const authn = new FakeAuthnService({
+    hook = new ScriptedActionHook();
+    const app = await totpApp({
+      store,
+      register: (c) => {
+        c.register(() => sessions).as(SessionIssuer);
+        c.register(() => authn).as(AuthnService);
+        c.register(() => throttle).as(AuthnThrottle);
+        c.register(() => events).as(AuthnEventListener);
+        c.register(() => hook).as(ActionHook);
+      },
+    });
+    step = await app.resolve(TotpMfaStep);
+    const authn: AuthnService = new FakeAuthnService({
       strategies: [FakeStrategy.password({ identities, passwords })],
       throttle,
       identities,
@@ -95,8 +107,7 @@ describe('TotpService action hooks', () => {
       listeners: [events],
       principals: new RecordingPrincipalFactory(),
     });
-    hook = new ScriptedActionHook();
-    service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64, hooks: await kitHooks([hook]) });
+    service = await app.resolve(TotpService);
   });
 
   afterEach(async () => {

@@ -1,15 +1,15 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
+import type { ActionName, InputOf, OutputOf } from '@spinajs/hooks';
 import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
+import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnService, AuthnThrottle, MfaEnrolmentService, MfaStep, SessionIssuer, identityThrottleKeys, ipv6PrefixOf, isFresh } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEvent, AuthnEventListener, Credentials, IdentityRef, MfaBeginResult, MfaConfirmResult, MfaDisableResult, MfaRegenerateResult, PrincipalRef, Session, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, Credentials, IdentityRef, MfaBeginResult, MfaConfirmResult, MfaDisableResult, MfaRegenerateResult, PrincipalRef, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpNotEnrolled, TotpRecoveryCodesNotIssued } from '../step/errors.js';
 import { TotpMfaStep } from '../step/totp-step.js';
 import '../hooks.js';
@@ -19,34 +19,17 @@ export type TotpConfirmResult = MfaConfirmResult;
 export type TotpDisableResult = MfaDisableResult;
 export type TotpRegenerateResult = MfaRegenerateResult;
 
-/** Left out, a dependency is the one injected by the container that resolves the service. */
-export interface TotpServiceDeps {
-  readonly step?: TotpMfaStep;
-  /** Every MFA step of the app; a pending session may enrol only while the identity is enrolled in none of them. */
-  readonly steps?: readonly MfaStep[];
-  readonly sessions?: SessionIssuer;
-  readonly authn?: AuthnService;
-  readonly throttle?: AuthnThrottle;
-  /** Delivered to through `AuthnAudit.over`; left out, the container's AuthnAudit. */
-  readonly listeners?: readonly AuthnEventListener[];
-  /** `authn.freshAuth.maxAgeSeconds`. */
-  readonly maxAgeSeconds?: number;
-  /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`. */
-  readonly ipv6Prefix?: number;
-  /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
-  readonly hooks?: Hooks;
-}
-
 /**
  * The owner's TOTP enrolment: begin, confirm, disable and regenerate act on the identity of the restored session,
- * never on one the caller names. Refusals are results, not exceptions. Begin, disable and regenerate need fresh auth
- * (A13); a pending session may only begin and confirm, and only while the identity is enrolled in no MFA step (A09): the
- * login accepts any enrolled step, so a second factor added from a password-only session would pass it. Every code
- * check of confirm and disable counts into the `mfa` throttle first (A10).
+ * never on one the caller names. Refusals are results, not exceptions. Begin, disable and regenerate need fresh auth; a
+ * pending session may only begin and confirm, and only while the identity is enrolled in no MFA step: the login accepts
+ * any enrolled step, so a second factor added from a password-only session would pass it. Every code check of confirm
+ * and disable counts into the `mfa` throttle first.
  *
- * `adminReset` does not check who may reset whom: the caller applies the target guard (A25, `users:credentials`) first.
- * It never returns a secret (SR-10). No result or event carries a secret, a code or a recovery code (SR-01, A21).
+ * `adminReset` does not check who may reset whom: the caller applies the target guard (`users:credentials`) first. It
+ * returns no secret, and no event carries a secret, a code or a recovery code.
  */
+@PerChildInstance()
 @Injectable(MfaEnrolmentService)
 export class TotpService extends MfaEnrolmentService {
   @Config('authn.freshAuth.maxAgeSeconds')
@@ -79,13 +62,6 @@ export class TotpService extends MfaEnrolmentService {
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
-
-  private readonly listenerAudit: AuthnAuditor | undefined;
-
-  constructor(private readonly deps: TotpServiceDeps = {}) {
-    super();
-    this.listenerAudit = deps.listeners && AuthnAudit.over(deps.listeners);
-  }
 
   /** "Turning TOTP on": the steps list TotpMfaStep itself, not a subclass, and authn.mfa.encryptionKey.secret is set. */
   enabled(steps: Iterable<MfaStep>): boolean {
@@ -132,7 +108,7 @@ export class TotpService extends MfaEnrolmentService {
   /** A successful confirm returns recovery codes, so every code is counted into the `mfa` throttle before it is checked. */
   async confirm(session: SessionHandle, code: string, ctx: AuthnContext): Promise<TotpConfirmResult> {
     const step = this.step();
-    const throttle = this.throttle();
+    const throttle = this.Throttle ?? missing('AuthnThrottle');
     // An enrolled identity's pending session reaches here too, so a lost double submit in the forced first login hears `enrolled`.
     const c = await this.restored(session);
     if (!c) {
@@ -199,7 +175,7 @@ export class TotpService extends MfaEnrolmentService {
   /** `code` is a TOTP code or a recovery code; counted into the `mfa` throttle before it is checked. */
   async disable(session: SessionHandle, code: string, ctx: AuthnContext, reauth?: Credentials): Promise<TotpDisableResult> {
     const step = this.step();
-    const throttle = this.throttle();
+    const throttle = this.Throttle ?? missing('AuthnThrottle');
     const c = await this.current(session, false);
     if (!c) {
       return { ok: false, code: 'no_session' };
@@ -279,7 +255,7 @@ export class TotpService extends MfaEnrolmentService {
   /** True when an enrolment or a pending row existed. */
   async adminReset(actor: PrincipalRef, target: IdentityRef, ctx: AuthnContext): Promise<{ reset: boolean }> {
     try {
-      return await this.runHooked('authn.mfa.adminReset', { actor, target, ctx }, () => this.adminResetNow(actor, target, ctx), { mutable: [] });
+      return await this.Hooks.run('authn.mfa.adminReset', { actor, target, ctx }, () => this.adminResetNow(actor, target, ctx), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.mfa.adminReset');
       if (!refusal) throw err;
@@ -296,19 +272,13 @@ export class TotpService extends MfaEnrolmentService {
     return { reset: before !== 'none' };
   }
 
-  protected runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
-    // Built with `new` and without deps.hooks, nothing injects Hooks.
-    const hooks = this.deps.hooks ?? this.Hooks;
-    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
-  }
-
   /**
    * Runs an owner action through its hooks. A refusal is audited as `type` and thrown: the contract's results have no member
    * for it, so the caller maps ActionRefused and ActionHookFailed.
    */
   private async refusable<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, ctx: AuthnContext, c: Session, type: 'mfa.enrol' | 'mfa.disable', data?: Record<string, unknown>): Promise<OutputOf<A>> {
     try {
-      return await this.runHooked(action, input, impl, { mutable: [] });
+      return await this.Hooks.run(action, input, impl, { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, action);
       if (refusal) await this.audit(ctx, c, { type, outcome: 'failure', reason: refusal.reason, ...(data ? { data } : {}) });
@@ -318,7 +288,7 @@ export class TotpService extends MfaEnrolmentService {
 
   /** The restored session, active or pending, unless it is gone or impersonated. */
   private async restored(session: SessionHandle): Promise<Session | null> {
-    const sessions = this.sessions();
+    const sessions = this.Sessions ?? missing('SessionIssuer');
     const [ok, id] = _try_check_arg(_is_string(_non_empty()))((session as Partial<SessionHandle> | null | undefined)?.id, 'session.id');
     if (!ok) {
       return null;
@@ -342,7 +312,7 @@ export class TotpService extends MfaEnrolmentService {
 
   private async enrolledElsewhere(id: IdentityRef): Promise<boolean> {
     const step = this.step();
-    for (const other of this.steps()) {
+    for (const other of this.Steps) {
       if (other !== step && other.name !== step.name && (await other.enrolled(id))) {
         return true;
       }
@@ -352,10 +322,10 @@ export class TotpService extends MfaEnrolmentService {
 
   /** `reauth` is checked only when the session is not fresh, and never for a pending one (reauthenticate refuses it). */
   private async fresh(c: Session, ctx: AuthnContext, reauth?: Credentials): Promise<boolean> {
-    if (isFresh(c.facts, ctx.now, this.maxAgeSeconds())) {
+    if (isFresh(c.facts, ctx.now, this.MaxAgeSeconds)) {
       return true;
     }
-    return c.handle.state === 'active' && reauth !== undefined && (await this.authn().reauthenticate(c.handle, reauth, ctx));
+    return c.handle.state === 'active' && reauth !== undefined && (await (this.Authn ?? missing('AuthnService')).reauthenticate(c.handle, reauth, ctx));
   }
 
   private async audit(ctx: AuthnContext, c: Session, e: Pick<AuthnEvent, 'type' | 'outcome' | 'reason' | 'data'>): Promise<void> {
@@ -363,39 +333,15 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   private async publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
-    await this.auditor().publishIn(ctx, e);
+    await this.Audit.publishIn(ctx, e);
   }
 
   private step(): TotpMfaStep {
-    return this.deps.step ?? (this.Steps ?? []).find((s): s is TotpMfaStep => s instanceof TotpMfaStep) ?? missing('TotpMfaStep');
-  }
-
-  private steps(): readonly MfaStep[] {
-    return this.deps.steps ?? this.Steps ?? [];
-  }
-
-  private sessions(): SessionIssuer {
-    return this.deps.sessions ?? this.Sessions ?? missing('SessionIssuer');
-  }
-
-  private authn(): AuthnService {
-    return this.deps.authn ?? this.Authn ?? missing('AuthnService');
-  }
-
-  private throttle(): AuthnThrottle {
-    return this.deps.throttle ?? this.Throttle ?? missing('AuthnThrottle');
-  }
-
-  private auditor(): AuthnAuditor {
-    return this.listenerAudit ?? this.Audit ?? missing('AuthnAudit');
+    return this.Steps.find((s): s is TotpMfaStep => s instanceof TotpMfaStep) ?? missing('TotpMfaStep');
   }
 
   private ipv6Prefix(): number {
-    return this.deps.ipv6Prefix ?? ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
-  }
-
-  private maxAgeSeconds(): number {
-    return this.deps.maxAgeSeconds ?? this.MaxAgeSeconds;
+    return ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
   }
 }
 
