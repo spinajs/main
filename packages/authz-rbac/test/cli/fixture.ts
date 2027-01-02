@@ -1,4 +1,5 @@
 import { SYSTEM } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
 import type { AuthzCommand, AuthzService, Principal } from '@spinajs/authz';
 import type { Assignment } from '../../src/contracts.js';
 
@@ -84,5 +85,6 @@ export function capture(): Captured {
 
 export function withAuthz<T extends AuthzCliCommand>(command: T, service: AuthzService): T {
   command.Authz = service;
+  command.Container = DI.RootContainer;
   return command;
 }

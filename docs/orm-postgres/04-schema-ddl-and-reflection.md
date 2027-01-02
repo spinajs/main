@@ -80,7 +80,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `tableExists('users', 'sales')` | same, with `table_schema = ?` bound to `'sales'` | `PostgresTableExistsCompiler` |
 | `createPolicy()`, `dropPolicy()`, `rowSecurity()` | `CREATE POLICY`, `DROP POLICY`, `ALTER TABLE ... ROW LEVEL SECURITY`; see [Row security, session settings and locks](08-row-security-session-settings-and-locks.md) | `PostgresCreatePolicyCompiler`, `PostgresDropPolicyCompiler`, `PostgresRowSecurityCompiler` |
 | `driver.truncate('users')` | `TRUNCATE TABLE "users"` | shared `SqlTruncateTableQueryCompiler` |
-| `driver.Transactions.lockTableShared('users')` inside a transaction | `LOCK TABLE "users" IN SHARE MODE` | `PostgresTransactions.lockTableShared()` |
+| `driver.Transactions.lockTableShared('users')` inside a transaction | `LOCK TABLE "users" IN SHARE ROW EXCLUSIVE MODE` | `PostgresTransactions.lockTableShared()` |
 | `createView('v', (v) => v.orReplace().temporary().columns(['id']).security('INVOKER').checkOption('LOCAL').as(raw))` | `CREATE OR REPLACE TEMPORARY VIEW "v" ("id") WITH (security_invoker = true) AS ... WITH LOCAL CHECK OPTION` | `PostgresCreateViewCompiler` |
 | `createView(...).security('DEFINER')` | `WITH (security_invoker = false)` | `PostgresCreateViewCompiler` |
 | `createView(...).ifNotExists()` | throws `MethodNotImplemented('postgres does not support IF NOT EXISTS')` | `PostgresCreateViewCompiler` |

@@ -5,6 +5,7 @@ import { AUDIT_CONNECTION, AuthzAudit_2026_10_01_00_00_00 } from '../../src/audi
 import { AuditUnattendedCommand } from '../../src/cli/commands/audit-unattended.js';
 import { AccessResource, Parent } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
+import type { Dialect } from '../support/db.js';
 
 const expect = chai.expect;
 
@@ -34,9 +35,10 @@ describe('authz:audit-unattended', function () {
   const migration = new AuthzAudit_2026_10_01_00_00_00();
   let db: TestDb;
   let io: ReturnType<typeof capture>;
+  let dialect: Dialect = 'sqlite';
 
   before(async () => {
-    db = await TestDb.open();
+    db = await TestDb.open({ postgres: await TestDb.postgresReachable(), mysql: await TestDb.mysqlReachable() });
   });
 
   after(async () => {
@@ -52,7 +54,8 @@ describe('authz:audit-unattended', function () {
 
   afterEach(async () => {
     io.restore();
-    await migration.down(db.driver());
+    await migration.down(db.driver(dialect));
+    dialect = 'sqlite';
   });
 
   const run = () => Object.assign(new AuditUnattendedCommand(), { Orm: db.orm }).execute();
@@ -61,7 +64,7 @@ describe('authz:audit-unattended', function () {
     let n = 0;
     for (const [resource, reason] of rows) {
       await db
-        .driver()
+        .driver(dialect)
         .insert()
         .into('authz_audit')
         .values({ id: `r${++n}`, at: new Date(), kind: 'deny', principal: 'unattended:unattended', permission: 'x:read', resource, reason });
@@ -81,21 +84,27 @@ describe('authz:audit-unattended', function () {
     }
   });
 
-  it('counts unattended queries per resource type, the most frequent first', async () => {
-    await migration.up(db.driver());
-    await insert([
-      ['doc:1', 'unattended'],
-      ['file:9', 'unattended'],
-      ['doc:2', 'unattended'],
-      ['we%3Aird:1', 'unattended'],
-      [null, 'unattended'],
-      ['project:3', 'no_access'],
-    ]);
-    await run();
-    expect(io.out).to.deep.equal(['resource types queried without a principal:', '  doc  2', '  (none)  1', '  file  1', '  we:ird  1']);
-    expect(io.err).to.deep.equal([]);
-    expect(io.code()).to.equal(undefined);
-  });
+  for (const name of ['sqlite', 'postgres', 'mysql'] as const satisfies readonly Dialect[]) {
+    it(`counts unattended queries per resource type, the most frequent first (${name})`, async function () {
+      if (!db.dialects.includes(name)) this.skip();
+      dialect = name;
+      db.orm.Connections.set(AUDIT_CONNECTION, db.driver(name));
+      await migration.up(db.driver(name));
+      await insert([
+        ['doc:1', 'unattended'],
+        ['file:9', 'unattended'],
+        ['doc:2', 'unattended'],
+        ['doc:1', 'unattended'],
+        ['we%3Aird:1', 'unattended'],
+        [null, 'unattended'],
+        ['project:3', 'no_access'],
+      ]);
+      await run();
+      expect(io.out).to.deep.equal(['resource types queried without a principal:', '  doc  3', '  (none)  1', '  file  1', '  we:ird  1']);
+      expect(io.err).to.deep.equal([]);
+      expect(io.code()).to.equal(undefined);
+    });
+  }
 
   it('says so when no row has the reason unattended', async () => {
     await migration.up(db.driver());

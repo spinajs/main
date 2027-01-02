@@ -58,6 +58,19 @@ Success returns `{ ok: true, header, claims, key }`.
 4. `sign` throws `InvalidArgument` for an unknown `kid`, an empty `typ`, claims without string `iss` and `aud` and integer `iat < exp`, and claims a strict reader would refuse.
 5. `publicKeys()` returns the public `JwsKey`s, for a JWKS route or a verifier's key lookup.
 
+### Sign without the key server
+
+`@spinajs/authn-keys/signer` is for a client that only signs, such as a worker or a CI runner. It loads neither the ORM nor the configuration, and registers no service of this package. It exports a part of the package root:
+
+| Export | Use |
+| --- | --- |
+| `LocalJwsSigner`, `PrivateJwk` | Sign with a private JWK |
+| `assertionIssuer(owner)` | The `iss` of a [client assertion](05-jws-assertions.md) |
+| `thumbprint(jwk)` | Compute the `kid` of a new key |
+| `signChallenge(...)` | Answer a [key challenge](04-challenge-login.md), to sign a user in or to register a key |
+
+`@spinajs/orm` is still installed with the package: the entry point saves start time and bundle size, not disk space.
+
 ## Configuration
 
 Neither class reads configuration. The assertion strategy passes `authn.keys.algorithms` and `authn.keys.assertion.*` to the verifier; see [JWS client assertions](05-jws-assertions.md#configuration).

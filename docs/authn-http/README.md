@@ -20,7 +20,7 @@ Import the package in the app entry, **before** anything resolves `Controllers` 
 | [Credential extractors](02-credential-extractors.md) | Turn `Authorization`, `x-api-key` and signature headers into credentials; add your own. |
 | [Principal resolvers](03-principal-resolvers.md) | Turn credentials or a session into a principal, in order; add your own. |
 | [CSRF origin guard](04-csrf-origin-guard.md) | `CsrfOriginGuard`: the `@spinajs/http` CSRF guard plus the session cookie: refuses cross-origin unsafe requests from browsers on every route, and boots only with a CSRF defence for a `SameSite=None` session cookie. |
-| [Policies](05-policies.md) | `Authenticated`, `FreshAuth`, `MfaSatisfied`, `NoSession` and the other route guards. |
+| [Policies](05-policies.md) | `Authenticated`, `FreshAuth`, `FreshMfa`, `MfaSatisfied`, `NoSession` and the other route guards. |
 | [Route arguments](06-route-arguments.md) | `@Identity()`, `@AuthnSession()`, `@SessionId()`, `@FromSession(key)` and `@ClientContext()`. |
 | [Input validation](24-input-validation.md) | The DTO of every route, the answer each gives a body its schema refuses, and the IP throttle gate before validation. |
 | [Route groups](07-route-groups.md) | Every route the package mounts, the service that switches each group on, the shared answers, and the OpenAPI schemas (`AUTHN_HTTP_SCHEMAS`). |

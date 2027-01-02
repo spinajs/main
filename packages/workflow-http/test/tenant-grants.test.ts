@@ -139,7 +139,7 @@ describe('workflow-http: grants held in one tenant', function () {
     const moved = (await WorkflowInstanceModel.all()).filter((i) => i.CancelRequested || (i.Id.startsWith('f-') && i.Status !== 'failed')).map((i) => i.Id);
     return [...new Set([...signalled, ...moved])].sort();
   };
-  const idsOf = async (headers: Headers) => ((await req().get('workflow/instances').set(headers)).body as { items: { id: string }[] }).items.map((i) => i.id);
+  const idsOf = async (headers: Headers) => ((await req().get('workflow/instances').set(headers)).body as { id: string }[]).map((i) => i.id);
 
   it("a role held at tenant:acme operates acme's instances in a request inside acme", async () => {
     const headers = as('tenant-op', 'acme');

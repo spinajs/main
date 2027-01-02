@@ -44,6 +44,7 @@ The builder turns every route argument into a path, query, header or cookie para
 | `@KeysetQuery()` (`@spinajs/orm-http`) | parameter | none | Optional query parameters `limit`, `after` and `before` |
 | `@Req()`, `@Res()`, `@FromDI()`, `@AcceptType()`, session arguments | parameter | none | Not documented: framework values, not API input |
 | `@Ip()`, `@RequestId()` | parameter | none | Not documented |
+| `@ExportRequest()` (`@spinajs/http`) | parameter | `types`, `maxRows` | No parameter: it reads `Accept`. It adds the export types to the `200`; see [Paged lists and exports](02-documenting-routes.md#paged-lists-and-exports) |
 
 ## Parameters
 

@@ -89,6 +89,7 @@ Two rows of one `Scope` cannot share a `Slug` because of the unique index `confi
 - **Unregister before the first `Configuration` resolve.** The source list is resolved once; later changes are ignored until the configuration is rebuilt.
 - **`Load()` must not throw** if the app should start without the database. The default source catches every error and returns `{}`; a subclass that throws stops `Configuration` from resolving.
 - **`Order` below the file sources breaks `Connect()`.** The source reads `db.Connections` from sources that already ran; with `Order` below `1` it sees nothing unless a `StaticConfigurationSource` with a lower `Order` provides it.
+- **An overridden `Load()` must skip the rows of [`fileWins`](01-database-source.md#paths-a-config-file-keeps) itself**, with `configuration.isSetByFile(row.Slug)` for a listed path. The poll follows the list whatever source runs.
 - **Exposing and watching are separate.** They use `DbConfig` on the `default` connection, not your source. A custom source changes what is loaded, not what is written.
 
 ## Best practices

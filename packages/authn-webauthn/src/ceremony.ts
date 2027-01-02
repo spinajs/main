@@ -2,6 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { IdentityRef } from '@spinajs/authn/contracts';
+import { InvalidOption } from '@spinajs/exceptions';
 import { encodeB64url } from '@spinajs/util/crypto';
 import { isPlainObject } from '@spinajs/util';
 
@@ -36,10 +37,16 @@ export function assertionJson(v: unknown): AuthenticationResponseJSON | null {
   return c && typeof c.response.clientDataJSON === 'string' && typeof c.response.authenticatorData === 'string' && typeof c.response.signature === 'string' ? (c as unknown as AuthenticationResponseJSON) : null;
 }
 
+/** Without an origin no response can verify, and the browser would hear only `invalid_response`. */
+function assertOrigins(o: WebAuthnOptions): void {
+  if (o.origins.length === 0) throw new InvalidOption('authn.webauthn.origins is empty: list the exact origins (scheme, host, port) of your site, e.g. https://example.com');
+}
+
 const descriptors = (existing: readonly WebAuthnCredential[]) => existing.map((c) => ({ id: c.credentialId, ...(c.transports ? { transports: [...c.transports] } : {}) }));
 
 /** Creation options for `challenge`; `discoverable` asks for a passkey, otherwise one is only preferred. */
 export function registrationOptions(o: WebAuthnOptions, challenge: WebAuthnChallenge, id: IdentityRef, userName: string, existing: readonly WebAuthnCredential[], discoverable: boolean): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  assertOrigins(o);
   return generateRegistrationOptions({
     rpName: o.rpName,
     rpID: o.rpId,
@@ -55,6 +62,7 @@ export function registrationOptions(o: WebAuthnOptions, challenge: WebAuthnChall
 
 /** Request options for `challenge`; `allowed` empty lets the authenticator offer any discoverable credential. */
 export function assertionOptions(o: WebAuthnOptions, challenge: WebAuthnChallenge, allowed: readonly WebAuthnCredential[]): Promise<PublicKeyCredentialRequestOptionsJSON> {
+  assertOrigins(o);
   return generateAuthenticationOptions({
     rpID: o.rpId,
     challenge: bytes(challenge.challenge),

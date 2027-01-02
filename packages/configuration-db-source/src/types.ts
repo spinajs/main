@@ -4,6 +4,9 @@ import type { IConfigurationFileOptions } from './file.js';
 export interface IConfiguratioDbSourceConfig {
   connection: string;
   table: string;
+
+  /** Paths whose rows are ignored when a config file of the application sets the value. */
+  fileWins?: string[];
 }
 
 export type ConfigurationEntryType = 'number' | 'float' | 'string' | 'json' | 'date' | 'datetime' | 'time' | 'boolean' | 'time-range' | 'date-range' | 'datetime-range' | 'range' | 'oneOf' | 'manyOf' | 'file';
@@ -14,6 +17,9 @@ export interface IConfigurationEntry {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   Value: any;
+
+  /** The default in code as stored text, written when the row was inserted. */
+  Default?: string | null;
 
   // top level name, it will be merged with config as this group name
   Group: string;

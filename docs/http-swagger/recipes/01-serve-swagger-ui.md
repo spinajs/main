@@ -135,7 +135,7 @@ export async function assertApiIsDocumented() {
 - `basePath: 'api'` next to the route prefix `api` documents `/api/api/products`. The route prefix is always added; leave `basePath` empty without a proxy prefix.
 - With `declaration: false` the build fails with `IOFail`, because the `.d.ts` file is missing. With `removeComments: true` it succeeds, with no summaries, tags or responses.
 - A path argument whose name is no placeholder of the route (`@Param() _id` on `:id`) fails the whole build: `/docs/swagger.json` answers 500 and names the controller. Name the argument after the placeholder, or drop it.
-- `enabled: false` hides the two docs routes only; `/docs/ui` and `/docs/static` keep serving their files. The docs routes have no guard of their own, so switch them off where the API must stay unlisted.
+- The docs are open to everyone by default. Set `http.swagger.access` to restrict them ([Restrict the API documentation](05-restrict-the-api-documentation.md)), or `enabled: false` to serve neither the docs routes nor `/docs/ui` and `/docs/static`.
 
 ## See also
 

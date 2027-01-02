@@ -26,13 +26,7 @@ class SettledAncestors {
  * queued behind that savepoint, so calls that overlap read each.
  */
 async function memo<T>(key: string, Settled: new (value: T) => { readonly value: T }, load: () => Promise<T>): Promise<T> {
-  let cache: Map<string, unknown> | undefined;
-  try {
-    cache = requestScope().cache;
-  } catch {
-    cache = undefined;
-  }
-  if (cache === undefined) return load();
+  const { cache } = requestScope();
   const hit = cache.get(key);
   if (hit instanceof Settled) return hit.value;
   const value = await load();

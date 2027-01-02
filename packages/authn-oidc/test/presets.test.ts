@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { readOidcOptions } from './support/oidc-config.js';
 import { OidcDiscovery } from '../src/discovery.js';
 import { OIDC_PRESETS } from '../src/presets.js';
+import { flowCookieName } from '../src/flow/cookie.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './support/fake-idp.js';
-import { world } from './support/world.js';
+import { ENV, world } from './support/world.js';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'discovery');
 const recorded = (name: string): Record<string, unknown> => JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8')) as Record<string, unknown>;
@@ -99,7 +100,7 @@ describe('authn-oidc presets', () => {
     async function githubWorld(host?: string) {
       const endpoints = OIDC_PRESETS.github.endpoints!;
       const resolved = host ? { authorization: `https://${host}/login/oauth/authorize`, token: `https://${host}/login/oauth/access_token`, userinfo: `https://${host}/api/v3/user` } : endpoints;
-      const idp = await FakeIdp.create('https://github.invalid');
+      const idp = await FakeIdp.create(`https://${host ?? 'github.com'}/login/oauth`);
       idp.idTokens = false;
       idp.discovery = { ...idp.discovery, authorization_endpoint: resolved.authorization, token_endpoint: resolved.token, userinfo_endpoint: resolved.userinfo };
       const w = await world({ idp, provider: { preset: 'github', ...(host ? { host } : {}) } });
@@ -134,6 +135,27 @@ describe('authn-oidc presets', () => {
       await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
       expect((await w.roundTrip({ claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization })).done.status).to.eq(303);
       expect(idp.requests.map((r) => r.url)).to.deep.eq(['https://github.corp.example/login/oauth/access_token', 'https://github.corp.example/api/v3/user']);
+    });
+
+    for (const host of [undefined, 'github.corp.example']) {
+      it(`logs in when ${host ?? 'github.com'} names itself in the iss of the callback`, async () => {
+        const { w, resolved } = await githubWorld(host);
+        const alice = w.identities.add({ login: 'alice@example.test' });
+        await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
+        const { query, done } = await w.roundTrip({ claims: { id: 7 } }, { withIss: true, authorizationEndpoint: resolved.authorization });
+        expect(query.iss).to.eq(`https://${host ?? 'github.com'}/login/oauth`);
+        expect(done.status, JSON.stringify(done)).to.eq(303);
+      });
+    }
+
+    it('refuses a callback whose iss names another provider', async () => {
+      const { w, idp, resolved } = await githubWorld();
+      const alice = w.identities.add({ login: 'alice@example.test' });
+      await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
+      const begun = await w.login.begin('corp', w.request());
+      const query = { ...idp.authorize(begun.location!, { claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization }), iss: 'https://github.corp.example/login/oauth' };
+      expect((await w.login.callback('corp', w.request(query, { [flowCookieName(ENV)]: w.flowOf(begun) }))).status).to.eq(401);
+      expect(idp.requests).to.deep.eq([]);
     });
   });
 });

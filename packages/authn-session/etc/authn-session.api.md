@@ -139,6 +139,7 @@ export declare const AUTHN_SESSION_CONFIGURATION_SCHEMA: {
         service: {
             type: string;
             minLength: number;
+            default: string;
         };
         expiration: {
             type: string;
@@ -148,6 +149,8 @@ export declare const AUTHN_SESSION_CONFIGURATION_SCHEMA: {
                 service: {
                     type: string;
                     minLength: number;
+                    default: string;
+                    description: string;
                 };
                 ttl: {
                     type: string;
@@ -223,7 +226,8 @@ const AUTHN_SESSION_CONFIGURATION_SCHEMA = {
     properties: {
         service: {
             type: "string",
-            minLength: 1
+            minLength: 1,
+            default: "MemorySessionStore"
         },
         expiration: {
             type: "object",
@@ -232,7 +236,9 @@ const AUTHN_SESSION_CONFIGURATION_SCHEMA = {
             properties: {
                 service: {
                     type: "string",
-                    minLength: 1
+                    minLength: 1,
+                    default: "SlidingCappedExpiration",
+                    description: "AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration or the class name of a registered SessionExpirationProvider."
                 },
                 ttl: {
                     type: "integer",

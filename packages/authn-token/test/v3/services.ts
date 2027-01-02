@@ -1,9 +1,10 @@
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
-import { CredentialChangeBus, IdentityStore, TokenService } from '@spinajs/authn/contracts';
+import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import type { ActionHook } from '@spinajs/hooks';
+import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
 import { DbTokenService, TokenProfileHook, TokenProfilePolicy } from '../../src/service/index.js';
@@ -14,8 +15,8 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
   /** Otherwise the registered TokenProfilePolicy. */
   readonly profiles?: TokenProfilePolicy;
   readonly auditor?: AuthnAuditor;
-  /** Otherwise the registered CredentialChangeBus. */
-  readonly bus?: CredentialChangeBus;
+  /** Otherwise the registered MessageBus. */
+  readonly bus?: MessageBus;
   /** Otherwise a runner of a TokenProfileHook over the service's TokenProfilePolicy and `extraHooks`. */
   readonly hooks?: Hooks;
   readonly extraHooks?: readonly ActionHook[];
@@ -35,7 +36,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
     child.register(() => profiles).as(TokenProfilePolicy);
   }
   if (bus) {
-    child.register(() => bus).as(CredentialChangeBus);
+    child.register(() => bus).as(MessageBus);
   }
   const hooks = doubles.hooks ?? (await kitHooks([profileHookIn(child), ...(doubles.extraHooks ?? [])]));
   child.register(() => hooks).as(Hooks);

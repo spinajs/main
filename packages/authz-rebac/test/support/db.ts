@@ -90,15 +90,16 @@ export type Dialect = 'sqlite' | 'postgres' | 'pglite' | 'mysql';
 
 export const DIALECTS: readonly Dialect[] = ['sqlite', 'pglite', 'postgres', 'mysql'];
 
-const MYSQL_SERVER = { Host: '127.0.0.1', Port: 13306, User: 'root', Password: 'root' };
+const MYSQL_SERVER = { Host: '127.0.0.1', Port: Number(process.env.ORM_TEST_MYSQL_PORT ?? 13306), User: 'root', Password: 'root' };
 
-/** Runs `sql` on the MySQL test server without a database; skips the calling suite when the server is unreachable. */
+/** Runs `sql` on the MySQL test server without a database; skips the calling suite when the server is unreachable, unless ORM_TEST_REQUIRE_MYSQL=1. */
 async function mysqlAdmin(ctx: Mocha.Context | undefined, sql: string): Promise<void> {
   const { MySqlOrmDriver } = await import('@spinajs/orm-mysql');
   const admin = await DI.child().resolve<OrmDriver>(MySqlOrmDriver, [{ Name: 'rebac-mysql-admin', Driver: 'orm-driver-mysql', ...MYSQL_SERVER, Pool: { Max: 1 } }]);
   try {
     await admin.connect();
   } catch (err) {
+    if (process.env.ORM_TEST_REQUIRE_MYSQL === '1') throw new Error(`MySQL at ${MYSQL_SERVER.Host}:${MYSQL_SERVER.Port} is unreachable and ORM_TEST_REQUIRE_MYSQL=1: ${(err as Error).message}`, { cause: err });
     console.warn(`      MySQL at ${MYSQL_SERVER.Host}:${MYSQL_SERVER.Port} is unreachable, suite skipped: ${(err as Error).message}`);
     ctx?.skip();
     throw err;

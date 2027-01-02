@@ -10,10 +10,10 @@ Once a user has a confirmed enrolment, a password login stops at a pending sessi
 4. **Second factor.** The client posts the code (`POST auth/mfa/verify` with `{ code, step? }`). `AuthnService.completeMfa(pending, 'totp', code, ctx)` restores the pending session and counts the attempt into the `mfa` throttle. A refused attempt fails with `throttled` and is not checked.
 5. `completeMfa` asks the policy again for the required steps, checks `TotpMfaStep.enrolled` and calls `TotpMfaStep.verify(identity, code)`.
 6. **Code check.** `verify` removes whitespace and requires exactly `digits` digits; anything else is `false` with no store read. It reads the row with `MfaSecretStore.get` and returns `false` unless the enrolment is confirmed.
-7. `MfaKeyRing.decrypt` decrypts the secret with the key whose id the row stores. A row that does not decrypt throws `UnexpectedServerError`, never a wrong-code answer.
+7. `CipherKeyRing.decrypt` decrypts the secret with the key whose id the row stores. A row that does not decrypt throws `UnexpectedServerError`, never a wrong-code answer.
 8. `otpauth` validates the code against the current time step and `window` steps on each side. A match gives its time step: the current counter plus the match offset.
 9. **Replay check.** `MfaSecretStore.acceptStep(identity, 'totp', timeStep)` stores the time step when it is above the last accepted one. It returns `false` for that step and every older one, so `verify` returns `false`.
-10. **Upgrade.** On `true`, `completeMfa` checks that the account is still active, calls `SessionIssuer.elevate` with `{ assurance: 'aal2', mfa: ['totp'] }` (new session id, same data), resets the `mfa` throttle keys and publishes `mfa.verify` and `login` events.
+10. **Upgrade.** On `true`, `completeMfa` checks that the account is still active, calls `SessionIssuer.elevate` with `{ assurance: 'aal2', mfa: ['totp'], mfaAt: ctx.now }` (new session id, same data), resets the `mfa` throttle keys and publishes `mfa.verify` and `login` events.
 11. A wrong code, a spent time step or a step error fails with `invalid_credentials`, keeps the throttle count and leaves the session pending.
 
 ```mermaid
@@ -23,7 +23,7 @@ sequenceDiagram
   participant P as MfaPolicy
   participant I as SessionIssuer
   participant T as TotpMfaStep
-  participant K as MfaKeyRing
+  participant K as CipherKeyRing
   participant M as MfaSecretStore
   C->>A: authenticate(password credentials)
   A->>P: required(identity, facts)
@@ -36,12 +36,12 @@ sequenceDiagram
   A->>A: throttle attempt (mfa)
   A->>T: verify(identity, code)
   T->>M: get(identity, 'totp')
-  T->>K: decrypt(secretEnc, keyId)
+  T->>K: decrypt(identity|totp, secretEnc, keyId)
   T->>T: validate code within window
   T->>M: acceptStep(identity, 'totp', timeStep)
   M-->>T: true (first use of this time step)
   T-->>A: true
-  A->>I: elevate(pending, { assurance: 'aal2', mfa: ['totp'] })
+  A->>I: elevate(pending, { assurance: 'aal2', mfa: ['totp'], mfaAt: ctx.now })
   A-->>C: success, new session id
 ```
 

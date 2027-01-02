@@ -1,3 +1,4 @@
+import { Service } from '@spinajs/di';
 import type { AuthnContext, IdentityRef } from './credentials.js';
 import type { PrincipalRef } from './principal.js';
 import type { SessionHandle } from './session.js';
@@ -63,6 +64,14 @@ export type AddressVerificationResult = { readonly status: 'verified' } | { read
 
 export type CodeRequestResult = { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number };
 
+/** An invitation link, handed out once. Whoever holds it can set the password of the account: never log, store or queue it. */
+export interface InviteLink {
+  readonly url: string;
+  readonly expiresAt: Date;
+  /** Whether the same link was also mailed to the account. */
+  readonly mailed: boolean;
+}
+
 /** Why a password stops working. */
 export type PasswordExpiry =
   | {
@@ -85,7 +94,7 @@ export type PasswordExpiry =
     };
 
 /** Implemented by @spinajs/authn-local. Passwords are never trimmed and must be 8–128 characters wherever they are set (A04, SR-14). */
-export abstract class PasswordService {
+export abstract class PasswordService extends Service {
   /**
    * PATCH /user/password. Checks the policy, then counts the attempt in the 'reauth' throttle and verifies oldPassword inline
    * as fresh auth (A13, SR-20). `session` is the caller's session and must be an active session of `id`; otherwise 'invalid' (fails closed).
@@ -110,6 +119,13 @@ export abstract class PasswordService {
   abstract redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult>;
   /** Issues a secret of purpose 'invite' and has it mailed; returns no secret (SR-09). users marks the identity invite-pending. */
   abstract invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void>;
+  /**
+   * The invitation as a link for the caller to pass on: the one secret an administrator may read, once, in the answer to the call
+   * that issued it (SR-09). It voids every earlier invite secret of `id`; with `mail` the owner is also sent this same link. Throws
+   * for an identity that does not wait for an invitation. Whoever hands the link out vouches for the address: redeeming it marks the
+   * address verified, as for a mailed invitation, although nobody proved it. Optional: without it invitations go out by mail only.
+   */
+  inviteLink?(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink>;
   /** GET /auth/password/policy. */
   abstract policy(): PasswordPolicy;
   /**
@@ -148,7 +164,7 @@ export abstract class PasswordService {
    * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
    */
   requestCode?(login: string, ctx: AuthnContext): Promise<CodeRequestResult>;
-  /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'reset' flow on the account. */
+  /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
   challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult>;
   /**
    * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no

@@ -156,7 +156,7 @@ persistQueryClient({ queryClient, persister, buster: clientShapeHash });
 
 ## Infinite queries
 
-A GET route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>`, and has a page parameter, gets an infinite hook next to its plain one: `use<Controller><Handler>Infinite`. The compiler records both in the route's `pagination` field ([Paginated replies](../http/10-responses.md#paginated-replies)). A page without a page parameter gets only the plain hook, and `spinajs doctor` warns about it with `HTTP007`.
+A GET route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>`, or a [list marked `@Paged()`](calling-the-api.md#list-replies), and has a page parameter, gets an infinite hook next to its plain one: `use<Controller><Handler>Infinite`. The compiler records both in the route's `pagination` field ([Paginated replies](../http/10-responses.md#paginated-replies)). A page without a page parameter gets only the plain hook, and `spinajs doctor` warns about it with `HTTP007`. A `@Paged()` list that pages by `offset` and `limit` is such a page, without the warning.
 
 ```ts
 // UsersController.list(@Query() query: ListQuery & PageQuery): Promise<Ok<Page<UserDto>>>

@@ -38,7 +38,8 @@ Suite: `npm test`.
     idempotency keys (`idempotency/src/key.ts`), audit seals (`audit/src/seal.ts`), migration checksums
     (`orm/src/migration-service.ts`);
   - `replacer`, `reviver`: the `{ dataType, value }` tags in stored sessions (`authn-session/src/session-codec.ts`);
-  - `signWebhook`: verified by receivers outside this repository.
+  - `signWebhook`: verified by receivers outside this repository;
+  - `CipherKeyRing`: the text format, the key id and the context bytes are stored in applications' tables.
 - **`scheduler` and `authz-ir` keep their own `stableStringify`** (`scheduler/src/registry/definitions.ts`,
   `authz-ir/src/canonical.ts`), because their hashes are stored. Do not replace those copies with the one here.
 - **The compiler reads `@SystemTask('<reason>')` by name and as a literal** in

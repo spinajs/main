@@ -33,6 +33,7 @@ export function createDefaultModelDescriptor(): IModelDescriptor {
     Hidden: [],
     Guarded: [],
     Sortable: [],
+    ComputedProperties: new Map(),
   };
 }
 

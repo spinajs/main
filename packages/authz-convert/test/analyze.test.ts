@@ -14,7 +14,7 @@ const SAFE_SESSION = {
   auth: { service: 'SimpleDbAuthProvider' },
   defaultRole: 'guest',
   enableGuestAccount: false,
-  grants: { guest: {} },
+  grants: { guest: {}, admin: { 'user:impersonate': { 'create:any': ['*'] } } },
 };
 
 function findings(config: Record<string, unknown>, extra: { db?: DbFacts; src?: ReturnType<typeof scanSources> } = {}): Finding[] {
@@ -170,6 +170,7 @@ describe('analyze package defaults', () => {
       ['auth-default', 'info'],
       ['default-role-default', 'warning'],
       ['guest-default', 'info'],
+      ['admin-impersonates', 'warning'],
     ]);
     expect(analyze({ http: SAFE_HTTP }, 'common', { selfResources: [] }).list).to.deep.equal([]);
   });
@@ -181,6 +182,17 @@ describe('analyze package defaults', () => {
   it("warns when the guest account names a role 'guest' no config file defines", () => {
     const list = analyze({ http: SAFE_HTTP, rbac: { ...SAFE_SESSION, enableGuestAccount: true, grants: {} } }, 'common', { selfResources: [] }).list;
     expect(list.map((x) => x.code)).to.include('guest-role-missing');
+  });
+
+  it('warns that admin may impersonate in 3.0, unless the app granted it itself', () => {
+    const warned = (grants: Record<string, unknown>) => byCode(findings({ rbac: { grants } }), 'admin-impersonates').map((x) => [x.severity, x.path]);
+    const impersonate = { 'user:impersonate': { 'create:any': ['*'] } };
+    expect(warned({})).to.deep.equal([['warning', 'rbac.grants.admin']]);
+    expect(warned({ admin: { $extend: ['support'] }, support: {} })).to.have.length(1);
+    // 2.x looked up create:any only, so this gave admin nothing.
+    expect(warned({ admin: { 'user:impersonate': { 'read:any': ['*'] } } })).to.have.length(1);
+    expect(warned({ admin: impersonate })).to.deep.equal([]);
+    expect(warned({ admin: { $extend: ['support'] }, support: impersonate })).to.deep.equal([]);
   });
 });
 

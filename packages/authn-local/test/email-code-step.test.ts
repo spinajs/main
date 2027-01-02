@@ -113,14 +113,28 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       expect(x.mailer.mails).to.have.length(0);
     });
 
-    it('a second challenge inside the reset backoff sends no second mail', async () => {
+    it('requests nobody answers count with the wrong codes: past the free ones they send no mail, from any address', async () => {
       const x = await stepSetup({}, true);
       await enrol(x);
-      await x.step.challenge(x.alice, ctx());
-      await x.step.challenge(x.alice, ctx({ ip: '203.0.113.9' }));
+      const now = new Date();
+      for (let i = 1; i <= 7; i++) await x.step.challenge(x.alice, ctx({ now, ip: `203.0.113.${i}` }));
       await x.service.drain();
-      expect(x.dispatcher!.requests).to.have.length(1);
+      expect(x.dispatcher!.requests).to.have.length(3);
       expect(x.events.all().some((e) => e.type === 'throttle.block' && e.data?.flow === 'code')).to.equal(true);
+    });
+
+    it('everyone in an office behind one address gets a code, also when many never type theirs', async () => {
+      const x = await stepSetup({}, true);
+      const now = new Date();
+      for (let i = 1; i <= 40; i++) {
+        const login = `user${i}@example.com`;
+        const user = x.identities.add({ login, email: login });
+        x.identities.setStatus(user, { addressVerified: true });
+        await enrol(x, user);
+        await x.step.challenge(user, ctx({ now }));
+      }
+      await x.service.drain();
+      expect(x.dispatcher!.requests).to.have.length(40);
     });
 
     it('audits code.request without the code', async () => {

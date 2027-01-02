@@ -22,7 +22,7 @@ Each store package documents its own keys under `authn.session` (`db`, `redis`, 
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.session.service` | string | `'MemorySessionStore'` (shipped config; the schema has no default) | the class name of a registered `SessionProvider` | The store the issuer uses |
+| `authn.session.service` | string | `'MemorySessionStore'` | the class name of a registered `SessionProvider` | The store the issuer uses |
 | `authn.session.expiration.service` | string | `'SlidingCappedExpiration'` | see [Expiration strategies](03-expiration-strategies.md#configuration) | The strategy every store uses |
 
 ```ts

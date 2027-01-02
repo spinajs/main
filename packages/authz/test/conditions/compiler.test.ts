@@ -5,6 +5,7 @@ import { fakeEvaluationContext } from '@spinajs/authz-testing';
 
 import { AuthzConfigError, CONDITION_UNKNOWN, ConditionCompiler, ConditionFunction, DefaultConditionCompiler, FALSE, ScopeResolver, TRUE } from '../../src/index.js';
 import type { Condition, DecisionRequest, EvaluationContext, Principal, ResourceFilter } from '../../src/index.js';
+import { defaultAttribute, evaluateResidual } from '../../src/engine/evaluate.js';
 import { FakeAdapter, FakeRow, FakeScopeResolver, principal } from '../engine/fakes.js';
 
 const expect = chai.expect;
@@ -94,6 +95,22 @@ describe('conditions: DefaultConditionCompiler', () => {
       // with a subject the residual is evaluated against it
       expect(await filterOf({ attr: 'resource.name', eq: 'main' }, { resource: B1, subject: { name: 'main' } })).to.deep.equal(cmp('name', 'eq', 'main'));
     });
+
+    it('answers a date field beside env.now the same by id and with the subject', async () => {
+      for (const until of ['2026-10-01T13:59:59+02:00', '2026-10-01T06:59:59-05:00', '2026-10-01T07:00:01-05:00', '2026-10-01T11:59:59Z', '2026-10-01T12:00:01Z']) {
+        const branches = new FakeScopeResolver(['branch'], { 'branch:b1': null }, { 'branch:b1': { until } });
+        const dated = new DefaultConditionCompiler([], [branches]);
+        const ctx = fakeEvaluationContext({ now: NOW, scopeResolvers: [branches] as never, permissions: [{ name: 'file:read', types: ['branch'] }] });
+        for (const op of ['gt', 'lt']) {
+          const condition = { attr: 'resource.until', [op]: { ref: 'env.now' } } as Condition;
+          const byId = await dated.compile(condition, req({ resource: B1 }), ctx);
+          const subject = { until };
+          const withSubject = await dated.compile(condition, req({ resource: B1, subject }), ctx);
+          const answer = await evaluateResidual(withSubject.filter, subject, { principal: alice, ref: B1, attribute: defaultAttribute, relation: () => undefined, ancestors: async () => null, native: () => undefined, ctx });
+          expect(byId.filter, `${until} ${op}`).to.equal(answer ? TRUE : FALSE);
+        }
+      }
+    });
   });
 
   describe('principal.*, actor.*, env.* comparisons', () => {
@@ -116,6 +133,40 @@ describe('conditions: DefaultConditionCompiler', () => {
       expect(await filterOf({ attr: 'principal.attributes.pool', lt: 1 })).to.equal(CONDITION_UNKNOWN);
       expect(await filterOf({ attr: 'principal.attributes.teams', eq: 'red' })).to.equal(CONDITION_UNKNOWN);
       expect(await filterOf({ attr: 'principal.attributes.pool', eq: { ref: 'env.nothing' } })).to.equal(CONDITION_UNKNOWN);
+    });
+
+    it('compares env.now with an instant, not with its text', async () => {
+      const both = async (until: string): Promise<unknown[]> => {
+        const request = { env: { now: NOW, until } };
+        return [
+          await filterOf({ attr: 'env.now', lt: until }, request),
+          await filterOf({ attr: 'env.now', lt: { ref: 'env.until' } }, request),
+          await filterOf({ attr: 'env.until', gt: { ref: 'env.now' } }, request),
+        ];
+      };
+      const holds = [TRUE, TRUE, TRUE];
+      const ended = [FALSE, FALSE, FALSE];
+      // NOW is 2026-10-01T12:00:00.000Z.
+      expect(await both('2026-10-01T13:59:59+02:00')).to.deep.equal(ended);
+      expect(await both('2026-10-01T14:00:01+02:00')).to.deep.equal(holds);
+      expect(await both('2026-10-01T06:59:59.000-05:00')).to.deep.equal(ended);
+      expect(await both('2026-10-01T07:00:01.000-05:00')).to.deep.equal(holds);
+      expect(await both('2026-10-01T12:00:00Z')).to.deep.equal(ended);
+      expect(await both('2026-10-01T12:00:01Z')).to.deep.equal(holds);
+      expect(await both('2026-10-01')).to.deep.equal(ended);
+      expect(await both('2026-10-02')).to.deep.equal(holds);
+      expect(await filterOf({ attr: 'env.now', eq: '2026-10-01T14:00:00+02:00' })).to.equal(TRUE);
+    });
+
+    it('keeps an end in the last hours of year 9999 after env.now', async () => {
+      expect(await filterOf({ attr: 'env.now', lt: '9999-12-31T23:59:59-05:00' })).to.equal(TRUE);
+    });
+
+    it('keeps other text and a missing value as they are beside env.now', async () => {
+      expect(await filterOf({ attr: 'env.now', gt: '2026' })).to.equal(TRUE);
+      expect(await filterOf({ attr: 'env.now', like: '2026-10-01%' })).to.equal(TRUE);
+      expect(await filterOf({ attr: 'env.now', lt: { ref: 'env.until' } })).to.equal(CONDITION_UNKNOWN);
+      expect(await filterOf({ attr: 'principal.attributes.missing', gt: { ref: 'env.now' } })).to.equal(CONDITION_UNKNOWN);
     });
 
     it('null tests are two-valued', async () => {

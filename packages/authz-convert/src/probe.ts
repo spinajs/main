@@ -62,20 +62,14 @@ export async function probeFiles(files: readonly string[], env: string, baseEnv:
         cwd: process.cwd(),
         windowsHide: true,
         stdio: ['pipe', 'ignore', 'pipe'],
+        timeout: TIMEOUT_MS,
       });
       let stderr = '';
-      const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
       child.stderr.on('data', (d: Buffer) => {
         if (stderr.length < 64 * 1024) stderr += d.toString('utf-8');
       });
-      child.on('error', (error) => {
-        clearTimeout(timer);
-        resolve({ status: null, stderr, error });
-      });
-      child.on('close', (status, signal) => {
-        clearTimeout(timer);
-        resolve({ status, stderr: signal ? `killed by ${signal} after ${TIMEOUT_MS} ms` : stderr });
-      });
+      child.on('error', (error) => resolve({ status: null, stderr, error }));
+      child.on('close', (status, signal) => resolve({ status, stderr: signal ? `killed by ${signal} after ${TIMEOUT_MS} ms` : stderr }));
       // A child that dies before it reads its input closes the pipe; 'close' reports why.
       child.stdin.on('error', () => undefined);
       child.stdin.end(JSON.stringify([files, outFile]));

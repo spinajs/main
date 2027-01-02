@@ -23,9 +23,9 @@ import { randomUUID } from 'node:crypto';
 
 import { Access, fromParam } from '@spinajs/authz-http';
 import { AccessResource, Parent } from '@spinajs/authz-orm';
-import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Paged, PagedOk, Param, Patch, Post, Query } from '@spinajs/http';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
-import { TEAM, done, pageOf, pageQuery, sizeQuery, teamsErrorResponse } from '@spinajs/teams-http';
+import { TEAM, TEAMS_PAGE_LINKS, done, pageOf, teamsErrorResponse } from '@spinajs/teams-http';
 import { Schema } from '@spinajs/validation';
 
 @AccessResource('project')
@@ -54,12 +54,13 @@ export class ProjectBody {
 export class TeamProjectsController extends BaseController {
   @Get(':team/projects')
   @Access('project:read', { resource: TEAM })
-  public async list(@Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    const { limit, offset } = pageOf(page, size);
+  @Paged()
+  public async list(@Param() team: string, @Query({ type: 'integer', minimum: 0 }) page?: number, @Query({ type: 'integer', minimum: 1, maximum: 200 }) size?: number) {
+    const window = pageOf(page, size);
     const query = () => Project.query().within({ type: 'team', id: team }).accessible('project:read');
-    const total = await query().selectCount();
-    const items = await query().orderBy('name').skip(offset).take(limit);
-    return new Ok({ items, total: Number(total) });
+    const total = Number(await query().selectCount());
+    const rows = await query().orderBy('name').skip(window.offset).take(window.limit);
+    return new PagedOk(rows, { total, ...window, links: TEAMS_PAGE_LINKS });
   }
 
   @Post(':team/projects')
@@ -96,7 +97,12 @@ export class ProjectsController extends BaseController {
 ```http
 GET /teams/7f3c.../projects?page=0&size=20
 
-200 { "items": [{ "id": "a1...", "team_id": "7f3c...", "name": "Website" }], "total": 1 }
+HTTP/1.1 200 OK
+X-Total-Count: 1
+Content-Range: items 0-0/1
+Link: </teams/7f3c.../projects?page=0&size=20>; rel="first", </teams/7f3c.../projects?page=0&size=20>; rel="last"
+
+[{ "id": "a1...", "team_id": "7f3c...", "name": "Website" }]
 ```
 
 ```http
@@ -112,9 +118,9 @@ Content-Type: application/json
 
 - `TEAM` is `fromParam('team', 'team')`: the ref `{ type: 'team', id: req.params.team }`. At boot authz-http checks that the permission applies to type `team`; a permission without `team` in its `types` fails there, not at the first request.
 - At request time `@Access` checks the caller's roles at the team, including roles that come through a group or a parent team. A row under the team (`@Parent('team')`) inherits them, which is why `fromParam('project', 'project')` works with no team in the path.
-- `.within()` narrows the query to the team's subtree and `.accessible()` adds the caller's access as SQL, so `total` counts only rows the caller may read.
+- `.within()` narrows the query to the team's subtree and `.accessible()` adds the caller's access as SQL, so `X-Total-Count` counts only rows the caller may read.
 - `@OnError(Error, teamsErrorResponse, { stages: ['action'] })` turns a known error of the class's actions into `{ error: { code, message, field? } }`: `ResourceNotFound` 404 `not_found`, `ResourceDuplicated` (a unique key, `UniqueViolation`) 409 `conflict`, `InvalidArgument` 400 `invalid_request`, and the `AuthzAdminFailure` and `InvitationRefused` codes of the teams services. For anything else `teamsErrorResponse` returns nothing, and http's error map answers. So does it for a body or query that fails its schema: that is the stage `arguments`, not `action`.
-- `pageOf(page, size)` turns the validated `page` and `size` query parameters into `{ limit, offset }` with the teams defaults: page 0, size 50, at most 200.
+- `pageOf(page, size)` turns the validated `page` and `size` query parameters into `{ limit, offset }` with the teams defaults: page 0, size 50, at most 200. `PagedOk` answers the rows as an array with the total and the links to the other pages in headers, as the team lists do; `TEAMS_PAGE_LINKS` writes those links with `page` and `size` ([List replies](../../http/10-responses.md#list-replies)).
 
 Details: [Resource extractors](../../authz-http/02-resource-extractors.md), [Protecting routes](../../authz-http/01-protecting-routes.md), [Access lists](../../authz-orm/01-access-lists.md).
 

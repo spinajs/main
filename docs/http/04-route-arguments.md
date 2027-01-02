@@ -116,6 +116,7 @@ export default {
 | `@RawBody()` | parameter | none | `req.rawBody`: the exact JSON body bytes as a `Buffer`, for webhook signatures; `undefined` for other content types. |
 | `@RequestStream(options?)` | parameter | `{ maxBytes?: number }` | The unparsed body as a stream, capped at `maxBytes` (413 past it); 415 when a body parser took the body. See [Raw request bodies and digests](24-raw-body-and-digests.md). |
 | `@ContentDigest(options?)` | parameter | `{ required?: boolean; algorithms?: string[] }` | The RFC 9530 `Content-Digest` header as `Map<algorithm, Buffer>`; 400 when malformed, or absent while `required`. See [Raw request bodies and digests](24-raw-body-and-digests.md). |
+| `@ExportRequest(options?)` | parameter | `{ types?: string[]; maxRows?: number }` | `IExportRequest` (`{ renderer, maxRows }`) when `Accept` asks for a table format such as `text/csv`, else `undefined`. Adds `Vary: Accept` to the reply. See [Exports through `Accept`](10-responses.md#exports-through-accept). |
 | `@Ip()` | parameter | none | `req.storage.realIp`; see [Client IP](17-client-ip-and-trust-proxy.md). |
 | `@RequestId()` | parameter | none | `req.storage.requestId`, the value of the `x-request-id` response header. |
 | `@UserAgent()` | parameter | none | `User-Agent` header. |
@@ -202,7 +203,7 @@ export class TenantController extends BaseController {
 | `FromXml` | `FromXmlRouteArgs` | `FromXmlRouteArgs` |
 | `RawBody`, `Ip`, `RequestId`, `UserAgent`, `Referer` | `RawBodyRouteArgs`, `IpRouteArgs`, `RequestIdRouteArgs`, `UserAgentRouteArgs`, `RefererRouteArgs` | same names |
 | `RequestType` | `RequestTypeRouteArgs` | `RequestTypeRouteArgs` |
-| none (string types) | `RequestStreamArg`, `ContentDigestArg` | same names |
+| none (string types) | `RequestStreamArg`, `ContentDigestArg`, `ExportRequestArg` | same names |
 | `FromDi` | `FromDi` | `FromDi` |
 | `Req`, `Res` | `ArgAsRequest`, `ArgAsResponse` | same names |
 | `FromFile`, `FromCSV`, `FormField`, `FromForm` | `FromFile`, `FromCSV`, `FromFormField`, `FromForm` | same names |

@@ -1,7 +1,8 @@
 # @spinajs/scheduler-http
 
 HTTP API and live Server-Sent Events stream for [`@spinajs/scheduler`](../scheduler). Every endpoint calls one
-`SchedulerService` method and returns its result unchanged, the same method the `scheduler:*` CLI commands call.
+`SchedulerService` method, the same method the `scheduler:*` CLI commands call, and returns its result unchanged; only
+the runs list moves its paging data into response headers.
 
 ## Install
 
@@ -99,7 +100,7 @@ principal as `kind: 'service'`. `name` is the user's `Login` (else `Email`). Oth
 | POST | `/scheduler/schedules/:name/pause` `{ hard? }` | manage | 200 `ScheduleInfo` |
 | POST | `/scheduler/schedules/:name/resume` | manage | 200 `ScheduleInfo` |
 | GET | `/scheduler/schedules/:name/events` | read | SSE |
-| GET | `/scheduler/runs?schedule=&status=&trigger=&from=&to=&limit=&offset=` | read | 200 `{ items, total, limit, offset }` |
+| GET | `/scheduler/runs?schedule=&status=&trigger=&from=&to=&limit=&offset=` | read | 200 `RunInfo[]`; total in `X-Total-Count`, range in `Content-Range`, other pages in `Link` |
 | GET | `/scheduler/runs/:id` | read | 200 `RunDetail`, 404 |
 | GET | `/scheduler/runs/:id/events` | read | SSE |
 | POST | `/scheduler/runs/:id/cancel` | run | 202 `RunInfo`, 409 if it ended |

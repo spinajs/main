@@ -1,15 +1,16 @@
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Paged, PagedOk, Param, Post, Query } from '@spinajs/http';
 import { InvitationService } from '@spinajs/teams';
 import '../schemas/provider.js';
 import { TeamsRateLimit } from '../rate-limits.js';
 
 import { NO_STORE, done } from '../http/answers.js';
 import { teamsErrorResponse } from '../http/errors.js';
+import { PAGE_QUERY, SIZE_QUERY } from '../http/page-query.js';
 import { TEAM } from '../http/refs.js';
-import { definedOnly, pageOf, pageQuery, sizeQuery } from '../http/request.js';
+import { definedOnly, pageOf, TEAMS_PAGE_LINKS } from '../http/request.js';
 import { CreateInvitationBody } from '../schemas/bodies.js';
 
 /**
@@ -29,7 +30,7 @@ export class TeamInvitationsController extends BaseController {
    * @param team The team id
    * @param page Page number from 0 (default 0)
    * @param size Page size, 1 to 200 (default 50)
-   * @response 200 {TeamsInvitationPage} One page of invitations
+   * @response 200 {TeamsInvitation[]} One page of invitations; the total is in `X-Total-Count`
    * @response 400 Bad request: a query parameter does not match its schema
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 Forbidden: no `team:invitations.manage` at the team
@@ -37,8 +38,11 @@ export class TeamInvitationsController extends BaseController {
    */
   @Get(':team/invitations')
   @Access('team:invitations.manage', { resource: TEAM })
-  public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return new Ok(await this.Invitations.list(caller, team, pageOf(page, size)));
+  @Paged()
+  public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query({ ...PAGE_QUERY }) page?: number, @Query({ ...SIZE_QUERY }) size?: number) {
+    const window = pageOf(page, size);
+    const { items, total } = await this.Invitations.list(caller, team, window);
+    return new PagedOk(items, { total, ...window, links: TEAMS_PAGE_LINKS });
   }
 
   /**
