@@ -58,8 +58,11 @@ describe('CorsMiddleware (A31)', () => {
     }
   });
 
-  it('SR-12 an empty CORS list reflects no origin', async () => {
+  it('SR-12 an empty CORS list reflects no origin, and warns', async () => {
     for (const cors of [{ origins: [] }, { origins: null }, {}]) {
+      const { mw, warn } = await middleware(cors);
+      mw.isEnabled();
+      expect(warn.calledOnce, JSON.stringify(cors)).to.eq(true);
       const s = await simple(cors, EVIL);
       expect(s.status, JSON.stringify(cors)).to.eq(200);
       expect(acHeaders(s), JSON.stringify(cors)).to.deep.eq([]);

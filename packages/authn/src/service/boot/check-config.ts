@@ -95,7 +95,7 @@ function authnSchemas(container: IContainer): IConfigurationSchema[] {
 /**
  * authn:check-config: what the configuration of `container` gets wrong, by topic. It reports instead of throwing,
  * and covers what boot refuses (secrets, the throttle's checkConfiguration) and what boot accepts but an operator
- * should fix (no strategy, no proxy setting or two that differ, an empty CORS list, an env that fell back to development,
+ * should fix (no strategy, no proxy setting or two that differ, an env that fell back to development,
  * users enrolled in an MFA step authn.mfa.steps does not list). Only this check asks the MfaEnrolments sources: with authn-orm loaded it
  * opens the authn store (the app database) to look for enrolled MFA steps.
  */
@@ -144,13 +144,6 @@ export async function checkAuthnConfig(container: IContainer): Promise<AuthnConf
     out.push({ topic: 'proxy', level: 'warning', message: 'Neither authn.http.trustProxy nor http.trustProxy is set: behind a proxy every client has the proxy address, so per-IP throttling and audit see one client (0 says there is no proxy)' });
   }
   out.push(...clientAddressFindings(config));
-
-  // Without http.cors (any falsy value), @spinajs/http sends CORS headers on @Cors routes only: browsers keep the same-origin rule elsewhere.
-  // The shape is the http schema's: origins is a list or null.
-  const cors = config.get<{ origins?: string[] | null } | null | undefined>('http.cors');
-  if (cors && !cors.origins?.length) {
-    out.push({ topic: 'cors', level: 'warning', message: 'http.cors.origins is empty or not set: no cross-origin request is allowed (A31); list the origins your browser clients use' });
-  }
 
   return out;
 }
