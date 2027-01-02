@@ -430,11 +430,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/support/harness.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    }
-  },
   "packages/authn-oidc/test/support/recording-log.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
