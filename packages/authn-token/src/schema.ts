@@ -1,9 +1,9 @@
+import { PRIVATE_JWK_MEMBERS } from '@spinajs/authn/issuer-keys';
+
 // Asymmetric JWS algorithms only: never 'none', never HMAC (design §22.9).
 const JWT_ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'];
 
 const JWT_ISSUER_MEMBERS = ['issuer', 'audience', 'jwksUri', 'keys', 'algorithms', 'clockSkewSeconds', 'subjectClaim', 'provider', 'linking'];
-// A private or symmetric member: never part of a verification key.
-const PRIVATE_JWK_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 
 const PUBLIC_JWK = {
   type: 'object',

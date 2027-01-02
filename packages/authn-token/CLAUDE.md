@@ -46,7 +46,8 @@ From this directory, no server needed (in-memory sqlite):
 - **Throttle keys come from a hash of the whole credential**, never from a claim: anyone can write another subject
   into a JWT and would slow down that subject.
 - **A JWT never sets `emailVerified`**: it would link to an account by its email address.
-- **`JWKS_MAX_AGE_MS` stays above `JWKS_REFRESH_MS`**: `jose` downloads the keys on every request once they are older.
+- **`staleForMs` of a remote issuer stays 0**: a key set is used for ten minutes at most, also while the host is down
+  ("refuses a known key once the cached set is older than ten minutes").
 - **The `Orm` property of the service and the owner resolver looks unused**: injecting it binds `AccessToken`.
 - **`config/authn-token.ts` names no migrations directory**: an entry there replaces the application's own directories.
 - **`authn:token-create` shows only class and code of an error that is not ours, and throws without it as the cause**: a

@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
 import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
@@ -55,20 +56,22 @@ async function startFailingServer(status: number): Promise<{ url: string; hits()
 }
 
 /** A loopback http server whose answer the test sets with `answer`; counts the GETs. */
-async function startScriptedServer(): Promise<{ url: string; hits(): number; answer(status: number, body: unknown): void; close(): Promise<void> }> {
+async function startScriptedServer(): Promise<{ url: string; hits(): number; answer(status: number, body: unknown, location?: string): void; close(): Promise<void> }> {
   let hits = 0;
   let status = 200;
   let body = '{"keys":[]}';
+  let location: string | undefined;
   const server = createServer((_req, res) => {
     hits += 1;
-    res.writeHead(status, { 'content-type': 'application/json' }).end(body);
+    res.writeHead(status, { 'content-type': 'application/json', ...(location ? { location } : {}) }).end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/jwks.json`,
     hits: () => hits,
-    answer(nextStatus, nextBody) {
+    answer(nextStatus, nextBody, nextLocation) {
+      location = nextLocation;
       status = nextStatus;
       body = typeof nextBody === 'string' ? nextBody : JSON.stringify(nextBody);
     },
@@ -610,6 +613,52 @@ describe('JwtBearerStrategy', function () {
         }
       });
 
+      it('does not follow a redirect to another key set', async () => {
+        const moved = await startScriptedServer();
+        try {
+          moved.answer(302, '', jwks.url);
+          const s = await make([remote({ jwksUri: moved.url })]);
+          Object.defineProperty(s, 'Log', { value: { warn: () => undefined } });
+          const before = jwks.hits();
+
+          expect(await s.verify(bearer(sign(kp1)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+          expect(moved.hits()).to.equal(1);
+          expect(jwks.hits()).to.equal(before);
+        } finally {
+          await moved.close();
+        }
+      });
+
+      for (const [label, begin] of [
+        ['answers nothing', () => undefined],
+        ['stops inside the body', (res: ServerResponse) => void res.writeHead(200, { 'content-type': 'application/json' }).write('{"keys":[')],
+      ] as [string, (res: ServerResponse) => void][]) {
+        it(`gives up after five seconds on a JWKS server that ${label}`, async () => {
+          const server = createServer((_req, res) => begin(res));
+          await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+          const { port } = server.address() as AddressInfo;
+          const timeout = AbortSignal.timeout.bind(AbortSignal);
+          const limits: number[] = [];
+          AbortSignal.timeout = (ms) => {
+            limits.push(ms);
+            return timeout(20);
+          };
+          try {
+            const s = await make([remote({ jwksUri: `http://127.0.0.1:${port}/jwks.json` })]);
+            const warnings: unknown[][] = [];
+            Object.defineProperty(s, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
+
+            expect(await s.verify(bearer(sign(kp1)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+            expect(limits).to.deep.equal([5_000]);
+            expect(warnings).to.have.length(1);
+          } finally {
+            AbortSignal.timeout = timeout;
+            server.closeAllConnections();
+            await new Promise((resolve) => server.close(resolve));
+          }
+        });
+      }
+
       it('fetches a failing JWKS at most once a minute', async () => {
         const failing = await startFailingServer(500);
         const clock = new FakeClock();
@@ -757,6 +806,7 @@ describe('JwtBearerStrategy', function () {
       const unusableMembers: Array<[string, () => Record<string, unknown>]> = [
         ['private key material', () => ({ ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }), kid: 'bad', alg: 'ES256', use: 'sig' })],
         ['a malformed key', () => ({ kty: 'EC', crv: 'P-256', x: 'AAAA', y: 'BBBB', kid: 'bad', alg: 'ES256', use: 'sig' })],
+        ['key_ops for another use too', () => ({ ...jwkOf(kp2), kid: 'bad', key_ops: ['verify', 'sign'] })],
       ];
       for (const [label, member] of unusableMembers) {
         it(`a token choosing a JWKS member with ${label} by kid does not hold back a rotated key or log a fetch failure`, async () => {
