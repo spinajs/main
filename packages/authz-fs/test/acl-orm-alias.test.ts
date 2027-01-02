@@ -3,11 +3,11 @@ import 'mocha';
 
 import { Configuration, ConfigurationSource, FrameworkConfiguration, StaticConfigurationSource } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Orm, modelDriver } from '@spinajs/orm';
+import { Orm, OrmMigrator, modelDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import fsAclConnection from '../src/config/db.js';
-import { AuthzFsAcl_2026_10_17_00_00_00, FS_ACL_CONNECTION, FsAclRecord, OrmFileAclStore } from '../src/index.js';
+import { AuthzFsAclPathIndex_2026_10_21_00_00_00, AuthzFsAcl_2026_10_17_00_00_00, FS_ACL_CONNECTION, FsAclRecord, OrmFileAclStore } from '../src/index.js';
 import { ALICE } from './support/acl-contract.js';
 import { sqlite } from './support/acl-orm.js';
 import { installQuietLog } from './support/log.js';
@@ -23,11 +23,15 @@ class AppConfiguration extends FrameworkConfiguration {}
 
 const NOT_READ = Symbol('not read');
 
+/** The names of the migrations a run on the connection `files` applied, as `migrate-up --connection files` runs it. */
+const migrateFiles = async (orm: Orm): Promise<string[]> => (await new OrmMigrator(orm).migrate({ connection: 'files' })).map((m) => m.constructor.name);
+
 describe('authz-fs: the alias authz-fs-acl follows authz.fsAcl.connection', function () {
   this.timeout(30000);
   let orm: Orm | undefined;
   let undoLog: (() => void) | undefined;
   let early: unknown = NOT_READ;
+  let applied: string[] = [];
 
   before(async () => {
     undoLog = installQuietLog();
@@ -40,9 +44,7 @@ describe('authz-fs: the alias authz-fs-acl follows authz.fsAcl.connection', func
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     await DI.resolve(Configuration);
     orm = await DI.resolve(Orm);
-    await new AuthzFsAcl_2026_10_17_00_00_00().up(orm.Connections.get('files')!);
-    // The table was made after the boot, by hand: the model has no columns until the ORM reads it.
-    await orm.reloadTableInfo({ models: [FsAclRecord] });
+    applied = await migrateFiles(orm);
   });
 
   after(async () => {
@@ -54,6 +56,11 @@ describe('authz-fs: the alias authz-fs-acl follows authz.fsAcl.connection', func
     DI.unregister(AppLayer);
     DI.unregister(SqliteOrmDriver);
     undoLog?.();
+  });
+
+  it('runs both migrations on the connection authz.fsAcl.connection names, once', async () => {
+    expect(applied).to.deep.equal([AuthzFsAcl_2026_10_17_00_00_00.name, AuthzFsAclPathIndex_2026_10_21_00_00_00.name]);
+    expect(await migrateFiles(orm!)).to.deep.equal([]);
   });
 
   it('reads and writes fs_acl on files for an app that set only authz.fsAcl.connection', async () => {
