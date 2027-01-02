@@ -8,7 +8,7 @@ import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
 import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { Harness, HarnessContext, HttpRoutes } from '@spinajs/authn-testing';
+import type { Harness, HarnessContext, HttpRequest, HttpRoutes } from '@spinajs/authn-testing';
 import { instantFromDb } from '@spinajs/orm';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
@@ -60,12 +60,12 @@ const KEY_ROUTES: Partial<HttpRoutes> = {
 
 const adminPath = (target: IdentityRef, action: string): string => `/authn/admin/users/${encodeURIComponent(target.id)}/${action}`;
 
-export const ADMIN_ROUTES: Partial<HttpRoutes> = {
-  adminPasswordReset: (target) => ({ method: 'POST', path: adminPath(target, 'password-reset') }),
-  adminMfaReset: (target) => ({ method: 'POST', path: adminPath(target, 'mfa-reset') }),
-  adminSessionsRevoke: (target) => ({ method: 'DELETE', path: adminPath(target, 'sessions') }),
-  adminTokensRevoke: (target) => ({ method: 'DELETE', path: adminPath(target, 'tokens') }),
-};
+export const ADMIN_ROUTES = {
+  adminPasswordReset: (target: IdentityRef) => ({ method: 'POST', path: adminPath(target, 'password-reset') }),
+  adminMfaReset: (target: IdentityRef) => ({ method: 'POST', path: adminPath(target, 'mfa-reset') }),
+  adminSessionsRevoke: (target: IdentityRef) => ({ method: 'DELETE', path: adminPath(target, 'sessions') }),
+  adminTokensRevoke: (target: IdentityRef) => ({ method: 'DELETE', path: adminPath(target, 'tokens') }),
+} satisfies Record<string, (target: IdentityRef) => HttpRequest>;
 
 export const MFA_STEPS = [{ name: 'totp', service: 'TotpMfaStep' }];
 
@@ -227,6 +227,10 @@ export interface LaneControls {
   readonly TotpService: new (...args: never[]) => TotpService;
   /** The calls of the credential admin rule. */
   readonly adminChecks: { actor: Principal; target: IdentityRef; action: CredentialAdminAction }[];
+  /** Allows or denies credential admin actions on a target. */
+  readonly targetGuard: FakeImpersonationGuard;
+  /** A user with or without users:credentials. */
+  admin(opts: { credentialsRight: boolean }): Promise<{ ref: IdentityRef; login: string; password: string }>;
   /** The code checks of the TOTP and recovery code stores throw from now on, as with a broken database. */
   failMfaStore(): void;
   /** Lets every owner pin a token to `profiles`; none at the start, as authn-token's default. */
@@ -235,7 +239,7 @@ export interface LaneControls {
 
 export type LaneHarness = AppHarness & LaneControls;
 
-async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<LaneControls>> {
+async function openCase(_ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<LaneControls>> {
   const p = await strategyPackages();
   const mailer = new LaneMailer();
   const recorded: AuthnEvent[] = [];
@@ -254,7 +258,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
     }
   }
 
-  /** Stands in for users' AuthzCredentialAdminRule: `forbidden` while impersonating or without users:credentials, then the targetGuard port decides. */
+  /** Stands in for users' AuthzCredentialAdminRule: `forbidden` while impersonating or without users:credentials, then the target guard decides. */
   class LaneCredentialAdminRule extends CredentialAdminRule {
     public async allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict> {
       adminChecks.push({ actor, target, action });
@@ -285,18 +289,14 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
         keys: await DI.resolve(KeyRegistry),
         keyProofs: { sign: async (challenge, purpose, key) => p.keys.signChallenge(challenge, purpose, KEYS_AUDIENCE, key.privateKey, key.alg) },
         assertion: { audience: KEYS_AUDIENCE, issuerOf: p.keys.assertionIssuer },
-        // Only for A25, so the event counts of the other rules stay as claimed.
-        ...(ctx.rule === 'A25' ? { events: { all: () => [...recorded], clear: () => void (recorded.length = 0) } } : {}),
         targetGuard,
-        actors: {
-          async admin({ credentialsRight }) {
-            admins++;
-            const login = `lane-admin-${admins}@example.test`;
-            const secret = `Lane-Admin-Pass-${admins}`;
-            const ref = await password.seed!.user({ login, password: secret });
-            if (credentialsRight) credentialAdmins.add(ref.id);
-            return { ref, login, password: secret };
-          },
+        async admin({ credentialsRight }) {
+          admins++;
+          const login = `lane-admin-${admins}@example.test`;
+          const secret = `Lane-Admin-Pass-${admins}`;
+          const ref = await password.seed!.user({ login, password: secret });
+          if (credentialsRight) credentialAdmins.add(ref.id);
+          return { ref, login, password: secret };
         },
         recorded,
         TotpService: p.TotpService,
@@ -319,7 +319,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
 export const n8bHarness = harnessWith<LaneControls>({
   strategies: N8B_STRATEGIES,
   supportedConfig: ['authn.local.reset.revokeTokens', 'authn.mfa.totp'],
-  routes: { ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES, ...ADMIN_ROUTES },
+  routes: { ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES },
   config: { 'authn.mfa.steps': MFA_STEPS, 'authn.mfa.encryptionKey': { secret: randomBytes(32).toString('hex') }, 'authn.keys.assertion.audience': KEYS_AUDIENCE },
   open: openCase,
 });

@@ -4,7 +4,7 @@ import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spi
 import type { Facet, Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
 import { Client } from '../app.js';
-import { expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
+import { expectFailureBody, expectRefused, later } from '../suites/mfa-enrolment.js';
 
 import { ROUTES, httpHarness } from './harness.js';
 import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
@@ -26,14 +26,12 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
 
   runAuthnBehaviour([...RULES], httpHarness, { title: 'authn-http: plan list (N8a task 8)', claim: FACETS.filter((f) => !PARTLY_PENDING.includes(f)), facets: FACETS });
 
-  runAuthnBehaviour(['A33'], passkeyHarness, { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
-
   describe('passkey routes: input the DTOs refuse (V2)', function () {
     this.timeout(60000);
     let h: Harness;
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A34', facet: 'A34/http', caseName: 'input', clock: new FakeClock(), config: {} });
     });
 
     afterEach(async () => {
@@ -63,13 +61,72 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     });
   });
 
+  describe('passkey registration, login and removal', function () {
+    this.timeout(60000);
+    const PASSWORD = 'Passkey-Life-Pass-1';
+    let h: Harness;
+    let c: Client;
+    let key: SoftAuthenticator;
+
+    beforeEach(async () => {
+      h = await passkeyHarness({ rule: 'A34', facet: 'A34/http', caseName: 'passkeys', clock: new FakeClock(), config: {} });
+      const login = 'passkey-life@example.test';
+      await h.seed!.user({ login, password: PASSWORD });
+      c = new Client();
+      expect((await c.send(ROUTES.login!(login, PASSWORD))).status).to.eq(200);
+      key = new SoftAuthenticator({ seed: login });
+    });
+
+    afterEach(async () => {
+      await h?.dispose?.();
+    });
+
+    const options = (body: object = {}) => c.send({ method: 'POST', path: '/user/passkeys/options', body });
+    const register = (asked: HttpResponse, body: object = {}) => {
+      const { challengeId, options: creation } = asked.body as { challengeId: string; options: SoftCreationOptions };
+      return c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(creation, LANE_RP.origin), ...body } });
+    };
+    const listed = async () => ((await c.send({ method: 'GET', path: '/user/passkeys' })).body as { id: string }[]).map((p) => p.id);
+    const signIn = async (client: Client) => {
+      const { challengeId, options: request } = (await client.send({ method: 'POST', path: '/auth/passkeys/challenge' })).body as { challengeId: string; options: SoftRequestOptions };
+      const body = { challengeId, response: key.get(request, LANE_RP.origin, { uv: true }) };
+      return { body, res: await client.send({ method: 'POST', path: '/auth/passkeys/login', body }) };
+    };
+
+    it('registering on a stale login needs the password, for the options and for the key', async () => {
+      await later(301, async () => {
+        expectRefused(await options(), 403, 'fresh_auth_required');
+        const reauthPassword = PASSWORD;
+        expectRefused(await register(await options({ reauthPassword })), 403, 'fresh_auth_required');
+        expect(await listed()).to.deep.eq([]);
+        expect((await register(await options({ reauthPassword }), { reauthPassword })).status).to.eq(200);
+        expect(await listed()).to.deep.eq([key.credentialId]);
+      });
+    });
+
+    it('a registered passkey logs in once per assertion, and no longer after it is deleted', async () => {
+      expect((await register(await options())).status).to.eq(200);
+      const other = new Client();
+      const first = await signIn(other);
+      expect(first.res.status, JSON.stringify(first.res.body)).to.eq(200);
+      expect(other.cookie, 'the login sets the session cookie').to.be.a('string');
+      expectFailureBody(await new Client().send({ method: 'POST', path: '/auth/passkeys/login', body: first.body }));
+
+      expect((await c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` })).status).to.eq(200);
+      expect(await listed()).to.deep.eq([]);
+      const stranger = new Client();
+      expectFailureBody((await signIn(stranger)).res);
+      expect(stranger.cookie).to.eq(null);
+    });
+  });
+
   describe('step-up of an active session with a passkey', function () {
     this.timeout(60000);
     type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
 
     beforeEach(async () => {
-      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
+      h = await passkeyHarness({ rule: 'A34', facet: 'A34/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {

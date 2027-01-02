@@ -33,14 +33,10 @@ export interface Harness {
   readonly impersonation?: ImpersonationPort;
   /** The ImpersonationGuard the lane uses (A09, A20). */
   readonly guard?: GuardPort;
-  /** Whatever enforces A25's target rule in the lane. */
-  readonly targetGuard?: GuardPort;
   /** A23 attribute cases. */
   readonly attributed?: AttributedPort;
   readonly principals?: PrincipalsPort;
   readonly boot?: BootPort;
-  readonly actors?: ActorsPort;
-  readonly webauthn?: WebAuthnPort;
   readonly http?: HttpPort;
   dispose?(): Promise<void>;
 }
@@ -187,14 +183,4 @@ export type BootResult = { readonly ok: true; readonly service: AuthnService; di
 export interface BootPort {
   /** A fresh app boot: registers `instance` under `service` when given (else the lane's own class of that name) and lists `listed` ones in authn.strategies. */
   start(spec: BootSpec): Promise<BootResult>;
-}
-
-export interface ActorsPort {
-  admin(opts: { credentialsRight: boolean }): Promise<{ ref: IdentityRef; login: string; password: string }>;
-}
-
-/** The relying party the lane configured (authn.webauthn): the kit's SoftAuthenticator signs for `rpId` and `origin`, one of its origins. */
-export interface WebAuthnPort {
-  readonly rpId: string;
-  readonly origin: string;
 }

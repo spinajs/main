@@ -16,7 +16,7 @@ import { ROUTES } from './harness.js';
 import { PASSWORD_ROUTES, n8bHarness } from './n8b-harness.js';
 import type { LaneHarness } from './n8b-harness.js';
 
-const RULES = ['A09', 'A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
+const RULES = ['A09', 'A10', 'A11', 'A13', 'A14', 'A17', 'A30'] as const;
 
 /**
  * Facets with a case that needs what other packages have (the TOTP storage, an external login, a JWS verifier); every

@@ -75,11 +75,9 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `oidc` | `OidcPort` | Play the fake identity provider, with ID token tampering |
 | `impersonation` | `ImpersonationPort` | Start and stop impersonation; the principal of a session |
 | `guard` | `GuardPort` | Allow or deny impersonation. |
-| `targetGuard` | `GuardPort` | Allow or deny credential admin actions on a target (A25) |
 | `attributed` | `AttributedPort` | Credentials of strategies that return `KIT_ATTRIBUTES` |
 | `principals` | `PrincipalsPort` | Calls made to the `PrincipalFactory` |
 | `boot` | `BootPort` | Boot an app with the given strategies |
-| `actors` | `ActorsPort` | Create an admin with or without the `users:credentials` right |
 | `http` | `HttpPort` | Send HTTP requests to the app; see [HTTP port](06-http-port.md) |
 
 ### Facets, claims and pending cases
