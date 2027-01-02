@@ -1,5 +1,4 @@
-import { Autoinject, Container, Injectable, PerChildInstance } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
@@ -7,15 +6,13 @@ import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
-import { asciiLower, isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
+import { isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
 import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
 import { errorClass, isRef } from '../support/guards.js';
 import { throttleIp } from '../support/ip-key.js';
-import { IdentityStore } from '../contracts/identity.js';
-import { IdentityLinkStore } from '../contracts/link.js';
 import { MfaPolicy } from '../contracts/mfa.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Ceiling, Principal } from '../contracts/principal.js';
@@ -24,7 +21,7 @@ import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
-import type { AuthenticationStrategy, ExternalLinkingSwitches } from '../contracts/strategy.js';
+import type { AuthenticationStrategy } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
 import type { BackoffParams, ThrottleKey } from '../contracts/throttle.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
@@ -33,6 +30,8 @@ import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
 import { RECOVERY_STEP } from '../flow/default-mfa-policy.js';
 import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
+import { AuthnExternalIdentities } from '../link/external-identities.js';
+import type { Found } from '../link/external-identities.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
 import { canPeek } from '../throttle/peek.js';
 import { timedThrottle } from '../throttle/timing.js';
@@ -56,12 +55,6 @@ type Verification = { readonly s: AuthenticationStrategy; readonly outcome: Stra
 
 const NO_PEEK_WARNING = 'DefaultAuthnService: the throttle has no peek(), so token and key requests count before verify and a client with many parallel requests on a valid credential gets throttled';
 
-interface Found {
-  readonly id: IdentityRef | null;
-  readonly link?: ExternalSubject;
-  readonly provisioned?: boolean;
-}
-
 interface Keyed {
   /** What the attempt counts: every candidate's keys. */
   readonly all: readonly ThrottleKey[];
@@ -75,8 +68,6 @@ const dedupe = (keys: ThrottleKey[]): ThrottleKey[] => uniqueBy(keys, (k) => `${
 const STRATEGY_FAILURES: ReadonlySet<string> = new Set<AuthnFailure>(['invalid_credentials', 'unsupported_credentials', 'expired', 'revoked', 'not_linked', 'throttled']);
 
 const KEY_KINDS: ReadonlySet<string> = new Set(['jws-assertion', 'http-signature']);
-
-const sameEmail = (stored: unknown, verified: string): boolean => isNonEmptyString(stored) && asciiLower(stored) === asciiLower(verified);
 
 const fail = (reason: AuthnFailure): Failure => ({ status: 'failure', reason });
 
@@ -153,9 +144,6 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
 @PerChildInstance()
 @Injectable(AuthnService)
 export class DefaultAuthnService extends AuthnService {
-  @Autoinject(Container)
-  protected Container: IContainer;
-
   @Autoinject(Configuration)
   protected Configuration: Configuration;
 
@@ -165,17 +153,14 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(AuthnAudit)
   protected Auditor: AuthnAudit;
 
-  @Autoinject(IdentityStore, { check: true })
-  protected Identities: IdentityStore;
-
   @Autoinject(IdentityStatusCheck)
   protected Status: IdentityStatusCheck;
 
   @Autoinject(PrincipalFactory, { check: true })
   protected Principals: PrincipalFactory;
 
-  @Autoinject(IdentityLinkStore, { optional: true })
-  protected Links: IdentityLinkStore | undefined;
+  @Autoinject(AuthnExternalIdentities)
+  protected External: AuthnExternalIdentities;
 
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
@@ -196,9 +181,6 @@ export class DefaultAuthnService extends AuthnService {
 
   @Logger('authn-audit')
   protected AuditLog: Log;
-
-  @Config('authn.linking')
-  protected Linking!: ExternalLinkingSwitches;
 
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
@@ -486,12 +468,12 @@ export class DefaultAuthnService extends AuthnService {
     let id: IdentityRef | null = r.identity ?? null;
     let found: Found = { id: null };
     if (!id && r.external) {
-      found = await this.linked(s, r.external);
+      found = await this.External.find(s, r.external);
       id = found.id;
     }
     if (!id) return this.refuse(ctx, s, 'not_linked', 'not_linked');
     // A provisioned identity is linked even if refused below, so a retry finds it instead of provisioning again.
-    if (found.link && found.provisioned) await this.link(ctx, s, id, found.link);
+    if (found.link && found.provisioned) await this.External.link(ctx, s, id, found.link);
     // Service and agent identities authenticate per request only (D12).
     if (s.interactive && id.type !== 'user') return this.refuse(ctx, s, 'non_user_session', 'invalid_credentials', { identity: id });
     // A token or key is no login: only a login method is held to authn.login.requireVerifiedAddress.
@@ -519,7 +501,7 @@ export class DefaultAuthnService extends AuthnService {
 
   /** The login past its identity and status checks: the email link, then a per-request success, or the MFA policy and the session. */
   private async admit(s: AuthenticationStrategy, r: Verified, id: IdentityRef, found: Found, keys: readonly ThrottleKey[], ctx: AuthnContext, clean: boolean, attributes: Readonly<Record<string, unknown>> | undefined): Promise<AuthenticationResult> {
-    if (found.link && !found.provisioned) await this.link(ctx, s, id, found.link);
+    if (found.link && !found.provisioned) await this.External.link(ctx, s, id, found.link);
 
     const facts = { method: r.method, strategy: s.name, assurance: r.assurance ?? ('aal1' as const), mfa: [] as string[], ...mfaAtOf(s, r), ...externalFactsOf(r.external) };
     const extra = { ...(r.ceiling !== undefined ? { ceiling: r.ceiling } : {}), ...(r.delegation ? { delegation: r.delegation } : {}), ...(attributes !== undefined ? { attributes } : {}) };
@@ -624,44 +606,8 @@ export class DefaultAuthnService extends AuthnService {
   /** A re-authentication proves the session's own identity: a delegation or an unlinked subject does not (A13). */
   private async isSessionIdentity(r: Verified, id: IdentityRef): Promise<boolean> {
     if (r.delegation) return false;
-    const verified = r.identity ?? (r.external && this.Links ? (await this.Links.find(r.external.provider, r.external.subject))?.identity : undefined);
+    const verified = r.identity ?? (r.external && (await this.External.linkedTo(r.external)));
     return verified !== undefined && sameRef(verified, id);
-  }
-
-  /**
-   * A linked identity, or one found by verified email or provisioned (then `link` is the subject to link). Each way past
-   * an existing link needs the global switch and the strategy's own switch for the provider (K6).
-   */
-  private async linked(s: AuthenticationStrategy, external: ExternalSubject): Promise<Found> {
-    if (!this.Links) return { id: null };
-    const found = await this.Links.find(external.provider, external.subject);
-    if (found) return { id: found.identity };
-    const global = { jit: this.Linking.jit, byVerifiedEmail: this.Linking.byVerifiedEmail };
-    const own = global.jit || global.byVerifiedEmail ? this.linkingOf(s, external) : { jit: false, byVerifiedEmail: false };
-    if (global.byVerifiedEmail && own.byVerifiedEmail && external.emailVerified === true && isNonEmptyString(external.email)) {
-      // findByLogin also matches login names; only the identity's own stored email may decide.
-      const id = await this.Identities.findByLogin(external.email);
-      if (id && sameEmail((await this.Identities.display(id))?.email, external.email)) return { id, link: external, provisioned: false };
-    }
-    if (global.jit && own.jit && typeof this.Identities.provision === 'function') {
-      return { id: await this.Identities.provision(external), link: external, provisioned: true };
-    }
-    return { id: null };
-  }
-
-  /** Off when the strategy has no switches, answers anything but booleans, or throws. */
-  private linkingOf(s: AuthenticationStrategy, external: ExternalSubject): ExternalLinkingSwitches {
-    try {
-      const own = s.linkingFor?.(external);
-      return { jit: own?.jit === true, byVerifiedEmail: own?.byVerifiedEmail === true };
-    } catch {
-      return { jit: false, byVerifiedEmail: false };
-    }
-  }
-
-  private async link(ctx: AuthnContext, s: AuthenticationStrategy, id: IdentityRef, external: ExternalSubject): Promise<void> {
-    await this.Links!.link(id, external);
-    await this.Auditor.publishIn(ctx, { type: 'identity.link', outcome: 'success', strategy: s.name, identity: id, data: { provider: external.provider } });
   }
 
   /**
