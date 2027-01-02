@@ -42,7 +42,7 @@ From this directory, no server needed (in-memory sqlite):
   messages of `@simplewebauthn/server` quote the challenge: do not log them as they are.
 - **The ORM stores load only from `/db`.** The root entry takes `/identity` of authn-orm: its main entry registers a
   migration, tables and default services. No test pins this here.
-- **The purge query needs its `orderBy`:** SQL Server pages only with one. Postgres returns `counter` as a string.
+- **The purge query needs its `orderBy`:** SQL Server pages only with one.
 
 ## Where a change reaches further
 
@@ -52,8 +52,3 @@ From this directory, no server needed (in-memory sqlite):
 - **The JSON the step takes in `verify`:** `POST /auth/mfa/verify` in authn-http carries it as `code`.
 - **A column:** a new migration, the model, `COLUMNS` in `src/store/orm.ts` and `docs/authn-webauthn/05-stores.md`.
 - **A new method on a store contract** breaks stores of applications. Give it a default.
-
-## Old patterns
-
-They break the rules of `using-orm` and `shared-helpers`. Do not copy or extend them: `counterOf` and `transportsOf` in
-`store/orm.ts`.

@@ -1,4 +1,4 @@
-import { Connection, DateTime as DT, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Connection, DateTime as DT, Int64, Model, ModelBase, Primary } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 /** One MFA step of an identity; the primary key is (identity, step). */
@@ -18,12 +18,11 @@ export class AuthnMfa extends ModelBase<AuthnMfa> {
 
   public key_id: string;
 
-  // Optional rather than `| null`: @DT() rejects the union, whose design type is Object.
-  @DT()
-  public confirmed_at?: DateTime;
+  @DT({ nullable: true })
+  public confirmed_at: DateTime | null;
 
-  /** Postgres returns bigint as a string. */
-  public last_step?: number | string | null;
+  @Int64('number')
+  public last_step: number | null;
 
   @DT()
   public created_at: DateTime;

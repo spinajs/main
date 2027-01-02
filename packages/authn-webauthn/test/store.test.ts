@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import { PasskeyChallengesFull, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { QueryContext } from '@spinajs/orm';
 import { randomToken } from '@spinajs/util/crypto';
 
 import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../src/contracts.js';
@@ -12,7 +13,7 @@ import type { WebAuthnChallenge } from '../src/challenge.js';
 import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore } from '../src/store/index.js';
 import { DbWebAuthnChallengeStore, DbWebAuthnCredentialStore } from '../src/db.js';
 import { ALICE, BOB, START } from './support/fixtures.js';
-import { bootSqlite, clearTables } from './support/sqlite.js';
+import { bootSqlite, clearTables, rawQuery } from './support/sqlite.js';
 import type { SqliteDb } from './support/sqlite.js';
 
 interface StoreKind {
@@ -221,5 +222,42 @@ describe('@spinajs/authn-webauthn/db', function () {
     } finally {
       await db.dispose();
     }
+  });
+});
+
+describe('authn_webauthn_credential rows', function () {
+  this.timeout(30000);
+  let db: SqliteDb;
+  let store: WebAuthnCredentialStore;
+
+  before(async () => {
+    db = await bootSqlite('rows');
+    store = await db.container.resolve(WebAuthnCredentialStore);
+  });
+
+  beforeEach(async () => {
+    await clearTables(db.driver);
+  });
+
+  after(async () => {
+    await db.dispose();
+  });
+
+  it('hold the transports as JSON text and NULL for what a credential leaves out', async () => {
+    await store.add(credential());
+    await store.add(credential({ credentialId: 'Y3JlZC0y', transports: undefined, aaguid: undefined, name: undefined }));
+    assert.deepStrictEqual(await rawQuery(db.driver, 'SELECT transports, aaguid, name, last_used_at FROM authn_webauthn_credential ORDER BY credential_id'), [
+      { transports: '["internal","hybrid"]', aaguid: '6b69742d-736f-6674-2d61-757468656e00', name: 'Laptop', last_used_at: null },
+      { transports: null, aaguid: null, name: null, last_used_at: null },
+    ]);
+    const bare = await store.get('Y3JlZC0y');
+    assert.ok(bare);
+    for (const field of ['transports', 'aaguid', 'name', 'lastUsedAt']) assert.ok(!(field in bare), field);
+  });
+
+  it('with a counter that is no integer are refused', async () => {
+    await store.add(credential());
+    await rawQuery(db.driver, "UPDATE authn_webauthn_credential SET counter = 'x'", [], QueryContext.Update);
+    await assert.rejects(store.get('Y3JlZC0x'));
   });
 });

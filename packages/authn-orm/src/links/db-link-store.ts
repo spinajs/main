@@ -9,7 +9,6 @@ import type { ColumnName } from '@spinajs/orm';
 
 import { AuthnIdentity } from '../models/AuthnIdentity.js';
 import { checkedMs, checkedText, dateOf, instant } from '../support/sql.js';
-import { columnValues } from '../support/values.js';
 
 const LINK_COLUMNS = ['id', 'identity_type', 'identity_id', 'provider', 'subject', 'email', 'linked_at', 'last_used_at'] satisfies ColumnName<AuthnIdentity>[];
 type LinkRow = Pick<AuthnIdentity, (typeof LINK_COLUMNS)[number]>;
@@ -52,7 +51,7 @@ export class DbIdentityLinkStore extends IdentityLinkStore {
 
     const linkId = randomUUID();
     try {
-      await AuthnIdentity.insert(columnValues<AuthnIdentity>({ id: linkId, identity_type: type, identity_id: id, provider, subject, email: email ?? null, email_verified: external.emailVerified === true, attributes: null, linked_at: instant(nowMs), last_used_at: null }));
+      await AuthnIdentity.insert({ id: linkId, identity_type: type, identity_id: id, provider, subject, email: email ?? null, email_verified: external.emailVerified === true, attributes: null, linked_at: instant(nowMs), last_used_at: null });
     } catch (err) {
       if (err instanceof UniqueViolation) throw new ResourceDuplicated(`DbIdentityLinkStore: (${provider}, subject) is already linked`, err);
       throw err;
@@ -78,7 +77,7 @@ function toLink(r: LinkRow): IdentityLink {
     identity: { type: r.identity_type, id: r.identity_id },
     provider: r.provider,
     subject: r.subject,
-    ...(r.email !== null && r.email !== undefined ? { email: r.email } : {}),
+    ...(r.email !== null ? { email: r.email } : {}),
     linkedAt: dateOf(r.linked_at),
     ...(r.last_used_at ? { lastUsedAt: dateOf(r.last_used_at) } : {}),
   };

@@ -16,17 +16,16 @@ export class AuthnIdentity extends ModelBase<AuthnIdentity> {
 
   public subject: string;
 
-  public email?: string | null;
+  public email: string | null;
 
   @Bool()
   public email_verified: boolean;
 
-  public attributes?: string | null;
+  public attributes: string | null;
 
   @DT()
   public linked_at: DateTime;
 
-  // Optional rather than `| null`: @DT() rejects the union, whose design type is Object.
-  @DT()
-  public last_used_at?: DateTime;
+  @DT({ nullable: true })
+  public last_used_at: DateTime | null;
 }

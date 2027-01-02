@@ -12,7 +12,6 @@ export class AuthnRecoveryCode extends ModelBase<AuthnRecoveryCode> {
   /** Hex SHA-256 of the raw code. */
   public code_hash: string;
 
-  // Optional rather than `| null`: @DT() rejects the union, whose design type is Object.
-  @DT()
-  public used_at?: DateTime;
+  @DT({ nullable: true })
+  public used_at: DateTime | null;
 }
