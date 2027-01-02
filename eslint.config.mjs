@@ -72,7 +72,7 @@ const OLD_PROCESS_ENV = [
 // Test support and the example app: they ship in `src/` but are no part of an application.
 const TEST_KITS = ['packages/{authn-testing,authz-testing,http-socket-example,simulation,testing,testing-orm}/src/**', 'packages/*/src/testing/**'];
 
-// Each file of scripts/lint-rules exports a `rule` and the files that broke it before it existed (`oldBreaks`).
+// Each file of scripts/lint-rules exports a `rule` and how often a file broke it before it existed (`oldBreaks`): lint-rules.test.mjs holds the numbers.
 const LINT_RULES = await Promise.all(
   readdirSync(new URL('./scripts/lint-rules/', import.meta.url)).map(async (file) => ({ name: file.replace('.mjs', ''), ...(await import(`./scripts/lint-rules/${file}`)) })),
 );
@@ -231,10 +231,11 @@ function ormTestingBan(...extra) {
 }
 
 /** An error in package source and a warning in the files of `oldBreaks`; `ignores` names packages the rule cannot hold for. */
-function lintRuleConfig({ name, ignores = [], oldBreaks }) {
+function lintRuleConfig({ name, ignores = [], oldBreaks = {} }) {
+  const oldFiles = Object.keys(oldBreaks);
   return [
     { files: ['packages/*/src/**/*.ts'], ignores: [...TEST_KITS, ...ignores], plugins: { repo }, rules: { [`repo/${name}`]: 'error' } },
-    { files: oldBreaks, rules: { [`repo/${name}`]: 'warn' } },
+    ...(oldFiles.length > 0 ? [{ files: oldFiles, rules: { [`repo/${name}`]: 'warn' } }] : []),
   ];
 }
 
