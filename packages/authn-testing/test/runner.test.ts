@@ -71,7 +71,7 @@ function rules(cases: Record<string, AuthnCase[]>): Map<RuleId, AuthnRule> {
 
 const RULES = rules({
   A01: [defineCase({ name: 'A01 needs nothing', facet: 'A01/core', needs: [], run: ok }), defineCase({ name: 'A01 needs sessions', facet: 'A01/core', needs: ['sessions', 'events'], run: ok })],
-  A03: [defineCase({ name: 'A03 store case', facet: 'A03/argon2', needs: ['events'], run: ok })],
+  A07: [defineCase({ name: 'A07 store case', facet: 'A07/store', needs: ['events'], run: ok })],
 });
 
 const factory =
@@ -97,17 +97,17 @@ describe('runAuthnBehaviour: validation', () => {
     assert.throws(() => planCases(['A02'], { claim: ['A05'] }), /A05/);
     reg(['A99']);
     reg(['A01', 'A01']);
-    reg(['A01'], { claim: ['A03/argon2'] });
+    reg(['A01'], { claim: ['A07/store'] });
     reg(['A01'], { facets: ['A01/http'] });
   });
 
   it('facets filters the registered cases; claim marks facets and whole rules', () => {
-    const p = planCasesIn(RULES, ['A01', 'A03'], { facets: ['A03/argon2'] });
+    const p = planCasesIn(RULES, ['A01', 'A07'], { facets: ['A07/store'] });
     assert.deepStrictEqual(
       p.map((x) => x.kase.name),
-      ['A03 store case'],
+      ['A07 store case'],
     );
-    const c = planCasesIn(RULES, ['A01', 'A03'], { claim: ['A01'] });
+    const c = planCasesIn(RULES, ['A01', 'A07'], { claim: ['A01'] });
     assert.deepStrictEqual(
       c.map((x) => x.claimed),
       [true, true, false],
@@ -117,14 +117,14 @@ describe('runAuthnBehaviour: validation', () => {
 
 describe('runAuthnBehaviour: execution', () => {
   it('registers describe per rule and it per case, and runs a case with its ports', async () => {
-    const { describes, ran } = await collect((bdd) => runBehaviourIn(RULES, ['A01', 'A03'], factory({ sessions: {} as never, events: new RecordingEventListener() }), { bdd, title: 'kit' }));
-    assert.deepStrictEqual(describes, ['kit', 'A01 rule A01', 'A03 rule A03']);
+    const { describes, ran } = await collect((bdd) => runBehaviourIn(RULES, ['A01', 'A07'], factory({ sessions: {} as never, events: new RecordingEventListener() }), { bdd, title: 'kit' }));
+    assert.deepStrictEqual(describes, ['kit', 'A01 rule A01', 'A07 rule A07']);
     assert.deepStrictEqual(
       ran.map((r) => [r.title, r.status]),
       [
         ['A01 needs nothing', 'passed'],
         ['A01 needs sessions', 'passed'],
-        ['A03 store case', 'passed'],
+        ['A07 store case', 'passed'],
       ],
     );
   });
@@ -151,12 +151,12 @@ describe('runAuthnBehaviour: execution', () => {
     const throwing: HarnessFactory = () => {
       throw new UnsupportedConfig(['authn.local.pepper']);
     };
-    const free = await collect((bdd) => runBehaviourIn(RULES, ['A03'], throwing, { bdd }));
+    const free = await collect((bdd) => runBehaviourIn(RULES, ['A07'], throwing, { bdd }));
     assert.deepStrictEqual(
       free.ran.map((r) => [r.title, r.status]),
-      [['A03 store case [pending: missing config:authn.local.pepper]', 'pending']],
+      [['A07 store case [pending: missing config:authn.local.pepper]', 'pending']],
     );
-    const claimed = await collect((bdd) => runBehaviourIn(RULES, ['A03'], throwing, { bdd, claim: ['A03'] }));
+    const claimed = await collect((bdd) => runBehaviourIn(RULES, ['A07'], throwing, { bdd, claim: ['A07'] }));
     assert.strictEqual(claimed.ran[0].status, 'failed');
     assert.match((claimed.ran[0].error as Error).message, /misses: config:authn\.local\.pepper/);
   });

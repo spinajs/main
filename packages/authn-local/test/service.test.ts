@@ -15,6 +15,7 @@ import type { LocalAppOptions } from './support/local-app.js';
 const OLD = 'Old-Password-1';
 const NEW = 'New-Password-2';
 const BLOCKED = 'Blocked-Pass-3';
+const LOGIN = 'alice@example.com';
 const NOW = new Date('2026-10-03T12:00:00Z');
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'reauth', ip: '198.51.100.4', userAgent: 'mocha', ...over });
 const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
@@ -63,7 +64,7 @@ async function setup({ passwords = new MemoryPasswordCredentialStore(), local, .
     ...over,
   });
 
-  const alice = identities.add({ login: 'alice@example.com' });
+  const alice = identities.add({ login: LOGIN, email: LOGIN });
   const bob = identities.add({ login: 'bob@example.com' });
   await passwords.set(alice, await started.hasher.hash(OLD));
   const session = await sessions.issue(alice, facts());
@@ -186,6 +187,7 @@ describe('LocalPasswordService', function () {
       ['7 characters', 'Short-7', 'too_short'],
       ['129 characters', 'x'.repeat(129), 'too_long'],
       ['a blocklisted password', BLOCKED, 'blocklisted'],
+      ['the login of the identity', LOGIN, 'similar_to_identifier'],
     ] as const) {
       it(`rejects ${label} without counting and keeps the old password`, async () => {
         const { service, throttle, passwords, hasher, alice, session } = await setup();
@@ -500,7 +502,16 @@ describe('LocalPasswordService', function () {
       const { service, passwords, hasher, alice } = await setup();
       expect(await service.set(alice, 'Short-7', ctx())).to.deep.equal({ status: 'rejected', violations: ['too_short'] });
       expect(await service.set(alice, BLOCKED, ctx())).to.deep.equal({ status: 'rejected', violations: ['blocklisted'] });
+      expect(await service.set(alice, LOGIN, ctx())).to.deep.equal({ status: 'rejected', violations: ['similar_to_identifier'] });
       expect(await verifies(hasher, passwords, alice, OLD)).to.equal(true);
+    });
+
+    it('stores a password with its outer spaces', async () => {
+      const { service, passwords, hasher, alice } = await setup();
+      const spaced = '  Spaced-Pass-1  ';
+      expect(await service.set(alice, spaced, ctx())).to.deep.equal({ status: 'set' });
+      expect(await verifies(hasher, passwords, alice, spaced)).to.equal(true);
+      expect(await verifies(hasher, passwords, alice, spaced.trim())).to.equal(false);
     });
 
     it('sets the password, revokes every session incl. impersonations and every token', async () => {

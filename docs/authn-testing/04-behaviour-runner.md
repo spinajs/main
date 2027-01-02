@@ -63,7 +63,6 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `mfaStorage` | `MfaStoragePort` | The stored MFA secret and recovery codes as kept at rest |
 | `password` | `PasswordService` | Check, set, change and reset passwords |
 | `passwordStore` | `PasswordCredentialStore` | Read the stored hash |
-| `hasher` | `HasherPort` | Hash with the app's or other argon2 parameters and pepper; peak concurrent hashes |
 | `outbox` | `OutboxPort` | The raw secret of the newest reset or invite mail |
 | `secrets` | `SecretStore` | Issue and redeem single-use secrets |
 | `secretStorage` | `SecretStoragePort` | The stored secret rows |
@@ -89,7 +88,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 
 ### Facets, claims and pending cases
 
-Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
+Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.
@@ -117,8 +116,6 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | Key | Type | Meaning in the kit |
 | --- | --- | --- |
 | `env` | `'development' \| 'test' \| 'production' \| 'staging'` | App environment of the case |
-| `authn.local.hasher.maxConcurrent` | `number` | Parallel argon2 operations |
-| `authn.local.hasher.maxQueue` | `number` | Operations that may wait for a slot before the hasher is busy |
 | `authn.local.pepper` | `{ secret: string \| null; version: number }` | Password pepper; the secret is the value itself |
 | `authn.local.policy` | `{ minLength, maxLength, rule, blocklist }` | `blocklist` means a blocklist hook that refuses exactly these strings |
 | `authn.local.reset` | `{ ttlSeconds, revokeTokens }` | Reset secret lifetime; whether a reset revokes tokens |
