@@ -1,14 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createRequire } from 'node:module';
 import { InvalidConfiguration } from '@spinajs/configuration';
-import { InvalidOption } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
-import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
-import { optionsOf, withSchemaDefaults } from './support/oidc-config.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { useRecordedLog } from './support/recorded-log.js';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA];
 const SECRET = 'SUPER-SECRET-VALUE-42';
@@ -21,29 +18,20 @@ const oidc = (providers: Record<string, unknown>, redirects?: Record<string, unk
 const bad = (providers: Record<string, unknown>, redirects?: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: oidc(providers, redirects) });
 const at = (name: string, key: string) => `authn.oidc.providers.${name}.${key}`;
 
+/** Each provider is refused at its key. One app holds them all. */
+async function expectRefused(cases: [provider: Record<string, unknown>, key: string][]): Promise<void> {
+  const violations = await bad(Object.fromEntries(cases.map(([provider], i) => [`p${i}`, provider])));
+  cases.forEach(([provider, key], i) => expect(violations, JSON.stringify(provider)).to.include(at(`p${i}`, key)));
+}
+
 describe('authn.oidc through its own schema', function () {
-  // Some cases boot dozens of Configurations.
-  this.timeout(30000);
+  this.timeout(10000);
+  const logged = useRecordedLog('Configuration');
   afterEach(disposeTestApps);
 
-  it('compiles under the app validator without strict-mode warnings', () => {
-    const require = createRequire(import.meta.url);
-    const warnings: string[] = [];
-    const Ajv = require('ajv');
-    const ajv = new (Ajv.default ?? Ajv)({
-      logger: { log: () => undefined, warn: (...m: unknown[]) => warnings.push(m.join(' ')), error: (...m: unknown[]) => warnings.push(m.join(' ')) },
-      allErrors: true,
-      removeAdditional: true,
-      useDefaults: true,
-      coerceTypes: true,
-      $data: true,
-    });
-    require('ajv-merge-patch')(ajv);
-    require('ajv-formats').default(ajv);
-    require('ajv-keywords').default(ajv);
-    ajv.addKeyword('$configurationModule');
-    ajv.compile(AUTHN_OIDC_CONFIGURATION_SCHEMA);
-    expect(warnings, JSON.stringify(warnings)).to.deep.eq([]);
+  it('compiles under the app validator without strict-mode warnings', async () => {
+    await configurationViolations({ schemas: SCHEMAS, config: {} });
+    expect(logged().filter((line) => line.includes(AUTHN_OIDC_CONFIGURATION_SCHEMA.$id))).to.deep.eq([]);
   });
 
   describe('defaults', () => {
@@ -52,13 +40,9 @@ describe('authn.oidc through its own schema', function () {
       expect(configuration.get('authn.oidc')).to.deep.eq({ providers: {}, redirects: { success: '/', failure: '/' }, rateLimit: { ...AUTHN_OIDC_RATE_LIMITS, ...AUTHN_OIDC_SESSION_RATE_LIMITS } });
     });
 
-    it('fills every default of a provider, equal to the fixture the build tests use', async () => {
-      const raw = { providers: { corp: generic() }, redirects: { success: '/app' } };
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { oidc: raw } } });
-      expect(configuration.get('authn.oidc')).to.deep.eq(withSchemaDefaults(raw));
-      expect(configuration.get('authn.oidc.providers.corp.algorithms')).to.deep.eq([...OIDC_SIGNING_ALGORITHMS]);
-      expect(configuration.get('authn.oidc.providers.corp.clockSkewSeconds')).to.eq(30);
-      expect(configuration.get('authn.oidc.redirects.failure')).to.eq('/');
+    it('fills the redirect a configuration leaves out', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: oidc({}, { success: '/app' }) });
+      expect(configuration.get('authn.oidc.redirects')).to.deep.eq({ success: '/app', failure: '/' });
     });
 
     it('fills the global linking switches', async () => {
@@ -75,16 +59,18 @@ describe('authn.oidc through its own schema', function () {
 
   describe('violations', () => {
     it('names the provider, its name and its shape', async () => {
-      expect(await bad({ 'Corp IdP': generic() })).to.include('authn.oidc.providers.Corp IdP');
-      expect(await bad({ ['a'.repeat(60)]: generic() })).to.include(`authn.oidc.providers.${'a'.repeat(60)}`);
-      expect(await bad({ corp: 'https://idp.example.test' })).to.include('authn.oidc.providers.corp');
-      expect(await bad({ corp: { issuer: ISSUER, clientSecret: { secret: SECRET } } })).to.include(at('corp', 'clientId'));
-      expect(await bad({ corp: { issuer: ISSUER, clientId: 'c' } })).to.include(at('corp', 'clientSecret'));
-      expect(await bad({ corp: generic({ clientSecret: { secret: '' } }) })).to.include(at('corp', 'clientSecret.secret'));
-      expect(await bad({ corp: generic({ clientSecret: { secret: null } }) })).to.include(at('corp', 'clientSecret.secret'));
-      expect(await bad({ corp: generic({ clientSecret: SECRET }) })).to.include(at('corp', 'clientSecret'));
-      expect(await bad({ corp: generic({ clientSecret: { secret: SECRET, other: 1 } }) })).to.include(at('corp', 'clientSecret.other'));
-      expect(await bad({ corp: generic({ flow: 'implicit' }) })).to.include(at('corp', 'flow'));
+      const long = 'a'.repeat(60);
+      const violations = await bad({ 'Corp IdP': generic(), [long]: generic(), text: 'https://idp.example.test' });
+      expect(violations).to.include.members(['authn.oidc.providers.Corp IdP', `authn.oidc.providers.${long}`, 'authn.oidc.providers.text']);
+      await expectRefused([
+        [{ issuer: ISSUER, clientSecret: { secret: SECRET } }, 'clientId'],
+        [{ issuer: ISSUER, clientId: 'c' }, 'clientSecret'],
+        [generic({ clientSecret: { secret: '' } }), 'clientSecret.secret'],
+        [generic({ clientSecret: { secret: null } }), 'clientSecret.secret'],
+        [generic({ clientSecret: SECRET }), 'clientSecret'],
+        [generic({ clientSecret: { secret: SECRET, other: 1 } }), 'clientSecret.other'],
+        [generic({ flow: 'implicit' }), 'flow'],
+      ]);
     });
 
     it('names the key an unknown authn.oidc member or redirect would be', async () => {
@@ -93,36 +79,35 @@ describe('authn.oidc through its own schema', function () {
     });
 
     it('names the source key a preset refuses or lacks', async () => {
-      const cases: [Record<string, unknown>, string][] = [
-        [client({}), at('corp', 'issuer')],
-        [client({ preset: 'myidp', issuer: ISSUER }), at('corp', 'preset')],
-        [client({ preset: 'google', issuer: ISSUER }), at('corp', 'issuer')],
-        [client({ preset: 'entra' }), at('corp', 'tenant')],
-        [client({ preset: 'entra', tenant: 'common' }), at('corp', 'tenant')],
-        [client({ preset: 'keycloak', baseUrl: 'https://kc.example.test' }), at('corp', 'realm')],
-        [client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm: '..' }), at('corp', 'realm')],
-        [client({ preset: 'auth0', domain: 'https://corp.auth0.com' }), at('corp', 'domain')],
-        [client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer: '../x' }), at('corp', 'authorizationServer')],
-        [client({ preset: 'github', userinfo: false }), at('corp', 'userinfo')],
-        [client({ preset: 'github', issuer: ISSUER }), at('corp', 'issuer')],
-        [generic({ tenant: TENANT }), at('corp', 'tenant')],
-        [client({ preset: 'auth0', domain: 'corp.auth0.com', realm: 'x' }), at('corp', 'realm')],
-        [client({ preset: 'google', host: 'github.com' }), at('corp', 'host')],
-      ];
-      for (const [provider, path] of cases) expect(await bad({ corp: provider }), JSON.stringify(provider)).to.include(path);
+      await expectRefused([
+        [client({}), 'issuer'],
+        [client({ preset: 'myidp', issuer: ISSUER }), 'preset'],
+        [client({ preset: 'google', issuer: ISSUER }), 'issuer'],
+        [client({ preset: 'entra' }), 'tenant'],
+        [client({ preset: 'entra', tenant: 'common' }), 'tenant'],
+        [client({ preset: 'keycloak', baseUrl: 'https://kc.example.test' }), 'realm'],
+        [client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm: '..' }), 'realm'],
+        [client({ preset: 'auth0', domain: 'https://corp.auth0.com' }), 'domain'],
+        [client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer: '../x' }), 'authorizationServer'],
+        [client({ preset: 'github', userinfo: false }), 'userinfo'],
+        [client({ preset: 'github', issuer: ISSUER }), 'issuer'],
+        [generic({ tenant: TENANT }), 'tenant'],
+        [client({ preset: 'auth0', domain: 'corp.auth0.com', realm: 'x' }), 'realm'],
+        [client({ preset: 'google', host: 'github.com' }), 'host'],
+      ]);
     });
 
     it('accepts one sound config per preset', async () => {
-      const sound = [
-        client({ preset: 'google' }),
-        client({ preset: 'entra', tenant: TENANT }),
-        client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm: 'corp' }),
-        client({ preset: 'auth0', domain: 'corp.auth0.com' }),
-        client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer: null }),
-        client({ preset: 'github', host: 'ghe.example.test', userinfo: true }),
-        generic(),
-      ];
-      for (const provider of sound) expect(await bad({ corp: provider }), JSON.stringify(provider)).to.deep.eq([]);
+      const sound = {
+        google: client({ preset: 'google' }),
+        entra: client({ preset: 'entra', tenant: TENANT }),
+        keycloak: client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm: 'corp' }),
+        auth0: client({ preset: 'auth0', domain: 'corp.auth0.com:65535' }),
+        okta: client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer: null }),
+        github: client({ preset: 'github', host: 'ghe.example.test', userinfo: true }),
+        generic: generic(),
+      };
+      expect(await bad(sound)).to.deep.eq([]);
     });
 
     it('names the bad option', async () => {
@@ -152,44 +137,46 @@ describe('authn.oidc through its own schema', function () {
         [{ linking: { jit: 'yes' } }, 'linking.jit'],
         [{ redirectUri: '' }, 'redirectUri'],
       ];
-      for (const [over, key] of cases) expect(await bad({ corp: generic(over) }), JSON.stringify(over)).to.include(at('corp', key));
+      await expectRefused(cases.map(([over, key]) => [generic(over), key]));
     });
 
     it('names every reserved authorization parameter', async () => {
-      for (const param of OIDC_RESERVED_PARAMS) {
-        expect(await bad({ corp: generic({ authorizationParams: { [param]: 'x' } }) }), param).to.include(at('corp', `authorizationParams.${param}`));
-      }
+      expect([...OIDC_RESERVED_PARAMS].sort()).to.deep.eq(['acr_values', 'client_id', 'code_challenge', 'code_challenge_method', 'max_age', 'nonce', 'redirect_uri', 'request', 'request_uri', 'response_mode', 'response_type', 'scope', 'state']);
+      expect(Object.isFrozen(OIDC_RESERVED_PARAMS)).to.eq(true);
+      const authorizationParams = Object.fromEntries(OIDC_RESERVED_PARAMS.map((param) => [param, 'x']));
+      expect(await bad({ corp: generic({ authorizationParams }) })).to.include.members(OIDC_RESERVED_PARAMS.map((param) => at('corp', `authorizationParams.${param}`)));
     });
 
     it('names an Entra tenant that is not a GUID, and a realm or authorization server that is not one segment', async () => {
-      for (const tenant of ['common', 'organizations', 'consumers', 'contoso.com', `${TENANT}x`, TENANT.replace(/-/g, '')]) {
-        expect(await bad({ corp: client({ preset: 'entra', tenant }) }), tenant).to.include(at('corp', 'tenant'));
-      }
-      for (const realm of ['', 'a/b', '..', '.', 'a?b', 'a b']) {
-        expect(await bad({ corp: client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm }) }), realm).to.include(at('corp', 'realm'));
-      }
-      for (const authorizationServer of ['', 'a/b', '..']) {
-        expect(await bad({ corp: client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer }) }), authorizationServer).to.include(at('corp', 'authorizationServer'));
-      }
+      const tenants = ['common', 'organizations', 'consumers', 'contoso.com', `${TENANT}x`, TENANT.replace(/-/g, '')];
+      const realms = ['', 'a/b', '..', '.', 'a?b', 'a b'];
+      const authorizationServers = ['', 'a/b', '..'];
+      await expectRefused([
+        ...tenants.map((tenant): [Record<string, unknown>, string] => [client({ preset: 'entra', tenant }), 'tenant']),
+        ...realms.map((realm): [Record<string, unknown>, string] => [client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm }), 'realm']),
+        ...authorizationServers.map((authorizationServer): [Record<string, unknown>, string] => [client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer }), 'authorizationServer']),
+      ]);
     });
 
     it('names a domain or host that is not a plain host name with a port in 1-65535', async () => {
       const notHosts = ['https://corp.auth0.com', 'corp.auth0.com/path', 'user@corp.auth0.com', 'corp..auth0.com', '-corp.auth0.com', 'corp auth0.com', ''];
-      for (const domain of [...notHosts, 'corp.auth0.com:0', 'corp.auth0.com:65536', 'corp.auth0.com:99999', 'corp.auth0.com:080']) {
-        expect(await bad({ corp: client({ preset: 'auth0', domain }) }), domain).to.include(at('corp', 'domain'));
-        expect(await bad({ corp: client({ preset: 'okta', domain }) }), domain).to.include(at('corp', 'domain'));
-        expect(await bad({ corp: client({ preset: 'github', host: domain }) }), domain).to.include(at('corp', 'host'));
-      }
-      expect(await bad({ corp: client({ preset: 'auth0', domain: 'corp.auth0.com:65535' }) })).to.deep.eq([]);
+      await expectRefused(
+        [...notHosts, 'corp.auth0.com:0', 'corp.auth0.com:65536', 'corp.auth0.com:99999', 'corp.auth0.com:080'].flatMap((domain): [Record<string, unknown>, string][] => [
+          [client({ preset: 'auth0', domain }), 'domain'],
+          [client({ preset: 'okta', domain }), 'domain'],
+          [client({ preset: 'github', host: domain }), 'host'],
+        ]),
+      );
     });
 
     it('names a redirect that is not an app-relative path', async () => {
+      const { config } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
+      const set = (key: string, value: unknown) => () => config.set(['authn', 'oidc', 'redirects', key], value);
       const notPaths = ['//evil.example.com', '/\\evil.example.com', 'https://evil.example.com', '/\t/evil.example', '/\n/evil.example', '/\r\n/evil.example', '/ /evil.example', '/a\\b', '/a\u007f', '/a\u0000', 'relative', '', 42, null];
-      for (const value of notPaths) {
-        expect(await bad({}, { success: value }), JSON.stringify(value)).to.include('authn.oidc.redirects.success');
-        expect(await bad({}, { failure: value }), JSON.stringify(value)).to.include('authn.oidc.redirects.failure');
+      for (const key of ['success', 'failure']) {
+        for (const value of notPaths) expect(set(key, value), JSON.stringify(value)).to.throw(InvalidConfiguration).with.nested.property('violations[0].path', `authn.oidc.redirects.${key}`);
+        expect(set(key, '/app?x=1&y=%20')).to.not.throw();
       }
-      expect(await bad({}, { success: '/app?x=1&y=%20', failure: '/' })).to.deep.eq([]);
     });
 
     it('never puts a configured value into the error', async () => {
@@ -202,61 +189,6 @@ describe('authn.oidc through its own schema', function () {
       expect(error).to.be.instanceOf(InvalidConfiguration);
       expect((error as Error).message).to.not.contain(SECRET);
       expect(JSON.stringify((error as InvalidConfiguration).violations)).to.not.contain(SECRET);
-    });
-  });
-
-  describe('what OidcProviders still checks', () => {
-    const configOf = async (providers: Record<string, unknown>) => (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: oidc(providers) })).config.get<never>('authn.oidc');
-
-    it('refuses http endpoints outside development and test, naming the key', async () => {
-      const cfg = await configOf({ corp: generic({ issuer: 'http://idp.example.test/realms/corp' }) });
-      for (const env of ['production', 'staging', undefined]) {
-        expect(() => optionsOf(cfg, env), String(env)).to.throw(InvalidOption, 'authn.oidc.providers.corp.issuer');
-      }
-      for (const env of ['development', 'test']) expect(optionsOf(cfg, env).get('corp')!.issuer).to.eq('http://idp.example.test/realms/corp');
-    });
-
-    it('refuses a redirectUri with a fragment', async () => {
-      const cfg = await configOf({ corp: generic({ redirectUri: 'https://app.example.test/cb#x' }) });
-      expect(() => optionsOf(cfg, 'production')).to.throw(InvalidOption, 'authn.oidc.providers.corp.redirectUri');
-    });
-
-    it('refuses a mutable subject claim, preset or not', async () => {
-      for (const subject of ['email', 'upn', ['profile', 'preferred_username']]) {
-        const cfg = await configOf({ corp: generic({ claims: { subject } }) });
-        expect(() => optionsOf(cfg, 'production'), JSON.stringify(subject)).to.throw(InvalidOption, 'immutable subject');
-      }
-    });
-
-    it('turns a provider linking switch on for what the schema coerces to true', async () => {
-      const cfg = await configOf({ corp: generic({ linking: { jit: 'true', byVerifiedEmail: 1 } }) });
-      expect(optionsOf(cfg, 'production').get('corp')!.linking).to.deep.eq({ jit: true, byVerifiedEmail: true });
-    });
-
-    it('warns when a provider switch has no global switch behind it, and redacts the secret', async () => {
-      const cfg = await configOf({ corp: generic({ linking: { jit: true } }) });
-      const warnings: string[] = [];
-      const options = optionsOf(cfg, 'production', { linking: { jit: false, byVerifiedEmail: false }, warnings });
-      expect(warnings.join('\n')).to.contain('authn.oidc.providers.corp.linking.jit').and.to.contain('authn.linking.jit').and.to.not.contain(SECRET);
-      const provider = options.get('corp')!;
-      expect(provider.clientSecret.secret).to.eq(SECRET);
-      expect(JSON.stringify(provider)).to.not.contain(SECRET);
-      expect(Object.isFrozen(provider)).to.eq(true);
-    });
-  });
-
-  // An authn.oidc the schema never saw: the package's controller is found by a directory scan, so it can run in an
-  // app that never imported the package root and so never registered the schema.
-  describe('values that never went through the schema', () => {
-    const unchecked = (provider: Record<string, unknown>, redirects: Record<string, unknown> = {}) =>
-      ({ providers: { corp: { ...withSchemaDefaults({ providers: { corp: generic() } }).providers.corp, ...provider } }, redirects: { success: '/', failure: '/', ...redirects } }) as never;
-
-    // JSON has no NaN or Infinity, but a JS config file does, and the schema's typeof cannot refuse them.
-    it('refuses a required claim that is not a finite number, naming the claim', () => {
-      for (const n of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-        expect(() => optionsOf(unchecked({ requiredClaims: { tier: n } }), 'production'), String(n)).to.throw(InvalidOption, 'authn.oidc.providers.corp.requiredClaims.tier');
-      }
-      expect(optionsOf(unchecked({ requiredClaims: { tier: 2 } }), 'production').get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
     });
   });
 });

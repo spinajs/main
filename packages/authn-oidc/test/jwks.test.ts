@@ -8,21 +8,12 @@ import { OidcJwks } from '../src/jwks.js';
 import { OidcDiscovery } from '../src/discovery.js';
 import { FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
+import { rejects } from './support/rejects.js';
 
 const T0 = Date.parse('2026-10-04T10:00:00.000Z');
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
-
-async function rejects(p: Promise<unknown>): Promise<Error> {
-  try {
-    await p;
-  } catch (err) {
-    expect(err).to.be.instanceOf(Error);
-    return err as Error;
-  }
-  expect.fail('expected a rejection');
-}
 
 async function publicJwkOf(alg: 'RS256' | 'ES256' | 'ES384' | 'EdDSA' | 'PS256', extra: Record<string, unknown> = {}): Promise<JWK> {
   const pair = await generateKeyPair(alg, { extractable: true });

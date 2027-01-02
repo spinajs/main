@@ -1,11 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
 import express from 'express';
-import { CsrfGuard, RouteIndex, buildRoutePath, isCsrfExempt } from '@spinajs/http';
+import { RouteIndex, buildRoutePath, isCsrfExempt } from '@spinajs/http';
+import { CsrfOriginGuard } from '@spinajs/authn-http';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { OidcController } from '../src/controllers/OidcController.js';
-import { fakeContainer } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { provide } from './support/oidc-app.js';
+import { world } from './support/world.js';
 
 const EVIL = 'https://evil.example.net';
 
@@ -26,25 +28,22 @@ function mountedRoutes(controller: OidcController): RouteIndex {
   return index;
 }
 
-// The fake container applies no schema defaults, so the http.csrf ones are listed.
-const HTTP_CSRF_DEFAULTS = { 'http.csrf.enabled': true, 'http.csrf.allowedOrigins': [], 'http.csrf.exempt': [], 'http.csrf.ambientCookies': [], 'http.controllers.route.prefix': '' };
-
-class MountedGuard extends CsrfGuard {
-  constructor() {
-    super();
-    this.Routes = mountedRoutes(Object.create(OidcController.prototype) as OidcController);
-  }
-}
-
-function post(path: string, method = 'POST'): number {
-  const guard = bindConfigurationContainer(new MountedGuard(), fakeContainer(HTTP_CSRF_DEFAULTS));
-  Object.defineProperty(guard, 'Log', { value: { debug: () => undefined } });
-  const req = { method, path, url: path, headers: { host: 'app.example.test', origin: EVIL }, socket: { remoteAddress: '127.0.0.1' }, storage: {} };
-  expect(guard.isEnabled()).to.eq(true);
-  return guard.onBefore({ req: req as never, res: {} as never, storage: req.storage as never })?.statusCode ?? 200;
-}
-
 describe('OIDC routes and the CSRF guard (X3)', () => {
+  let guard: CsrfOriginGuard;
+
+  beforeEach(async () => {
+    const { app } = await world();
+    provide(app.container, RouteIndex, mountedRoutes(await app.resolve(OidcController)));
+    guard = await app.resolve(CsrfOriginGuard);
+  });
+  afterEach(disposeTestApps);
+
+  function post(path: string, method = 'POST'): number {
+    const req = { method, path, url: path, headers: { host: 'app.example.test', origin: EVIL }, socket: { remoteAddress: '127.0.0.1' }, storage: {} };
+    expect(guard.isEnabled()).to.eq(true);
+    return guard.onBefore({ req: req as never, res: {} as never, storage: req.storage as never })?.statusCode ?? 200;
+  }
+
   it('back-channel logout is @CsrfExempt: the IdP posts it server to server', () => {
     expect(isCsrfExempt(OidcController.prototype, 'backchannelLogout')).to.eq(true);
     expect(post('/auth/oidc/keycloak/backchannel-logout')).to.eq(200);

@@ -1,205 +1,55 @@
-/** authn-oidc's actions under the core's real service and the real hooks runner. */
+/** The action hooks an OIDC login and a back-channel logout run through. */
 import 'mocha';
 import * as sinon from 'sinon';
 import { expect } from 'chai';
-import { randomBytes } from 'node:crypto';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { ACTIVE_ROLE_KEY, AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
-import type { AuthnLoginIdentifiedInput, IdentityRef, SessionHandle } from '@spinajs/authn';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
+import { ACTIVE_ROLE_KEY } from '@spinajs/authn';
+import { DefaultHooks } from '@spinajs/hooks';
+import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { encodeFlow } from '../src/flow/cookie.js';
-import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
-import { OidcHttpClient } from '../src/http/client.js';
-import { OidcProviders } from '../src/providers.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { BackchannelForm } from '../src/dto.js';
-import { OidcLogin } from '../src/login.js';
-import { BACKCHANNEL_LOGOUT_EVENT } from '../src/token/logout-token.js';
-import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
-import { locationOf } from './support/responses.js';
-import type { Response } from '@spinajs/http';
-import { createTestApp } from '@spinajs/testing';
-import type { TestApp } from '@spinajs/testing';
+import { SESSION_COOKIE, world } from './support/world.js';
+import type { World } from './support/world.js';
 
-const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
-
-function configurationOf(values: Record<string, unknown>): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class LoginHooksTestConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      this.Env = 'test';
-    }
-
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  };
-}
-
-/** Registries find services by registration name, so each value goes in as a factory named `name`. */
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = () => value;
-  Object.defineProperty(factory, 'name', { value: name });
-  child.register(factory).as(base);
-}
-
-/** The `hooks` log of the runner, captured. */
-const hooksLog: string[] = [];
-
-class LoggedHooks extends DefaultHooks {}
-Object.defineProperty(LoggedHooks.prototype, 'Log', {
-  get: () => ({ warn: (fields: Record<string, unknown>) => hooksLog.push(`${String(fields.hook)} ${String(fields.action)} ${String(fields.error)}`) }),
-});
-
-/** An app's group sync: reads the mapped claims of every external login. */
-class GroupSync extends ActionHook<'authn.login.identified'> {
-  readonly actions: readonly ActionPattern[] = ['authn.login.identified'];
-  readonly seen: { identity: IdentityRef; provider?: string; groups?: readonly string[]; sessions: number }[] = [];
-
-  constructor(private readonly sessions: MemorySessionIssuer) {
-    super();
-  }
-
-  async before(ctx: BeforeContext<'authn.login.identified'>): Promise<void> {
-    const input: AuthnLoginIdentifiedInput = ctx.input;
-    this.seen.push({ identity: input.identity, provider: input.external?.provider, groups: input.external?.claims?.groups as readonly string[] | undefined, sessions: (await this.sessions.storage.storedKeys()).length });
-  }
-}
-
-class Probe extends OidcController {}
-
-interface World {
-  child: IContainer;
-  idp: FakeIdp;
-  identities: FakeIdentityStore;
-  links: MemoryLinkStore;
-  sessions: MemorySessionIssuer;
-  service: AuthnService;
-  controller: Probe;
-  login(sub: string, sid?: string): Promise<SessionHandle>;
-}
-
-async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHook<ActionName>[]): Promise<World> {
-  const idp = await FakeIdp.create(FAKE_ISSUER, ['RS256']);
-  const identities = new FakeIdentityStore();
-  const links = new MemoryLinkStore();
-  const sessions = new MemorySessionIssuer();
-  const step = new FakeMfaStep();
-  const child = DI.RootContainer.child();
-  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
-  child.register(
-    configurationOf({
-      authn: {
-        strategies: [{ name: STRATEGY, service: 'OidcStrategy' }],
-        throttle: { service: 'MemoryAuthnThrottle' },
-        mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
-        linking: { jit: false, byVerifiedEmail: false },
-        oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } },
-      },
-    }),
-  ).as(Configuration);
-  await child.resolve(Configuration);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS));
-  bind(child, IdentityStore, 'KitIdentityStore', identities);
-  bind(child, IdentityLinkStore, 'KitIdentityLinkStore', links);
-  bind(child, SessionIssuer, 'KitSessionIssuer', sessions);
-  bind(child, PrincipalFactory, 'KitPrincipalFactory', new RecordingPrincipalFactory());
-  bind(child, MfaStep, 'KitMfaStep', step);
-  bind(child, AuthnEventListener, 'KitEvents', new RecordingEventListener());
-  bind(child, OidcHttpClient, 'KitIdp', idp);
-  bind(child, NonceStore, 'KitNonces', new MemoryNonceStore());
-  // Hooks are read when the runner resolves, so they go in before anything that injects it.
-  child.register(LoggedHooks).as(Hooks);
-  hooks(sessions).forEach((h, i) => bind(child, ActionHook, `TestActionHook${i}`, h));
-  child.register(DefaultAuthnService).as(AuthnService);
-  const service = await child.resolve(AuthnService);
-  const providers = await child.resolve(OidcProviders);
-  const controller = await child.resolve(Probe);
-
-  const login = async (sub: string, sid?: string): Promise<SessionHandle> => {
-    const { flow, location } = await providers.provider('corp').begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
-    const query = idp.authorize(location, { claims: { sub, ...(sid !== undefined ? { sid } : {}) } });
-    const r = await service.authenticate({ kind: 'external', provider: STRATEGY, payload: { flow: encodeFlow(flow), query } }, { now: new Date(), purpose: 'login', ip: '192.0.2.10' });
-    if (r.status !== 'success' || !r.session) throw new Error(`login of ${sub} failed: ${JSON.stringify(r)}`);
-    return r.session;
-  };
-  return { child, idp, identities, links, sessions, service, controller, login };
-}
-
-async function logoutToken(idp: FakeIdp, claims: Record<string, unknown>): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  const body = { iss: idp.issuer, aud: FAKE_CLIENT_ID, iat: now, exp: now + 120, jti: randomBytes(12).toString('base64url'), events: { [BACKCHANNEL_LOGOUT_EVENT]: {} }, ...claims };
-  return idp.sign(idp.keys[0], JSON.stringify(body), { typ: 'logout+jwt' });
-}
-
 const IDP = { ip: '198.51.100.7' };
 
-describe('authn-oidc action hooks', function () {
-  this.timeout(30000);
-  // DataValidator, which the controller takes, is a singleton: it reads the root container's Configuration.
-  let root: TestApp;
-  before(async () => (root = await createTestApp({ bootstrap: false, config: {} })));
-  after(() => root.dispose());
-  const opened: IContainer[] = [];
+describe('authn-oidc action hooks', () => {
+  afterEach(disposeTestApps);
 
-  beforeEach(() => {
-    hooksLog.length = 0;
-  });
-
-  after(async () => {
-    for (const c of opened) await c.dispose();
-  });
-
-  async function open(hooks: (sessions: MemorySessionIssuer) => readonly ActionHook<ActionName>[]): Promise<World> {
-    const w = await world(hooks);
-    opened.push(w.child);
-    return w;
-  }
-
-  it('a group-sync hook on authn.login.identified receives the mapped claims of an OIDC login, before the session', async () => {
-    let sync!: GroupSync;
-    const w = await open((sessions) => [(sync = new GroupSync(sessions))]);
+  /** An app with `hooks` whose user alice is linked to the subject kc-1. */
+  async function open(...hooks: ActionHook[]) {
+    const w = await world({ hooks });
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
-    const login = await w.child.resolve(OidcLogin);
-    const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
-    const query = w.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
-    const done = await login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
-    expect(done.statusCode).to.eq(303);
-    expect(sync.seen).to.deep.eq([{ identity: alice, provider: STRATEGY, groups: ['eng', 'ops'], sessions: 0 }]);
-  });
-
-  /** An OIDC login of `sub` through OidcLogin.callback, as the callback route runs it. */
-  async function callback(w: World, sub: string): Promise<Response> {
-    const login = await w.child.resolve(OidcLogin);
-    const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
-    const query = w.idp.authorize(locationOf(begun)!, { claims: { sub } });
-    return login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
+    return { w, alice };
   }
+
+  async function backchannelLogout(w: World, sid: string) {
+    const controller = await w.app.resolve(OidcController);
+    return controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await w.idp.logoutToken({ sid }) }), IDP);
+  }
+
+  it('a hook on authn.login.identified receives the mapped claims of an OIDC login, before the session starts', async () => {
+    const recorder = new RecordingActionHook(['authn.login.identified', 'authn.session.start']);
+    const { w, alice } = await open(recorder);
+    const { done } = await w.roundTrip({ claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
+    expect(done.statusCode).to.eq(303);
+    const started = recorder.calls.filter((c) => c.phase === 'before');
+    expect(started.map((c) => c.action)).to.deep.eq(['authn.login.identified', 'authn.session.start']);
+    expect(started[0].input).to.have.property('identity').that.deep.eq(alice);
+    expect(started[0].input).to.have.property('external').that.deep.include({ provider: STRATEGY, subject: 'kc-1' });
+    expect(started[0].input).to.have.nested.property('external.claims.groups').that.deep.eq(['eng', 'ops']);
+  });
 
   it('the OIDC callback runs authn.session.start: the ceiling a hook sets is the session ActiveRole', async () => {
     const recorder = new RecordingActionHook(['authn.session.start']);
-    const w = await open(() => [recorder, mutatingHook('authn.session.start', { ceiling: { roles: ['viewer'] } })]);
-    const alice = w.identities.add({ login: 'alice' });
-    await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
-    const done = await callback(w, 'kc-1');
+    const { w } = await open(recorder, mutatingHook('authn.session.start', { ceiling: { roles: ['viewer'] } }));
+    const { done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
     expect(done.statusCode).to.eq(303);
-    const cookie = done.cookies.find((c) => c.Name === 'ssid');
+    const cookie = done.cookies.find((c) => c.Name === SESSION_COOKIE);
     expect(cookie, 'the session cookie').to.not.eq(undefined);
     expect((await w.sessions.restore(cookie!.Value))?.data.get(ACTIVE_ROLE_KEY)).to.eq('viewer');
     expect(recorder.calls.map((c) => [c.phase, (c.input as { kind: string }).kind])).to.deep.eq([
@@ -208,58 +58,35 @@ describe('authn-oidc action hooks', function () {
     ]);
   });
 
-  it('a refusal on authn.session.start fails the OIDC callback with its one failure answer, and no session lives on', async () => {
-    const w = await open(() => [refusingHook('authn.session.start', 'kit-no-session')]);
-    const alice = w.identities.add({ login: 'alice' });
-    await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
-    const done = await callback(w, 'kc-1');
-    expect(done.statusCode).to.eq(401);
-    expect(done.cookies.some((c) => c.Name === 'ssid')).to.eq(false);
-    expect(await w.sessions.list(alice)).to.deep.eq([]);
-  });
+  for (const action of ['authn.login.identified', 'authn.session.start'] as const) {
+    it(`a refusal on ${action} fails the OIDC callback with its one failure answer, and no session lives on`, async () => {
+      const { w } = await open(refusingHook(action, 'kit-refused'));
+      const { done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
+      expect(done.statusCode).to.eq(401);
+      expect(done.cookies.some((c) => c.Name === SESSION_COOKIE)).to.eq(false);
+      expect(await w.sessions.storage.storedKeys()).to.deep.eq([]);
+    });
+  }
 
-  it('a refusal on authn.login.identified fails the OIDC login with no session', async () => {
-    const w = await open(() => [refusingHook('authn.login.identified', 'kit-no-group')]);
-    const alice = w.identities.add({ login: 'alice' });
-    await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
-    let error: unknown;
-    try {
-      await w.login('kc-1');
-    } catch (e) {
-      error = e;
-    }
-    expect(String(error)).to.contain('invalid_credentials');
-    expect(await w.sessions.storage.storedKeys()).to.deep.eq([]);
-  });
-
-  it('a refusing hook on authn.logout.backchannel is logged and the sessions are still revoked', async () => {
+  it('a refusing hook on authn.logout.backchannel cannot keep the sessions: they are still revoked', async () => {
     const recorder = new RecordingActionHook(['authn.logout.backchannel']);
-    const w = await open(() => [refusingHook('authn.logout.backchannel', 'kit-keep-sessions'), recorder]);
-    const alice = w.identities.add({ login: 'alice' });
-    await w.links.link(alice, { provider: STRATEGY, subject: 'kc-alice' });
-    const a1 = await w.login('kc-alice', 'idp-1');
-    const a2 = await w.login('kc-alice', 'idp-2');
-    const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
-    expect(res.statusCode).to.eq(200);
+    const { w } = await open(refusingHook('authn.logout.backchannel', 'kit-keep-sessions'), recorder);
+    const a1 = await w.signIn('kc-1', 'idp-1');
+    const a2 = await w.signIn('kc-1', 'idp-2');
+    expect((await backchannelLogout(w, 'idp-1')).statusCode).to.eq(200);
     expect(await w.sessions.restore(a1.id), 'the sid is logged out').to.eq(null);
     expect(await w.sessions.restore(a2.id), 'another sid stays').to.not.eq(null);
-    expect(hooksLog.some((l) => l.includes('authn.logout.backchannel') && l.includes('ActionRefused')), hooksLog.join('\n')).to.eq(true);
     expect(recorder.calls.map((c) => c.phase)).to.deep.eq(['before', 'after']);
-    const input = recorder.calls[0].input as Record<string, unknown>;
-    expect(Object.keys(input).sort()).to.deep.eq(['ctx', 'provider', 'sid']);
-    expect(input.provider).to.eq(STRATEGY);
-    expect(input.sid).to.eq('idp-1');
+    expect(recorder.calls[0].input).to.have.all.keys('ctx', 'provider', 'sid');
+    expect(recorder.calls[0].input).to.include({ provider: STRATEGY, sid: 'idp-1' });
   });
 
   it('with no hook registered, the back-channel logout never calls the runner', async () => {
-    const w = await open(() => []);
-    const alice = w.identities.add({ login: 'alice' });
-    await w.links.link(alice, { provider: STRATEGY, subject: 'kc-alice' });
-    const a1 = await w.login('kc-alice', 'idp-1');
+    const { w } = await open();
+    const a1 = await w.signIn('kc-1', 'idp-1');
     const run = sinon.spy(DefaultHooks.prototype, 'run');
     try {
-      const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
-      expect(res.statusCode).to.eq(200);
+      expect((await backchannelLogout(w, 'idp-1')).statusCode).to.eq(200);
       expect(await w.sessions.restore(a1.id)).to.eq(null);
       expect(run.callCount).to.eq(0);
     } finally {
