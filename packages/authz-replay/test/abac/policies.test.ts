@@ -8,7 +8,6 @@ import { AUTHZ_POLICY_TABLE, DbPolicyStore, PolicyRecord, hydrateRecords, record
 import type { Policy } from '@spinajs/authz-abac';
 import { canonicalize, policyHash, replayDecision } from '@spinajs/authz-ir';
 import type { ReplayReport } from '@spinajs/authz';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { DI } from '@spinajs/di';
 import type { Orm, OrmDriver } from '@spinajs/orm';
@@ -22,6 +21,7 @@ import { policyOfRow } from '../../src/abac/rows.js';
 import '../../src/index.js';
 import { WINDOW, depsOf, pause, recordOf, storedIR, user } from '../support/abac.js';
 import { TEST_CONFIG, driverOf } from '../support/db.js';
+import { logDecisions } from '../support/log-decisions.js';
 
 const policyReads = (r: ReplayReport | undefined): string[][] => (r?.reads ?? []).filter((x) => x.kind === 'policy').map((x) => [x.key, x.origin]);
 const failure = (p: Promise<unknown>): Promise<unknown> => p.then(() => undefined, (e: unknown) => e);
@@ -204,9 +204,7 @@ describe('@spinajs/authz-replay/abac over the authz-state trail (sqlite)', funct
     await put({ id: 'writers', effect: 'permit', permissions: ['doc:write'] });
     await pause(4 * WINDOW);
     const denied = await recordOf(ir, 'd7', false);
-    const errors: unknown[] = [];
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([denied]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([denied]);
     await pause(4 * WINDOW);
     await put({ id: 'everyone', effect: 'permit', permissions: ['doc:*'] });
     const report = await DI.resolve(DecisionReplay).replay(denied.id);
@@ -217,8 +215,7 @@ describe('@spinajs/authz-replay/abac over the authz-state trail (sqlite)', funct
     ]);
     // The same decision logged as allowed: neither the logged outcome nor today's policies may answer it.
     const forged = { ...denied, id: '0190c5f0-0000-7000-8000-0000000003c1', allowed: true };
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([forged]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([forged]);
     expect(await DI.resolve(DecisionReplay).replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
   });
 });

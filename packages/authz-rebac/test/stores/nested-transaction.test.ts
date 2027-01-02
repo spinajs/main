@@ -3,6 +3,7 @@ import 'mocha';
 
 import type { EvaluationContext, ResourceRef } from '@spinajs/authz';
 import { fakeEvaluationContext, fakeModelInitContext } from '@spinajs/authz-testing';
+import { withTimeout } from '@spinajs/util';
 
 import { AUTHZ_REBAC_TUPLE_TABLE, DbTupleStore, RebacModel } from '../../src/index.js';
 import type { Tuple } from '../../src/index.js';
@@ -13,19 +14,6 @@ import { NAMESPACES, PERMISSIONS, PERMISSION_INPUTS, d1, tuple, user } from '../
 const expect = chai.expect;
 
 const CONCURRENT = 10;
-
-/** Rejects with `what` when `work` has not settled after `ms`, so a hang fails its own test instead of reaching mocha's timeout. */
-async function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what}: still running after ${ms} ms`)), ms);
-  });
-  try {
-    return await Promise.race([work, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** Counts the tuple reads that reach the table; `failures` fail before reaching it; `hold` keeps an answer back after the table answered. */
 class CountedTuples extends DbTupleStore {
@@ -86,7 +74,7 @@ for (const pg of [false, true]) {
             for (let i = 0; i < ticks; i++) await Promise.resolve();
             return db.driver.transaction(() => check(model, ctx));
           };
-          const answers = await within(10_000, `a tuple check beside a nested one, ${warm ? 'warm' : 'cold'}, ${ticks} microtasks later`, db.driver.transaction(() => Promise.all([check(model, ctx), nested()])));
+          const answers = await withTimeout(db.driver.transaction(() => Promise.all([check(model, ctx), nested()])), 10_000, new Error(`a tuple check beside a nested one, ${warm ? 'warm' : 'cold'}, ${ticks} microtasks later: still running`));
           expect(answers).to.deep.equal(['member', 'member']);
           await model.dispose();
         }

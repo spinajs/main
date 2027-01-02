@@ -93,6 +93,30 @@ describe('DefaultAuthzDomains accessors', function () {
     expect(d.config('k').cache.ttlSeconds).to.equal(7);
   });
 
+  it('effectiveConfig merges the current configuration before the boot, and is config() after it', async () => {
+    setConfig(['authz', 'fields'], { neverRead: ['Root'] });
+    setConfig(['authz', 'domains', 'p'], { fields: { neverRead: ['Parent'] } });
+    const d = await domains();
+    d.create('p');
+    d.create('k', 'p');
+    expect(d.effectiveConfig('root').fields.neverRead).to.deep.equal(['Root']);
+    expect(d.effectiveConfig('k').fields.neverRead).to.deep.equal(['Parent']);
+
+    setConfig(['authz', 'domains', 'p'], { fields: { neverRead: ['Changed'] } });
+    expect(d.effectiveConfig('k').fields.neverRead).to.deep.equal(['Changed']);
+
+    await d.service('k');
+    setConfig(['authz', 'domains', 'p'], { fields: { neverRead: ['Late'] } });
+    expect(d.effectiveConfig('k')).to.equal(d.config('k'));
+    expect(d.effectiveConfig('k').fields.neverRead).to.deep.equal(['Changed']);
+  });
+
+  it('effectiveConfig refuses a domain that does not exist, also one that is only configured', async () => {
+    setConfig(['authz', 'domains', 'nope'], { fields: { neverRead: ['X'] } });
+    const d = await domains();
+    expect(() => d.effectiveConfig('nope')).to.throw(AuthzConfigError, /"nope" does not exist/);
+  });
+
   it('forget what a service booted with once it is disposed', async () => {
     const d = await domains();
     const c = d.create('a');

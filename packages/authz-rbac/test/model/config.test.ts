@@ -1,10 +1,10 @@
 import * as chai from 'chai';
 import 'mocha';
-import { bootConfiguration, fakeModelInitContext, violationPaths } from '@spinajs/authz-testing';
+import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
-import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_GROUP_PRINCIPAL, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_ROLES_CHECK_SECONDS, groupPrincipalConfig } from '../../src/index.js';
+import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_GROUP_PRINCIPAL, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_ROLES_CHECK_SECONDS } from '../../src/index.js';
 
 const expect = chai.expect;
 
@@ -32,11 +32,9 @@ describe('authz-rbac model configuration through the schema', () => {
     expect(configuration.get('authz.rbac.serviceRoles')).to.deep.equal({});
   });
 
-  it('takes a partial or a null groupPrincipal, as groupPrincipalConfig reads it', async () => {
+  it('fills a partial groupPrincipal and keeps a null one', async () => {
     expect((await boot({ groupPrincipal: { role: 'team' } })).get('authz.rbac.groupPrincipal')).to.deep.equal({ role: 'team', scopeType: 'group' });
-    const off = (await boot({ groupPrincipal: null })).get('authz.rbac.groupPrincipal');
-    expect(off).to.equal(null);
-    expect(groupPrincipalConfig(fakeModelInitContext({ model: 'rbac', config: { groupPrincipal: off } }))).to.equal(null);
+    expect((await boot({ groupPrincipal: null })).get('authz.rbac.groupPrincipal')).to.equal(null);
   });
 
   it('takes a rolesCheckSeconds of 0 (no periodic role check), but not a null that coercion would turn into 0', async () => {

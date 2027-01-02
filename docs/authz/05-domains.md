@@ -74,6 +74,8 @@ Once a domain's service has booted, the host's `DefaultAuthzDomains` also gives 
 | `bus(name)` | `ChangeBus \| undefined` | The change bus the service picked (`authz.bus.service`, else the last registration). |
 | `clock(name)` | `AuthzClock` | The domain's own `AuthzClock` registration, else `SystemClock`. |
 
+`effectiveConfig(name)` also works before the boot: it then merges what the root `Configuration` holds now over the domain's lineage, and after the boot it is `config(name)`. It throws `AuthzConfigError` for a domain that does not exist.
+
 Adapters use these instead of reading config or resolving services themselves, so they act with what the domain's service uses. `pickNamed(container, token, name, key, where)` picks a registration by class name, as the host does for `authz.audit.service` and `authz.bus.service`: without a name it returns the last registration, or `undefined`; an unknown name throws `AuthzConfigError` naming `key`.
 
 ## Per-request domains

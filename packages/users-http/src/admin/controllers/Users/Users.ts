@@ -298,9 +298,6 @@ export class Users extends BaseController {
   @Logger('users-http')
   protected Log: Log;
 
-  @Config('authz')
-  protected Authz: unknown;
-
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
 
@@ -396,7 +393,7 @@ export class Users extends BaseController {
 
   /** Refuses with 400 a filter or a sort on a field that `fields: 'filter'` cuts from the answer. */
   protected refuseHiddenFields(filtered: readonly string[], sort: Sort<User>): void {
-    const answered = compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
+    const answered = compileFieldGlobs(decisionFields(this.Domains, authzStorage().getStore()?.AuthzDecision).read);
 
     const hidden = filtered.find((column) => !answered.allows(FILTERED_FIELD[column] ?? column));
     if (hidden !== undefined) {

@@ -8,7 +8,6 @@ import { DecisionReplay } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
 import { HistoricalTupleSource, StoreUnreadable, TupleSourceGap, canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, PolicyIR, ReplayChange, TupleSubjectRef } from '@spinajs/authz-ir';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { AUTHZ_REBAC_TUPLE_TABLE, DbTupleStore, TupleRecord, tupleKey } from '@spinajs/authz-rebac';
 import type { Tuple } from '@spinajs/authz-rebac';
@@ -23,6 +22,7 @@ import { AuthzChangeReaders, RowContributors, trailReplay } from '../../src/inde
 import type { KindLayout } from '../../src/index.js';
 import { TupleRowContributor } from '../../src/rebac/index.js';
 import { TEST_CONFIG, decisionOf } from '../support/db.js';
+import { logDecisions } from '../support/log-decisions.js';
 
 const source = { kind: 'tuples', store: AUTHZ_REBAC_TUPLE_TABLE } as const;
 const ADMIN = { type: 'user', id: 'admin' };
@@ -221,9 +221,7 @@ describe('@spinajs/authz-replay/rebac', function () {
     await pause(3 * WINDOW);
     const T = new Date().toISOString();
     const record = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b1', at: T, loggedAt: T, principal: 'user:alice', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'alice' } } });
-    const errors: unknown[] = [];
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([record]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([record]);
     await pause(3 * WINDOW);
     await store.write([viewer('d1', user('bob'))], [alice], ADMIN);
 
@@ -234,8 +232,7 @@ describe('@spinajs/authz-replay/rebac', function () {
     // A record that says bob was allowed at T, when bob became a viewer only after T: neither the logged outcome nor
     // today's tuples may answer it.
     const forged = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b2', at: T, loggedAt: T, principal: 'user:bob', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'bob' } } });
-    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([forged]);
-    expect(errors).to.deep.equal([]);
+    await logDecisions([forged]);
     expect(await DI.resolve(DecisionReplay).replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
 
     // The same decision under a key budget its relation exceeds: a budget stop, never a partial read.

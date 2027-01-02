@@ -10,7 +10,7 @@ import type { AssignmentStore, RbacExtension, RbacModelOptions, RuleStore } from
 export interface RbacHarnessOptions {
   /** Added to the host facets, `rbac` and `list`. */
   readonly facets?: readonly Facet[];
-  /** Per case, with the model's options (stores); default: the model's DEFAULT_RBAC_EXTENSIONS. */
+  /** Per case, with the model's options (stores); default: createRbacExtensions(options). */
   readonly extensions?: (host: HostSetup, model: RbacModelOptions) => readonly RbacExtension[];
   /** Per case, built from `host.world.rbac.rules`. */
   readonly rules?: (host: HostSetup) => RuleStore;

@@ -149,7 +149,7 @@ describe('authz-orm runtime guard', function () {
   it('in development, warns once per call site', async () => {
     env('development');
     process.env.APP_ENV = 'development';
-    // ormLog().warnOnce writes through the registered Log's own warn.
+    // this.Log.warnOnce writes through the registered Log's own warn.
     const warn = sinon.stub(DI.resolve(Log, ['authz-orm']) as Log, 'warn');
     for (let i = 0; i < 3; i++) await as(alice, async () => await Task.query());
     await as(alice, async () => await Task.query());

@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { MIGRATION_DESCRIPTION_SYMBOL, ModelBase } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
+import { withTimeout } from '@spinajs/util';
 
 import { AuthzOrmContributor } from '../../src/contributor.js';
 import { unregisterResource } from '../../src/registry.js';
@@ -22,19 +23,6 @@ const expect = chai.expect;
 const T1 = new Date('2026-01-01T00:00:00.000Z');
 const T2 = new Date('2026-02-01T00:00:00.000Z');
 const T3 = new Date('2026-03-01T00:00:00.000Z');
-
-/** Rejects with `what` when `work` has not settled after `ms`, so a hang fails its own test instead of reaching mocha's timeout. */
-async function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what}: still running after ${ms} ms`)), ms);
-  });
-  try {
-    return await Promise.race([work, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 async function rejection(p: Promise<unknown>): Promise<Error> {
   try {
@@ -187,6 +175,7 @@ describe('changelog horizon', function () {
       });
 
       it('before the migration, lost() warns once, inserts nothing and leaves the write alone', async () => {
+        await Log.clearLoggers();
         const error = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'error');
         const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         await db.raw(`DROP TABLE ${TestDb.quote(LOST_TABLE, dialect)}`, [], dialect);
@@ -273,7 +262,7 @@ describe('changelog horizon', function () {
               for (let i = 0; i < ticks; i++) await Promise.resolve();
               await driver.transaction(() => lost.lost('policy', undefined, 'inner'));
             };
-            await within(10000, `lost() beside a nested lost(), ${start}, ${ticks} microtasks later`, driver.transaction(() => Promise.all([lost.lost('policy', undefined, 'outer'), nested()])));
+            await withTimeout(driver.transaction(() => Promise.all([lost.lost('policy', undefined, 'outer'), nested()])), 10000, new Error(`lost() beside a nested lost(), ${start}, ${ticks} microtasks later: still running`));
             rounds[start]++;
           }
         }
@@ -379,6 +368,7 @@ describe('changelog horizon', function () {
 
       it('a boot that finds no horizon table warns once and does not fail', async () => {
         await db.raw(`DROP TABLE ${TestDb.quote(HORIZON_TABLE, dialect)}`, [], dialect);
+        await Log.clearLoggers();
         const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         const fresh = new DbChangeLog();
         fresh.track('assignment');

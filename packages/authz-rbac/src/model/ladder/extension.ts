@@ -1,7 +1,7 @@
 import type { PermissionRegistry } from '@spinajs/authz';
 
 import type { LadderDef, RoleDef } from '../../contracts.js';
-import type { RbacExtension, RbacExtensionFactory, RbacTables } from '../evaluate.js';
+import type { RbacExtension, RbacTables } from '../evaluate.js';
 import type { GrantIndex } from '../grants.js';
 import type { RoleEdge, RoleGraph } from '../roles.js';
 import { compileLadders, ladderEdges } from './ladders.js';
@@ -35,5 +35,3 @@ export class LadderExtension implements RbacExtension {
     return index;
   }
 }
-
-export const ladderExtension: RbacExtensionFactory = () => new LadderExtension();
