@@ -377,6 +377,8 @@ describe('3.0 authn policies and route args', function () {
     it("another account's password never counts as fresh auth", async () => {
       const req = await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) }, body: { reauthPassword: BOB_PASSWORD } });
       expect(await run(resolve(FreshAuth), req)).to.eq('401 E_AUTH_FAILED');
+      expect(reauthAttempts()).to.have.length(1);
+      expect(s.throttle.succeeds).to.have.length(0);
     });
 
     it('a throttled re-authentication answers the same 401 and carries no retry information', async () => {
