@@ -16,7 +16,7 @@ Every authentication fact (a login, a failed code, a throttle refusal, an impers
 
 | Call | Returns | Used for |
 | --- | --- | --- |
-| `publish(event)`, `publishIn(ctx, body)` | A promise that resolves when every listener has settled or timed out | Every failure event, and every event of a login, an MFA step, a session or an admin action |
+| `publish(event)`, `publishIn(ctx, body)` | A promise that resolves when every listener has settled or timed out | Every failure event, and every event of a login, an MFA step, a session or an admin action. `publishIn` leaves a field that is `undefined` out of the event |
 | `holdIn(ctx, body)` | A promise that resolves once the blocking listeners took the event, to a function that tells the other listeners | The events of an announcement, which the other listeners hear only when every one was taken |
 | `publishDetached(ctx, body)` | Nothing, at once | The success `token.use` and `key.use` events of `DefaultAuthnService` |
 
