@@ -1,7 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
-import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { fakeHash } from '@spinajs/authn-testing';
 import { ActionHook } from '@spinajs/hooks';
 
@@ -9,6 +8,7 @@ import { flowCookieName } from '../src/flow/cookie.js';
 import { FAKE_CLIENT_SECRET } from './support/fake-idp.js';
 import { ENV, SESSION_COOKIE, world } from './support/world.js';
 import type { World } from './support/world.js';
+import { useRecordedLog } from './support/recorded-log.js';
 import { headerOf, locationOf } from './support/responses.js';
 
 const FLOW = flowCookieName(ENV);
@@ -19,10 +19,6 @@ class BrokenHook extends ActionHook<'authn.login.identified'> {
   public before(): void {
     throw new Error('hook failed');
   }
-}
-
-async function sessionOf(w: World, id: IdentityRef): Promise<SessionHandle> {
-  return w.sessions.issue(id, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 }
 
 describe('authn-oidc login hardening', () => {
@@ -87,7 +83,7 @@ describe('authn-oidc login hardening', () => {
   it('starts a link flow only same-origin or from the address bar', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice' });
-    const session = await sessionOf(w, alice);
+    const session = await w.passwordSession(alice);
     for (const fetchSite of ['cross-site', 'same-site']) {
       expect((await w.login.beginLink('corp', { ...w.request(), session, fetchSite })).statusCode, fetchSite).to.eq(401);
     }
@@ -99,7 +95,7 @@ describe('authn-oidc login hardening', () => {
   it('hops same-site only for a callback whose state belongs to the flow cookie', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice' });
-    const begun = await w.login.beginLink('corp', { ...w.request(), session: await sessionOf(w, alice) });
+    const begun = await w.login.beginLink('corp', { ...w.request(), session: await w.passwordSession(alice) });
     const query = w.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-9' } });
     const forged = await w.login.callback('corp', { ...query, state: 'forged' }, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session: null });
     expect([forged.statusCode, locationOf(forged)]).to.deep.eq([303, '/login']);
@@ -111,40 +107,45 @@ describe('authn-oidc login hardening', () => {
     await w.passwords.set(alice, fakeHash('a-password'));
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'a' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'b' });
-    const session = await sessionOf(w, alice);
+    const session = await w.passwordSession(alice);
     expect((await w.login.unlink('corp', {}, { ...w.request(), session })).statusCode).to.eq(409);
     expect((await w.login.unlink('corp', { subject: 'b' }, { ...w.request(), session })).statusCode).to.eq(204);
     expect(await w.links.find('oidc:corp', 'b')).to.eq(null);
     expect(await w.links.find('oidc:corp', 'a')).to.not.eq(null);
   });
 
-  it('a provider that cannot start a login is logged by error name only', async () => {
-    const w = await world();
-    w.idp.fail(w.idp.discoveryUrl, new TypeError(`discovery failed for ${FAKE_CLIENT_SECRET}`));
-    expect((await w.login.begin('corp', {}, w.request())).statusCode).to.eq(401);
-    expect(w.logged).to.have.length(1);
-    expect(w.logged[0]).to.contain('starting a login').and.contain('oidc:corp').and.contain('"errorName":"TypeError"');
-    expect(w.logged[0]).to.not.contain('discovery failed').and.not.contain(FAKE_CLIENT_SECRET);
-  });
+  describe('the log', () => {
+    const log = useRecordedLog();
 
-  describe('a flow started on another host than authn.http.publicOrigin', () => {
-    const startOn = (w: World, ownOrigin: string | undefined) => w.login.begin('corp', {}, { ...w.request(), ownOrigin });
-
-    it('warns once: the host-only flow cookie misses the callback', async () => {
+    it('a provider that cannot start a login is logged by error name only', async () => {
       const w = await world();
-      expect((await startOn(w, 'https://other.example.test')).statusCode).to.eq(302);
-      await startOn(w, 'https://third.example.test');
-      expect(w.logged).to.have.length(1);
-      expect(w.logged[0]).to.contain('corp').and.contain('https://other.example.test').and.contain('https://app.example.test').and.contain('flow cookie').and.contain('redirectUri');
+      w.idp.fail(w.idp.discoveryUrl, new TypeError(`discovery failed for ${FAKE_CLIENT_SECRET}`));
+      expect((await w.login.begin('corp', {}, w.request())).statusCode).to.eq(401);
+      const failures = log().filter((l) => l.includes('starting a login'));
+      expect(failures).to.have.length(1);
+      expect(failures[0]).to.contain('oidc:corp').and.contain("errorName: 'TypeError'");
+      expect(log().join('\n')).to.not.contain('discovery failed').and.not.contain(FAKE_CLIENT_SECRET);
     });
 
-    it('says nothing for the same host (scheme and port aside), a Host that is no origin or a provider redirectUri', async () => {
-      const w = await world();
-      for (const own of ['https://app.example.test', 'http://app.example.test:8080', undefined]) await startOn(w, own);
-      expect(w.logged).to.deep.eq([]);
-      const fixed = await world({ provider: { redirectUri: 'https://login.example.test/cb' } });
-      await startOn(fixed, 'https://other.example.test');
-      expect(fixed.logged).to.deep.eq([]);
+    describe('a flow started on another host than authn.http.publicOrigin', () => {
+      const misses = () => log().filter((l) => l.includes('flow cookie'));
+      const startOn = (w: World, ownOrigin: string | undefined) => w.login.begin('corp', {}, { ...w.request(), ownOrigin });
+
+      it('warns once: the host-only flow cookie misses the callback', async () => {
+        const w = await world();
+        expect((await startOn(w, 'https://other.example.test')).statusCode).to.eq(302);
+        await startOn(w, 'https://third.example.test');
+        expect(misses()).to.have.length(1);
+        expect(misses()[0]).to.contain('corp').and.contain('https://other.example.test').and.contain('https://app.example.test').and.contain('redirectUri');
+      });
+
+      it('says nothing for the same host (scheme and port aside), a Host that is no origin or a provider redirectUri', async () => {
+        const w = await world();
+        for (const own of ['https://app.example.test', 'http://app.example.test:8080', undefined]) await startOn(w, own);
+        const fixed = await world({ provider: { redirectUri: 'https://login.example.test/cb' } });
+        await startOn(fixed, 'https://other.example.test');
+        expect(misses()).to.deep.eq([]);
+      });
     });
   });
 

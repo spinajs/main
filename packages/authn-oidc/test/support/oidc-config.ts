@@ -2,7 +2,6 @@ import { OIDC_SIGNING_ALGORITHMS } from '../../src/contracts.js';
 import { AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../../src/options/schema.js';
 import type { ConfiguredOidc, ConfiguredProvider, OidcProviderOptions } from '../../src/options/options.js';
 import { OidcProviders } from '../../src/providers.js';
-import { recordingLog } from './recording-log.js';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 import { fakeContainer } from '@spinajs/testing';
 
@@ -22,8 +21,6 @@ export function withSchemaDefaults(raw: unknown): ConfiguredOidc {
 interface OptionsExtra {
   /** The global switches; default both on, so nothing is warned about. */
   readonly linking?: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
-  /** Gets the warnings. */
-  readonly warnings?: string[];
 }
 
 class Options extends OidcProviders {
@@ -35,7 +32,6 @@ class Options extends OidcProviders {
 /** The options `OidcProviders` builds in `env` for each provider of a validated `authn.oidc`, without resolving it. */
 export function optionsOf(config: ConfiguredOidc, env: string | undefined, extra: OptionsExtra = {}): ReadonlyMap<string, OidcProviderOptions> {
   const built = bindConfigurationContainer(new Options(), fakeContainer({ 'authn.linking': extra.linking ?? { jit: true, byVerifiedEmail: true } }));
-  Object.defineProperty(built, 'Log', { value: recordingLog(extra.warnings ?? []) });
   built.env = env;
   return new Map(Object.entries(config.providers).map(([name, provider]) => [name, built.optionsOf(name, provider)]));
 }

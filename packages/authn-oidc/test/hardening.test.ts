@@ -12,18 +12,11 @@ import { appPathOrNull } from '../src/flow/cookie.js';
 import { FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { oidcApp } from './support/oidc-app.js';
 import { readOidcOptions } from './support/oidc-config.js';
+import { rejects } from './support/rejects.js';
 
 const SECRET = 'SUPER-SECRET-VALUE-42';
 const generic = { issuer: 'https://idp.example.test', clientId: 'canvas', clientSecret: { secret: SECRET } };
 
-async function rejects(p: Promise<unknown>): Promise<Error> {
-  try {
-    await p;
-  } catch (err) {
-    return err as Error;
-  }
-  return expect.fail('expected a rejection');
-}
 
 describe('authn-oidc hardening', () => {
   describe('app paths', () => {
@@ -50,12 +43,6 @@ describe('authn-oidc hardening', () => {
       expect(p.clientSecret.secret).to.eq(SECRET);
       expect(JSON.stringify(p)).to.not.contain(SECRET);
       expect(inspect(p, { depth: 10 })).to.not.contain(SECRET);
-    });
-
-    it('warns about a provider linking switch when no global switches are given (they default to off)', () => {
-      const warnings: string[] = [];
-      readOidcOptions({ providers: { a: { ...generic, linking: { jit: true } } } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, warnings });
-      expect(warnings).to.have.length(1);
     });
   });
 

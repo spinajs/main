@@ -14,17 +14,10 @@ import { FakeIdp } from './support/fake-idp.js';
 import type { FakeLogin } from './support/fake-idp.js';
 import { ENV, ORIGIN, SESSION_COOKIE, world } from './support/world.js';
 import type { World } from './support/world.js';
+import { rejects } from './support/rejects.js';
+import { useRecordedLog } from './support/recorded-log.js';
 import { locationOf } from './support/responses.js';
 
-async function rejects(p: Promise<unknown>, what?: string): Promise<Error> {
-  try {
-    await p;
-  } catch (err) {
-    if (what) expect((err as Error).message).to.contain(what);
-    return err as Error;
-  }
-  return expect.fail('expected a rejection');
-}
 
 describe('authn-oidc login', () => {
   afterEach(disposeTestApps);
@@ -366,11 +359,15 @@ describe('authn-oidc login', () => {
       expect([pending.state, pending.ip, pending.userAgent]).to.deep.eq(['pending', '192.0.2.10', 'Firefox']);
     });
 
-    it('still logs in when the session cannot keep the address, and logs why', async () => {
-      const w = await world();
-      w.sessions.set = () => Promise.reject(new Error('the store is down'));
-      expect((await loginFrom(w)).ip).to.eq(undefined);
-      expect(w.logged.join('\n')).to.contain('keeping the client address and browser');
+    describe('with a session store that fails', () => {
+      const log = useRecordedLog();
+
+      it('still logs in when the session cannot keep the address, and logs why', async () => {
+        const w = await world();
+        w.sessions.set = () => Promise.reject(new Error('the store is down'));
+        expect((await loginFrom(w)).ip).to.eq(undefined);
+        expect(log().join('\n')).to.contain('keeping the client address and browser');
+      });
     });
 
     it('a browser navigation fails to the failure page with no reason', async () => {

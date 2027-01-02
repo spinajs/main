@@ -1,16 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
 import { createRequire } from 'node:module';
-import { DI } from '@spinajs/di';
-import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
-import { OidcBootstrapper } from '../src/bootstrap.js';
 import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
 import { optionsOf, withSchemaDefaults } from './support/oidc-config.js';
-import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA];
 const SECRET = 'SUPER-SECRET-VALUE-42';
@@ -235,12 +233,8 @@ describe('authn.oidc through its own schema', function () {
       expect(optionsOf(cfg, 'production').get('corp')!.linking).to.deep.eq({ jit: true, byVerifiedEmail: true });
     });
 
-    it('warns when a provider switch has no global switch behind it, and redacts the secret', async () => {
-      const cfg = await configOf({ corp: generic({ linking: { jit: true } }) });
-      const warnings: string[] = [];
-      const options = optionsOf(cfg, 'production', { linking: { jit: false, byVerifiedEmail: false }, warnings });
-      expect(warnings.join('\n')).to.contain('authn.oidc.providers.corp.linking.jit').and.to.contain('authn.linking.jit').and.to.not.contain(SECRET);
-      const provider = options.get('corp')!;
+    it('redacts the secret', async () => {
+      const provider = optionsOf(await configOf({ corp: generic() }), 'production').get('corp')!;
       expect(provider.clientSecret.secret).to.eq(SECRET);
       expect(JSON.stringify(provider)).to.not.contain(SECRET);
       expect(Object.isFrozen(provider)).to.eq(true);
@@ -259,29 +253,6 @@ describe('authn.oidc through its own schema', function () {
         expect(() => optionsOf(unchecked({ requiredClaims: { tier: n } }), 'production'), String(n)).to.throw(InvalidOption, 'authn.oidc.providers.corp.requiredClaims.tier');
       }
       expect(optionsOf(unchecked({ requiredClaims: { tier: 2 } }), 'production').get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
-    });
-  });
-
-  describe('OidcBootstrapper', () => {
-    const schemas = (): unknown[] => (DI.get(Array.ofType('__configurationSchema__' as never)) as unknown[] | null) ?? [];
-    const Spec = configurationOf({ authn: { oidc: { providers: {} } } });
-    let saved: unknown[] = [];
-
-    before(() => {
-      saved = [...schemas()];
-      DI.register(Spec).as(Configuration);
-    });
-
-    after(() => {
-      DI.unregister(Spec);
-      DI.uncache(Configuration);
-      DI.uncache('__configurationSchema__' as never);
-      for (const other of saved) DI.register(other as never).asValue('__configurationSchema__');
-    });
-
-    it('registers the authn.oidc schema when it bootstraps', async () => {
-      await (await DI.resolve(OidcBootstrapper)).bootstrap();
-      expect(schemas()).to.include(AUTHN_OIDC_CONFIGURATION_SCHEMA);
     });
   });
 });

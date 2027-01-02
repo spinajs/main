@@ -1,6 +1,6 @@
 import { AUTHN_FAILURE_BODY, MemoryNonceStore } from '@spinajs/authn';
 import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
-import type { Credentials, ExternalSubject, Principal } from '@spinajs/authn/contracts';
+import type { Credentials, ExternalSubject } from '@spinajs/authn/contracts';
 import { FakeStrategy, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
@@ -155,5 +155,3 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     },
   };
 }
-
-export type { Principal };

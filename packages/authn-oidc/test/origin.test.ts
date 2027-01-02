@@ -1,37 +1,29 @@
 import 'mocha';
 import { expect } from 'chai';
+import { MemoryNonceStore, NonceStore } from '@spinajs/authn';
 import { parseTrustProxy } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
+import { disposeTestApps } from '@spinajs/testing';
 
+import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders } from '../src/providers.js';
-import type { OidcStrategy } from '../src/strategy.js';
-import { readOidcOptions } from './support/oidc-config.js';
-import { recordingLog } from './support/recording-log.js';
-import { fakeContainer } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { oidcApp } from './support/oidc-app.js';
+import { useRecordedLog } from './support/recorded-log.js';
 
-class Probe extends OidcProviders {
-  public readonly lines: string[] = [];
-  public built: ReadonlyMap<string, OidcStrategy> = new Map();
-
-  public override strategies(): ReadonlyMap<string, OidcStrategy> {
-    return this.built;
-  }
-
-  public warnings(): string[] {
-    this.warnRequestOrigins();
-    return this.lines;
-  }
+/** The providers of an app in `env`, read at its boot. */
+async function providersIn(env: string, publicOrigin: string | null, providers: Record<string, unknown> = {}): Promise<OidcProviders> {
+  const app = await oidcApp(env, { http: { publicOrigin }, oidc: { providers } }, [
+    [OidcHttpClient, new FakeIdp()],
+    [NonceStore, new MemoryNonceStore()],
+  ]);
+  return app.resolve(OidcProviders);
 }
 
-const probe = (env: string | undefined, publicOrigin: string | null): Probe => {
-  const p = bindConfigurationContainer(new Probe(), fakeContainer({ 'authn.http.publicOrigin': publicOrigin }));
-  Object.defineProperty(p, 'Log', { value: recordingLog(p.lines) });
-  p.env = env;
-  return p;
-};
-
 describe('authn-oidc request origin', () => {
+  const log = useRecordedLog();
+  afterEach(disposeTestApps);
+
   describe('originsOf', () => {
     const requestOf = (headers: Record<string, string | undefined>, trust?: unknown): Request =>
       ({
@@ -39,16 +31,19 @@ describe('authn-oidc request origin', () => {
         socket: { encrypted: true, remoteAddress: '10.0.0.5' },
         storage: trust === undefined ? {} : { proxyTrust: parseTrustProxy(trust, 'http.trustProxy') },
       }) as unknown as Request;
-    const originOf = (headers: Record<string, string | undefined>, trust?: unknown) => probe('production', null).originsOf(requestOf(headers, trust)).origin;
     const FORWARDED = { 'x-forwarded-host': 'public.example.test' };
 
-    it('takes forwarded headers only through the proxy trust of the request', () => {
-      expect(originOf(FORWARDED)).to.eq('https://app.example.test');
-      expect(originOf(FORWARDED, '203.0.113.0/24')).to.eq('https://app.example.test');
-      expect(originOf(FORWARDED, '10.0.0.0/8')).to.eq('https://public.example.test');
+    it('takes forwarded headers only through the proxy trust of the request', async () => {
+      const providers = await providersIn('production', null);
+      const originOf = (trust?: unknown) => providers.originsOf(requestOf(FORWARDED, trust)).origin;
+      expect(originOf()).to.eq('https://app.example.test');
+      expect(originOf('203.0.113.0/24')).to.eq('https://app.example.test');
+      expect(originOf('10.0.0.0/8')).to.eq('https://public.example.test');
     });
 
-    it('has none for a Host, or a trusted X-Forwarded-Host, that is no origin', () => {
+    it('has none for a Host, or a trusted X-Forwarded-Host, that is no origin', async () => {
+      const providers = await providersIn('production', null);
+      const originOf = (headers: Record<string, string | undefined>, trust?: unknown) => providers.originsOf(requestOf(headers, trust)).origin;
       for (const host of ['evil.example/x', 'user@evil.example', 'evil.example:99999', '', undefined]) {
         expect(originOf({ host }), String(host)).to.eq(undefined);
       }
@@ -56,44 +51,50 @@ describe('authn-oidc request origin', () => {
       expect(originOf({ 'x-forwarded-host': 'evil.example/x' })).to.eq('https://app.example.test');
     });
 
-    it('is authn.http.publicOrigin when set, next to the own origin of the request', () => {
-      const p = probe('production', 'https://public.example.test');
-      expect(p.originsOf(requestOf({ host: 'evil.example' }))).to.deep.eq({ origin: 'https://public.example.test', ownOrigin: 'https://evil.example' });
+    it('is authn.http.publicOrigin when set, next to the own origin of the request', async () => {
+      const providers = await providersIn('production', 'https://public.example.test');
+      expect(providers.originsOf(requestOf({ host: 'evil.example' }))).to.deep.eq({ origin: 'https://public.example.test', ownOrigin: 'https://evil.example' });
     });
 
-    it('warns once outside development and test for an http origin, configured or from the request', () => {
-      const http = { ...requestOf({}), socket: {} } as unknown as Request;
-      for (const publicOrigin of ['http://app.example.test', null]) {
-        const p = probe('production', publicOrigin);
-        p.originsOf(http);
-        p.originsOf(http);
-        expect(p.lines).to.have.length(1);
-        expect(p.lines[0]).to.contain('authn.http.publicOrigin').and.contain('http origin');
-      }
-      const relaxed = probe('development', 'http://app.example.test');
-      relaxed.originsOf(http);
-      expect(relaxed.lines).to.deep.eq([]);
+    const http = { ...requestOf({}), socket: {} } as unknown as Request;
+    for (const [from, publicOrigin] of [
+      ['configured', 'http://app.example.test'],
+      ['from the request', null],
+    ] as const) {
+      it(`warns once outside development and test for an http origin ${from}`, async () => {
+        const providers = await providersIn('production', publicOrigin);
+        providers.originsOf(http);
+        providers.originsOf(http);
+        expect(log()).to.have.length(1);
+        expect(log()[0]).to.contain('authn.http.publicOrigin').and.contain('http origin');
+      });
+    }
+
+    it('says nothing about an http origin in development', async () => {
+      (await providersIn('development', 'http://app.example.test')).originsOf(http);
+      expect(log()).to.deep.eq([]);
     });
   });
 
   describe('OidcProviders boot warning', () => {
-    const generic = (over: Record<string, unknown> = {}) => ({ issuer: 'https://idp.example.test/realms/corp', clientId: 'canvas', clientSecret: { secret: 'S'.repeat(32) }, ...over });
-    const providersWith = (env: string | undefined, publicOrigin: string | null, providers: Record<string, unknown>) => {
-      const p = probe(env, publicOrigin);
-      p.built = new Map([...readOidcOptions({ providers }, env)].map(([name, options]) => [name, { provider: { options } } as OidcStrategy]));
-      return p;
-    };
+    const generic = { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } };
+    const fixed = { ...generic, redirectUri: 'https://app.example.test/cb' };
 
-    it('warns in production for each provider whose redirect URI comes from the request Host', () => {
-      const lines = providersWith(undefined, null, { corp: generic(), fixed: generic({ redirectUri: 'https://app.example.test/cb' }) }).warnings();
-      expect(lines).to.have.length(1);
-      expect(lines[0]).to.contain('corp').and.contain('authn.http.publicOrigin').and.contain('redirectUri');
+    it('warns in production for each provider whose redirect URI comes from the request Host', async () => {
+      await providersIn('production', null, { corp: generic, fixed });
+      expect(log()).to.have.length(1);
+      expect(log()[0]).to.contain('corp').and.contain('authn.http.publicOrigin').and.contain('redirectUri');
     });
 
-    it('says nothing with authn.http.publicOrigin, with every redirectUri set, or in development and test', () => {
-      expect(providersWith(undefined, 'https://app.example.test', { corp: generic() }).warnings()).to.deep.eq([]);
-      expect(providersWith('production', null, { corp: generic({ redirectUri: 'https://app.example.test/cb' }) }).warnings()).to.deep.eq([]);
-      expect(providersWith('test', null, { corp: generic() }).warnings()).to.deep.eq([]);
-    });
+    for (const [when, env, publicOrigin, provider] of [
+      ['with authn.http.publicOrigin', 'production', 'https://app.example.test', generic],
+      ['with every redirectUri set', 'production', null, fixed],
+      ['in test', 'test', null, generic],
+    ] as const) {
+      it(`says nothing ${when}`, async () => {
+        await providersIn(env, publicOrigin, { corp: provider });
+        expect(log()).to.deep.eq([]);
+      });
+    }
   });
 });

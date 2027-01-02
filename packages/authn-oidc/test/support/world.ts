@@ -1,7 +1,7 @@
 import { DefaultAuthnService, MemoryNonceStore } from '@spinajs/authn';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
 import { AuthnService, AuthnEventListener, IdentityLinkStore, IdentityStore, MfaStep, NonceStore, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import type { FakeMfaStep } from '@spinajs/authn-testing';
 import { ActionHook } from '@spinajs/hooks';
@@ -12,7 +12,6 @@ import { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProviders, registerOidcStrategies } from '../../src/providers.js';
 import { OidcLogin } from '../../src/login.js';
 import { oidcApp, provide } from './oidc-app.js';
-import { recordingLog } from './recording-log.js';
 import { locationOf } from './responses.js';
 import type { OidcRequest } from '../../src/login.js';
 import { encodeFlow, flowCookieName } from '../../src/flow/cookie.js';
@@ -87,11 +86,15 @@ export async function world(o: WorldOptions = {}) {
   const options = provider.options;
   const authn = await app.resolve(AuthnService);
   const login = await app.resolve(OidcLogin);
-  const logged: string[] = [];
-  Object.defineProperty(login, 'Log', { value: recordingLog(logged) });
   const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'login', ip: '192.0.2.10' });
   const request = (cookies: Record<string, string> = {}, navigation = false): OidcRequest => ({ origin: ORIGIN, cookies, navigation, ctx: ctx() });
   const flowOf = (a: Response): string => a.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value;
+
+  /** A password login of `id`, `ageSeconds` ago; `pending` waits for its second factor. */
+  function passwordSession(id: IdentityRef, s: { ageSeconds?: number; pending?: boolean; assurance?: 'aal1' | 'aal2' } = {}): Promise<SessionHandle> {
+    const facts = { method: 'password', strategy: 'local', assurance: s.assurance ?? 'aal1', mfa: s.assurance === 'aal2' ? ['totp'] : [], authenticatedAt: new Date(Date.now() - (s.ageSeconds ?? 0) * 1000) };
+    return sessions.issue(id, facts, s.pending ? { pending: { steps: ['totp'] } } : undefined);
+  }
 
   /** begin, play the IdP, callback; returns both answers. */
   async function roundTrip(l: FakeLogin, opts: { withIss?: boolean; returnTo?: string; navigation?: boolean; authorizationEndpoint?: string } = {}) {
@@ -117,5 +120,5 @@ export async function world(o: WorldOptions = {}) {
   /** What the hooks on `authn.login.identified` got, one entry per external login. */
   const identified = () => recorder.calls.filter((c) => c.phase === 'before').map((c) => c.input as AuthnLoginIdentifiedInput);
 
-  return { app, idp, name, options, nonces, provider, identities, links, strategy, sessions, events, service: authn, identified, passwords, login, logged, ctx, request, flowOf, roundTrip, credentials, signIn };
+  return { app, idp, name, options, nonces, provider, identities, links, strategy, sessions, events, service: authn, identified, passwords, login, passwordSession, ctx, request, flowOf, roundTrip, credentials, signIn };
 }

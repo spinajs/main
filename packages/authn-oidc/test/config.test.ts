@@ -9,6 +9,7 @@ import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_PROVIDER_SCHEMA, OIDC_RESER
 import type { OidcProviderOptions } from '../src/options/options.js';
 import { OIDC_PRESETS, resolveEndpoints, resolveIssuer } from '../src/presets.js';
 import { readOidcOptions } from './support/oidc-config.js';
+import { useRecordedLog } from './support/recorded-log.js';
 
 type Validate = ((data: unknown) => boolean) & { errors?: unknown[] | null };
 
@@ -258,19 +259,24 @@ describe('authn-oidc config', () => {
       expect(one(generic({ redirectUri: 'https://app.example.test/cb?tenant=a' })).redirectUri).to.eq('https://app.example.test/cb?tenant=a');
     });
 
-    it('warns when a provider linking switch is on while the global one is off', () => {
-      const warnings: string[] = [];
-      readOidcOptions({ providers: { corp: generic({ linking: { jit: true, byVerifiedEmail: true } }) } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, warnings });
-      expect(warnings).to.have.length(2);
-      expect(warnings[0]).to.contain('authn.oidc.providers.corp.linking.jit').and.contain('authn.linking.jit');
-      expect(warnings[1]).to.contain('authn.oidc.providers.corp.linking.byVerifiedEmail').and.contain('authn.linking.byVerifiedEmail');
+    describe('a provider linking switch without the global one', () => {
+      const log = useRecordedLog();
+      const linked = (linking: Record<string, boolean>, global: boolean) => readOidcOptions({ providers: { corp: generic({ linking }) } }, undefined, { linking: { jit: global, byVerifiedEmail: global } });
 
-      warnings.length = 0;
-      readOidcOptions({ providers: { corp: generic({ linking: { jit: true, byVerifiedEmail: true } }) } }, undefined, { linking: { jit: true, byVerifiedEmail: true }, warnings });
-      readOidcOptions({ providers: { corp: generic({ linking: { jit: false } }) } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, warnings });
-      expect(warnings).to.deep.eq([]);
+      it('is warned about', () => {
+        linked({ jit: true, byVerifiedEmail: true }, false);
+        expect(log()).to.have.length(2);
+        expect(log()[0]).to.contain('authn.oidc.providers.corp.linking.jit').and.contain('authn.linking.jit');
+        expect(log()[1]).to.contain('authn.oidc.providers.corp.linking.byVerifiedEmail').and.contain('authn.linking.byVerifiedEmail');
+        expect(log().join('\n')).to.not.contain(SECRET);
+      });
+
+      it('is not warned about with both on, or with its own off', () => {
+        linked({ jit: true, byVerifiedEmail: true }, true);
+        linked({ jit: false }, false);
+        expect(log()).to.deep.eq([]);
+      });
     });
-
   });
 
   describe('schemas', () => {

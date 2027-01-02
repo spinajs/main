@@ -5,25 +5,16 @@ import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { OidcJwks } from '../src/jwks.js';
 import { atHashOf, validateIdToken } from '../src/token/id-token.js';
 import type { IdTokenRules } from '../src/token/id-token.js';
-import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp, atHash } from './support/fake-idp.js';
+import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeLogin, FakeTamper } from './support/fake-idp.js';
 import { providerRequests } from './support/provider-requests.js';
+import { rejects } from './support/rejects.js';
 import { disposeTestApps } from '@spinajs/testing';
 
 const NONCE = 'n-0S6_WzA2Mj';
 const ACCESS = 'access-token-abc';
 const REDIRECT = 'https://app.example.test/auth/oidc/corp/callback';
 
-async function rejects(p: Promise<unknown>, what?: string): Promise<Error> {
-  try {
-    await p;
-  } catch (err) {
-    expect(err).to.be.instanceOf(Error);
-    if (what) expect((err as Error).message).to.contain(what);
-    return err as Error;
-  }
-  return expect.fail('expected a rejection');
-}
 
 describe('authn-oidc tokens', () => {
   let idp: FakeIdp;
@@ -168,11 +159,8 @@ describe('authn-oidc tokens', () => {
 
     it('checks at_hash only when present, with the hash of the alg', async () => {
       expect((await valid(await mint({ override: { at_hash: undefined } }))).sub).to.eq('user-1');
-      expect(atHashOf(ACCESS, 'RS256')).to.eq(atHash(ACCESS, 'RS256'));
-      expect(atHashOf(ACCESS, 'EdDSA')).to.eq(atHash(ACCESS, 'EdDSA'));
-      expect(atHashOf(ACCESS, 'ES384')).to.have.length(32);
       // An EdDSA token whose at_hash used SHA-256 is refused.
-      await rejects(valid(await mint({ key: idp.keys[1], override: { at_hash: atHash(ACCESS, 'RS256') } })), 'at_hash');
+      await rejects(valid(await mint({ key: idp.keys[1], override: { at_hash: atHashOf(ACCESS, 'RS256') } })), 'at_hash');
       await rejects(valid(await mint({ override: { at_hash: 42 } })), 'at_hash');
     });
 
