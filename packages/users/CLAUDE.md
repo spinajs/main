@@ -19,18 +19,18 @@ From `packages/users`, one file or one test:
   earlier file. Never leave a `Configuration` registered: later files boot on it.
 - `password-store-dialects` and `identity-conformance` skip a PostgreSQL, MySQL or MSSQL that does not answer, with a
   warning only. `C1_REQUIRE_DB=1` makes that a failure: set it when you change SQL in `identity/`.
-- `shipped-config` and `principal-factory` also read `lib/`: run `npm run build` first, because `npm test` does not copy
-  the templates. No test needs the ActiveMQ of `test/readme.md`.
+- `shipped-config` and `principal-factory` also read `lib/`: run `npm run build` first (`npm test` copies no templates).
 
 ## Invariants
 
 - **Outside this package a user is `user:<Uuid>`, built with `userRef()`**, never the numeric `Id`, which is hidden.
-- **Stores, hooks and listeners read and write through `runAsSystem`.** The caller at login or reset is anonymous, and
-  the application's model may be scoped. `identity-system.test.ts` runs them over such a model.
+- **The identity, password and address classes, the hooks and the queue listener read and write through `runAsSystem`.**
+  The caller at login or reset is anonymous, and the model may be scoped (`identity-system.test.ts`).
 - **Read `IsBanned` only after `populate('Metadata')`.** The ban is a metadata row: without it the getter answers
   `false`. Ask `canAct()`, which throws instead: "refuses to answer for a user read without its metadata …".
 - **`create()` refuses before it calls a hook, and calls the hooks before it writes.** What a hook changed is checked
-  again: "run after a duplicate email is refused …", "… refused by the uniqueness check run again".
+  again: "run after a duplicate email is refused …", "… refused by the uniqueness check run again". Give a hook
+  plain data (`userView`, `actorView`): the runner copies objects and lists, and passes a class instance as it is.
 - **Until the roles are granted a failure removes the row; after that the row stays** and `UserCreatedIncomplete` says
   so: "removes the inserted account and rethrows …", "that fails to invite says the account exists …".
 - **An invitation link is in the result of `create()` only**, and no queued mail carries a secret: "SR-09 hands the link
@@ -62,7 +62,7 @@ From `packages/users`, one file or one test:
 - **The bootstrapper registers a default only when nobody registered that token before**, in any import order:
   "application override wins …", "registered before the bootstrapper runs, is kept and resolves".
 - **The `Orm` field of a store or CLI command looks unused and is not.** It boots the ORM for a process that resolves
-  nothing else (`v3/identity-store-boot.test.ts`).
+  nothing else (`v3/identity-store-boot`, `cli`).
 - **`./queue` and `./workflow` stay entries of their own**: each registers a factory on import and needs an optional
   peer. In both an agent, or a user that may not act, becomes `UNATTENDED`, and an error of the store is thrown.
 
@@ -85,6 +85,6 @@ They break the rules of `using-di`, `using-configuration`, `using-log` or `share
   `heldRoles`: new logic goes in an injectable class with `@Autoinject`, `@Config` and `@Logger`;
 - constructor options that replace a service (`AuthzTargetGuardOptions`, `Deps` of `UserPasswordStore`), classes built
   with `new`, the factories `identityRegistrar` and `authnMailDispatcher`, which take the container;
-- `RBAC_USER_MODEL` as a string key (use `USER_MODEL`), the static `UserMetadataBase._hiddenKeys`;
-- `ImpersonationGuardStartHook`, a guard called through a hook; `hookCopy`, `hookView` and `runHookedAction`;
+- `RBAC_USER_MODEL` as a string key (use `USER_MODEL`), `UserMetadataBase._hiddenKeys` (static), and
+  `ImpersonationGuardStartHook`, a guard called through a hook;
 - `(err as Error)?.name ?? typeof err`: use `errorClassOf` of `@spinajs/exceptions`.

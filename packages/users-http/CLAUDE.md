@@ -11,9 +11,8 @@ last administrator.
 From `packages/users-http`, one file or one test; none needs a live service:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
 
-- Without `--no-config` the `spec` glob of `.mocharc.json` adds every test file to the one you name. Users,
-  authn-http and authz-http come from their compiled `lib/`: rebuild the one you changed. `contract-coverage` reads
-  the built `manifest.fragment.json` of this package and of `authz-http-admin`.
+- Users, authn-http and authz-http come from their compiled `lib/`: rebuild the one you changed. `contract-coverage`
+  reads the built `manifest.fragment.json` of this package and of `authz-http-admin`.
 - A handler called directly: `registerAdminWorld()` and `bootAdminWorld()` of `test/support/admin-world.ts`, which seeds
   two administrators because the account guard refuses to leave none. `passLifecycleGates()` stubs fresh
   authentication and the credential rule; end with `sinon.restore()`.
@@ -31,7 +30,8 @@ From `packages/users-http`, one file or one test; none needs a live service:
   "… nothing is granted, no address is probed". Equal values and a role-only change pass without: "is not asked for a
   role-only change or values sent unchanged".
 - **The caller's own `Email` stays pending; the one of another account moves at once.** `email-change-pending.test.ts`:
-  "answers EmailPending …", "a throttled request answers 429 with Retry-After and writes nothing …".
+  "answers EmailPending …", "a throttled request answers 429 …". An enrolled caller is asked for a recent second
+  factor first: "with an old login hears about the second factor before a wrong password".
 - **The role batch runs twice: as a dry run before the row is written, then for real.** Both share no transaction, so a
   failed second run puts `Login`, `Email` and `EmailVerifiedAt` back: "is put back, the verified mark included …".
 - **Fresh authentication runs in the handler, not as a policy.** http runs all policies at once, so a refused caller
@@ -70,7 +70,7 @@ From `packages/users-http`, one file or one test; none needs a live service:
 ## Where a change reaches further
 
 - **A route**: the lists in `route-contract-access`, `openapi` with its snapshot (`UPDATE_SNAPSHOTS=1`) and
-  `rate-limits`, the count in `contract-coverage`, the tables in `README.md` and docs 06, 07 and 12.
+  `rate-limits`, the count in `contract-coverage`, the tables in `README.md` and docs 03, 04, 06, 07, 09 and 12.
 - **The schema names `InviteLink` and `IUserMetadataEntry`**: the `@returns` tags name them.
 - **`users:*` in `src/config/users-http.ts`**: users declares `users:credentials` with the same type in
   `UserResourceAdapter`, and its shipped roles hold `users:*`.
