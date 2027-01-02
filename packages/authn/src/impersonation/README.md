@@ -21,8 +21,7 @@ and the role ceiling, so it is described here too.
     service for the principal of any session.
 - `SessionIssuer.revokeAll(identity, { includeImpersonations: true })` ends
   every session of an identity, the impersonations it runs included. Call it
-  when you ban or deactivate an identity or change or reset its password
-  (SR-06).
+  when you ban or deactivate an identity or change or reset its password.
 - `ImpersonationGuard` (`contracts/impersonation.ts`):
   `allowed(actor, target)` answers `{ ok: true }` or `{ ok: false, code }` with
   `forbidden`, `protected_role` or `escalation`. `AuthzImpersonationGuard` in
