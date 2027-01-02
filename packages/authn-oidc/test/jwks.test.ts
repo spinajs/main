@@ -1,12 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import { generateKeyPairSync } from 'node:crypto';
-import { compactVerify, exportJWK, generateKeyPair } from 'jose';
-import type { JWK } from 'jose';
+import { AuthenticationFailed, InvalidArgument } from '@spinajs/exceptions';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import type { JWTHeaderParameters } from 'jose';
 
-import { OidcJwks } from '../src/jwks.js';
+import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { OidcDiscovery } from '../src/discovery.js';
-import { FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { OidcJwks } from '../src/jwks.js';
+import type { OidcTokenRules, VerifiedToken } from '../src/jwks.js';
+import { FAKE_CLIENT_ID, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
 import { rejects } from './support/rejects.js';
 
@@ -15,11 +17,9 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-async function publicJwkOf(alg: 'RS256' | 'ES256' | 'ES384' | 'EdDSA' | 'PS256', extra: Record<string, unknown> = {}): Promise<JWK> {
-  const pair = await generateKeyPair(alg, { extractable: true });
-  return { ...(await exportJWK(pair.publicKey)), ...extra };
-}
+const jwksOf = (idp: FakeIdp, relaxed = false) => new OidcJwks(() => Promise.resolve(idp.jwksUri), idp, relaxed);
 
+/** The rules of `IssuerKeys` are tested in `@spinajs/authn`; here they run with the selector of `jose`. */
 describe('authn-oidc JWKS', () => {
   let idp: FakeIdp;
   let rsa: FakeIdpKey;
@@ -27,222 +27,140 @@ describe('authn-oidc JWKS', () => {
   let jwks: OidcJwks;
 
   beforeEach(async () => {
-    idp = await FakeIdp.create();
+    idp = await FakeIdp.withSharedKeys();
     [rsa, ed] = idp.keys;
-    jwks = new OidcJwks(idp.jwksUri, idp, false);
+    jwks = jwksOf(idp);
   });
 
-  /** The key verifies a JWS the IdP signed with the matching private key. */
-  async function verifies(key: CryptoKey, signer: FakeIdpKey): Promise<void> {
-    const jws = await idp.sign(signer, '{"ok":true}');
-    const { payload } = await compactVerify(jws, key, { algorithms: [signer.alg] });
-    expect(new TextDecoder().decode(payload)).to.eq('{"ok":true}');
-  }
+  const signed = (key: { readonly privateKey: CryptoKey }, header: JWTHeaderParameters): Promise<string> =>
+    new SignJWT({ iss: FAKE_ISSUER, aud: FAKE_CLIENT_ID, iat: T0 / 1000 }).setProtectedHeader(header).sign(key.privateKey);
+
+  const verify = (token: string, now = T0, over: Partial<OidcTokenRules> = {}): Promise<VerifiedToken> =>
+    jwks.verify(token, { issuer: FAKE_ISSUER, issuerAliases: [], clientId: FAKE_CLIENT_ID, algorithms: OIDC_SIGNING_ALGORITHMS, clockSkewSeconds: 30, now: new Date(now), ...over });
+
+  const accepted = async (token: string, now?: number): Promise<void> => {
+    expect((await verify(token, now)).claims).to.have.property('iss', FAKE_ISSUER);
+  };
+  const refused = async (token: string, what?: string, now?: number): Promise<void> => {
+    expect(await rejects(verify(token, now), what)).to.be.instanceOf(AuthenticationFailed);
+  };
+  const outage = async (token: string, now?: number): Promise<void> => {
+    expect(await rejects(verify(token, now))).to.not.be.instanceOf(AuthenticationFailed);
+  };
+  const loads = (): number => idp.count(idp.jwksUri);
 
   describe('selection', () => {
-    it('selects the key named by kid', async () => {
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0), rsa);
-      await verifies(await jwks.key({ alg: 'EdDSA', kid: ed.kid }, T0), ed);
-      expect(idp.count(idp.jwksUri)).to.eq(1);
-    });
-
-    it('without a kid, selects the single key fitting the alg', async () => {
-      await verifies(await jwks.key({ alg: 'EdDSA' }, T0), ed);
-      await verifies(await jwks.key({ alg: 'RS256' }, T0), rsa);
-    });
-
-    it('without a kid, refuses when several keys fit the alg', async () => {
-      await idp.addKey('RS256');
-      await rejects(jwks.key({ alg: 'RS256' }, T0));
-    });
-
-    it('refuses an alg the key type does not fit', async () => {
-      await rejects(jwks.key({ alg: 'ES256', kid: rsa.kid }, T0));
-      await rejects(jwks.key({ alg: 'EdDSA', kid: rsa.kid }, T0));
-      await rejects(jwks.key({ alg: 'RS256', kid: ed.kid }, T0));
-    });
-
-    it("refuses an alg other than the key's own alg", async () => {
-      await rejects(jwks.key({ alg: 'PS256', kid: rsa.kid }, T0));
-      await rejects(jwks.key({ alg: 'RS384', kid: rsa.kid }, T0));
-    });
-
-    it('selects a key without alg for every alg its type fits', async () => {
-      idp.jwks = { keys: [await publicJwkOf('PS256', { kid: 'rsa-no-alg' })] };
-      expect(await jwks.key({ alg: 'PS256', kid: 'rsa-no-alg' }, T0)).to.have.property('type', 'public');
-      expect(await jwks.key({ alg: 'RS512', kid: 'rsa-no-alg' }, T0)).to.have.property('type', 'public');
-    });
-
-    it('matches the EC curve to the alg', async () => {
-      idp.jwks = { keys: [await publicJwkOf('ES256', { kid: 'p256' }), await publicJwkOf('ES384', { kid: 'p384' })] };
-      expect(await jwks.key({ alg: 'ES256', kid: 'p256' }, T0)).to.have.property('type', 'public');
-      expect(await jwks.key({ alg: 'ES384' }, T0)).to.have.property('type', 'public');
-      await rejects(jwks.key({ alg: 'ES384', kid: 'p256' }, T0));
-      await rejects(jwks.key({ alg: 'ES512' }, T0));
-    });
-
-    it('refuses none, HMAC and unknown algs', async () => {
-      for (const alg of ['none', 'HS256', 'RSA-OAEP', '']) {
-        await rejects(jwks.key({ alg, kid: rsa.kid }, T0));
+    it('takes the key that kid names, and without a kid the only one that fits the alg', async () => {
+      for (const [key, alg] of [[rsa, 'RS256'], [ed, 'EdDSA']] as const) {
+        await accepted(await signed(key, { alg, kid: key.kid }));
+        await accepted(await signed(key, { alg }));
       }
+      expect(loads()).to.eq(1);
+    });
+
+    it('refuses a token that several keys fit, and loads nothing for it', async () => {
+      idp.jwks = { keys: [rsa.publicJwk, { ...rsa.publicJwk, kid: 'second' }] };
+      const token = await signed(rsa, { alg: 'RS256' });
+      await refused(token);
+      await refused(token, undefined, T0 + 2 * MINUTE);
+      expect(loads()).to.eq(1);
+    });
+
+    it('matches the key type, the curve and the alg of the key to the alg of the token', async () => {
+      const [p256, p384, pss] = await Promise.all([generateKeyPair('ES256'), generateKeyPair('ES384'), generateKeyPair('PS256')]);
+      idp.jwks = {
+        keys: [rsa.publicJwk, { ...(await exportJWK(p256.publicKey)), kid: 'p256' }, { ...(await exportJWK(p384.publicKey)), kid: 'p384' }, { ...(await exportJWK(pss.publicKey)), kid: 'any-rsa' }],
+      };
+      await accepted(await signed(p256, { alg: 'ES256', kid: 'p256' }));
+      await accepted(await signed(p384, { alg: 'ES384' }));
+      await accepted(await signed(pss, { alg: 'PS256', kid: 'any-rsa' }));
+
+      await refused(await signed(p256, { alg: 'ES256', kid: 'p384' }), 'no applicable key');
+      await refused(await signed(ed, { alg: 'EdDSA', kid: rsa.kid }), 'no applicable key');
+      await refused(await signed(pss, { alg: 'PS256', kid: rsa.kid }), 'no applicable key');
+    });
+
+    it('asks for no key when the alg is not allowed', async () => {
+      const hmac = await new SignJWT({}).setProtectedHeader({ alg: 'HS256', kid: rsa.kid }).sign(new Uint8Array(32));
+      const none = `${Buffer.from(JSON.stringify({ alg: 'none', kid: rsa.kid })).toString('base64url')}.e30.`;
+      for (const token of [hmac, none]) await refused(token, 'Algorithm');
+      await rejects(verify(await signed(rsa, { alg: 'RS256', kid: rsa.kid }), T0, { algorithms: ['EdDSA'] }), 'Algorithm');
+      expect(loads()).to.eq(0);
+    });
+
+    it('refuses a token that names a published key unfit for signatures, and loads nothing for it', async () => {
+      idp.jwks = { keys: [{ ...rsa.publicJwk, kid: 'enc', use: 'enc' }, 42, rsa.publicJwk] };
+      const token = await signed(rsa, { alg: 'RS256', kid: 'enc' });
+      await refused(token);
+      await refused(token, undefined, T0 + 2 * MINUTE);
+      expect(loads()).to.eq(1);
+      await accepted(await signed(rsa, { alg: 'RS256', kid: rsa.kid }), T0 + 2 * MINUTE);
     });
   });
 
-  describe('key checks', () => {
-    const served = async (jwk: Record<string, unknown>): Promise<Error> => {
-      idp.jwks = { keys: [jwk, rsa.publicJwk] };
-      return rejects(jwks.key({ alg: (jwk.alg as string | undefined) ?? 'RS256', kid: jwk.kid as string }, T0));
-    };
+  describe('loading', () => {
+    it('loads the set again after an hour, and uses it for a day while the provider is down', async () => {
+      const token = await signed(rsa, { alg: 'RS256', kid: rsa.kid });
+      await accepted(token);
+      await accepted(token, T0 + HOUR - 1);
+      expect(loads()).to.eq(1);
+      await accepted(token, T0 + HOUR);
+      expect(loads()).to.eq(2);
 
-    it('refuses private key material', async () => {
-      const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-      const priv = pair.privateKey.export({ format: 'jwk' }) as Record<string, unknown>;
-      await served({ ...priv, kid: 'private', alg: 'RS256' });
-      await served({ ...rsa.publicJwk, kid: 'with-d', d: 'AQAB' });
-      const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }) as Record<string, unknown>;
-      await served({ ...ec, kid: 'ec-private', alg: 'ES256' });
-      await served({ kty: 'oct', k: 'c2VjcmV0', kid: 'oct', alg: 'HS256' });
+      idp.fail(idp.jwksUri);
+      await accepted(token, T0 + 25 * HOUR - 1);
+      await outage(token, T0 + 25 * HOUR);
+
+      idp.restore(idp.jwksUri);
+      await accepted(token, T0 + 25 * HOUR + MINUTE);
     });
 
-    it("refuses a key whose use is not 'sig'", async () => {
-      await served({ ...rsa.publicJwk, kid: 'enc', use: 'enc' });
-      await served({ ...rsa.publicJwk, kid: 'sig-upper', use: 'SIG' });
-    });
-
-    it("refuses key_ops other than exactly ['verify']", async () => {
-      await served({ ...rsa.publicJwk, kid: 'ops-2', key_ops: ['sign', 'verify'] });
-      await served({ ...rsa.publicJwk, kid: 'ops-enc', key_ops: ['encrypt'] });
-      await served({ ...rsa.publicJwk, kid: 'ops-str', key_ops: 'verify' });
-      idp.jwks = { keys: [{ ...rsa.publicJwk, key_ops: ['verify'] }] };
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0), rsa);
-    });
-
-    it('refuses an RSA key under 2048 bits', async () => {
-      const small = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
-      await served({ ...small, kid: 'rsa-1024', alg: 'RS256' });
-      const bits2047 = generateKeyPairSync('rsa', { modulusLength: 2047 }).publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
-      await served({ ...bits2047, kid: 'rsa-2047', alg: 'RS256' });
-    });
-
-    it('refuses an Ed448 key and an unknown key type', async () => {
-      const ed448 = generateKeyPairSync('ed448').publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
-      await served({ ...ed448, kid: 'ed448', alg: 'EdDSA' });
-      await served({ kty: 'XYZ', kid: 'xyz', alg: 'RS256' });
-    });
-
-    it('a refused key named by kid does not trigger a refresh', async () => {
-      idp.jwks = { keys: [{ ...rsa.publicJwk, kid: 'enc', use: 'enc' }] };
-      await rejects(jwks.key({ alg: 'RS256', kid: 'enc' }, T0));
-      await rejects(jwks.key({ alg: 'RS256', kid: 'enc' }, T0 + 2 * MINUTE));
-      expect(idp.count(idp.jwksUri)).to.eq(1);
-    });
-
-    it('a refused key does not hide the good keys', async () => {
-      idp.jwks = { keys: [{ ...rsa.publicJwk, kid: 'enc', use: 'enc' }, { kty: 'RSA' }, 42, rsa.publicJwk] };
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0), rsa);
-      await verifies(await jwks.key({ alg: 'RS256' }, T0), rsa);
-    });
-
-    it('refuses a set that is not { keys: [...] }', async () => {
-      for (const body of [{ keys: 'x' }, [rsa.publicJwk], { key: [] }]) {
-        const other = await FakeIdp.create();
-        other.jwks = body as unknown as Record<string, unknown>;
-        await rejects(new OidcJwks(other.jwksUri, other, false).key({ alg: 'RS256', kid: other.keys[0].kid }, T0));
+    it('loads the set again for a token that no key fits, at most once a minute', async () => {
+      await accepted(await signed(rsa, { alg: 'RS256', kid: rsa.kid }));
+      idp.jwks = { keys: [rsa.publicJwk, { ...rsa.publicJwk, kid: 'rotated' }] };
+      const rotated = await signed(rsa, { alg: 'RS256', kid: 'rotated' });
+      await refused(rotated, 'no applicable key', T0 + MINUTE - 1);
+      expect(loads()).to.eq(1);
+      await accepted(rotated, T0 + MINUTE);
+      expect(loads()).to.eq(2);
+      for (const header of [{ alg: 'EdDSA' }, { alg: 'EdDSA', kid: rsa.kid }]) {
+        await refused(await signed(ed, header), 'no applicable key', T0 + 2 * MINUTE);
       }
-      idp.on(idp.jwksUri, () => ({ status: 503, json: { keys: [rsa.publicJwk] } }));
-      await rejects(jwks.key({ alg: 'RS256', kid: rsa.kid }, T0));
+      expect(loads()).to.eq(3);
+    });
+
+    it('throws another error than a refused token when the provider gives no keys', async () => {
+      const token = await signed(rsa, { alg: 'RS256', kid: rsa.kid });
+      const answers: [number, unknown][] = [
+        [503, { keys: [rsa.publicJwk] }],
+        [200, [rsa.publicJwk]],
+      ];
+      for (const [status, json] of answers) {
+        jwks = jwksOf(idp);
+        idp.on(idp.jwksUri, () => ({ status, json }));
+        await outage(token);
+      }
     });
 
     it('refuses an http JWKS URI in production and allows it in development or test', async () => {
-      const local = await FakeIdp.create('http://localhost:8080/realms/corp');
-      await rejects(new OidcJwks(local.jwksUri, local, false).key({ alg: 'RS256', kid: local.keys[0].kid }, T0));
-      expect(local.count(local.jwksUri)).to.eq(0);
-      expect(await new OidcJwks(local.jwksUri, local, true).key({ alg: 'RS256', kid: local.keys[0].kid }, T0)).to.have.property('type', 'public');
-    });
-  });
-
-  describe('refresh', () => {
-    it('keeps the set 1 h, then fetches it again', async () => {
-      await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0);
-      await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + HOUR - 1);
-      expect(idp.count(idp.jwksUri)).to.eq(1);
-      await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + HOUR);
-      expect(idp.count(idp.jwksUri)).to.eq(2);
+      const local = await FakeIdp.create('http://localhost:8080/realms/corp', ['EdDSA']);
+      const token = await signed(local.keys[0], { alg: 'EdDSA' });
+      jwks = jwksOf(local);
+      await outage(token);
+      expect(local.requests).to.have.length(0);
+      jwks = jwksOf(local, true);
+      await accepted(token);
     });
 
-    it('an unknown kid refreshes the set once, then not again within 60 s', async () => {
-      await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0);
-      await rejects(jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + 10 * SECOND));
-      expect(idp.count(idp.jwksUri), 'within a minute of the first fetch').to.eq(1);
-
-      await rejects(jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + MINUTE));
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-      await rejects(jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + 2 * MINUTE - 1));
-      await rejects(jwks.key({ alg: 'RS256', kid: 'other' }, T0 + 90 * SECOND));
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-
-      const rotated = await idp.addKey('RS256', 'rotated');
-      await verifies(await jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + 2 * MINUTE), rotated);
-      expect(idp.count(idp.jwksUri)).to.eq(3);
-      await verifies(await jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + 2 * MINUTE + 1), rotated);
-      expect(idp.count(idp.jwksUri)).to.eq(3);
+    it('refuses a time that is not finite without asking the provider', async () => {
+      expect(await rejects(verify(await signed(rsa, { alg: 'RS256' }), Number.NaN))).to.be.instanceOf(InvalidArgument);
+      expect(loads()).to.eq(0);
     });
 
-    it('without a kid, no fitting key refreshes the set under the same limit', async () => {
-      idp.jwks = { keys: [rsa.publicJwk] };
-      await jwks.key({ alg: 'RS256' }, T0);
-      await rejects(jwks.key({ alg: 'EdDSA' }, T0 + MINUTE));
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-      await rejects(jwks.key({ alg: 'EdDSA' }, T0 + MINUTE + 1));
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-    });
-
-    it('a failed refresh keeps the set and is not retried within 60 s', async () => {
-      await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0);
-      idp.fail(idp.jwksUri);
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + HOUR), rsa);
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-      await rejects(jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + HOUR + MINUTE - 1));
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + HOUR + MINUTE - 1), rsa);
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + HOUR + MINUTE), rsa);
-      expect(idp.count(idp.jwksUri)).to.eq(3);
-    });
-
-    it('with no set, a failed fetch fails and is not retried within 60 s', async () => {
-      idp.fail(idp.jwksUri);
-      await rejects(jwks.key({ alg: 'RS256', kid: rsa.kid }, T0));
-      idp.restore(idp.jwksUri);
-      await rejects(jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + MINUTE - 1));
-      expect(idp.count(idp.jwksUri)).to.eq(1);
-      await verifies(await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0 + MINUTE), rsa);
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-    });
-
-    it('shares one fetch between concurrent first callers', async () => {
-      const release = idp.hold(idp.jwksUri);
-      const pending = [jwks.key({ alg: 'RS256', kid: rsa.kid }, T0), jwks.key({ alg: 'EdDSA', kid: ed.kid }, T0), jwks.key({ alg: 'RS256' }, T0)];
-      release();
-      await Promise.all(pending);
-      expect(idp.count(idp.jwksUri)).to.eq(1);
-    });
-
-    it('shares one refresh between concurrent callers with an unknown kid', async () => {
-      await jwks.key({ alg: 'RS256', kid: rsa.kid }, T0);
-      const rotated = await idp.addKey('RS256', 'rotated');
-      const release = idp.hold(idp.jwksUri);
-      const pending = [jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + 2 * MINUTE), jwks.key({ alg: 'RS256', kid: 'rotated' }, T0 + 2 * MINUTE)];
-      release();
-      for (const key of await Promise.all(pending)) {
-        await verifies(key, rotated);
-      }
-      expect(idp.count(idp.jwksUri)).to.eq(2);
-    });
-
-    it('takes the JWKS URI from discovery when given a resolver', async () => {
+    it('takes the JWKS URI from discovery', async () => {
       const discovery = new OidcDiscovery(FAKE_ISSUER, idp, false);
-      const fromDiscovery = new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), idp, false);
-      await verifies(await fromDiscovery.key({ alg: 'RS256', kid: rsa.kid }, T0), rsa);
+      jwks = new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), idp, false);
+      await accepted(await signed(rsa, { alg: 'RS256', kid: rsa.kid }));
       expect(idp.requests.map((r) => r.url)).to.deep.eq([idp.discoveryUrl, idp.jwksUri]);
     });
   });

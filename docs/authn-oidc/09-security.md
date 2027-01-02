@@ -31,11 +31,11 @@ The checks run in the order of the [login flow](01-login-flow.md). Any failed ch
 
 ### ID token checks
 
-`validateIdToken()` runs OIDC Core §3.1.3.7:
+`validateIdToken()` runs OIDC Core §3.1.3.7. `OidcJwks.verify()` does steps 1 to 6 and the times of step 8, for the logout token too:
 
 1. The token is a compact JWS of three base64url parts.
 2. The header `alg` is in the provider's `algorithms`, and so in `OIDC_SIGNING_ALGORITHMS`: asymmetric only, never `none`, never HMAC. A `crit` header is refused.
-3. `OidcJwks.key()` finds exactly one key of the provider that fits the algorithm, and `jose` verifies the signature with that algorithm only.
+3. Exactly one key of the provider fits the algorithm ([Keys](08-http-client.md#keys-oidcjwks)), and `jose` verifies the signature with that algorithm only.
 4. The payload is a JSON object in valid UTF-8.
 5. `iss` equals the issuer, or an alias of the preset (Google's `accounts.google.com`).
 6. `aud` holds the client id and no other audience.
@@ -55,8 +55,9 @@ The userinfo `sub` must then equal the ID token's.
 | Every IdP URL is https outside development and test: issuer, discovery endpoints, JWKS, token, userinfo, and a configured `redirectUri`. A derived `http` redirect URI only logs a warning. | `checkedUrl()`, `OidcProviders`, `OidcDiscovery`, `FetchOidcHttpClient` |
 | The discovery `issuer` equals the configured issuer. | `OidcDiscovery.validate()` |
 | No redirects followed, JSON answers only, 5-second timeout, 1 MiB body cap. | `FetchOidcHttpClient` |
-| Published keys with private members, a non-signing `use` or `key_ops`, RSA under 2048 bits, or another curve are refused. | `OidcJwks` |
-| An unknown `kid` refreshes the key set at most once a minute. | `OidcJwks.load()` |
+| Published keys with private members, a non-signing `use` or `key_ops`, RSA under 2048 bits, or another curve are refused. | `IssuerKeys`, `OidcJwks` |
+| An unknown `kid` loads the key set again at most once a minute. | `IssuerKeys` |
+| A key set is used for at most 24 hours without a new load. | `OidcJwks` |
 
 ### Identity and disclosure
 

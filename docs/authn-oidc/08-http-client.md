@@ -23,14 +23,15 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 4. It keeps `authorization_response_iss_parameter_supported === true` as the RFC 9207 flag: the callback must then carry `iss`.
 5. A failed fetch keeps the last good document. The next attempt waits 60 seconds (`DISCOVERY_RETRY_MS`); with no document at all, calls fail until then.
 
-### Keys, `OidcJwks.key(header, now)`
+### Keys, `OidcJwks`
 
-1. The token's `alg` must be one of `OIDC_SIGNING_ALGORITHMS`, and a `kid` must be a string.
-2. The key set is fetched from the discovery `jwks_uri` when absent or older than one hour (`JWKS_MAX_AGE_MS`).
-3. Each published key is filtered: no private members, `use` absent or `sig`, `key_ops` absent or exactly `['verify']`, RSA of at least 2048 bits, EC on P-256, P-384 or P-521, OKP on Ed25519. Only the public members reach `jose`.
+One `IssuerKeys` of `@spinajs/authn/issuer-keys` per provider loads and keeps the key set, and `createLocalJWKSet` of `jose` picks the key for a token.
+
+1. The key set is loaded from the discovery `jwks_uri` on first use, and again when it is older than one hour (`JWKS_MAX_AGE_MS`).
+2. While the provider does not answer, the last good key set stays in use until it is 24 hours old. After that, every token of the provider is refused until a load succeeds.
+3. Only public keys for signatures are used: see [Keys of a token issuer](../authn/03-strategies.md#keys-of-a-token-issuer).
 4. With a `kid`, exactly one key with that `kid` must fit the algorithm (key type and curve, and the JWK's own `alg` when it names one). Without a `kid`, exactly one key of the whole set must fit.
-5. No key with the `kid`, or no fitting key: one refresh, at most once a minute (`JWKS_REFRESH_MS`), then the lookup again. A key that is there but refused, or two that fit, fails without a refresh.
-6. Imported keys are cached until the next fetch.
+5. When no key fits, the set is loaded again and the lookup repeated. The provider is asked at most once a minute, also after a failure. A token that names an unusable key, or that two keys fit, fails without a load.
 
 ## Services and extension points
 
