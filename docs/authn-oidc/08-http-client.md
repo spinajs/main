@@ -102,12 +102,15 @@ return super.send(url, init);
 ### Serve a fixed discovery document in a test
 
 ```ts sample
-import { OidcDiscovery, OidcHttpClient } from '@spinajs/authn-oidc';
+import { OidcHttpClient, OidcProviders } from '@spinajs/authn-oidc';
 import type { OidcHttpHeaders, OidcHttpResponse } from '@spinajs/authn-oidc';
+import { DI, Injectable } from '@spinajs/di';
 
 const ISSUER = 'https://idp.test';
 
-class StaticIdp extends OidcHttpClient {
+/** Import this file before the app starts: each provider keeps the client it got. */
+@Injectable(OidcHttpClient)
+export class StaticIdp extends OidcHttpClient {
   public async getJson(url: string, _headers?: OidcHttpHeaders): Promise<OidcHttpResponse> {
     if (url === `${ISSUER}/.well-known/openid-configuration`) {
       return {
@@ -129,8 +132,11 @@ class StaticIdp extends OidcHttpClient {
   }
 }
 
-const discovery = new OidcDiscovery(ISSUER, new StaticIdp(), false);
-discovery.metadata().then((m) => console.log(m.token_endpoint)); // https://idp.test/token
+// In the test, with `authn.oidc.providers.corp.issuer` set to ISSUER:
+export async function tokenEndpoint(): Promise<string> {
+  const providers = await DI.resolve(OidcProviders);
+  return (await providers.provider('corp').endpoints(new Date())).token; // https://idp.test/token
+}
 ```
 
 ## Related

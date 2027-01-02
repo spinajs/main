@@ -70,7 +70,7 @@ corp: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Mapping functions | none; exported functions | `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims` | none | Not replaceable. To act on more claims, read `external.claims.raw` in an [`authn.login.identified` hook](07-login-hooks.md). |
+| Mapping functions | none; `mapClaims` and `hasRequiredClaims` are exported for tests | `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims` | none | Not replaceable. To act on more claims, read `external.claims.raw` in an [`authn.login.identified` hook](07-login-hooks.md). |
 
 ## Important behaviour
 

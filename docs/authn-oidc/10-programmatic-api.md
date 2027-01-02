@@ -10,7 +10,7 @@ The layers, from the outside in:
 2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `AuthnService`, `AccountLinkService`, `SessionIssuer` and `IdentityLinkStore`.
 3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `linkingFor()`, `throttleKeys()`.
 4. `OidcProvider` is one configured IdP at run time: `endpoints()`, `begin()`, `complete()`. It owns one `OidcDiscovery` and one `OidcJwks`.
-5. Pure functions do each step: the flow cookie, the authorization URL, the ID token checks and the claims mapping.
+5. Internal functions do each step: the flow cookie, the authorization URL, the ID token checks and the claims mapping.
 
 ## Services and extension points
 
@@ -24,17 +24,16 @@ The layers, from the outside in:
 
 | Feature | Exports |
 | --- | --- |
-| Configuration | `OidcConfig`, `OidcProviderConfig`, `OidcClientConfig`, `OidcProviderSource`, `OidcSecretRef`, `OidcTokenEndpointAuth`, `OidcAuthorizationParams`, `OidcReservedParam`, `OidcAppPath`, `OidcEntraTenantId`, `ConfiguredOidc`, `ConfiguredProvider`, `OidcProviderOptions`, `AUTHN_OIDC_CONFIGURATION_SCHEMA`, `AUTHN_OIDC_PROVIDER_SCHEMA`, `OIDC_RESERVED_PARAMS`, `OIDC_PROVIDER_NAME_PATTERN`, `OIDC_APP_PATH_PATTERN`, `OIDC_ENTRA_TENANT_PATTERN`, `OIDC_HOST_PATTERN`, `OIDC_SEGMENT_PATTERN` ([Provider configuration](02-provider-configuration.md)) |
-| Presets | `OidcPresetId`, `OIDC_PRESET_IDS`, `OidcPreset`, `OidcEndpoints`, `OIDC_PRESETS`, `GENERIC_PRESET`, `DEFAULT_CLAIMS`, `resolveIssuer`, `resolveEndpoints` ([Presets](03-presets.md)) |
-| Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims` ([Claims mapping](04-claims-mapping.md)) |
-| Registration | `OidcStrategy`, `OidcProviders`, `OidcStrategyName` |
-| Strategy | `OidcStrategy`, `OidcCallbackPayload`, `OidcTokenCapture` |
-| Provider runtime | `OidcProvider`, `OidcEndpointSet`, `OidcCallbackQuery`, `OidcCallbackResult`, `OidcTokenSet` |
-| Routes | `OidcLogin`, `OidcRequest` |
-| Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
-| Authorization request | `authorizationUrl`, `AuthorizationRequest` |
-| Tokens | `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `atHashOf`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
-| HTTP, discovery, keys | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse`, `OIDC_HTTP_TIMEOUT_MS`, `OIDC_HTTP_MAX_BODY_BYTES`, `OidcDiscovery`, `OidcProviderMetadata`, `discoveryUrlOf`, `DISCOVERY_MAX_AGE_MS`, `DISCOVERY_RETRY_MS`, `OidcJwks`, `JwksUriSource`, `JWKS_MAX_AGE_MS`, `JWKS_REFRESH_MS` ([Provider HTTP client](08-http-client.md)) |
+| Configuration | `OidcConfig`, `OidcProviderConfig`, `OidcClientConfig`, `OidcProviderSource`, `OidcSecretRef`, `OidcTokenEndpointAuth`, `OidcAuthorizationParams`, `OidcReservedParam`, `OidcAppPath`, `OidcEntraTenantId`, `OidcRateLimitSetting`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS`, `AUTHN_OIDC_CONFIGURATION_SCHEMA` ([Provider configuration](02-provider-configuration.md)) |
+| Presets | `OidcPresetId`, `OIDC_PRESET_IDS`, `OidcPreset`, `OidcEndpoints` ([Presets](03-presets.md)) |
+| Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `DEFAULT_CLAIMS`, `mapClaims`, `hasRequiredClaims` ([Claims mapping](04-claims-mapping.md)) |
+| Strategy | `OidcStrategy`, `OidcStrategyName`, `OidcCallbackPayload`, `OidcTokenCapture` |
+| Providers | `OidcProviders`, `OidcProvider`, `OidcProviderOptions`, `OidcEndpointSet`, `OidcCallbackQuery`, `OidcCallbackResult`, `OidcTokenSet` |
+| Routes | `OidcLogin`, `OidcRequest`, `OidcFlow`, `flowCookie`, `OidcRateLimit`, `OidcSessionRateLimit` |
+| Logout | `OidcLogoutExtension`, `OIDC_ID_TOKEN_KEY`, `AuthnLogoutBackchannelInput` ([RP-initiated logout](12-rp-initiated-logout.md), [Back-channel logout](11-backchannel-logout.md)) |
+| HTTP client | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse` ([Provider HTTP client](08-http-client.md)) |
+
+Everything else in the package is internal, also when another page names it to explain a step.
 
 ### Serving the routes from your own controller
 
@@ -74,7 +73,7 @@ The route schemas of `OidcController` (the `:provider` pattern, the closed begin
 ## Best practices
 
 - Resolve `OidcProviders` from DI instead of building providers yourself in an app: it applies the boot checks and shares one provider per container.
-- Use the pure functions (`newFlow`, `flowSecrets`, `authorizationUrl`, `mapClaims`) in unit tests of your own code that touches OIDC.
+- Check a claims mapping with `mapClaims()` in a unit test, as in [Claims mapping](04-claims-mapping.md#map-claims-in-a-unit-test).
 
 ## Examples
 
