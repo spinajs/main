@@ -2,14 +2,11 @@ import { expect } from 'chai';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AsyncService, Autoinject, DI, NewInstance, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Session, SessionIssuer, sessionKey } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, SessionInit } from '@spinajs/authn/contracts';
+import { Session, sessionKey } from '@spinajs/authn/contracts';
+import type { SessionInit } from '@spinajs/authn/contracts';
+import { disposeTestApps } from '@spinajs/testing';
 import { DefaultSessionIssuer } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
-
-const alice: IdentityRef = { type: 'user', id: 'alice' };
-const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-const SESSION_CONFIG = { authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 } } };
+import { alice, bob, bootSession, facts } from './support.js';
 
 const failureOf = (work: Promise<unknown>): Promise<unknown> =>
   work.then(
@@ -21,13 +18,12 @@ describe('the session class the issuer builds', () => {
   let child: IContainer;
 
   beforeEach(async () => {
-    await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
-    child = DI.RootContainer.child();
+    child = (await bootSession()).container.child();
   });
 
   afterEach(async () => {
     await child.dispose();
-    uncacheOwned([DefaultSessionIssuer, SessionIssuer]);
+    await disposeTestApps();
   });
 
   const signedIn = async (sessionClass?: new (init: SessionInit) => object) => {
@@ -80,7 +76,7 @@ describe('the session class the issuer builds', () => {
     @Singleton()
     class SharedSession extends Session {}
     const { issuer, id } = await signedIn(SharedSession);
-    const other = await issuer.issue({ type: 'user', id: 'bob' }, facts());
+    const other = await issuer.issue(bob, facts());
     expect(await issuer.restore(id)).to.be.instanceOf(SharedSession);
     for (const next of [other.id, id]) {
       expect(await failureOf(issuer.restore(next))).to.be.instanceOf(Error).with.property('message').that.matches(/@NewInstance\(\) on SharedSession/);
@@ -91,18 +87,13 @@ describe('the session class the issuer builds', () => {
     @Singleton()
     class SharedSession extends Session {}
     DI.register(SharedSession).as(Session);
-    try {
-      const rootIssuer = await DI.resolve(DefaultSessionIssuer);
-      const childIssuer = await child.resolve(DefaultSessionIssuer);
-      expect(childIssuer).to.not.eq(rootIssuer);
-      const first = await rootIssuer.issue(alice, facts());
-      const second = await childIssuer.issue({ type: 'user', id: 'bob' }, facts());
-      expect(await rootIssuer.restore(first.id)).to.be.instanceOf(SharedSession);
-      expect(await failureOf(childIssuer.restore(second.id))).to.be.instanceOf(Error).with.property('message').that.matches(/@NewInstance\(\) on SharedSession/);
-    } finally {
-      DI.unregister(SharedSession);
-      DI.uncache(SharedSession);
-    }
+    const rootIssuer = await DI.resolve(DefaultSessionIssuer);
+    const childIssuer = await child.resolve(DefaultSessionIssuer);
+    expect(childIssuer).to.not.eq(rootIssuer);
+    const first = await rootIssuer.issue(alice, facts());
+    const second = await childIssuer.issue(bob, facts());
+    expect(await rootIssuer.restore(first.id)).to.be.instanceOf(SharedSession);
+    expect(await failureOf(childIssuer.restore(second.id))).to.be.instanceOf(Error).with.property('message').that.matches(/@NewInstance\(\) on SharedSession/);
   });
 
   it('refuses a registration that is no Session, naming what it resolved to', async () => {

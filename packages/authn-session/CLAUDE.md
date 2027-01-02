@@ -11,17 +11,15 @@ From this directory, one file or one test:
 `npx ts-mocha -p tsconfig.json test/<file>.test.ts --grep "<name>" --bail`; `npm test` runs all of them the same way.
 No live service is needed.
 
-- In a file on `test/support.ts`, boot with `withSessionConfig(config, [DefaultSessionIssuer, SessionIssuer])` and end
-  with `uncacheOwned([DefaultSessionIssuer, SessionIssuer])`: without the list a cached issuer keeps the last store.
-- Move time with `FakeClock` of `@spinajs/authn-testing`; to land a write between a read and a write, copy
-  `beforeNextWrite` from `issuer-hardening.test.ts`. For a write inside `touch`, use `RacedStore` of
-  `test/support.ts`.
-- `contracts.test.ts` loads the compiled `lib/` in its DI case, as the store packages do: rebuild first.
+- Boot with `bootIssuer()` or `bootSession()` of `test/support.ts`; each disposes the app before it. End with
+  `afterEach(disposeTestApps)` of `@spinajs/testing`.
+- Move time with `useFakeClock()`, which also disposes the apps. To land a write between a read and a write use
+  `beforeNextWrite()`; for one inside `touch`, `RacedStore`. All three are in `test/support.ts`.
 
 ## Invariants
 
 - **A raw id never reaches a store or a log.** `storageKeyOf` hashes it before every store call; log
-  `facts.sessionHandle`. Pinned in `issuer.test.ts`: "stores only sha256(id)", "SR-18 a stored hash".
+  `facts.sessionHandle`. Pinned by the kit cases of A07, which `kit-conformance.test.ts` runs.
 - **`storageKeyOf`, `sessionHandleOf` and `externalKeyOf` are stored or shown formats.** A changed one signs everybody
   out or breaks back-channel logout. `storage-key-vectors.test.ts` pins them.
 - **The order in `moveTo` is the revocation guarantee**: save the copy, check it for expiry, read the old row, delete
@@ -49,8 +47,8 @@ No live service is needed.
 
 ## Where a change reaches further
 
-- **`SessionProvider`, `ISession` or an export**: the db, redis and dynamodb stores, `etc/authn-session.api.md`, the
-  lists in `contracts.test.ts`, docs pages 04 and 05.
+- **`SessionProvider`, `ISession` or an export**: the db, redis and dynamodb stores, `etc/authn-session.api.md`, docs
+  pages 04 and 05.
 - **A rule for stores** needs a case in `src/testing/session-provider-conformance.ts`, which all stores run and which is
   public as `@spinajs/authn-session/testing`: import no test library but mocha and chai there. A case with a write
   between read and write uses its option `interleave`.
@@ -58,8 +56,3 @@ No live service is needed.
   must follow it.
 - **The codec**: rows written by an older version must still decode.
 - **A key of `authn.session.cookie`**: `SessionCookies` of `authn-http` reads it, this package only holds the schema.
-
-## Old patterns
-
-They break the rules of `using-di`, `using-configuration`, `shared-helpers` and `using-testing`. Do not copy or extend
-them: `test/support.ts`.

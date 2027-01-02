@@ -1,17 +1,11 @@
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
-import { Log, LogLevel, createLogEntry } from '@spinajs/log-common';
+import type { MemoryTarget } from '@spinajs/log';
+import '@spinajs/log';
+import { disposeTestApps } from '@spinajs/testing';
 import { DateTime } from 'luxon';
 import { MemorySessionStore, StoredSessionReader, encodeSessionData } from '../src/index.js';
 import type { StoredSession } from '../src/index.js';
-import { uncacheOwned } from './support.js';
-
-const lines: Record<string, unknown>[] = [];
-const logger = {
-  Name: 'session-store',
-  warn: (fields: Record<string, unknown>, message: string) => void lines.push(createLogEntry(fields, message, LogLevel.Warn, 'session-store', {}, []).Variables),
-};
-const TestLog = (): typeof logger => logger;
+import { bootSession } from './support.js';
 
 const CREATED = DateTime.fromMillis(Date.now() - 60_000);
 const LATER = DateTime.fromMillis(Date.now() + 3_600_000);
@@ -29,21 +23,19 @@ const row = (over: Partial<StoredSession> = {}): StoredSession => ({
 describe('StoredSessionReader', () => {
   let reader: StoredSessionReader;
   let store: MemorySessionStore;
+  let log: MemoryTarget;
 
-  before(() => {
-    DI.register(TestLog).as(Log);
-    reader = DI.resolve(StoredSessionReader);
-    store = new MemorySessionStore();
+  beforeEach(async () => {
+    const app = await bootSession();
+    log = await app.resolve<MemoryTarget>('MemoryTarget');
+    reader = await app.resolve(StoredSessionReader);
+    store = await app.resolve(MemorySessionStore);
   });
 
-  after(() => {
-    DI.unregister(Log, TestLog);
-    uncacheOwned([StoredSessionReader, Log]);
-  });
+  afterEach(disposeTestApps);
 
-  beforeEach(() => {
-    lines.length = 0;
-  });
+  /** The entries that the reader logged since the last `log.clear()`. */
+  const logged = () => log.getRecords().filter((entry) => entry.Variables.logger === 'session-store').map((entry) => entry.Variables);
 
   it('reads every field of a stored session', () => {
     const s = reader.read(row({ Impersonator: 'user:root', ExternalKey: 'ext', Tenant: 'acme' }));
@@ -58,20 +50,20 @@ describe('StoredSessionReader', () => {
       Tenant: 'acme',
     });
     expect([...s!.Data]).to.deep.eq([['theme', 'dark']]);
-    expect(lines).to.deep.eq([]);
+    expect(logged()).to.deep.eq([]);
   });
 
   it('an absent field stays absent, and a session without an expiration never expires', () => {
     const s = reader.read(row({ Expiration: undefined }))!;
     expect(s).to.include({ Expiration: undefined, Impersonator: undefined, ExternalKey: undefined, Tenant: undefined });
     expect(store.isExpired(s)).to.eq(false);
-    expect(lines).to.deep.eq([]);
+    expect(logged()).to.deep.eq([]);
   });
 
   it('null means none for Impersonator, ExternalKey and Tenant', () => {
     const s = reader.read(row({ Impersonator: null, ExternalKey: null, Tenant: null }))!;
     expect(s).to.include({ Impersonator: undefined, ExternalKey: undefined, Tenant: undefined, Expiration: LATER });
-    expect(lines).to.deep.eq([]);
+    expect(logged()).to.deep.eq([]);
   });
 
   it('reads dates stored as ISO text', () => {
@@ -101,7 +93,7 @@ describe('StoredSessionReader', () => {
   it('a field that cannot be read ends the session, which keeps its owner', () => {
     for (const [field, over] of damaged) {
       const what = `${field}: ${String(Object.values(over)[0])}`;
-      lines.length = 0;
+      log.clear();
       // Without an expiration of its own the row would live forever.
       const s = reader.read(row({ Expiration: undefined, ...over }))!;
       expect(s.Subject, what).to.deep.eq({ type: 'user', id: 'alice' });
@@ -109,6 +101,7 @@ describe('StoredSessionReader', () => {
       expect(s.Expiration?.isValid, what).to.eq(true);
       expect(s.Creation.isValid, what).to.eq(true);
       expect(s.Data, what).to.be.instanceOf(Map);
+      const lines = logged();
       expect(lines, what).to.have.length(1);
       expect(lines[0].fields, what).to.deep.eq([field]);
       expect(lines[0].message, what).to.contain('user:alice').and.to.contain(field);
@@ -118,6 +111,7 @@ describe('StoredSessionReader', () => {
 
   it('one warning names every field that cannot be read', () => {
     reader.read(row({ Data: 'no JSON', Tenant: 7, Creation: undefined }));
+    const lines = logged();
     expect(lines).to.have.length(1);
     expect(lines[0].fields).to.have.members(['Data', 'Tenant', 'Creation']);
   });
