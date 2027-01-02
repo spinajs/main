@@ -125,7 +125,7 @@ export async function organization(): Promise<Record<string, Membership>> {
       },
     },
   });
-  await model.init(fakeModelInitContext({ permissions: [{ name: 'team:manage', types: ['team'] }, { name: 'project:read', types: ['project'] }] }));
+  await model.init(fakeModelInitContext({ model: 'rebac', permissions: [{ name: 'team:manage', types: ['team'] }, { name: 'project:read', types: ['project'] }] }));
 
   const api = { type: 'project', id: 'api' };
   return {

@@ -26,7 +26,8 @@ A leaf holds when the row has a tuple `#relation` whose subject key is in `subje
 ```sql
 EXISTS (SELECT 1 FROM authz_rebac_tuple authz_rt
         WHERE authz_rt.namespace = ? AND authz_rt.object_id = <row id as text>
-          AND authz_rt.relation = ? AND authz_rt.subject_key IN (?, ...))
+          AND authz_rt.relation = ? AND authz_rt.caveat_key IS NULL
+          AND authz_rt.subject_key IN (?, ...))
 ```
 
 and `any`/`all` as OR/AND groups.
@@ -43,7 +44,16 @@ A caveat reads only the request, so a list plan decides each distinct `(caveat, 
 
 ### Row-level security
 
+`spinajs authz:rls` writes a PostgreSQL policy from a plan for any principal ([Row level security in authz-orm](../authz-orm/02-plan-term-compilers.md#row-level-security-applyrls)). Two classes registered on import take part:
+
+- `RebacRlsPlanSource` turns the permission's rewrite into one `rebac.rls` term. It throws for an exclusion and for a rewrite that needs more than 2000 sub-queries; `limit.maxDepth` sets how many times a tuple-to-userset is unrolled.
+- `RebacRlsSubjectKeys` gives the session its subject keys: the principal's own key and every subject set a relation names that holds the principal, within `maxDepth - 1` hops.
+
 `rebac.rls` has no request to evaluate a caveat with: its SQL matches only `caveat_key IS NULL`, and `RebacRlsPlanSource` refuses a permission that reaches a conditional relation by any route (direct, subject set, arrow, union, intersection). The generator reports `AUTHZ020`, or writes a `TRUE` policy under `rls: 'partial'` (`AUTHZ021`). A conditional membership gives no session key.
+
+The generated INSERT policy checks nothing: check the permission on the parent in the application. An insert whose key the database generates reads the new row back, and the SELECT policy refuses that, because the tuple that links the row to its parent is written after the insert. Run such an insert with `runAs(SYSTEM)` on the bypass role (`authz.orm.rls.bypassRole`).
+
+After you narrow the subject types of a relation, delete the tuples it no longer admits. Checks and lists ignore them; generated row level security policies do not.
 
 ### Why exclusion is not planned
 

@@ -43,7 +43,14 @@ npx spinajs authz:compile --live -o live.ir.json && npx spinajs authz:verify --i
 
 The command exits 1 when a diagnostic of the `--fail-on` severity or worse is printed: `error` by default, `warning` to fail on undecided assertions too. `bounded` fails on an error and on every assertion that is not proven exactly: a holds only up to k (`AZV007`), a verdict that is not decided (`AZV003` "not decided", including a query `z3-solver` gave up on) and one with no solver (`AZV090`). An exact `holds` that also warns "depends on opaque" passes it.
 
-`z3-solver` gets 60 seconds per query. A query it cannot answer in that time is not decided (`AZV003`, `not decided: z3 answered unknown: timeout`), so a hard policy does not block a CI step. The limit is wall-clock time: on a slower or busier machine a query near the limit can end not decided, which fails `--fail-on bounded` and `--fail-on warning`.
+`z3-solver` gets 60 seconds per query. A query it cannot answer in that time is not decided (`AZV003`, `not decided: z3 answered unknown: timeout`), and the run goes on. One assertion can need many queries, so set a time limit on the CI step too. The limit is wall-clock time: on a slower or busier machine a query near the limit can end not decided, which fails `--fail-on bounded` and `--fail-on warning`.
+
+## What exit code 0 does not say
+
+| Case | What you see |
+| --- | --- |
+| An assertion is not decided, or `z3-solver` is missing | `warn AZV003` or `warn AZV090`, exit 0. Use `--fail-on bounded` or `--require-solver`. |
+| An assertion holds only up to `k` | `warn AZV007`, exit 0. Use `--fail-on bounded`. |
 
 ## Example output
 

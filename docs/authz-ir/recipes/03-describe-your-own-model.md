@@ -10,7 +10,7 @@ A custom `AuthorizationModel` votes at runtime, but without `toIR` the policy IR
 
 ## What you need
 
-- Packages: `@spinajs/authz`, `@spinajs/authz-ir` (types only at runtime of the model)
+- Packages: `@spinajs/authz`, `@spinajs/authz-ir` (the model imports only its types)
 - A model class with a `name` and the rules you want to describe.
 
 ## Steps
@@ -103,10 +103,11 @@ export function maintenanceFragment(permissions: PermissionRegistry | undefined)
   const bindings: NonNullable<IRFragment['permissions']> = {};
   for (const def of permissions?.all() ?? []) {
     if (def.action === 'read') continue;
-    // The IR binds a permission to one resource type.
+    // `also` holds the other resource types of the permission; the deny relation must exist on each.
     const type = def.types[0] ?? def.resource;
-    types[type] ??= { relations: {}, permissions: { maintenance_frozen: { opaque: 'maintenance switch' } } };
-    bindings[def.name] = { type, deny: 'maintenance_frozen', source: { origin: 'model:maintenance' } };
+    const also = def.types.slice(1);
+    for (const t of [type, ...also]) types[t] ??= { relations: {}, permissions: { maintenance_frozen: { opaque: 'maintenance switch' } } };
+    bindings[def.name] = { type, also, deny: 'maintenance_frozen', source: { origin: 'model:maintenance' } };
   }
   return { model: 'maintenance', types, permissions: bindings, opaque: [{ kind: 'rewrite', name: 'maintenance switch' }] };
 }
@@ -121,7 +122,7 @@ Call it as `toIR(ctx) { return maintenanceFragment(ctx.permissions); }`.
 
 - **`model` must equal `name`.** A fragment named `'Support'` for a model named `'support'` still lists `{ kind: 'model', name: 'support' }` in `opaque`.
 - **Names are shared across models.** The first fragment that defines `types.ticket.relations.assignee` wins; a different later definition is a merge conflict that `authz:compile` prints. Prefix relations your model owns (`support_closed`).
-- **A permission bound to several types keeps the first.** The merge reports `bound to several types; only <type> is kept`.
+- **A permission of several types needs `also`.** A binding covers its `type` and the types in `also`, with the same `permit` and `deny` names on each. On any other type the IR holds nothing of your model.
 - **Promise no more than `evaluate` does.** A fragment that grants more than the model makes the verifier prove things that are false at runtime.
 
 ## See also

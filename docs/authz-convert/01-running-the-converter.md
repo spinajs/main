@@ -85,7 +85,8 @@ Save the rows as one JSON file:
 
 - `users[].Role` and `tokens[].Roles` may be an array, a JSON array in a string, or a comma list. `null` or `""` is no role.
 - A row is named by `Login`, else `Id`, else `Uuid`, else its index.
-- Either list may be missing. A file of another shape stops the run with exit code `1`.
+- Either list may be missing. A list that is not an array of objects, or a role value that is not a role list, stops the run with exit code `1`.
+- Keys are read exactly as written above. A row with `role` instead of `Role` (a PostgreSQL export folds unquoted names to lower case) counts as a row without roles.
 
 With the rows the converter:
 
@@ -108,6 +109,8 @@ The converter then checks each `:own` relation against the models (`owner-relati
 - A refusal is all or nothing: `ConversionError` lists the problems of every layer, then the run stops.
 - `--out` is checked only for the files of this run; other files in the dir stay.
 - Only `rbac.*` is converted. Other roots in the same files (`queue`, `system`, `http` and the rest) are not written anywhere.
+- The converter does not write `authz.models` and no finding names it. Set `authz.models: ['RbacModel']` yourself: without it no model is active and every check denies ([Registering the shipped models](../authz/04-host-boot-and-configuration.md#registering-the-shipped-models)).
+- Config dirs without any `rbac` key give only `authz-warnings.md`, with exit code `0`. Check that `authz-generated.ts` was written.
 
 ## Best practices
 

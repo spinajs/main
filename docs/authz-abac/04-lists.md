@@ -64,6 +64,7 @@ A permission takes part only when it is declared `list: true` in `authz.permissi
 - **Lists and checks agree.** A policy that could answer differently per row is refused for a list permission, so `.accessible()` never lists a row a check of it would deny.
 - **Env decides the plan.** A condition on `env.*` (MFA, IP, time) holds or fails for the whole list.
 - **`resourceTypes` matter.** A row-dependent policy is fine on a list permission when its `resourceTypes` exclude the listed type.
+- **Row level security.** This package ships no `RlsPlanSource`. When a policy matches `<type>:read`, `<type>:update` or `<type>:delete` of an `@AccessResource(type, { rls: true })` table, `spinajs authz:rls` fails with AUTHZ020. Under `rls: 'partial'` it counts the ABAC model as permitting every row (AUTHZ021), so that command's database policy lets every row through except those another model denies.
 - **Single-object checks are unaffected.** A row-dependent policy works for checks of permissions without `list: true`.
 
 ## Best practices
@@ -99,7 +100,7 @@ authz: {
 }
 ```
 
-A check of one invoice and a list both deny with `mfa_required`; the list plan is `deny-all`.
+For a user signed in without a second factor, a check of one invoice that a role grants and a list both deny with `mfa_required`; the list plan is `deny-all`.
 
 ## Related
 

@@ -66,7 +66,7 @@ export async function whoCanRead(): Promise<{ users: string[]; complete: boolean
     t('group', 'staff', 'member', { type: 'user', id: 'tom' }),
   ]);
   const model = new RebacModel({ store, namespaces: { group: { relations: { member: ['user'] } }, folder: item, doc: item }, permissions: { 'doc:read': 'doc#view' } });
-  await model.init(fakeModelInitContext({ permissions: [{ name: 'doc:read', types: ['doc'] }] }));
+  await model.init(fakeModelInitContext({ model: 'rebac', permissions: [{ name: 'doc:read', types: ['doc'] }] }));
 
   const forecast = { type: 'doc', id: 'forecast' };
   const list = await model.listSubjects(forecast, 'view', 'user');
@@ -161,7 +161,7 @@ export async function accessTree(docId: string): Promise<UsersetTree> {
 ## How it works
 
 - Both walk the namespaces from the object down, reading each `object#relation` once per call, under the model's `maxDepth` and `maxCalls` (`RebacLimitExceeded` past `maxCalls`).
-- `listSubjects` combines the holders with the set operators: union adds, intersection keeps those in every branch, exclusion removes. `complete: false` means `maxDepth` cut the walk and some holders may be missing. The `tuples.subjects` query refuses such an answer with `limit_exceeded` rather than show a short list.
+- `listSubjects` combines the holders with the set operators: union adds, intersection keeps those in every branch, exclusion removes. `complete: false` means `maxDepth` cut the walk: some holders may be missing, and under an `exclusion` a listed holder may be one the check refuses. The `tuples.subjects` query refuses such an answer with `limit_exceeded` rather than show a short list.
 - `expand` does not evaluate caveats: a leaf lists conditional subjects apart (`conditional`), and an arrow through a conditional tuple is wrapped in a `caveat` node. `listSubjects` evaluates them when you pass `{ env }`, and returns holders under an undecided caveat in `conditional`.
 - The admin queries resolve the first `RebacModel` of the domain whose namespaces know `object#relation`, else fail with `not_found`.
 

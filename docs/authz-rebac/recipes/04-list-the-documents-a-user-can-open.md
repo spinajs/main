@@ -85,7 +85,8 @@ export async function searchDocuments(title: string) {
 ```sql
 EXISTS (SELECT 1 FROM authz_rebac_tuple authz_rt
         WHERE authz_rt.namespace = 'doc' AND authz_rt.object_id = <docs.id as text>
-          AND authz_rt.relation = 'viewer' AND authz_rt.subject_key IN ('user:tom', 'group:staff#member'))
+          AND authz_rt.relation = 'viewer' AND authz_rt.caveat_key IS NULL
+          AND authz_rt.subject_key IN ('user:tom', 'group:staff#member'))
 ```
 
 The tree walk happens once per query, before any document is read; the database does the rest with the `authz_rebac_tuple_object` index. Details: [Lists](../04-lists.md) and [Access lists](../../authz-orm/01-access-lists.md) in authz-orm.

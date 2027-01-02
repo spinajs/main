@@ -100,7 +100,7 @@ export default {
 ## How it works
 
 - `writeOpenFga(ir, { strict?, subjectType? })` returns `{ dsl, warnings }`. What OpenFGA has no syntax for rides in `# spina:` comments: column and scope-chain relations, the `$global` type (written `global`), permission bindings, `combine`, principal narrowing and each caveat's own JSON ([OpenFGA](../04-openfga.md)). That is why `readOpenFga` restores the IR, warnings included.
-- A warning means an OpenFGA server would compute something else for that relation: an opaque term, a non-empty `priority` chain, a caveat on a rewrite, or a condition CEL cannot express. The rewrite is kept in a comment behind a stand-in type restriction (`[user]` above), whose `subjectType` defaults to `user`.
+- A warning means an OpenFGA server would compute something else for that relation: an opaque term, a non-empty `priority` chain, a caveat on a rewrite, a caveat with `principalTypes`, or a condition CEL cannot express. The rewrite is kept in a comment behind a stand-in type restriction (`[user]` above), whose `subjectType` defaults to `user`.
 - `readOpenFga(dsl)` reads types, `[...]` type restrictions, `x from y`, `or`, `and`, `but not` and the comments, and throws `OpenFgaParseError` on input it cannot read.
 - `irToRebacConfig(ir)` turns the IR into `{ namespaces, permissions, caveats, problems }`. ReBAC has no wildcards, `priority` chains, rewrite caveats or opaque rewrites, and its caveats read only `env.*` and `principal.*`: such parts go to `problems` and are left out, never kept in a form that grants more.
 

@@ -4,7 +4,7 @@ A policy's `when` is a JSON condition over the principal, the actor, the resourc
 
 ## How it works
 
-1. **At load** `AbacModel` parses `when` with its own `DefaultConditionCompiler`, built from the `functions` option or from every `ConditionFunction` in root DI. A syntax error, an unknown function or a bad literal function argument fails the load with `AuthzConfigError` naming `abac policy "<id>" when`.
+1. **At load** `AbacModel` parses `when` with its own `DefaultConditionCompiler`, built from the `functions` option or from every `ConditionFunction` along the domain's container lineage, root DI included. A syntax error, an unknown function or a bad literal function argument fails the load with `AuthzConfigError` naming `abac policy "<id>" when`.
 2. **On a check** the model compiles the parsed condition with the domain's `ConditionCompiler` (`EvaluationContext.conditions`, a `DefaultConditionCompiler` built from the functions, scope resolvers and adapters along the domain's container lineage).
 3. The compiler walks the tree in order:
    - `principal.*`, `actor.*` and `env.*` are read from the request now;
@@ -31,7 +31,7 @@ A policy's `when` is a JSON condition over the principal, the actor, the resourc
 | `like` | SQL `LIKE` pattern, case-sensitive: `%` any run, `_` one character, `\` escapes. |
 | `glob` | `*` any run without `/`, `**` any run with `/`. |
 | `wildcard` | `*` any run, `/` included. |
-| `null` | `true`: the attribute is missing or null; `false`: it is present. |
+| `null` | `true`: the attribute is missing or null; `false`: it is present. On `scope.<type>.*` a missing or null attribute throws, so `true` never holds there. |
 
 | Path root | Example | Resolved | Notes |
 | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ Built-in functions:
 
 ### Condition function: custom implementation
 
-Write a function when a rule needs logic the operators do not have. Extend `KleeneConditionFunction` to answer UNKNOWN (`undefined`) instead of guessing, and to check literal args at load. Register it in root DI before the authz domains boot: the model checks function names against root DI at init, and the domain compiler looks along the container lineage.
+Write a function when a rule needs logic the operators do not have. Extend `KleeneConditionFunction` to answer UNKNOWN (`undefined`) instead of guessing, and to check literal args at load. Register it before the authz domains boot, in root DI or in one domain's container: the model's check at load and the domain compiler both look along that container's lineage.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -103,10 +103,11 @@ A policy then calls it: `when: { not: { fn: 'time.businessDay', args: { tz: 'Eur
 
 ## Important behaviour
 
-- **UNKNOWN fails closed.** A missing attribute makes its comparison UNKNOWN. The engine reads UNKNOWN as "no" in a permit and "yes" in a deny, so a deny on `principal.attributes.dept eq 'ops'` also denies a principal without `dept`.
+- **UNKNOWN fails closed.** A missing attribute makes its comparison UNKNOWN. The engine reads UNKNOWN as "no" in a permit and "yes" in a deny, so a deny on `principal.attributes.dept eq 'ops'` also denies a principal without `dept`. In a check without the record such a deny reports `no_access`; with the record it reports the policy's `reason`.
+- **An empty list is decided.** `nin` with an empty list is true and `in` with one is false for every value, also a missing one. A permit with `nin: { ref: 'principal.attributes.blocked' }` holds for everyone while that list is empty.
 - **`eq: null` and `ne: null` are refused** at load: they never match. Write `{ attr, null: true }` or `{ attr, null: false }`.
-- **Wrong kinds.** A literal of the wrong kind fails the load. A `{ ref }` whose value has the wrong kind (a list for `eq`, a scalar for `in`) is UNKNOWN.
-- **`scope.<type>.*` must resolve.** An unknown node, a missing ancestor of the type or a missing attribute throws, and the vote is indeterminate (B39).
+- **Wrong kinds.** A literal of the wrong kind fails the load. A `{ ref }` whose value has the wrong kind (a list for `eq`, a scalar for `in`) is UNKNOWN, and so is an attribute of the wrong kind, such as a list compared with `eq`.
+- **`scope.<type>.*` must resolve.** An unknown node, a missing ancestor of the type, or an attribute that is missing or null throws, and the vote is indeterminate (B39).
 - **No row, no answer.** A function arg that reads `resource.*` with no row given, or a `scope.<type>.*` read on a request without id, needs the subject. A deny then denies with `needs_subject` (B19). A permit permits nothing, except one that reads `scope.<type>.*`, which makes the vote indeterminate (B39).
 - **Uncacheable reads.** `env.*`, and principal values the decision cache does not key, mark the decision uncacheable.
 - **Session reads in summaries.** A permit that is false now but reads `actor.*`, `env.*`, `principal.*` beyond `id`, `type` and `attributes`, or calls a function, is still listed in `summary` and `covers`, as conditional: another session of the principal may meet it.

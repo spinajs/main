@@ -101,7 +101,10 @@ The typed sugar methods (`putPolicy`, ...) throw the code, message and field onl
   - Under `'reject'`, a verdict past `timeoutMs` refuses the batch at the first assertion that runs out of time. That takes at most `2 * timeoutMs`: the verdict after the write and the verdict before it.
   - Under `'allow'`, a batch with `n` assertions that all run out of time takes up to `2 * n * timeoutMs` before it is let through with its notes.
 - **One verdict per assertion.** An assertion that is already violated does not catch a later, different violation of itself. `isolated(type)` and a glob `never` cover many permissions, so one known violation lets every later one through with the note "already violated before this write".
-- **One solver per process.** A timeout in one batch stops the search of another batch judged at the same moment. That batch then runs out of time too and is refused; send it again.
+- **One solver per process.** A timeout in one batch stops the search of another batch judged at the same moment. That batch fails or runs out of time, so under `'allow'` it can be let through with its notes. Send policy changes one after another.
+- **Models without `toIR`.** The verdicts are about the other models only, and the guard does not say so. A model that can permit needs `toIR`.
+- **Bounded proofs pass without a note.** An assertion that holds after the write only up to `authz.verify.bound` objects lets the write through, also when it was proven exactly before. The notes do not mention it.
+- **No default assertions.** The guard checks only what the assertions file states. `isolated('tenant')`, which `authz:verify` [adds by itself](02-engines-and-verdicts.md#default-assertions), must be written there.
 - **ORM deletes.** A node deleted through the ORM (`cleanupDeleted`, which calls `forgetScopesInTx`) takes the policies scoped at it along without passing `AuthzAdmin`, so no guard sees it.
   - Under `DbAuthzAdminBackend` that delete does not bump the domain version, so a batch judged at the same moment is not failed with `conflict`.
   - The deleted policies were opaque terms in the IR, so an assertion over their permission was not decided while they existed. Such a delete can leave it violated without a refusal. The same change through `scope.forget` is judged.

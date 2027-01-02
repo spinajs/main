@@ -13,7 +13,7 @@ The engine, the combination of votes and the decision are core concepts: see [`@
    - it registers an `AbacContributor` over itself as `AuthzContributor` in the domain's container, whoever built the model;
    - it registers the configuration schema of `authz.<name>`, which checks the section and fills its defaults ([Policy stores](05-policy-stores.md#configuration));
    - it fails with `AuthzConfigError` when `authz.<name>.connection` is set ([Database policy store](06-database-policy-store.md#configuration));
-   - without the `functions` option it takes every `ConditionFunction` registered in root DI (the built-ins when none);
+   - without the `functions` option it takes every `ConditionFunction` registered along the domain's container lineage, root DI included (the built-ins when none);
    - without the `stores` option it builds the stores `authz.<name>.stores` names (`storesFromConfig`, [Policy stores](05-policy-stores.md));
    - it loads every store and checks each policy with `loadPolicy`, its condition included. A bad policy fails init with `AuthzConfigError` naming `abac policy "<id>"`.
 3. After every model's init the permission registry is complete. The first `applies(permission, type)` builds the `PolicyIndex`: an exact permission must be registered (else `UnknownPermission`, B02), a glob expands over the registry, and an id used twice fails.
@@ -90,7 +90,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `name` | `string` | `'abac'` | Model name in votes, routes and `combine`. The model reads `authz.<name>.*`. |
 | `stores` | `readonly PolicyStore[]` | the stores `authz.<name>.stores` names | Where the policies come from ([Policy stores](05-policy-stores.md)). |
-| `functions` | `readonly ConditionFunction[]` | every `ConditionFunction` in root DI | Functions a condition may call, for the checks at load. |
+| `functions` | `readonly ConditionFunction[]` | every `ConditionFunction` along the domain's container lineage | Functions a condition may call, for the checks at load. |
 | `retryMs` | `number` | `1000` | First wait after a failed reload, doubled up to 60 s. Not a positive number: `AuthzConfigError`. |
 
 The config keys `authz.<name>.stores`, `authz.<name>.policies` and `authz.<name>.cache.policiesCheckSeconds` are on [Policy stores](05-policy-stores.md#configuration). When `authz.combine` lists models, add the ABAC model's name:
@@ -112,7 +112,7 @@ Without `models` an entry routes every model of the domain. A model no entry rou
 | Condition functions | `ConditionFunction`, read with `Array.chainOf` | built-ins of `@spinajs/authz` | your own | See [Conditions](03-conditions.md#services-and-extension-points). |
 | Policy stores | `PolicyStore`, passed in `stores` | `ConfigPolicyStore` | `MemoryPolicyStore`, `DbPolicyStore`, your own | See [Policy stores](05-policy-stores.md). |
 
-`AbacModel` methods meant for overriding: `init`, `applies` and `evaluate` (call `super`). Its other public methods serve the host and the admin handlers: `listSupport`, `listPlan`, `listProblem`, `summarize`, `validate`, `contribution`, `invalidate`, `preload`, `version`, `dispose`.
+`AbacModel` methods meant for overriding: `init`, `applies` and `evaluate` (call `super`). Its other public methods serve the host and the admin handlers: `listSupport`, `listPlan`, `listProblem`, `summarize`, `validate`, `contribution`, `capabilities`, `invalidate`, `preload`, `version`, `dispose`. `toIR` compiles the loaded policies to the [policy IR](README.md#what-it-compiles-to), and `refresh` reads the stores again first; it throws `AuthzConfigError` inside an ORM transaction.
 
 ### ABAC model: custom implementation
 

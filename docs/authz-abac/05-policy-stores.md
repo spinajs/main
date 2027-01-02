@@ -26,7 +26,7 @@ The schema `AUTHZ_ABAC_CONFIGURATION_SCHEMA` checks `authz.abac`; it is register
 
 A model with another `name` reads `authz.<name>.*`, with the same keys and defaults. Its `init` registers `abacConfigurationSchema(name)` for that section, so a missing section gets the defaults and a bad value fails the domain's boot with an `AuthzConfigError` that names the key and has the `InvalidConfiguration` as its `cause`. A dot in the name does not nest: `new AbacModel({ name: 'billing.eu' })` reads the key `'billing.eu'` of `authz`. A name whose section another schema covers (`fields`, `admin`, `rbac`, `token`) is refused with `AuthzConfigError`.
 
-`ABAC_STORE_NAMES` and `ABAC_DEFAULT_STORES` hold the allowed and default store names.
+`ABAC_STORE_NAMES` and `ABAC_DEFAULT_STORES` hold the allowed and default store names, `DEFAULT_POLICIES_CHECK_SECONDS` the default interval.
 
 ```ts
 export default {

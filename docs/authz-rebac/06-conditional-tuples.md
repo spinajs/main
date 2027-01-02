@@ -48,7 +48,7 @@ const share = {
 };
 ```
 
-The context gives values for some parameters, keyed by path. It **wins** over the request: a request cannot widen an allowlist or move an expiry the tuple fixes. A context that names no parameter of the caveat, has a value of the wrong type or sets `env.now` is refused (`invalid_caveat_context`); a context longer than 4096 characters as JSON is refused too. A context never changes who asks: `principal.type`, `id`, `authenticated` and `source` stay the request's.
+The context gives values for some parameters, keyed by path. It **wins** over the request: a request cannot widen an allowlist or move an expiry the tuple fixes. A context that names no parameter of the caveat, has a value of the wrong type or sets `env.now` is refused by `tuple.write` (`invalid_caveat_context`) and by `DbTupleStore.write` under a `RebacModel` (`AuthzConfigError`). `MemoryTupleStore.write` does not check it. A context longer than 4096 characters as JSON is refused too. A context never changes who asks: `principal.type`, `id`, `authenticated` and `source` stay the request's.
 
 The caveat is not part of the tuple's identity: one `object#relation@subject` holds at most one caveat. Writing it again with another caveat is a conflict (see [Tuple stores](03-tuple-stores.md#conditional-tuples)).
 
@@ -132,7 +132,7 @@ await read();                   // denied: the ReBAC vote is caveat_unknown
 
 ### A time-bound share
 
-The `not_expired` tuple above lets folder `f1`'s viewers read `d2` until the end of 2026. `env.now` is the evaluation instant; nobody can set it, neither the request nor the tuple. After the instant passes, checks deny and list plans drop the row on their next evaluation.
+The `not_expired` tuple above lets folder `f1`'s viewers read `d2` until the end of 2026. `env.now` is the evaluation instant; in a check or a list plan nobody can set it, neither the request nor the tuple. A direct `RebacModel.check()` or `listSubjects()` and the `tuples.subjects` query use an `env.now` you pass, which answers for another instant. After the instant passes, checks deny and list plans drop the row on their next evaluation.
 
 ## See also
 
